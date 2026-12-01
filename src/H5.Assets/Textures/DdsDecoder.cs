@@ -24,6 +24,31 @@ public sealed class RgbaImage
 /// </summary>
 public static class DdsDecoder
 {
+    /// <summary>
+    /// Writes the top level's byte size into a block-compressed header that sets DDSD_LINEARSIZE (0x80000) but
+    /// stores a wrong value. MMH 5.5 ships four such files (Jhora / Anwen hero textures, Spell_MyTownPortal: DXT1 /
+    /// DXT3 128x128 with 0 there); D3DX, which the exe loads textures with, ignores the field, while Godot's DDS
+    /// loader rejects the file ("linear size ... does not match"). Returns whether the header was changed.
+    /// </summary>
+    public static bool FixLinearSize(Span<byte> d)
+    {
+        if (d.Length < 128 || BitConverter.ToUInt32(d) != 0x20534444) return false;
+        uint flags = BitConverter.ToUInt32(d[8..]), pfFlags = BitConverter.ToUInt32(d[80..]), fourCC = BitConverter.ToUInt32(d[84..]);
+        if ((flags & 0x80000) == 0 || (pfFlags & 4) == 0) return false;
+        int blockBytes = fourCC switch
+        {
+            0x31545844 => 8,                                                   // DXT1
+            0x32545844 or 0x33545844 or 0x34545844 or 0x35545844 => 16,        // DXT2..5
+            _ => 0,
+        };
+        if (blockBytes == 0) return false;
+        int height = BitConverter.ToInt32(d[12..]), width = BitConverter.ToInt32(d[16..]);
+        uint size = (uint)(Math.Max(1, (width + 3) / 4) * Math.Max(1, (height + 3) / 4) * blockBytes);
+        if (BitConverter.ToUInt32(d[20..]) == size) return false;
+        BitConverter.TryWriteBytes(d.Slice(20, 4), size);
+        return true;
+    }
+
     public static RgbaImage Decode(ReadOnlySpan<byte> d)
     {
         if (d.Length < 128 || BitConverter.ToUInt32(d) != 0x20534444) throw new InvalidDataException("not a DDS file");

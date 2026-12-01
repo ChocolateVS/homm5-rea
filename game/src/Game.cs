@@ -215,6 +215,7 @@ public partial class Game : Node
     static bool PadMipChain(ref byte[] dds)
     {
         if (BitConverter.ToUInt32(dds, 0) != 0x20534444) return false; // "DDS "
+        H5.Assets.Textures.DdsDecoder.FixLinearSize(dds);
         int height = BitConverter.ToInt32(dds, 12), width = BitConverter.ToInt32(dds, 16);
         int mips = Math.Max(1, BitConverter.ToInt32(dds, 28));
         uint pfFlags = BitConverter.ToUInt32(dds, 80), fourCC = BitConverter.ToUInt32(dds, 84);

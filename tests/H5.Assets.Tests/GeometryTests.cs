@@ -81,6 +81,20 @@ public class DdsTests
     }
 
     [Fact]
+    public void FixesAWrongLinearSizeInACompressedHeader()
+    {
+        var dds = new byte[128 + 8 * 32 * 32];
+        BitConverter.GetBytes(0x20534444u).CopyTo(dds, 0);
+        BitConverter.GetBytes(0xa1007u).CopyTo(dds, 8); // as MMH55's Jhora/0.dds: LINEARSIZE set, size 0
+        BitConverter.GetBytes(128).CopyTo(dds, 12); BitConverter.GetBytes(128).CopyTo(dds, 16);
+        BitConverter.GetBytes(4u).CopyTo(dds, 80);
+        "DXT1"u8.ToArray().CopyTo(dds, 84);
+        Assert.True(DdsDecoder.FixLinearSize(dds));
+        Assert.Equal(8192u, BitConverter.ToUInt32(dds, 20));
+        Assert.False(DdsDecoder.FixLinearSize(dds)); // already right
+    }
+
+    [Fact]
     public void PngRoundTripHeader()
     {
         var png = PngWriter.Encode(new RgbaImage(2, 2));
@@ -216,5 +230,23 @@ public class GameDataTextureTests : IClassFixture<InstallFixture>
             catch (Exception e) { failures.Add($"{path}: {e.Message}"); }
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures.Take(20)) + $"\n({failures.Count} failures)");
+    }
+
+    [Fact]
+    public void EveryCompressedHeaderPassesGodotsLinearSizeCheckAfterTheFix()
+    {
+        if (_fs == null) return;
+        var fixedPaths = new List<string>();
+        foreach (var path in _fs.Paths.Where(p => p.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            var b = _fs.ReadAllBytes(path);
+            if (DdsDecoder.FixLinearSize(b)) fixedPaths.Add(path);
+            Assert.False(DdsDecoder.FixLinearSize(b), path);
+        }
+        // Stock data has none; MMH 5.5 ships four (the texture W1_DATA.md section 6 left unidentified).
+        if (_fs.Exists("Textures/MyTownPortal/Spell_MyTownPortal.dds"))
+            Assert.Contains(fixedPaths, p => p.EndsWith("Spell_MyTownPortal.dds", StringComparison.OrdinalIgnoreCase));
+        else
+            Assert.Empty(fixedPaths);
     }
 }
