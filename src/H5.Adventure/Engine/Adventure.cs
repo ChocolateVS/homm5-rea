@@ -50,6 +50,33 @@ public sealed class GameSetup
             s.Players.Add(new PlayerSetup { MapPlayer = p.Index, Human = p.CanBeHuman && humans-- > 0 });
         return s;
     }
+
+    /// <summary>
+    /// One human on <paramref name="humanMapPlayer"/> (default: the first human-capable active player, else the first
+    /// active one) and every other active map player a computer: the campaign / dev start (AdventureSession.Start).
+    /// A map without an active player cannot be started: the exe never offers one — its custom-game list is built from
+    /// the map-tag.xdb files under Maps/Multiplayer, Maps/SingleMissions and Maps/RMG (00705de0 → 00705800 →
+    /// 007c2ce0 "map-tag"), and missions are reached only through campaigns. The placeholder Maps/Scenario/A2C3M5 of
+    /// both the 3.1 and the MMH55 data is such a map (no ActivePlayer, no map-tag.xdb, no campaign lists it).
+    /// </summary>
+    public static GameSetup SinglePlayer(AdvMap map, ulong seed, int humanMapPlayer = -1, int difficulty = 1, bool campaign = false)
+    {
+        var active = map.Players.Where(p => p.Active).ToList();
+        if (active.Count == 0) throw new MapNotPlayableException(map.Id, "it has no active player");
+        if (humanMapPlayer >= 0 && active.All(p => p.Index != humanMapPlayer))
+            throw new MapNotPlayableException(map.Id, $"player {humanMapPlayer + 1} is not an active player");
+        int human = humanMapPlayer >= 0 ? humanMapPlayer : (active.FirstOrDefault(p => p.CanBeHuman) ?? active[0]).Index;
+        var s = new GameSetup { Seed = seed, Difficulty = difficulty, Campaign = campaign };
+        foreach (var p in active) s.Players.Add(new PlayerSetup { MapPlayer = p.Index, Human = p.Index == human });
+        return s;
+    }
+}
+
+/// <summary>A map that cannot be started as a game (see <see cref="GameSetup.SinglePlayer"/>).</summary>
+public sealed class MapNotPlayableException(string mapId, string reason)
+    : InvalidOperationException($"map {mapId} cannot be played: {reason}")
+{
+    public string MapId { get; } = mapId;
 }
 
 /// <summary>

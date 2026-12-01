@@ -307,7 +307,7 @@ public sealed partial class Adventure
         state.Heroes[0].Morale += att.NextBattleMorale; state.Heroes[0].Luck += att.NextBattleLuck;
         // Runes are paid from the owner's resources (exe FUN_00419f00 / FUN_00419ad0: the combat hero is the adventure hero).
         foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
-            if (h != null && h.Owner >= 0 && h.Owner < S.Players.Count) state.Heroes[side].Resources = (int[])S.Players[h.Owner].Purse.R.Clone();
+            if (h != null && PlayerByIndex(h.Owner) is { } owner) state.Heroes[side].Resources = (int[])owner.Purse.R.Clone();
         if (defHero != null) { state.Heroes[1].Morale += defHero.NextBattleMorale; state.Heroes[1].Luck += defHero.NextBattleLuck; }
         if (defBonus != null) AddSide(state.SideBonuses[1], defBonus);
         if (attBonus != null) AddSide(state.SideBonuses[0], attBonus);
@@ -348,7 +348,7 @@ public sealed partial class Adventure
             long cost = Core.Artifacts.TryGetValue(a, out var d) ? d.CostOfGold : 0;
             value += Math.Max(AI.OriginalAdventureAI.ArtifactItemValue(this, AiStats, a), cost);
         }
-        int hire = h.Owner >= 0 && h.Owner < S.Players.Count ? HireCost(S.Players[h.Owner]) : 0;
+        int hire = PlayerByIndex(h.Owner) is { } owner ? HireCost(owner) : 0;
         return new H5.Combat.AiRetreatInfo { ArtifactValue = value, Experience = h.Experience, HireCost = hire };
     }
 
@@ -512,10 +512,10 @@ public sealed partial class Adventure
         // Rune costs paid in the battle (H5.Combat HeroState.ResourcesSpent) leave the owners' purses.
         if (c.ResourcesSpent is { Length: 14 } spent)
             foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
-                if (h != null && h.Owner >= 0 && h.Owner < S.Players.Count)
+                if (h != null && PlayerByIndex(h.Owner) is { } owner)
                 {
-                    for (int i = 0; i < 7; i++) S.Players[h.Owner].Purse[i] = Math.Max(0, S.Players[h.Owner].Purse[i] - spent[side * 7 + i]);
-                    PurseChanged(S.Players[h.Owner]);
+                    for (int i = 0; i < 7; i++) owner.Purse[i] = Math.Max(0, owner.Purse[i] - spent[side * 7 + i]);
+                    PurseChanged(owner);
                 }
 
         // Experience: killed creatures' Exp (p.298), neutral difficulty coefficient, +500 for a defeated hero.

@@ -48,7 +48,7 @@ public static class QuickCombat
     public static bool[] HumanSides(Adventure game)
     {
         var pb = game.S.Battle!;
-        bool Human(int owner) => owner >= 0 && owner < game.S.Players.Count && game.S.Players[owner].Human;
+        bool Human(int owner) => game.Player(owner) is { Human: true };
         int def = pb.DefenderHero >= 0 && game.S.Hero(pb.DefenderHero) is { } dh ? dh.Owner
             : pb.DefenderCaravan >= 0 ? pb.DefenderCaravanOwner
             : pb.DefenderObject >= 0 && game.S.Town(pb.DefenderObject) is { } t ? t.Owner : -1;

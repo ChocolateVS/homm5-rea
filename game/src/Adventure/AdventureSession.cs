@@ -79,12 +79,10 @@ public sealed class AdventureSession
         var map = new MapLoader(core, fs).Load(files);
         H5Reborn.Dev.LoadTrace.Mark("map parse");
 
-        var setup = new GameSetup { Seed = seed, Difficulty = difficulty, Campaign = campaign };
+        // A map without an active player (the placeholder Maps/Scenario/A2C3M5) is refused here: MapNotPlayableException.
+        var setup = GameSetup.SinglePlayer(map, seed, humanMapPlayer, difficulty, campaign);
+        int human = setup.Players.First(p => p.Human).MapPlayer;
         if (campaignExtras != null) setup.CampaignExtras = CampaignHeroRecord.InMapOrder(campaignExtras);
-        var active = map.Players.Where(p => p.Active).ToList();
-        int human = humanMapPlayer >= 0 ? humanMapPlayer : active.FirstOrDefault(p => p.CanBeHuman)?.Index ?? active[0].Index;
-        foreach (var p in active)
-            setup.Players.Add(new PlayerSetup { MapPlayer = p.Index, Human = p.Index == human });
         var (game, opening) = H5.Adventure.Engine.Adventure.NewGame(_db, map, setup);
         H5Reborn.Dev.LoadTrace.Mark("new game");
         GD.Print($"[H5] adventure {map.Id} \"{map.Name}\" {map.TilesX}x{map.TilesY}, human player {human + 1}, seed {seed}");

@@ -37,7 +37,7 @@ public sealed partial class OriginalAdventureAI
             long v = Math.Max(c.Power, 1) * level * s.Count;
             total = (long)X87.AddExact(X87.Mul(v, k), total);
         }
-        if (hero != null && hero.Owner >= 0 && g.S.Players[hero.Owner].Human)
+        if (hero != null && hero.Owner >= 0 && g.Player(hero.Owner) is { Human: true })
             total = (long)X87.Mul(total, X87.Add((float)diff.CowardiceVersusHuman, 1f));
         return total;
     }
@@ -169,7 +169,7 @@ public sealed partial class OriginalAdventureAI
     public static double StrongestEnemyArmies(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, int player)
     {
         double best = 0;
-        int team = g.S.Players[player].Team;
+        int? team = g.Player(player)?.Team;
         foreach (var p in g.S.Players)
         {
             if (!p.Alive || p.Index == player || p.Team == team) continue;

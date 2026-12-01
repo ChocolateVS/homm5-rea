@@ -542,11 +542,12 @@ public sealed partial class OriginalAdventureAI
     /// </summary>
     static HashSet<Tile> DangerTiles(Engine.Adventure g, HeroState h, AdventureAiStats st, double myPower)
     {
-        var team = g.S.Players[h.Owner].Team;
+        // Owners are map player numbers; the state's player list holds only the players in the game.
+        var team = g.Player(h.Owner)?.Team;
         var set = new HashSet<Tile>();
         foreach (var x in g.S.Heroes)
         {
-            if (!x.Alive || x.Owner < 0 || x.Owner == h.Owner || g.S.Players[x.Owner].Team == team || x.Pos.Floor != h.Pos.Floor || x.Garrisoned) continue;
+            if (!x.Alive || x.Owner < 0 || x.Owner == h.Owner || g.Player(x.Owner)?.Team == team || x.Pos.Floor != h.Pos.Floor || x.Garrisoned) continue;
             if (g.ArmyPower(x.Army.Live(), x) <= myPower) continue;
             // 00872330: trunc(chop(chop(move points (vf 0xfc) · +0x220) + +0x224)) under an explicit chop control word.
             int reach = (int)X87.Add(X87.Mul(x.MaxMovePoints, (float)st.SearchDangerEnemyMobilityMultiplier), (float)st.SearchDangerEnemyMobilityBonus);
@@ -601,13 +602,22 @@ public sealed partial class OriginalAdventureAI
     /// </summary>
     void LevelUps(Engine.Adventure g, HeroState h, AdventureAiStats st)
     {
-        for (int guard = 0; guard < 16 && h.Alive && h.PendingLevelUps.Count > 0; guard++)
+        // Every pending level-up is answered (the exe handles each level-up event, 004e6d30 case 3): a hero given many
+        // levels at once (A2C2M4 / A2C3M4: a script's experience gift, more than 16 levels) must not keep any, or its
+        // owner's end of turn is refused ("a hero has a pending level-up") and the computer turn never ends. Each
+        // accepted choice removes one entry; a refused one stops.
+        while (h.Alive && h.PendingLevelUps.Count > 0)
         {
             var offer = h.PendingLevelUps[0];
             var ids = offer.Skills.Select(x => x.SkillId).Concat(offer.Perks).ToList();
             var role = _role.GetValueOrDefault(h.Id, HeroRole.Freelancer);
             var best = BestLevelUpOptions(ids.Select(id => SkillAiValue(g, h.Town, role, id)).ToList());
-            if (best.Count == 0) break;
+            if (best.Count == 0)
+            {
+                // Nothing offered (every skill and perk known): the engine applies only the attribute point.
+                if (ids.Count > 0 || !Send(g, new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner }).Ok) break;
+                continue;
+            }
             var rng = new Rng(Mix(g.S.Rng.S0, (ulong)g.S.Day, (ulong)h.Owner, (ulong)h.Id, (ulong)offer.NewLevel, 0x1E7E1));
             int pick = best[best.Count == 1 ? 0 : rng.Range(0, best.Count - 1)];
             if (!Send(g, new ChooseLevelUpCmd(h.Id, pick) { Player = h.Owner }).Ok) break;

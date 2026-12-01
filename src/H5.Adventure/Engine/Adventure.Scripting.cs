@@ -194,6 +194,13 @@ public sealed partial class Adventure
     /// <summary>Moves a hero along the cheapest path as far as allowed, triggering visits like a player move.</summary>
     public string? ScriptMoveHero(HeroState h, Tile to, bool ignoreMovePoints)
     {
+        // The exe settles an encounter inside the move that starts it (the flee/join dialog and the combat are modal),
+        // so no other move happens while one is open. Ours stays pending until the player or the AI answers it: a scripted
+        // move then is refused like a player's (Apply), or a second encounter would overwrite the open choice and leave a
+        // battle and a choice pending together, which no command can clear (A1C1M2's FollowHeroRealTime walked Laszlo's
+        // ally into the same neutral stack every 5 segments; the computer turn never ended).
+        if (S.Battle != null) return "a battle must be resolved first";
+        if (S.Choice != null) return "a choice must be answered first";
         int saved = h.MovePoints;
         if (ignoreMovePoints) h.MovePoints = int.MaxValue / 2;
         var err = DoMove(new MoveHeroCmd(h.Id, to) { Player = h.Owner });

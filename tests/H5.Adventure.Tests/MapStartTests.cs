@@ -1,0 +1,116 @@
+using H5.Adventure.Engine;
+
+namespace H5.Adventure.Tests;
+
+/// <summary>
+/// Starting a map the way the game's campaign / dev path does (GameSetup.SinglePlayer, AdventureSession.Start).
+/// Regressions found by <c>h5tool map-sweep</c>, on both the stock and the MMH55 data.
+/// </summary>
+[Collection("adv")]
+public class MapStartTests(Fixture f)
+{
+    /// <summary>
+    /// Maps/Scenario/A2C3M5 (in the 3.1 and the MMH55 data alike) is a 176x176 placeholder with one neutral town, every
+    /// player ActivePlayer=false, no map-tag.xdb and no campaign listing it: the exe never offers it (custom-game list from
+    /// map-tag.xdb under Maps/Multiplayer, SingleMissions, RMG: 00705de0 → 00705800 → 007c2ce0). Starting it indexed the
+    /// empty active-player list (ArgumentOutOfRangeException); it is now refused as not playable.
+    /// </summary>
+    [Fact]
+    public void MapWithoutActivePlayerIsRefusedNotCrashed()
+    {
+        var map = f.Map("Maps/Scenario/A2C3M5");
+        Assert.DoesNotContain(map.Players, p => p.Active);
+        var e = Assert.Throws<MapNotPlayableException>(() => GameSetup.SinglePlayer(map, 1, campaign: true));
+        Assert.Equal(map.Id, e.MapId);
+    }
+
+    [Fact]
+    public void SinglePlayerMakesTheFirstHumanCapablePlayerHuman()
+    {
+        var map = f.Map("A2C3M1");
+        var s = GameSetup.SinglePlayer(map, 5, campaign: true);
+        Assert.True(s.Campaign);
+        Assert.Equal(map.Players.Where(p => p.Active).Select(p => p.Index), s.Players.Select(p => p.MapPlayer));
+        Assert.Equal(map.Players.First(p => p.Active && p.CanBeHuman).Index, Assert.Single(s.Players, p => p.Human).MapPlayer);
+        Assert.Throws<MapNotPlayableException>(() => GameSetup.SinglePlayer(map, 5, humanMapPlayer: map.Players.First(p => !p.Active).Index));
+    }
+
+    /// <summary>
+    /// A2C3M1's players are 1, 2, 3 and 8 (Narxes belongs to player 8): the state's player list has four entries, so a
+    /// hero owner (a map player number) is not a list position. The original AI's danger flood and strongest-enemy
+    /// sum, the quick-combat human sides and the battle purses indexed the list with it (player 2's first AI turn threw
+    /// ArgumentOutOfRangeException); they now look the player up by number.
+    /// </summary>
+    [Fact]
+    public void HeroOwnersAreMapPlayerNumbersNotListPositions()
+    {
+        var map = f.Map("A2C3M1");
+        var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.SinglePlayer(map, 2, campaign: true)).Game;
+        Assert.Equal(new[] { 0, 1, 2, 7 }, g.S.Players.Select(p => p.Index));
+        Assert.Contains(g.S.Heroes, h => h.Alive && h.Owner == 7);
+        var st = AI.AdventureAiStats.Load(f.Core);
+        var p8 = g.Player(7)!;
+        // Player 8 alone is not allied with player 8; the others are its enemies (every player of this map is team 0
+        // in the data, the game splits them).
+        double strongest = AI.OriginalAdventureAI.StrongestEnemyArmies(g, st, st.Difficulty[1], 7);
+        Assert.True(strongest >= 0);
+        // A whole day: player 1 by the autoplay bot, the computers (2, 3, 8) by the original AI.
+        var bot = new SimpleAdventureBot();
+        var ai = new AI.OriginalAdventureAI();
+        int turns = 0;
+        while (g.S.Day == 1 && turns++ < 8)
+        {
+            if (g.Current.Human) bot.PlayTurn(g, 2000003UL + (ulong)turns);
+            else ai.PlayTurn(g, 2000003UL + (ulong)turns);
+        }
+        Assert.Equal(2, g.S.Day);
+        Assert.Same(p8, g.Player(7));
+    }
+
+    /// <summary>
+    /// A computer hero given many levels at once (A2C2M4 / A2C3M4: the mission script's experience gift raises Alastor
+    /// by more than 16 levels on day 1) has every level-up answered by the original AI; it kept those past a cap of 16,
+    /// so its end of turn was refused ("a hero has a pending level-up") and the computer turn never ended.
+    /// </summary>
+    [Fact]
+    public void ComputerAnswersEveryPendingLevelUpAndEndsItsTurn()
+    {
+        var map = f.Map("A2C2M4");
+        var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.SinglePlayer(map, 2, campaign: true)).Game;
+        var bot = new SimpleAdventureBot();
+        for (int t = 0; t < 8 && g.Current.Human; t++) bot.PlayTurn(g, 77UL + (ulong)t);
+        var cpu = g.Current;
+        Assert.False(cpu.Human);
+        var hero = g.S.Heroes.First(h => h.Alive && h.Owner == cpu.Index);
+        g.GainExperience(hero, 5_000_000);
+        Assert.True(hero.PendingLevelUps.Count > 16);
+        new AI.OriginalAdventureAI().PlayTurn(g, 99);
+        Assert.Empty(hero.PendingLevelUps);
+        Assert.NotEqual(cpu.Index, g.Current.Index);
+    }
+
+    /// <summary>
+    /// A scripted move (MoveHeroRealTime) while an encounter is open is refused like a player's: on MMH55 A1C1M2 the
+    /// map's FollowHeroRealTime walked the computer ally into the same neutral stack every 5 segments while its
+    /// flee/fight choice and then its battle were pending, leaving both pending at once — no command could clear that
+    /// and the computer turn never ended.
+    /// </summary>
+    [Fact]
+    public void ScriptedMoveWaitsForAnOpenEncounter()
+    {
+        var map = f.Map("A2C3M1");
+        var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.SinglePlayer(map, 2, campaign: true)).Game;
+        var hero = g.S.Heroes.First(h => h.Alive && h.Owner == g.Current.Index);
+        var from = hero.Pos;
+        var to = g.ReachableCosts(hero, 2000).Where(kv => kv.Key != from && kv.Value > 0).OrderBy(kv => kv.Value).First().Key;
+        g.S.Choice = new State.PendingChoice { Kind = "monster_flee", Hero = hero.Id };
+        Assert.Equal("a choice must be answered first", g.ScriptMoveHero(hero, to, ignoreMovePoints: true));
+        g.S.Choice = null;
+        g.S.Battle = new State.PendingBattle { AttackerHero = hero.Id };
+        Assert.Equal("a battle must be resolved first", g.ScriptMoveHero(hero, to, ignoreMovePoints: true));
+        Assert.Equal(from, hero.Pos);
+        g.S.Battle = null;
+        Assert.Null(g.ScriptMoveHero(hero, to, ignoreMovePoints: true));
+        Assert.NotEqual(from, hero.Pos);
+    }
+}
