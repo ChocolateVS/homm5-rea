@@ -504,6 +504,46 @@ Headless Chromium with the GPU, A2M1 (busy machine):
 
 What a frame spends now: Godot's rendering, the remaining on-screen animation, audio mixing.
 
+**December 2026 pass** (`smoke.mjs --only perf-*` before / after, profiles with `prof.mjs`; numbers in *Performance
+scenarios* below):
+
+4. **Waiting for the GPU in `checkFramebufferStatus`** (12–18 % of the adventure map's page time): Godot's Compatibility
+   renderer checks its 3D back buffer's framebuffer in every frame (`RenderSceneBuffersGLES3::check_backbuffer`), and in
+   WebGL that is a synchronous round trip that waits for every queued command. `wwwroot/h5gl.js` remembers a "complete"
+   answer per framebuffer until a call that could change it is made (an attachment, deleting an attached image or a
+   framebuffer, new storage for an image that was ever attached; Godot's per-frame bone-texture uploads do not count).
+   ~98 % of the checks are answered from memory; `?noglmemo` turns it off.
+5. **Particle effects** (5–11 %: the map's fires and glows, combat spells, the menu backdrop) were rebuilt every frame with
+   an `ImmediateMesh`, three engine calls per vertex; they now build arrays and hand them over in one call
+   (`ArrayMesh.AddSurfaceFromArrays`): same vertices, colours and UVs (`EffectPlayer.cs`, `ParticleInstanceNode`).
+6. **The hover pick** (5–10 %): the adventure map tests the mouse ray against the objects' models every frame. Its
+   bounds filter never filtered (`Aabb.IntersectsSegment` returns a bool, compared with null), so every object on the
+   floor got an exact ray test (an engine call each). Now objects whose bounds the ray misses are skipped, the rest are
+   tested nearest bounds first, and the search stops once a hit is nearer than the next bounds (`AdvWorld.PickModel`):
+   the same object is picked.
+8. **Shader warm-up list** re-recorded with a whole AI battle (spells, effects) and an end turn: 124 programs (was 111);
+   the 13 new ones were compiled mid-battle (`getProgramParameter` 4 % of a battle's profile).
+
+Before / after (AOT builds of main 9c5fa02 and of 590bc7f + these changes, headless Chromium on the GPU, stock install, A2M1;
+the machine ran other work, so the pairs were run back to back and the quietest pair is shown; work = the page's time in
+each frame's requestAnimationFrame callbacks):
+
+| | before | after |
+|---|---|---|
+| adventure map idle: work per frame (mean) | 18.0 / 22.1 ms | 14.2 / 20.8 ms |
+| hero walk: work per frame / frames in 5 s | 27.2 ms / 168 | 21.7 ms / 209 |
+| camera pan: work per frame / frames in 10 s | 19.4 ms / 478 | 15.1 ms / 604 |
+| main menu: work per frame | 18.2 ms | 13.6 ms |
+| framebuffer checks waited for (map, ~60 s) | 755 | 15 |
+| start-up (page → menu / → A2M1 on screen) | 9.1–9.7 s / 16–18 s | 10.5 s / 18.2 s (unchanged within noise) |
+| wasm heap peak: menu / A2M1 / duel | 256 / 821 / 369 MB | 256–307 / 821 / 369–443 MB |
+
+Still open (measured, not changed): a dev-arg duel or a battle from the map builds the arena and all stacks in one frame
+(3–5 s, `smoke.mjs --only perf-combat-revisit`; fetching the characters from the decoded store first saved only ~0.3 s, so
+it was not kept); computer turns spend ~12 % in `StateCopy` (its per-type copiers are compiled expression trees, which the
+browser's .NET runs in the interpreter); the main menu's effects take ~3 s to load (one effect per frame); the engine start
+(Godot's renderer start and the pak mount) is one 2–6 s frame.
+
 ### Multiplayer (joining from the browser)
 
 A browser cannot open TCP/UDP sockets or listen for connections, so in the browser:
@@ -579,6 +619,7 @@ so every dev flag works:
 | `/?nocache` | do not copy the picked files to browser storage |
 | `/?nodecoded` | do not use the decoded-character store (IndexedDB) |
 | `/?noshaderwarm` | do not compile the listed shader programs ahead |
+| `/?noglmemo` | ask the GPU for every framebuffer check (`h5gl.js` off) |
 | `/?recordshaders` | record the programs the game links (`h5shaders.recorded()`; used by `smoke.mjs --record-shaders`) |
 | `/?args=--adventure=A2M1%20--adventure-animate-all` | animate every map object every frame (off-screen objects are normally held) |
 | `/?args=--adventure=A2M1%20--anim-keys-check` | build every clip key by key too and compare (`[H5] anim keys check: …`) |
@@ -614,6 +655,20 @@ before / after a key press (`?audiotest` taps the Web Audio output); `intro` pla
 the page over WebSocket (`--goto=create --connect=ws://127.0.0.1:<port>/`).
 `--query` adds page flags to every scenario. results.json also lists each page's frames longer than 400 ms (`longFrames`:
 page time in s, length in ms) next to `maxFrameGapMs`.
+
+**Performance scenarios** (`--only perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit`, with `--gpu`): results.json `perf` and
+one `PERF` line per window: start-up marks in seconds after the page opened (`engineStarted`, `firstFrame`, `mainMenu` /
+`adventure` / `combat` on screen, `shadersWarmed`), the map's load stages (`load`, ms), memory (`wasmPeakMB`, GC heap,
+VRAM, file reads), decoded-cache hits, and frame windows measured on the page's `requestAnimationFrame`: frames, fps,
+p50 / p95 / p99 / max frame time, frames over 50 / 100 ms, and the page's own work per frame (`busyMean` / `busyP50` /
+`busyP95`: time in the frame's rAF callbacks, where Godot's whole main loop runs; less disturbed by other programs than
+the frame-to-frame time, which also waits for the GPU). `perf-menu`: 5 s on the menu. `perf-map` (A2M1,
+`--adventure-close-boxes`): 5 s idle, a hero walk (two clicks on `--walk-at x,y`, default 1150,230), a camera pan (arrow
+keys, 2.5 s each way). `perf-endturn`: the computer players' first turns (`--frame-stats`: the game's own line in
+`gameFrameStats`). `perf-combat`: an AI duel (`--combat-vs-ai=1,2 --combat-seed=5 --autoplay --frame-stats`) from the arena
+to the result. `perf-combat-revisit` opens the same duel twice in one browser profile and reports each visit's build time
+(`buildSeconds`: arena line → "Combat started", a single frame). Frame times on a machine that runs other work vary by
+±30 %: compare builds back to back.
 
 **No WebGL 2 = environment failure, not a page failure.** Headless Chromium on Windows often has no WebGL 2 for the first
 second after it starts (its GPU process is not up yet: on this machine the first context failed about 3 times in 4), and on

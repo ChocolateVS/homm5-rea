@@ -1,6 +1,6 @@
 // Headless smoke test of the web build: serves <dist>, opens it in a headless Chromium (never a visible window),
 // feeds it the local game install through the page's folder picker, and screenshots each scenario.
-//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,perf-menu,perf-map,perf-endturn,perf-combat] [--server H5.Server.dll] [--timeout s]
+//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
 //                         [--map-arg --adventure=<map>] [--duel-arg --combat-vs-ai=1,2] [--det-arg --determinism-check=trace] [--gpu] [--coi] [--init extra-init-script.js]
 //                         [--record-shaders web/game/H5Reborn.web/wwwroot/h5shaders.json]
 // --pick-delay <s>: seconds between the page being ready and the folder being picked.
@@ -339,6 +339,25 @@ if (only.includes('decoded')) {
     }
     const second = results['decoded-second'];
     if (second.result === 'ok' && !(second.cacheHits && !second.cacheHits.startsWith('0/'))) second.result = 'no cache hits';
+  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+}
+if (only.includes('perf-combat-revisit')) {
+  // Entering a battle with the characters already in the decoded store: the same duel twice in one browser profile.
+  // results.json: each visit's build time (arena line -> "Combat started", one frame on the desktop path) and decoded hits.
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'h5web-'));
+  const q = { query: '?nocache&args=' + encodeURIComponent(opt('--duel-arg', '--combat-vs-ai=1,2') + ' --combat-seed=5'),
+    marker: /\[combat\] Combat started/, settle: 5 };
+  try {
+    for (const name of ['combat-first', 'combat-second']) {
+      const { ctx } = await visit(profile, name, q);
+      await ctx.close();
+      const log = fs.readFileSync(path.join(outDir, `${name}.log`), 'utf8');
+      const at = (re) => { for (const l of log.split('\n')) { const m = /^\[\s*([\d.]+)\] (.*)$/.exec(l); if (m && re.test(m[2])) return Number(m[1]); } return null; };
+      const hits = log.match(/decoded cache hits=(\d+) misses=(\d+)/);
+      const arena = at(/^\[H5\] combat arena/), started = at(/^\[combat\] Combat started/);
+      Object.assign(results[name], { buildSeconds: arena != null && started != null ? +(started - arena).toFixed(1) : null,
+        decodedHits: hits ? `${hits[1]}/${Number(hits[1]) + Number(hits[2])}` : null });
+    }
   } finally { fs.rmSync(profile, { recursive: true, force: true }); }
 }
 if (only.includes('audio')) {
