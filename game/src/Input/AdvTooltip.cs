@@ -248,6 +248,17 @@ public partial class AdvTooltip : Control
     }
 
     /// <summary>
+    /// The MoreIcon (005f61d0, UIGameRoot TOOLTIP_MORE_WND_ID = CommonAdvObjTooltip/MoreIcon, 19×24 at the bottom right,
+    /// position −5 / −5): 005f87c0 adds it after the arrange on either page when the record has attributes, an army, a
+    /// favored enemy or ghosts (vf 0x24 / 0x38 / 0x48 / 0x4c), else removes it; the monster window (005fc420) always adds
+    /// it. The window grows by the icon's Y position + height (19 px) and the icon is placed by its own alignment.
+    /// </summary>
+    static void MoreIcon(StockWindow w, bool show)
+    {
+        if (show && w.Ui.CreateRootWindow("TOOLTIP_MORE_WND_ID", w.Ui.Root) is { } icon) icon.Window.AppendedToGathering = true;
+    }
+
+    /// <summary>
     /// The army faces (ArmyWnd, 005f8050): every entry with an icon fills the next CreatureFace.N — CreatureIconPlace
     /// shows the creature icon, CreaturesNumber num_of_creatures = the count, or for an unknown count (−1) the entry's
     /// text (roughAmounts word) when it has one, else UNKNOWN_CREATURES_NUMBER; the remaining faces keep their frame
@@ -393,6 +404,7 @@ public partial class AdvTooltip : Control
             FillArmy(w, h.Army, detail);
             FillDanger(w, danger);
         }
+        MoreIcon(w, true); // the hero record always has an army (vf 0x38)
         return w.Ui;
     }
 
@@ -434,6 +446,7 @@ public partial class AdvTooltip : Control
             FillArmy(w, f.Army, f.Detail);
             FillDanger(w, f.Danger);
         }
+        MoreIcon(w, true); // the town record always has its Stats rows and army (vf 0x24 / 0x38)
         return w.Ui;
     }
 
@@ -501,6 +514,7 @@ public partial class AdvTooltip : Control
             }
             FillDanger(w, SelectedOwnHero() is { } sel ? g.MonsterDanger(sel, guards) : null);
         }
+        MoreIcon(w, true); // 005fc420 ends with 005f61d0(add) whatever the record holds
         return w.Ui;
     }
 
@@ -575,6 +589,7 @@ public partial class AdvTooltip : Control
             }
             FillDanger(w, tt.Danger);
         }
+        MoreIcon(w, tt.Army is { Count: > 0 });
         return w.Ui;
     }
 

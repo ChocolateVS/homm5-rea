@@ -213,13 +213,17 @@ public partial class UiScrollBar : UiNode
         }
     }
 
-    /// <summary>One track step towards the mouse (00490310 with jump = 0); false once the lever has reached it.</summary>
+    /// <summary>
+    /// One track step towards the mouse (00490310 with jump = 0); false once the lever has reached it. The mouse value is
+    /// 0048f9b0(mouse, 0): (mouse − slider origin − grab offset) / (slider length − lever length) with a grab offset of 0,
+    /// i.e. the value whose lever starts (top / left edge) at the mouse.
+    /// </summary>
     bool TrackStep(Vector2 local)
     {
         if (Slider == null) return false;
         var (len, lever) = Lengths();
         float along = _horizontal ? local.X : local.Y;
-        float target = Model.ValueAt(along - lever / 2f, len, lever);
+        float target = Model.ValueAt(along, len, lever);
         int dir = target > Model.Pos ? 1 : -1;
         if (_track != 0 && dir != _track) return false;
         if (target == Model.Pos) return false;

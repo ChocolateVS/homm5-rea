@@ -238,6 +238,13 @@ public sealed class UiWindow
     /// </summary>
     public (int X, int Y, int W, int H)? GatherDesc;
 
+    /// <summary>
+    /// A window added to a gathering after its arrange (the tooltips' MoreIcon, 005f61d0): not stacked; the gathering's
+    /// height grows by its placement's Y position + height (window vf 0x50 → vf 8 / vf 4) and it is placed by its own
+    /// alignment against the grown rectangle (00a4d570).
+    /// </summary>
+    public bool AppendedToGathering;
+
     /// <summary>Set by the loader on parts and everything under them.</summary>
     public bool IsPartOrInside;
 

@@ -174,7 +174,12 @@ public partial class UiScreen : Control
             .FirstOrDefault(i => (string?)i.Element("ID") == id);
         var r = H5.Core.Xdb.XdbRef.Parse((string?)item?.Element("Window")?.Attribute("href"), GameRootPath);
         if (r.IsEmpty || !Game.Instance.Fs.Exists(r.Path)) return null;
-        var w = UiResources.Instance.LoadWindow(r.Path);
+        return AddWindow(UiResources.Instance.LoadWindow(r.Path), parent);
+    }
+
+    /// <summary>Adds a loaded window under <paramref name="parent"/> with its own placement and lays the screen out again.</summary>
+    public UiNode AddWindow(UiWindow w, UiWindow parent)
+    {
         parent.Children.Add(w);
         var node = Build(w);
         _nodes[parent].AddChild(node);

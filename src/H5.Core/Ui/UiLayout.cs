@@ -78,7 +78,7 @@ public static class UiLayout
         {
             c.GatherDesc = null;
             Layout(c, w.Rect);
-            if (!c.Visible || c.Part != null) continue;
+            if (!c.Visible || c.Part != null || c.AppendedToGathering) continue;
             shown.Add(c);
             var (cw, ch) = Measure(c);
             if (horizontal) innerH = Math.Max(innerH, ch); else innerW = Math.Max(innerW, cw);
@@ -108,6 +108,8 @@ public static class UiLayout
         }
         int width = horizontal ? at + right : left + right + innerW;
         int height = horizontal ? top + bottom + innerH : at + bottom;
+        foreach (var c in w.Children)
+            if (c.AppendedToGathering && c.Visible) height += c.Placement.Position.Value.Y + c.Placement.Size.Value.Y;
         var final = parent is { } p
             ? Place(w.Placement.MergedWith(new UiPlacement { Size = (new Int2(width, height), true) }), p)
             : w.Rect with { W = width, H = height };
@@ -115,6 +117,7 @@ public static class UiLayout
         w.Rect = final;
         foreach (var c in w.Children)
             if (c.GatherDesc != null) SetRect(c, DescRect(c, final));
+            else if (c.AppendedToGathering) SetRect(c, Place(c.Placement, final));
             else if (dx != 0 || dy != 0) Shift(c, dx, dy);
     }
 
