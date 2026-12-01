@@ -75,8 +75,13 @@ public partial class UiNode : Control
     public override GodotObject? _MakeCustomTooltip(string forText)
     {
         StockTooltip.EnsureInit();
+        if (TooltipFactory?.Invoke() is { } custom) return custom;
         return StockTooltip.Build(_tooltipMarkup ?? forText, Screen?.UiScale ?? 1f);
     }
+
+    /// <summary>A tooltip window of its own (e.g. the build screen's ToBuild gathering) instead of the stock text one;
+    /// TooltipText must still be non-empty for the tooltip to appear.</summary>
+    public Func<Control?>? TooltipFactory;
 
     public void SetText(string? markup) { _textOverride = markup; InvalidateText(); if (ResizesOnText) Screen?.QueueRelayout(); }
 

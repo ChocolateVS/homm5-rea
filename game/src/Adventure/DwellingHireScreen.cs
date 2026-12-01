@@ -169,7 +169,8 @@ public sealed partial class DwellingHireScreen : MapBuildingScreen
             // Map dwellings hold one creature per row: no upgrade columns.
             foreach (var w in new[] { "creature_upgraded", "creature_alt_upgraded", "creature_upg_back", "creature_alt_upg_back" })
                 Ui.SetVisible($"{item}/{w}", false);
-            Ui.SetVisible($"{item}/creature_upgrade_selection", i == _row);
+            // Every row's column frame stays shown (item +0x88, visible in the layout; one column here).
+            Ui.SetVisible($"{item}/creature_upgrade_selection", true);
             TownUi.SetPicture(Ui.Find($"{item}/dwelling"), icon);
             var cr = Ui.Find($"{item}/creature");
             TownUi.SetPicture(cr, TownUi.CreatureIcon(RowCreature(i)));
@@ -188,6 +189,7 @@ public sealed partial class DwellingHireScreen : MapBuildingScreen
             int[] unit = { cd.Cost.Wood, cd.Cost.Ore, cd.Cost.Mercury, cd.Cost.Crystal, cd.Cost.Sulfur, cd.Cost.Gem, cd.Cost.Gold };
             TownUi.SetCostStrip(Ui.Find("CreatureCountHolder"), unit.Select(u => u * Math.Max(1, _count)).ToArray(), Me);
         }
+        TownHireScreen.ShowSelection(Ui, _row < RowCount ? Ui.Find($"hire_window/item_{_row}/creature") : null);
         if (_jog.Find("button_2") is { } buy) buy.Enabled = _count > 0;
         if (_jog.Find("button_4") is { } all) all.Enabled = HireAllPlan().Count > 0;
         if (_jog.Find("button_1") is { } minus) minus.Enabled = _count > 0;

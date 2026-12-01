@@ -194,6 +194,8 @@ public sealed class MarketController
         var r = _session.Apply(new ExchangeResourcesCmd(_give, _get, CostOf(received), _marketObject) { Player = _me().Index });
         if (!r.Ok) GD.PushWarning($"[H5] exchange rejected: {r.Error}");
         _received = 0;
+        // 0062bb40 plays it right after posting the command and resetting the amount, whatever the command's outcome.
+        Audio.AudioSystem.PlayNamed("MARKET_EXCHANGE_SOUND");
         _changed();
         Refresh();
     }

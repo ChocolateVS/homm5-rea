@@ -23,6 +23,13 @@ public sealed class AdventureSession
     public AdvState S => Game.S;
     public ulong Seed { get; }
 
+    /// <summary>
+    /// The hire screen's remembered column per source and row (UI state of the adventure screen, +0x5f4 of 0058e290's
+    /// object): written for every row when the screen closes (006e1f00 -> 006e1c70: key = the source object and the row's
+    /// first creature, value = the row's frame column 006d9000), read when it opens (006e2ee0 -> 006e0860 -> 006df350).
+    /// </summary>
+    public Dictionary<(int Source, string Creature), int> HireColumns { get; } = new();
+
     readonly Queue<(AdvEvent Event, int Player)> _events = new();
     readonly H5.Adventure.AI.OriginalAdventureAI _bot = new();
     ulong _battleSeq;

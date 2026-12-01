@@ -117,6 +117,23 @@ public partial class AdvTooltip : Control
         return frame;
     }
 
+    /// <summary>
+    /// An SObjCommonTooltip record drawn in the ADV_OBJ_TOOLTIP_WND_ID window outside the map (e.g. the blacksmith's
+    /// choices, 006ee270 → 00585cb0): Name row, then the object-info block wrapped to the window's 197 px text width.
+    /// </summary>
+    public static Control CommonObjectWindow(string titleMarkup, string infoMarkup, float uiScale)
+    {
+        var l = new Lines();
+        l.AddTitle(titleMarkup);
+        if (infoMarkup.Length > 0) l.AddChild(Text(infoMarkup, 197));
+        l.Finish();
+        var frame = Frame(Common + "MainWnd.(WindowGathering).xdb", l);
+        frame.Scale = new Vector2(uiScale, uiScale);
+        var holder = new Control { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = frame.Size * uiScale };
+        holder.AddChild(frame);
+        return holder;
+    }
+
     void Place(Vector2 mouse)
     {
         if (_frame == null) return;

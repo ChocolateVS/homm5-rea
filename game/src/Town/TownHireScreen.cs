@@ -3,6 +3,7 @@ using H5.Adventure.Engine;
 using H5.Adventure.State;
 using H5Reborn.Adventure;
 using H5Reborn.Ui;
+using H5.Core.Ui;
 
 namespace H5Reborn.Town;
 
@@ -12,8 +13,14 @@ namespace H5Reborn.Town;
 /// UI/FortScreen: one hire_window row (CHireItem) per built dwelling with the base / upgraded / alternative-upgrade
 /// columns (creature, creature_upgraded, creature_alt_upgraded), the jog dial UI/Common/JogDial/EditJogDial
 /// (00782b70; button_0 Exit, 1 Minus, 2 Buy, 3 Plus, 4 HireAll — screen handler 006e3050).
-///   • Clicking a column (CHireItem 006def90) selects it; the dial range becomes 0..min(pool, affordable) and the
-///     count is set to that maximum (006dd9d0).
+///   • Every row has its own column frame (creature_upgrade_selection, item +0x88, always shown), placed by 006d8cb0:
+///     the requested column when it exists, else (and with no request, -1) alternative, upgrade, base; the request is
+///     the column remembered for this town and row (<see cref="AdventureSession.HireColumns"/>, 006df350). Hire all
+///     takes each row's frame column (006d9000: the column whose position the frame has).
+///   • The screen selection (hire window +0x18, shown by the hire_window's creature_selection frame, 006de1e0) is empty
+///     when the screen opens (006d9dc0 clears it; the model 006dc9e0 starts without one): count 0, Buy disabled.
+///   • Clicking a column (CHireItem 006def90) moves its row's frame there and selects it (006de370); a new selection
+///     sets the dial range 0..min(pool, affordable) and the count to that maximum (006dd9d0).
 ///   • Double-clicking (CHireItem IClickNotify slot 1 006d8a40: row flag +0x3c, 1 for the hire_window rows of 006df6d0)
 ///     presses the dial's Buy (vf 0x174(2)): CHireCreaturesCmd with the dial count. Only the three creature buttons
 ///     notify the row (006ddb60 → 00563e80); the first click of the pair selects a new column (count = maximum) or keeps
@@ -29,7 +36,7 @@ public sealed partial class TownHireScreen : TownSubScreen
     static readonly string[] Columns = { "creature", "creature_upgraded", "creature_alt_upgraded" };
     readonly UiScreen _jog;
     readonly List<int> _tiers = new();
-    /// <summary>Selected column per tier (CHireItem selected window; FUN_006d9000 reads 0 when none was clicked).</summary>
+    /// <summary>Each row's frame column per tier (CHireItem +0x88 frame; FUN_006d9000).</summary>
     readonly int[] _column = new int[7];
     int _row, _count;
 
@@ -77,13 +84,41 @@ public sealed partial class TownHireScreen : TownSubScreen
         Ui.Bus.On("jd_button_2", () => Recruit(_count));
         Ui.Bus.On("jd_button_4", AskHireAll);
         if (_jog.Find("jd_editbox") is UiEditLine edit) edit.Changed += v => { if (int.TryParse(v, out var n)) SetCount(n, updateEdit: false); };
-        _row = Math.Max(0, _tiers.IndexOf(tier));
+        // 006d9dc0: no screen selection on opening (the dwelling double-click's tier selects nothing either).
+        _row = -1;
+        foreach (var t in _tiers) _column[t - 1] = FrameColumn(t, RememberedColumn(t));
+    }
+
+    /// <summary>006d8cb0: the requested column when its creature exists, else alternative, upgrade, base.</summary>
+    int FrameColumn(int tier, int requested)
+    {
+        if (requested is >= 0 and <= 2 && G.DwellingCreature(Owner.Town, tier, requested) != null) return requested;
+        for (int c = 2; c >= 0; c--) if (G.DwellingCreature(Owner.Town, tier, c) != null) return c;
+        return 0;
+    }
+
+    /// <summary>The row's first creature (column 0, else 1, else 2): the key of 006df350 / 006e1c70.</summary>
+    string? RowKey(int tier)
+    {
+        for (int c = 0; c < 3; c++) if (G.DwellingCreature(Owner.Town, tier, c) is { } cr) return cr;
+        return null;
+    }
+
+    int RememberedColumn(int tier) =>
+        RowKey(tier) is { } k && Owner.Session.HireColumns.TryGetValue((Owner.Town.Object, k), out var c) ? c : -1;
+
+    /// <summary>006e1f00 -> 006e1c70 (on closing): every row's frame column is remembered for this town.</summary>
+    public override void _ExitTree()
+    {
+        foreach (var t in _tiers)
+            if (RowKey(t) is { } k) Owner.Session.HireColumns[(Owner.Town.Object, k)] = _column[t - 1];
+        base._ExitTree();
     }
 
     public override void _Ready()
     {
         base._Ready();
-        Select(_row, _column[TierOf(_row) - 1], force: true);
+        Refresh();
         if (DevTab is { } tab) { DevTab = null; ShowCaravanTab(tab switch { "castles" => 2, "dwellings" => 3, _ => 4 }); }
     }
 
@@ -100,21 +135,23 @@ public sealed partial class TownHireScreen : TownSubScreen
         base._UnhandledInput(e);
     }
 
-    int TierOf(int row) => row < _tiers.Count ? _tiers[row] : 1;
-    string? CreatureAt(int row, int col) => row < _tiers.Count ? G.DwellingCreature(Owner.Town, _tiers[row], col) : null;
-    int Pool(int row) => row < _tiers.Count ? Owner.Town.Available[_tiers[row] - 1] : 0;
+    int TierOf(int row) => row >= 0 && row < _tiers.Count ? _tiers[row] : 1;
+    string? CreatureAt(int row, int col) => row >= 0 && row < _tiers.Count ? G.DwellingCreature(Owner.Town, _tiers[row], col) : null;
+    int Pool(int row) => row >= 0 && row < _tiers.Count ? Owner.Town.Available[_tiers[row] - 1] : 0;
 
     /// <summary>
-    /// CHireItem click (006def90 → 006de370): a column other than the selected one becomes the selection and the dial is
-    /// reset to its maximum (006de1e0 → 006dd9d0); clicking the selected column changes nothing, so the dial keeps the
-    /// count the player set. The double click (006d8a40) then presses Buy with that count.
+    /// CHireItem click (006def90): the row's frame moves to the column (item +0x88 vf 0x54), then 006de370: a column
+    /// other than the selected one becomes the selection and the dial is reset to its maximum (006de1e0 → 006dd9d0);
+    /// clicking the selected column changes nothing, so the dial keeps the count the player set. The double click
+    /// (006d8a40) then presses Buy with that count.
     /// </summary>
-    void Select(int row, int col, bool force = false)
+    void Select(int row, int col)
     {
         if (CreatureAt(row, col) == null) return;
-        if (!force && row == _row && col == _column[TierOf(row) - 1]) return;
-        _row = row;
+        bool same = row == _row && col == _column[TierOf(row) - 1];
         _column[TierOf(row) - 1] = col;
+        if (same) { Refresh(); return; }
+        _row = row;
         SetCount(MaxCount());
     }
 
@@ -145,7 +182,7 @@ public sealed partial class TownHireScreen : TownSubScreen
     void Recruit(int n)
     {
         if (InCaravanHire) { BuyToCaravan(n); return; }
-        if (n <= 0 || _row >= _tiers.Count) return;
+        if (n <= 0 || _row < 0 || _row >= _tiers.Count) return;
         if (Apply(new RecruitCmd(Owner.Town.Object, TierOf(_row), n, _column[TierOf(_row) - 1]))) SetCount(MaxCount());
     }
 
@@ -190,7 +227,7 @@ public sealed partial class TownHireScreen : TownSubScreen
                 TownUi.SetPicture(btn, TownUi.CreatureIcon(cr));
                 (btn.FindChild("text", false, false) as UiNode)?.SetValue("value", Pool(i).ToString());
             }
-            Ui.SetVisible($"{item}/creature_upgrade_selection", i == _row);
+            PlaceFrame(Ui.Find($"{item}/creature_upgrade_selection"), Ui.Find($"{item}/{Columns[0]}"), Ui.Find($"{item}/{Columns[_column[tier - 1]]}"), ref _frameBase[i]);
             var def = Ui.Find($"{item}/definition");
             def?.SetText(UiResources.Instance.Text(Item + "definition.txt"));
             def?.SetValue("count", Pool(i).ToString());
@@ -214,11 +251,46 @@ public sealed partial class TownHireScreen : TownSubScreen
             int[] unit = { cd.Cost.Wood, cd.Cost.Ore, cd.Cost.Mercury, cd.Cost.Crystal, cd.Cost.Sulfur, cd.Cost.Gem, cd.Cost.Gold };
             TownUi.SetCostStrip(Ui.Find("CreatureCountHolder"), unit.Select(u => u * Math.Max(1, _count)).ToArray(), Me);
         }
+        // 006de1e0: the hire_window's creature_selection frame sits on the selected column (shown only with a selection).
+        ShowSelection(Ui, _row >= 0 && _row < _tiers.Count && !InCaravanHire ? Ui.Find($"hire_window/item_{_row}/{Columns[_column[TierOf(_row) - 1]]}") : null);
         int max = MaxCount();
         if (_jog.Find("button_2") is { } buy) buy.Enabled = _count > 0;
         if (_jog.Find("button_4") is { } all) all.Enabled = InCaravanHire ? _crow < CaravanRows.Count : G.HireAllPlan(Owner.Town, Me.Purse, G.TownRecruitArmy(Owner.Town), Selection()).Count > 0;
         if (_jog.Find("button_1") is { } minus) minus.Enabled = _count > 0;
         if (_jog.Find("button_3") is { } plus) plus.Enabled = _count < max;
+    }
+
+    readonly Vector2?[] _frameBase = new Vector2?[7];
+
+    /// <summary>006de1e0: the hire_window's creature_selection frame is moved onto the selected column window and shown
+    /// (vf 0x58 / 0x44); hidden with no selection.</summary>
+    internal static void ShowSelection(UiScreen ui, UiNode? selected)
+    {
+        if (ui.Find("creature_selection") is not { } frame) return;
+        frame.Visible = frame.Window.Visible = selected != null;
+        if (selected == null) return;
+        Callable.From(() =>
+        {
+            if (IsInstanceValid(frame) && IsInstanceValid(selected) && frame.GetParent() is Control parent)
+                frame.Position = selected.GlobalPosition - parent.GlobalPosition;
+        }).CallDeferred();
+    }
+
+    /// <summary>
+    /// Item frame vf 0x54 with the column window's position (vf 0x4c(..., 3)): the frame keeps its layout offset to the
+    /// base column (UpgradeSelection 64,11 against Item 69,15) and moves with the column.
+    /// </summary>
+    void PlaceFrame(UiNode? frame, UiNode? baseCol, UiNode? col, ref Vector2? origin)
+    {
+        if (frame == null || baseCol == null || col == null) return;
+        var f0 = frame.Window.Placement.Position.Value;
+        origin ??= new Vector2(f0.X - baseCol.Window.Placement.Position.Value.X, f0.Y - baseCol.Window.Placement.Position.Value.Y);
+        var c = col.Window.Placement.Position.Value;
+        var want = new Int2(c.X + (int)origin.Value.X, c.Y + (int)origin.Value.Y);
+        frame.Visible = frame.Window.Visible = true;
+        if (want.X == f0.X && want.Y == f0.Y) return;
+        frame.Window.Placement = frame.Window.Placement.MergedWith(new UiPlacement { Position = (want, true) });
+        Ui.QueueRelayout();
     }
 
     /// <summary>

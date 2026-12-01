@@ -64,9 +64,10 @@ cross-references give the exact triggers (all in `game/src/Audio/AdventureEventA
 | HIRE_CREATURES_SOUND, HIRE_HERO_SOUND, BUY_WAR_MACHINE_SOUND | recruit (006d8ba0), tavern hire (006350b0), blacksmith (006ece20) |
 | CHAT_GET_MESSAGE_SOUND | new chat lines — 00726630 (DuelWaitScreen, AdvNetScreens) |
 | WHOOSH_SOUND | combat: leaving a cinematic camera back to the battle camera — 0054a9e0 → 0053e980 (CinematicCameras.End) |
+| MARKET_EXCHANGE_SOUND | town marketplace: after the exchange command is posted, whatever its result — 0062bb40 (MarketController.Exchange) |
 | CREDITS_SCREEN_MUSIC_ID | credits screen (00793d20), pushed over the paused menu theme |
 
-Not wired (no matching feature yet): HERO_DIG_HOLE_SOUND, MARKET_EXCHANGE_SOUND, BUY_ARTIFACT/SPELL/RUMORS/THIEVES_SOUND,
+Not wired (no matching feature yet): HERO_DIG_HOLE_SOUND, BUY_ARTIFACT/SPELL/RUMORS/THIEVES_SOUND,
 MAIL_SEND_SOUND, FORTHILL_UPGRADE_CREATURES/NO_RESOURCES_SOUND, MICROARTIFACT_UPGRADED_SOUND — `AudioSystem.PlayNamed(id)`
 is the hook for those screens.
 

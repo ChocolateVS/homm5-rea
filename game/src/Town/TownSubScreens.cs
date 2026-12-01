@@ -190,7 +190,18 @@ public sealed partial class TownBuildScreen : TownSubScreen
                 var view = TownData.View(d.Def);
                 TownUi.SetPicture(btn, view.IconHref != null ? Game.Instance.LoadTexture(view.IconHref) : null);
                 btn.Modulate = d.Tint;
-                btn.TooltipText = Tooltip(view, TownData.Check(Owner.Session, t, d.Def));
+                var state = TownData.Check(Owner.Session, t, d.Def);
+                btn.TooltipText = Tooltip(view, state);
+                btn.TooltipFactory = () => TooltipWindow(view, state, btn.Screen?.UiScale ?? 1f);
+                // Dev (screenshots): `--build-dev-tooltip=x,y` shows that cell's tooltip window next to it.
+                if (_devTip == null && OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--build-dev-tooltip=")) is { } dt
+                    && dt.EndsWith($"={x},{y}"))
+                {
+                    _devTip = TooltipWindow(view, state, 1f);
+                    AddChild(_devTip);
+                    var at = btn;
+                    Callable.From(() => _devTip.GlobalPosition = at.GlobalPosition + new Vector2(at.Size.X + 8, 0)).CallDeferred();
+                }
             }
         var show = _selected ?? _hover;
         var sel = show is { } s ? CellDef(s) : null;
@@ -278,6 +289,93 @@ public sealed partial class TownBuildScreen : TownSubScreen
     /// prerequisite (prereq_%d, red when not met), the price, "Required town level", and the deny line — the text of
     /// the check code (red except can_build / already_build). Shown here as a plain tooltip.
     /// </summary>
+    Control? _devTip;
+
+    /// <summary>
+    /// The ToBuild tooltip window as 006596a0 fills it: the UI/TownBuildNew/ToolTips/ToBuild gathering (vertical,
+    /// margins 13, delta 5, Hero tooltip background), its rows in the order the gathering's vf 0 places them: name,
+    /// description, prereq_header (only with prerequisites), one TOWN_BUILD_PREREQ window (Requirements/BuildingName)
+    /// per prerequisite named prereq_N with the building's name as red_val when the town's level of it is below the
+    /// required one, else normal_val; money (PriceCentred: one icon + CostValue per resource of the cost, value /
+    /// valuered against the purse; for codes 2 and 3 compared with the cost itself, so never red); townlevel
+    /// (DevLevelNeeded as red_val when the town level is short); deny_code (the TOWN_BUILD related text of the check
+    /// code, 0065ce20; red_val except codes 0 and 3; left out when the code has no text).
+    /// </summary>
+    Control TooltipWindow(BuildingView v, BuildDenial state, float uiScale)
+    {
+        var db = Owner.Session.Db;
+        var t = Owner.Town;
+        var screen = new UiScreen("UI/TownBuildNew/ToolTips/ToBuild.(WindowGathering).xdb")
+        { AnchorRight = 0, AnchorBottom = 0, MouseFilter = MouseFilterEnum.Ignore, ScaleOverride = uiScale };
+        // The gathering has no size of its own; the text rows wrap at the tooltip context's SingleLineWidth (223).
+        screen.Root.Placement = screen.Root.Placement.MergedWith(new H5.Core.Ui.UiPlacement { Size = (new H5.Core.Ui.Int2(223 + 26, 0), true) });
+        screen.Find("name")?.SetValue("name", v.Name);
+        screen.Find("description")?.SetValue("description", v.Description);
+        if (screen.Find("prereq_header") is { } header) header.Visible = header.Window.Visible = v.Def.Dependencies.Count > 0;
+        var rows = new List<H5.Core.Ui.UiWindow>();
+        foreach (var d in v.Def.Dependencies)
+        {
+            if (screen.CreateRootWindow("TOWN_BUILD_PREREQ", screen.Root) is not { } row) continue;
+            row.Window.Name = $"prereq_{rows.Count + 1}";
+            var name = db.Building(t.Type, d.Type, d.Level) is { } dd ? TownData.View(dd).Name : d.Type;
+            bool unmet = t.Level(d.Type) < d.Level;
+            row.SetValue(unmet ? "red_val" : "normal_val", name);
+            row.SetValue(unmet ? "normal_val" : "red_val", "");
+            rows.Add(row.Window);
+        }
+        // The gathering's order is the one vf 0 gives each row (index 1, 2, ...), not the layout's child order.
+        var children = screen.Root.Children;
+        var order = new List<H5.Core.Ui.UiWindow>();
+        void Take(string name) { if (children.Find(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) is { } w) order.Add(w); }
+        Take("name"); Take("description"); Take("prereq_header");
+        order.AddRange(rows);
+        Take("money"); Take("townlevel"); Take("deny_code");
+        foreach (var c in children) if (!order.Contains(c)) order.Add(c);
+        children.Clear();
+        children.AddRange(order);
+        if (screen.Find("money") is { } money)
+        {
+            int[] cost = CostArray(v.Def);
+            bool compare = state is not (BuildDenial.LimitUpgrade or BuildDenial.AlreadyBuilt);
+            string[] keys = { "Wood", "Ore", "Mercury", "Crystal", "Sulfur", "Gem", "Gold" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (money.Window.Find(keys[i]) is not { } rw || screen.NodeOf(rw) is not { } r) continue;
+                r.Visible = rw.Visible = cost[i] > 0;
+                if (rw.Find("value") is { } cw && screen.NodeOf(cw) is { } cv)
+                {
+                    bool red = compare && Me.Purse[i] < cost[i];
+                    cv.SetValue(red ? "valuered" : "value", cost[i].ToString());
+                    cv.SetValue(red ? "value" : "valuered", "");
+                }
+            }
+            if (money.Window.Find("Free") is { } fw && screen.NodeOf(fw) is { } free) free.Visible = fw.Visible = cost.All(c => c == 0);
+        }
+        if (screen.Find("townlevel") is { } lvl)
+        {
+            bool shortLevel = t.DevLevel < v.Def.DevLevelNeeded;
+            lvl.SetValue(shortLevel ? "red_val" : "normal_val", v.Def.DevLevelNeeded.ToString());
+            lvl.SetValue(shortLevel ? "normal_val" : "red_val", "");
+        }
+        if (screen.Find("deny_code") is { } deny)
+        {
+            var reason = H5.Adventure.Engine.Adventure.BuildDenialText(state);
+            var text = UiGameRoot.RelatedText("TOWN_BUILD", reason);
+            deny.Visible = deny.Window.Visible = !string.IsNullOrEmpty(text);
+            bool red = state is not (BuildDenial.CanBuild or BuildDenial.AlreadyBuilt);
+            deny.SetValue(red ? "red_val" : "normal_val", text ?? "");
+            deny.SetValue(red ? "normal_val" : "red_val", "");
+        }
+        // Lay out now (off the tree) so the holder can take the gathering's size.
+        screen.Size = new Vector2(1024, 768);
+        screen.Relayout();
+        var rect = screen.Root.Rect;
+        var holder = new Control { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(rect.W, rect.H) * uiScale };
+        screen.Position = new Vector2(-rect.X, -rect.Y) * uiScale;
+        holder.AddChild(screen);
+        return holder;
+    }
+
     string Tooltip(BuildingView v, BuildDenial state)
     {
         var db = Owner.Session.Db;
@@ -525,10 +623,12 @@ public sealed partial class BlacksmithScreen : TownSubScreen
                 choice.SetState(buyable && i == _choice && choice.Window.ButtonStates.Count > 1 ? 1 : 0);
                 choice.Enabled = buyable;
                 choice.SetTooltip(ChoiceTooltip(i, buyable, enoughGold));
+                int k = i; bool kb = buyable, kg = enoughGold;
+                choice.TooltipFactory = () => ChoiceWindow(k, kb, kg, choice.Screen?.UiScale ?? 1f);
                 // Dev (screenshots): `--blacksmith-dev-tooltip=N` shows choice N's tooltip beside it.
                 if (_devTip == null && OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--blacksmith-dev-tooltip=")) is { } dt && dt.EndsWith("=" + i))
                 {
-                    _devTip = StockTooltip.Build(ChoiceTooltip(i, buyable, enoughGold), 1f);
+                    _devTip = ChoiceWindow(i, buyable, enoughGold, 1f);
                     AddChild(_devTip);
                     var at = choice;
                     Callable.From(() => _devTip.GlobalPosition = at.GlobalPosition + new Vector2(at.Size.X, 0)).CallDeferred();
@@ -562,7 +662,16 @@ public sealed partial class BlacksmithScreen : TownSubScreen
     /// </summary>
     Control? _devTip;
 
-    string ChoiceTooltip(int i, bool buyable, bool enoughGold)
+    string ChoiceTooltip(int i, bool buyable, bool enoughGold) => string.Join("<br>", ChoiceTexts(i, buyable, enoughGold) is var (t, info) && info.Length > 0 ? new[] { t, info } : new[] { t });
+
+    /// <summary>The choice tooltip in the map objects' ADV_OBJ_TOOLTIP_WND_ID window (005f8b20; <see cref="H5Reborn.Interaction.AdvTooltip.CommonObjectWindow"/>).</summary>
+    Control ChoiceWindow(int i, bool buyable, bool enoughGold, float uiScale)
+    {
+        var (title, info) = ChoiceTexts(i, buyable, enoughGold);
+        return H5Reborn.Interaction.AdvTooltip.CommonObjectWindow(title, info, uiScale);
+    }
+
+    (string Title, string Info) ChoiceTexts(int i, bool buyable, bool enoughGold)
     {
         var (name, desc) = MachineTexts(Machines[i]);
         string reason = "";
@@ -590,7 +699,7 @@ public sealed partial class BlacksmithScreen : TownSubScreen
         var visited = reason.Length > 0 ? Fill(UiGameRoot.Text("TOOLTIP_VISITED_TEXT") ?? "", ("visited", reason)) : "";
         var info = desc.Length == 0 && visited.Length == 0 ? ""
             : Fill(UiGameRoot.Text("TOOLTIP_COMMON_OBJ_INFO_TEXT") ?? "", ("object_info", desc), ("visited_text", visited));
-        return info.Length > 0 ? title + "<br>" + info : title;
+        return (title, info);
     }
 
     /// <summary>Name and description from the machine's CreatureVisual (GameMechanics/CreatureVisual/WarMachines).</summary>
