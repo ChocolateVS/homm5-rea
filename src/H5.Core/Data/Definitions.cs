@@ -17,6 +17,9 @@ public sealed class CreatureDef
     public int Attack, Defence, Shots, MinDamage, MaxDamage, Speed, Initiative, Health;
     public bool Flying;
     public int SpellPoints;
+    /// <summary>Creature record +0x78 / +0x7c (exe FUN_004bab70 / 004bab80): the per-combat ability charges the stack starts
+    /// with (creature interface +0x20 / +0x24, set by 008aaec0); see docs/rules/EXE_FINDINGS.md.</summary>
+    public int SpellPoints1, SpellPoints2;
     public List<(string Spell, Mastery Mastery)> KnownSpells = new();
     public int Exp, Power, Tier;
     public bool Upgrade;

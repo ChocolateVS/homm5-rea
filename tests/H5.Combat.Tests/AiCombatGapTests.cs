@@ -209,7 +209,8 @@ public class AiCombatGapTests(GameDataFixture f)
         }
         var strong = Candidates(60, 2);
         Assert.Equal(guards, strong.Any(c => c.Label.StartsWith("guard shooter")));
-        Assert.Contains(strong, c => c.Label.StartsWith("block shooter"));
+        // The block pass also needs the actor's shots left (unit vf 0x1a0 = CCombatCreature +0xb8): footmen have none.
+        Assert.DoesNotContain(strong, c => c.Label.StartsWith("block shooter"));
         var weak = Candidates(2, 60);
         Assert.DoesNotContain(weak, c => c.Label.StartsWith("guard shooter") || c.Label.StartsWith("block shooter"));
     }
@@ -428,6 +429,72 @@ public class AiCombatGapTests(GameDataFixture f)
         Assert.Equal(s0 * 0.75f, CombatValue.ExeBonus(b, a), 5);
         a.GetEffect("SPELL_FORGETFULNESS")!.Value = 1;
         Assert.Equal(s0 * 0.5f / 1.1f, CombatValue.ExeBonus(b, a), 5);
+    }
+
+    [Fact]
+    public void BonusFactorHasTheChargeAndRuneTerms()   // FUN_00bfb4b0 00bfb5f9..00bfb6a4, FUN_00bfb3d0, FUN_0041a040, FUN_0041a250
+    {
+        static float Term(int left, int max) => H5.Core.Numerics.X87.Add(H5.Core.Numerics.X87.Div(H5.Core.Numerics.X87.Mul(left, 0.1f), max), 1f);
+        // Horned Demon: SpellPoints1 = 1 (Explosion) and SpellPoints2 = 1 (the gating charge) in both data sets.
+        var b = f.Duel("CREATURE_HORNED_DEMON", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
+        var u = b.State.Units[0];
+        u.Atb = 0;
+        u.RetaliationsLeft = 0;
+        Assert.Equal((1, 1, 1, 1), b.AiCharges(u));
+        float full = CombatValue.ExeBonus(b, u);
+        u.AbilityUses[Ab.Explosion] = 1;
+        float spent1 = CombatValue.ExeBonus(b, u);
+        u.AbilityUses[Ab.Gating] = 1;
+        float spent2 = CombatValue.ExeBonus(b, u);
+        Assert.Equal((1, 0, 1, 0), b.AiCharges(u));
+        Assert.Equal(H5.Core.Numerics.X87.Mul(Term(1, 1), H5.Core.Numerics.X87.Mul(Term(1, 1), spent2)), full);
+        Assert.Equal(H5.Core.Numerics.X87.Mul(Term(1, 1), spent2), spent1);
+        // A stack without charges in its record (peasants) has no term; war machines and heroes have no creature interface.
+        Assert.Equal((0, 0, 0, 0), b.AiCharges(b.State.Units[1]));
+
+        // Runes: a Fortress stack holds every rune of its hero's book; a usable one counts 3 of 3, × (1 + 0.1 · share).
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new() { new ArmySlot("CREATURE_DEFENDER", 10) } },
+            new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot("CREATURE_PEASANT", 10) } },
+            7, skipTactics: true, arena: "Grass_Big_01");
+        foreach (var hh in s.Heroes) { hh.Specialization = ""; hh.Artifacts.Clear(); hh.Perks.Clear(); hh.Spells.Clear(); }
+        var rb = new Battle(f.Db, s);
+        var d = s.Units.First(x => x.Side == 0 && x.CreatureId == "CREATURE_DEFENDER");
+        var h = s.Heroes[0];
+        h.Resources = null;
+        d.RetaliationsLeft = 0;   // the × 1.1 retaliation term comes after the rune term
+        Assert.Equal(0f, rb.AiRuneShare(d));
+        float none = CombatValue.ExeBonus(rb, d);
+        h.Spells.Add("SPELL_RUNE_OF_CHARGE");
+        Assert.Equal(1f, rb.AiRuneShare(d));
+        Assert.Equal(H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Add(H5.Core.Numerics.X87.Mul(1f, 0.1f), 1f), none), CombatValue.ExeBonus(rb, d));
+        // Used up (one use without Strong Rune): state 3, nothing.
+        h.AbilityUses["SPELL_RUNE_OF_CHARGE:" + d.Id] = 1;
+        Assert.Equal(0f, rb.AiRuneShare(d));
+        // Strong Rune: a re-activation is state 1 (1 of 3); a rune already used this turn state 2 (1 of 3).
+        h.Perks.Add(Sk.StrongRune);
+        Assert.Equal(1, rb.AiRuneState(h, d, f.Db.Spell("SPELL_RUNE_OF_CHARGE")!));
+        Assert.Equal(1f / 3f, rb.AiRuneShare(d));
+        // A rune the army cannot pay for: state 3.
+        h.Resources = new int[7];
+        Assert.Equal(3, rb.AiRuneState(h, d, f.Db.Spell("SPELL_RUNE_OF_CHARGE")!));
+        // Not a Fortress stack: no runes in its list.
+        Assert.Equal(0f, rb.AiRuneShare(s.Units.First(x => x.Side == 1 && x.CreatureId == "CREATURE_PEASANT")));
+    }
+
+    [Fact]
+    public void ShortCombatSkipsDistantWarMachinesAndCopies()   // FUN_008d4330 (think +0x1b7, FUN_008d0440, FUN_00b3d3f0)
+    {
+        var b = f.Duel("CREATURE_FOOTMAN", 10, "CREATURE_PEASANT", 10, 1, new Cell(2, 5), new Cell(9, 5));
+        var u = b.State.Units[0];
+        var e = b.State.Units[1];
+        Assert.False(OriginalBattleAI.ShortCombatSkip(b, u, e, true, true));    // a plain creature is never skipped
+        e.IsClone = true;                                                       // a Phantom copy: vf 0x58 set
+        Assert.True(OriginalBattleAI.ShortCombatSkip(b, u, e, true, true));
+        Assert.True(OriginalBattleAI.ShortCombatSkip(b, u, e, true, false));
+        Assert.False(OriginalBattleAI.ShortCombatSkip(b, u, e, false, true));  // only while the combat is short
+        e.Pos = new Cell(3, 5);                                                 // adjacent: kept
+        Assert.False(OriginalBattleAI.ShortCombatSkip(b, u, e, true, true));
     }
 
     [Fact]

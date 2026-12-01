@@ -145,7 +145,7 @@ public sealed class GameDatabase
                 Attack = o.Int("AttackSkill"), Defence = o.Int("DefenceSkill"), Shots = o.Int("Shots"),
                 MinDamage = o.Int("MinDamage"), MaxDamage = o.Int("MaxDamage"), Speed = o.Int("Speed"),
                 Initiative = o.Int("Initiative"), Flying = o.Bool("Flying"), Health = o.Int("Health"),
-                SpellPoints = o.Int("SpellPoints"), Exp = o.Int("Exp"), Power = o.Int("Power"),
+                SpellPoints = o.Int("SpellPoints"), SpellPoints1 = o.Int("SpellPoints1"), SpellPoints2 = o.Int("SpellPoints2"), Exp = o.Int("Exp"), Power = o.Int("Power"),
                 Tier = o.Int("CreatureTier"), Upgrade = o.Bool("Upgrade"), PairCreature = o.Str("PairCreature"),
                 Town = o.Str("CreatureTown"), WeeklyGrowth = o.Int("WeeklyGrowth"), Cost = Resources.Parse(o.Element("Cost")),
                 CombatSize = Math.Max(1, o.Int("CombatSize", 1)), Range = o.Int("Range"), BaseCreature = o.Str("BaseCreature"),

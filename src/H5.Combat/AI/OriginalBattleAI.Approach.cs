@@ -11,12 +11,12 @@ public sealed partial class OriginalBattleAI
     /// succeed — then once for this turn (mode 1; a flyer whose plan fails tries again on map think +0xe4); the record takes
     /// that plan's turn count (record +0xc), the whole-path cost of the ring cell (FUN_00b5eb90 on the map, +0x10) and
     /// FUN_008d00d0(enemy, actor, 1) (+0xac); with ConsiderOnlyShortestPathToEnemy (row +0xb) the first record per enemy
-    /// ends its scan. GAP-details: the enemy gates of FUN_008d4330 — the invisible-enemy test FUN_00a6af50, the
-    /// FUN_00b3e1c0 filter (think +0x1bc), the skip of a stack whose vf 0x80 record has +0x1c == 2 (think +0x1b6) and the
-    /// adjacency / think +0x1b7 / FUN_008d0440 test — are not applied; the duplicate "Move-no-attack" records (actor
-    /// ability 0x37, not too weak) carry the same move and are left out.
+    /// ends its scan. The enemy gates of FUN_008d4330: the invisible-enemy test FUN_00a6af50 and the think +0x1b7 skip
+    /// (<see cref="ShortCombatSkip"/>) are applied (were not); the FUN_00b3e1c0 filter (think +0x1bc) is applied by the
+    /// caller. GAP-details: the skip of a stack whose vf 0x80 record has +0x1c == 2 (think +0x1b6) is not applied; the
+    /// duplicate "Move-no-attack" records (actor ability 0x37, not too weak) carry the same move and are left out.
     /// </summary>
-    IEnumerable<Candidate> ApproachMoves(Battle b, Unit u, int side, LegalActions la, List<Unit> enemies, CombatDifficulty diff)
+    IEnumerable<Candidate> ApproachMoves(Battle b, Unit u, int side, LegalActions la, List<Unit> enemies, CombatDifficulty diff, bool shortCombat = false)
     {
         // Think +0x1b8 (settings +0xa4): FUN_00af3cc0 is constant false, so the siege attacker always takes FUN_008d4610.
         if (SiegeAttacker(b, u.Side))
@@ -29,6 +29,8 @@ public sealed partial class OriginalBattleAI
         (Dictionary<Cell, int>, Dictionary<Cell, Cell>)? mapE4 = null;
         int Cost(Cell c) => map.Dist.TryGetValue(c, out var v) ? v : Unreachable;
         foreach (var e in enemies)
+        {
+            if (e.HasEffect(Fx.Invisible) || ShortCombatSkip(b, u, e, shortCombat, attackPass: false)) continue;   // FUN_00a6af50, 008d0440
             foreach (var (cell, cost) in SortedRing(e, u, Cost))
             {
                 if (PlanMove(b, u, cell, 2, map) == null) continue;
@@ -42,7 +44,21 @@ public sealed partial class OriginalBattleAI
                 };
                 if (diff.ConsiderOnlyShortestPathToEnemy) break;
             }
+        }
     }
+
+    /// <summary>
+    /// FUN_008d4330's think +0x1b7 skip (the attack pass from FUN_008d64e0 with arg 3 = 1, the approach FUN_008d5b90 with 0):
+    /// while the combat is short (think +0x1b7, <see cref="ShortCombat"/>) an enemy not adjacent to the actor (FUN_00b3d3f0)
+    /// is left out when FUN_008d0440(enemy) holds — no vf 0x90 object of id 0x11a (vf 0x90 is null on creatures and war
+    /// machines, 008ae290 / 00a76cf0 → 00c98940) and no vf 0x70 object (creature 008ae280: its creature part; war machine
+    /// 00a76cf0: none) whose unit vf 0x58 (008ae200, the copy flag +0xd8) is false: so a war machine or a Phantom copy — unless,
+    /// in the attack pass, the actor has ability 1 (shooter) and vf 0x21c(1) (008ae790 → 008a15b0: unit −0x5c bit 1, the
+    /// "next to an enemy" aura flag of 008a4b70; ours: <see cref="Battle.NextToEnemy"/>).
+    /// </summary>
+    internal static bool ShortCombatSkip(Battle b, Unit u, Unit e, bool shortCombat, bool attackPass) =>
+        shortCombat && !(attackPass && !u.IsWarMachine && u.MaxShots > 0 && b.NextToEnemy(u))
+        && !Battle.AreAdjacent(u, e) && (e.IsWarMachine || e.IsClone);
 
     /// <summary>
     /// The whole-path map think +0xfc (FUN_008d0720(map, 0, 1, 0), built when its size fields are not set): the actor's

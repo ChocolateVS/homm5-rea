@@ -334,11 +334,12 @@ public sealed class CombatValue
     /// creature can retaliate (vf 0x1e4 = 008a10e0: retaliations left, field −0x80 — decremented by 008a1120 unless ability 6
     /// Unlimited Retaliation, set to 1 by 008a1990 — above 0 and not fully forgotten, f &lt; 1) without ability 0x22
     /// (ABILITY_RANGED_RETALIATE).
-    /// GAP-details: the charge terms (× (1 + 0.1·(creature interface +0x20)/record +0x78), × (1 + 0.1·(+0x24)/record +0x7c)
-    /// when the record value is above 0: record +0x78 / +0x7c are SpellPoints1 / SpellPoints2, the interface fields the charges
-    /// left, set at set-up by 008aaec0 from FUN_004bab70 / 004bab80; ours keeps per-ability uses, not one counter) and the
-    /// rune share FUN_00bfb3d0 (× (1 + 0.1·share); ours: no creature runes) are not applied; vf 0x1e4 of a war machine is
-    /// another implementation (not traced; ours: no term); the shooter ability is read as having shots (war machines: no);
+    /// Ported (00bfb5f9..00bfb6a4; were not applied): for a creature (vf 0x6c interface), × (1 + 0.1·left / SpellPoints1) and
+    /// × (1 + 0.1·left / SpellPoints2) when the record value (+0x78 / +0x7c, FUN_004bab70 / 004bab80) is above 0, the charges
+    /// left being the interface's +0x20 / +0x24 (<see cref="Battle.AiCharges"/>); then × (1 + 0.1·the rune share FUN_00bfb3d0)
+    /// (<see cref="Battle.AiRuneShare"/>: a Fortress stack's runes by their state).
+    /// GAP-details: vf 0x1e4 of a war machine is another implementation (not traced; ours: no term); the shooter ability is
+    /// read as having shots (war machines: no);
     /// Seduce is read on the unit itself (the exe reads it through vf 0x30).
     /// </summary>
     internal static float ExeBonus(Battle b, Unit u)
@@ -369,6 +370,10 @@ public sealed class CombatValue
         float atb = Math.Max(0f, Math.Min((float)u.Atb, 1f));
         k = (float)((atb * (double)0.1f + 1.0 - 0.05f) * k);
         if (u.MaxMana > 0) k = (float)((u.Mana * (double)0.1f / u.MaxMana + 1.0) * k);
+        var (max1, left1, max2, left2) = b.AiCharges(u);
+        if (max1 > 0) k = X87.Mul(X87.Add(X87.Div(X87.Mul(left1, 0.1f), max1), 1f), k);
+        if (max2 > 0) k = X87.Mul(X87.Add(X87.Div(X87.Mul(left2, 0.1f), max2), 1f), k);
+        k = X87.Mul(X87.Add(X87.Mul(b.AiRuneShare(u), 0.1f), 1f), k);
         if (!u.IsWarMachine && u.RetaliationsLeft > 0 && forgotten < 1f && !u.Has(Ab.RangedRetaliate)) k = X87.Mul(k, 1.1f);
         return k < 0f ? 0f : k > 13f ? 13f : k;
     }

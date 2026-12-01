@@ -381,7 +381,9 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         int before = list.Count;
         // Guard / block moves (FUN_008d64e0 head): only when the combat is not short (think +0x1b7 = settings +0xa3, the
         // combat length evaluation FUN_00b393a0 below 3) and while WE out-shoot the enemy (FUN_00bf9eb0 on the start value:
-        // our FUN_00bf9d30 above the enemy's). GAP-detail: the actor vf 0x6c → vf 0x58 (field +0x48) test is not applied.
+        // our FUN_00bf9d30 above the enemy's), and for an actor whose unit vf 0x58 (008ae200, CCombatCreature +0xd8) is false:
+        // the flag the creature constructor 008ab890 takes as its 7th argument, 1 only for a Phantom copy (008609b0 → 00c56750)
+        // and the Guardian Angel summon (00988860) — ours: a Phantom copy (`IsClone`); the engine makes no summoned angel.
         bool shortCombat = ShortCombat(b, side, start);
         // Think +0x1bc (settings +0xa8 = FUN_00a2f180): FUN_008d4330 and the shooter block FUN_008d4500 take only enemies
         // FUN_00b3e1c0 lets through (inside the town); think +0x1bd (settings +0xa9 = FUN_00a2fa20(actor, 1)): the actor guards a shooter.
@@ -389,17 +391,19 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         bool guard = GuardsShooter(b, u, true);
         IEnumerable<bool> GuardAndBlock()
         {
-            if (!SideValue.OutShoots(start.My, start.Enemy)) yield break;
+            if (u.IsClone || !SideValue.OutShoots(start.My, start.Enemy)) yield break;
             if (diff.UseDefendShootersMoves) foreach (var c in DefendShooterMoves(b, u, side, reach, guard)) { list.Add(c); yield return false; }
-            if (diff.UseBlockEnemyMoves) foreach (var c in BlockEnemyMoves(b, u, side, reach, targets, diff)) { list.Add(c); yield return false; }
+            // The block pass needs the actor's unit vf 0x1a0 ≠ 0: 008ae680 → 008a1010 = CCombatCreature +0xb8, the shots left
+            // (set from the record's Shots +0x4c by 008aaec0, spent by 008a0ab0 unless the army has an ammo cart).
+            if (diff.UseBlockEnemyMoves && u.Shots != 0) foreach (var c in BlockEnemyMoves(b, u, side, reach, targets, diff)) { list.Add(c); yield return false; }
         }
         if (!shortCombat) foreach (var step in GuardAndBlock()) yield return step;
         bool defensive = Defensive(b, side, start);
-        foreach (var c in Attacks(b, u, side, la, targets, diff, tooWeak, defensive, guard)) { list.Add(c); yield return false; }
+        foreach (var c in Attacks(b, u, side, la, targets, diff, tooWeak, defensive, guard, shortCombat)) { list.Add(c); yield return false; }
         foreach (var c in GoblinGuardMoves(b, u, side, reach)) { list.Add(c); yield return false; }
         // FUN_008d5b90: approach records only while the strategy is not defensive (think +0x1ac).
         if (list.Count == before && la.Moves.Count > 0 && !defensive)
-            foreach (var c in ApproachMoves(b, u, side, la, targets, diff)) { list.Add(c); yield return false; }
+            foreach (var c in ApproachMoves(b, u, side, la, targets, diff, shortCombat)) { list.Add(c); yield return false; }
         // FUN_008d68c0: a short combat that added nothing after the spells clears think +0x1b7 and runs FUN_008d64e0 again.
         if (shortCombat && list.Count == before) foreach (var step in GuardAndBlock()) yield return step;
     }
@@ -641,20 +645,20 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
     /// FUN_008d0440 skip are not applied. The moat stop (map +0x10 = 2 when think +0x1c8 is clear) and the siege attacker's second
     /// pass are ported (<see cref="IgnoresMoat"/>, <see cref="Battle.AiMoatFlag"/>).
     /// </summary>
-    IEnumerable<Candidate> Attacks(Battle b, Unit u, int side, LegalActions la, List<Unit> enemies, CombatDifficulty diff, bool tooWeak, bool defensive, bool guard = false)
+    IEnumerable<Candidate> Attacks(Battle b, Unit u, int side, LegalActions la, List<Unit> enemies, CombatDifficulty diff, bool tooWeak, bool defensive, bool guard = false, bool shortCombat = false)
     {
         // Think +0x1c8 (IgnoresMoat): set, map +0xcc does not stop at the moat, and a walker of the siege attacker (combat
         // vf 0x50, army vf 0xac) gets a second FUN_008d4330 pass on FUN_00c52e20(0, 1, 1, 0) (every stack blocks, moat stop).
         bool ignore = IgnoresMoat(b, u);
-        foreach (var c in AttackPass(b, u, side, la, enemies, diff, tooWeak, defensive, guard, b.AiPathMap(u, true, true, false, !ignore), !ignore))
+        foreach (var c in AttackPass(b, u, side, la, enemies, diff, tooWeak, defensive, guard, b.AiPathMap(u, true, true, false, !ignore), !ignore, shortCombat))
             yield return c;
         if (ignore && !u.Flying && b.State.Siege is { } sg && sg.Town != "TOWN_NO_TYPE" && u.Side == 0)
-            foreach (var c in AttackPass(b, u, side, la, enemies, diff, tooWeak, defensive, guard, b.AiPathMap(u, true, true, false, true), true))
+            foreach (var c in AttackPass(b, u, side, la, enemies, diff, tooWeak, defensive, guard, b.AiPathMap(u, true, true, false, true), true, shortCombat))
                 yield return c;
     }
 
     IEnumerable<Candidate> AttackPass(Battle b, Unit u, int side, LegalActions la, List<Unit> enemies, CombatDifficulty diff, bool tooWeak, bool defensive, bool guard,
-        (Dictionary<Cell, int> Dist, Dictionary<Cell, Cell> Prev) map, bool moatStop)
+        (Dictionary<Cell, int> Dist, Dictionary<Cell, Cell> Prev) map, bool moatStop, bool shortCombat = false)
     {
         (Dictionary<Cell, int>, Dictionary<Cell, Cell>)? mapE4 = null;
         int Cost(Cell c) => map.Dist.TryGetValue(c, out var v) ? v : Unreachable;
@@ -664,6 +668,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         foreach (var t in enemies)
         {
             if (t.HasEffect(Fx.Invisible)) continue;                            // FUN_00a6af50
+            if (ShortCombatSkip(b, u, t, shortCombat, attackPass: true)) continue;
             for (int pass = 0; pass < (strikeAndReturn && !tooWeak ? 2 : 1); pass++)
             {
                 bool moveNoAttack = pass == 1;

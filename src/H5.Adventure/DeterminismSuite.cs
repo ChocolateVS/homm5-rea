@@ -46,27 +46,27 @@ public static class DeterminismSuite
         {
             ["stock"] = new Dictionary<string, string>
             {
-                ["duel-1v2-s5-original"] = "e103fe83074a0ec2",
+                ["duel-1v2-s5-original"] = "c15193a3a548e91f",
                 ["duel-0v3-s42-original"] = "e0f2be118e31b3a5",
-                ["duel-9v12-s99-original"] = "92d5393a64188462",
-                ["duel-4v7-s3-original"] = "7d74f8fe2ede8042",
+                ["duel-9v12-s99-original"] = "9363ceb306b5da33",
+                ["duel-4v7-s3-original"] = "8baecf2288fc810d",
                 ["duel-1v2-s5-greedy"] = "33d85e801474d365",
                 ["duel-5v6-s11-greedy"] = "f259ae89ed31003d",
-                ["mapheroes-1v2-s5-original"] = "2d50f07c6a5282a7",
+                ["mapheroes-1v2-s5-original"] = "942a693d75e8ac32",
                 ["mapheroes-6v10-s7-original"] = "fd651f5257de91cc",
-                ["adv-A2M1-7d-s1"] = "c916ce689e3cc9d6",
+                ["adv-A2M1-7d-s1"] = "3ed5ef31d832cea3",
             },
             ["mmh55"] = new Dictionary<string, string>
             {
-                ["duel-1v2-s5-original"] = "69fb5f730329360d",
-                ["duel-0v3-s42-original"] = "f9bb055f19912848",
-                ["duel-9v12-s99-original"] = "94e41f68feff6bf8",
-                ["duel-4v7-s3-original"] = "46cbf4581a439d27",
+                ["duel-1v2-s5-original"] = "47f60ece7b955135",
+                ["duel-0v3-s42-original"] = "3dd395712d34877c",
+                ["duel-9v12-s99-original"] = "56053828ffc89e2c",
+                ["duel-4v7-s3-original"] = "244977986028b941",
                 ["duel-1v2-s5-greedy"] = "42ddc4c49dfb264a",
                 ["duel-5v6-s11-greedy"] = "a0604f4400f59480",
-                ["mapheroes-1v2-s5-original"] = "26974e2ebf982fc5",
-                ["mapheroes-6v10-s7-original"] = "9e30493cf4462d03",
-                ["adv-A2M1-7d-s1"] = "701d2a0001521bc6",
+                ["mapheroes-1v2-s5-original"] = "5cdf9c6911d14a6d",
+                ["mapheroes-6v10-s7-original"] = "bfe625fbe23689c5",
+                ["adv-A2M1-7d-s1"] = "3fd0c210e8e64449",
             },
         };
 

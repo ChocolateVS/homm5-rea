@@ -64,4 +64,20 @@ public class TripleDuelAiTests(GameDataFixture f)
         Assert.False(b.DuelArmyAlive(0, 0));
         Assert.True(b.DuelArmyAlive(0, 1));
     }
+
+    // 00862ef0 needs unit vf 0x58 (008ae200, +0xd8) false; the Phantom copy is built with that flag set
+    // (008609b0 → 00c56750 → 008ab890), so a captured copy never keeps the army alive.
+    [Fact]
+    public void A_captured_Phantom_copy_does_not_keep_the_army_alive()
+    {
+        HeroInstance H(int i) => f.Db.DuelPresets[i % f.Db.DuelPresets.Count].Hero;
+        var s = TripleDuelSetup.Create(f.Db, new[] { H(0), H(1), H(2) }, new[] { H(3), H(4), H(5) }, 3);
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        var mine = s.Units.Where(u => u.Side == 0 && u.Kind == UnitKind.Creature).ToList();
+        foreach (var u in mine.Skip(1)) u.Count = 0;
+        Assert.True(b.DuelArmyAlive(0, 0));
+        mine[0].IsClone = true;
+        Assert.False(b.DuelArmyAlive(0, 0));
+    }
 }
