@@ -115,6 +115,9 @@ public partial class CombatScreen : Control
 
         Hud = new CombatHud(this);
         AddChild(Hud);
+        // Triple duel: one army switcher per side (TRIPLE_ROTATOR_LEFT / _RIGHT, 008272c0..0082738a).
+        if (Session.Battle.IsTripleDuel)
+            for (int side = 0; side < 2; side++) { var r = new TripleRotator(this, side); AddChild(r); _rotators.Add(r); }
         Hud.Log.AddLine(CombatLogText.StartCombat());
 
         foreach (var e in Session.Opening) _queue.Enqueue(e);
@@ -705,6 +708,20 @@ public partial class CombatScreen : Control
                 // The body stays on the field after the death animation (corpses can be raised).
                 if (dead.Has("death")) dead.PlayAction("death");
                 else dead.Visible = false;
+                break;
+
+            case DuelArmyChanged dac:
+                // Triple duel: the withdrawn army's stacks and hero leave the field, the new army's appear (SyncWithState).
+                foreach (var id in dac.Withdrawn)
+                    if (_units.Remove(id, out var gone)) gone.QueueFree();
+                if (_heroes.Remove(dac.Side, out var oldHero)) oldHero.QueueFree();
+                AddHeroView(dac.Side);
+                SyncWithState();
+                RefreshAll();
+                break;
+
+            case DuelArmyAccepted:
+                RefreshAll();
                 break;
 
             case UnitSummoned us:
@@ -1330,9 +1347,12 @@ public partial class CombatScreen : Control
         }
     }
 
+    readonly List<TripleRotator> _rotators = new();
+
     void RefreshAll()
     {
         Hud.Refresh();
+        foreach (var r in _rotators) r.Refresh();
     }
 
     /// <summary>

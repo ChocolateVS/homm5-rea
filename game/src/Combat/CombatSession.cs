@@ -101,6 +101,25 @@ public sealed class LocalCombatSession : CombatSession
         return BattleSetup.CreateDuel(db, a, b, seed, arena: arena != null && db.Arenas.ContainsKey(arena) ? arena : null);
     }
 
+    /// <summary>
+    /// A hot-seat triple duel: pair i = preset a[i] against b[i] (CDuelCombatCmd 00a77b10 pairs the two hero lists in
+    /// order), each pair's heroes made like the duel's (<c>Adventure.DuelHeroes</c>, seed + i: UNVERIFIED, the exe rolls the
+    /// pairs' random hero set-up 00a77610 in one stream).
+    /// </summary>
+    public static LocalCombatSession Triple(GameDatabase db, int[] a, int[] b, ulong seed, IEnumerable<int> humanSides, string? arena = null)
+    {
+        var ha = new List<HeroInstance>();
+        var hb = new List<HeroInstance>();
+        for (int i = 0; i < Math.Min(a.Length, b.Length); i++)
+        {
+            var (x, y) = H5.Adventure.Engine.Adventure.DuelHeroes(H5Reborn.Adventure.AdventureSession.SharedDb, a[i], b[i], seed + (ulong)i);
+            ha.Add(x);
+            hb.Add(y);
+        }
+        var state = TripleDuelSetup.Create(db, ha, hb, seed, arena != null && db.Arenas.ContainsKey(arena) ? arena : null);
+        return new LocalCombatSession(db, state, a[0], b[0], seed, humanSides);
+    }
+
     /// <summary>A local battle on a prepared state (e.g. a siege built with BattleSetup.Create(..., siege:)).</summary>
     public LocalCombatSession(GameDatabase db, BattleState state, int presetA, int presetB, ulong seed, IEnumerable<int> humanSides)
     {

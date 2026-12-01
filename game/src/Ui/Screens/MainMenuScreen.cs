@@ -35,6 +35,12 @@ public partial class MainMenuScreen : UiScreen
             if (!UiNavigator.Has("hotseatduel")) UiNavigator.Register("hotseatduel", () => new Combat.HotseatDuelScreen());
             UiNavigator.Goto("hotseatduel");
         });
+        // Hot-seat triple duel ("Chess 3x3", 006918d0 → 00730e50(1)): three presets per player, then a local battle.
+        Bus.On("triple_duel_mode_hotseat", () =>
+        {
+            if (!UiNavigator.Has("hotseattriple")) UiNavigator.Register("hotseattriple", () => new Combat.TripleHotseatDuelScreen());
+            UiNavigator.Goto("hotseattriple");
+        });
         // Custom Game opens the stock map list (UI/CustomGameCreate) like the original; a duel
         // against the AI stays reachable through Hot-Seat → Duel Mode and `--combat-vs-ai`.
         Bus.On("custom_game", () =>

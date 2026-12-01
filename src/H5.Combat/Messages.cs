@@ -22,6 +22,8 @@ namespace H5.Combat;
 [JsonDerivedType(typeof(UseAbilityCmd), "ability")]
 [JsonDerivedType(typeof(HeroAttackCmd), "hero_attack")]
 [JsonDerivedType(typeof(SurrenderCmd), "surrender")]
+[JsonDerivedType(typeof(SetDuelArmyCmd), "set_duel_army")]
+[JsonDerivedType(typeof(AcceptDuelArmyCmd), "accept_duel_army")]
 public abstract record BattleCommand
 {
     /// <summary>Side issuing the command; the session layer fills it from the connection, never trusting the client.</summary>
@@ -59,6 +61,10 @@ public sealed record CastSpellCmd(int ActorId, string Spell, int? TargetId = nul
 }
 public sealed record UseAbilityCmd(int ActorId, string Ability, int? TargetId = null, Cell? Cell = null) : BattleCommand;
 public sealed record HeroAttackCmd(int TargetId) : BattleCommand;
+/// <summary>Triple duel: choose duel army <paramref name="Index"/> (exe NWorld::CSetCurDuelArmy, 00a77300).</summary>
+public sealed record SetDuelArmyCmd(int Index) : BattleCommand;
+/// <summary>Triple duel: accept the chosen army (exe NWorld::CAcceptCurDuelArmy, 00a774d0).</summary>
+public sealed record AcceptDuelArmyCmd : BattleCommand;
 /// <summary>
 /// Leave the battle. Without <see cref="PayRansom"/> the hero flees (army lost, EndReason "fled");
 /// with it the hero surrenders, paying the ransom to keep the troops (EndReason "surrender").
@@ -98,6 +104,8 @@ public sealed record SurrenderCmd : BattleCommand
 [JsonDerivedType(typeof(FieldChanged), "field")]
 [JsonDerivedType(typeof(BattleEnded), "ended")]
 [JsonDerivedType(typeof(BuildingDamaged), "building_damaged")]
+[JsonDerivedType(typeof(DuelArmyChanged), "duel_army")]
+[JsonDerivedType(typeof(DuelArmyAccepted), "duel_army_accepted")]
 public abstract record BattleEvent;
 
 public sealed record PhaseChanged(BattlePhase Phase) : BattleEvent;
@@ -135,6 +143,9 @@ public sealed record Defended(int Actor) : BattleEvent;
 public sealed record TurnSkipped(int Actor, string Reason) : BattleEvent;
 public sealed record FieldChanged(int FieldId, string Kind, IReadOnlyList<Cell> Cells, bool Removed) : BattleEvent;
 public sealed record BattleEnded(int? Winner, string Reason) : BattleEvent;
+/// <summary>Triple duel: <paramref name="Side"/>'s army <paramref name="Index"/> is on the field; the listed units left / joined.</summary>
+public sealed record DuelArmyChanged(int Side, int Index, IReadOnlyList<int> Withdrawn, IReadOnlyList<int> Deployed, bool Pending) : BattleEvent;
+public sealed record DuelArmyAccepted(int Side) : BattleEvent;
 
 public sealed class ApplyResult
 {

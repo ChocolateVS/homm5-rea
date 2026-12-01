@@ -152,7 +152,7 @@ public static class BattleSetup
         return open.Count == 0 ? null : open[rng.Next(open.Count)];
     }
 
-    static HeroState MakeHero(GameDatabase db, HeroInstance? hi, int side)
+    internal static HeroState MakeHero(GameDatabase db, HeroInstance? hi, int side)
     {
         var h = new HeroState { Side = side };
         if (hi == null) return h;

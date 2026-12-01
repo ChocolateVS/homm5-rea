@@ -255,6 +255,13 @@ public sealed class BattleState
     /// <summary>Week of the month the battle is fought in (MoonWeeks.xdb id, battle vcall +0x3c); see MoonWeek.</summary>
     public string Week = MoonWeek.Nothing;
     public HeroState[] Heroes = { new() { Side = 0 }, new() { Side = 1 } };
+    /// <summary>Triple duel: each side's duel armies (exe CDuelArmyStorage, army vf 0xc4); null in every other battle.</summary>
+    /// (Not written when null / false, so other battles' state and hashes are unchanged.)
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public DuelArmyStorage[]? Triple;
+    /// <summary>A triple-duel army that was never on the field is being placed mid-battle (its army's vf 0xd4 placement).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MidBattleTactics;
     /// <summary>
     /// Bonuses for all creatures of a side that do not depend on a hero being present: town buildings and
     /// town specialisations for the troops guarding (or assaulting) a town (fan manual p.244, DefaultStats

@@ -28,6 +28,7 @@ public static class BattleStateCopy
         c.Units = Map(s.Units, Unit);
         c.Siege = s.Siege == null ? null : Siege(s.Siege);
         c.Heroes = Arr(s.Heroes, Hero);
+        c.Triple = s.Triple == null ? null : Arr(s.Triple, Storage);
         c.SideBonuses = Arr(s.SideBonuses, M);
         c.Fields = Map(s.Fields, Field);
         c.Rng = s.Rng == null ? null! : M(s.Rng);
@@ -55,6 +56,19 @@ public static class BattleStateCopy
     {
         var c = M(a);
         c.Effects = Map(a.Effects, M);
+        return c;
+    }
+
+    static DuelArmyStorage Storage(DuelArmyStorage t)
+    {
+        var c = M(t);
+        c.Armies = Map(t.Armies, a =>
+        {
+            var d = M(a);
+            d.Hero = a.Hero == null ? null : Hero(a.Hero);
+            d.Units = Map(a.Units, Unit);
+            return d;
+        });
         return c;
     }
 

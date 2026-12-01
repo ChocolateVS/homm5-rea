@@ -49,6 +49,8 @@ public sealed partial class Battle
             SplitStackCmd c => DoSplitStack(c),
             AutoplaceCmd c => DoAutoplace(c),
             SurrenderCmd c => DoSurrender(c),
+            SetDuelArmyCmd c => DoSetDuelArmy(c),
+            AcceptDuelArmyCmd c => DoAcceptDuelArmy(c),
             _ when S.Phase != BattlePhase.Combat => "not in combat phase",
             MoveCmd c => DoMove(c),
             AttackCmd c => DoAttack(c),
@@ -115,7 +117,11 @@ public sealed partial class Battle
         if (TacticsStacks(c.Side).Any() && !S.LivingOf(c.Side).Any(u => !u.IsWarMachine && !u.IsObject))
             return "no creatures placed";
         S.TacticsDone[c.Side] = true;
-        if (S.TacticsDone[0] && S.TacticsDone[1]) StartCombat();
+        if (S.TacticsDone[0] && S.TacticsDone[1])
+        {
+            if (S.MidBattleTactics) EndMidBattleTactics();   // a triple-duel army placed mid-battle (TripleDuel.cs)
+            else StartCombat();
+        }
         return null;
     }
 
@@ -181,6 +187,11 @@ public sealed partial class Battle
         for (int guard = 0; guard < 10000; guard++)
         {
             if (CheckEnd()) return;
+            if (TripleForcedSwitch())
+            {
+                if (S.Phase != BattlePhase.Combat) return;   // the new army places first
+                continue;
+            }
             int? next = AdvanceTimeToNextActor();
             if (next == null) { EndBattle(null, "no actors"); return; }
             int actor = next.Value;
@@ -349,7 +360,8 @@ public sealed partial class Battle
     internal bool CheckEnd()
     {
         if (S.Phase == BattlePhase.Finished) return true;
-        bool alive0 = SideHasArmy(0), alive1 = SideHasArmy(1);
+        // Triple duel: a side is beaten only when no duel army is left (army vf 0xe8 = 004d8b00 in the end check 00af4f40).
+        bool alive0 = S.Triple != null ? !SideDefeated(0) : SideHasArmy(0), alive1 = S.Triple != null ? !SideDefeated(1) : SideHasArmy(1);
         if (alive0 && alive1) return false;
         // Mutual destruction (exe FUN_00af2380 from the end check FUN_00af4f40): the army whose stack was given the
         // current turn (CCombat +0x170), else the attacker (+0x8c, vf 0x84(1)).

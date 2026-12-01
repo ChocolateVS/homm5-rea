@@ -54,6 +54,7 @@ public partial class MainMenu : Control
         UiNavigator.Register("options", () => new OptionsScreen());
         UiNavigator.Register("credits", () => new FrontEnd.CreditsScreen());
         UiNavigator.Register("hotseatduel", () => new Combat.HotseatDuelScreen());
+        UiNavigator.Register("hotseattriple", () => new Combat.TripleHotseatDuelScreen());
 
         DevArgs.Parse();
         // `--goto=xdb:UI/CombatScreen-Heavy.(WindowScreen).xdb` shows any original screen as-is.
