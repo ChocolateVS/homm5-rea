@@ -48,7 +48,7 @@ public partial class RmgDialog : UiScreen
     readonly Action<RmgSettings, string> _done;
     readonly List<Option> _options = new();
     readonly TextureRect _minimap = new() { AnchorRight = 1, AnchorBottom = 1, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale };
-    List<string> _templates = new();
+    List<RmgTemplate> _templates = new();
     RmgSettings? _generated;
 
     public RmgDialog(Action<RmgSettings, string> done) : base("UI/RMGScreen/RMGScreen.(WindowScreen).xdb")
@@ -63,7 +63,8 @@ public partial class RmgDialog : UiScreen
         SetVisible("ProgressPanel", false);     // 0x00799b60 hides ProgressBarBox (vf 0x44(0)); the panel shows while generating
         SetVisible("MinimapUnderground", false);
         if (Find("SaveBtn") is { } save) save.Enabled = false;
-        if (Find("MapNameEdit") is UiEditLine name) name.Value = "RMG Map";
+        // MapNameEdit keeps its empty TextString: 0x00799b60 only looks it up (+0x1a4); 0x00798290 reads it back, and an
+        // empty or invalid name falls back to the pattern name (+0x258) built from the Maps/RMG numbers 0x00798e40 scans.
         Bus.On("create", Generate);
         Bus.On("back", Close);
         Update();
@@ -166,13 +167,12 @@ public partial class RmgDialog : UiScreen
         if (Get(Custom) is { Checked: true } custom && custom.Combo != null)
         {
             var o = InitialParams();
-            var list = AdvNetGame.Maps.Rmg.Templates.Values
-                .Where(t => t.ListedFor(o.RandomSize ? null : o.Size, o.RandomUnderground ? null : o.Underground, o.WaterAmount != 0, o.RandomPlayers ? null : o.Players))
-                .Select(t => t.Name).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            // One item per template file, showing its Name (0x00798160: SRMGTemplate +0x50).
+            var list = Listed(o);
             if (!list.SequenceEqual(_templates))
             {
                 _templates = list;
-                custom.Combo.SetItems(list, list.Count > 0 ? 0 : -1);
+                custom.Combo.SetItems(list.Select(t => t.Name).ToList(), list.Count > 0 ? 0 : -1);
             }
         }
         foreach (var o in _options)
@@ -210,6 +210,14 @@ public partial class RmgDialog : UiScreen
         return o;
     }
 
+    /// <summary>
+    /// 0x0090c880 for the screen's options: every template file whose limits admit them. TODO(exe): the exe keeps the
+    /// resource enumeration order of RMG/Templates (IDb vf 0x24 via 0x009b1000, not traced); ours sorts by Name.
+    /// </summary>
+    static List<RmgTemplate> Listed(RmgOptions o) => AdvNetGame.Maps.Rmg.Templates.Values
+        .Where(t => t.ListedFor(o.RandomSize ? null : o.Size, o.RandomUnderground ? null : o.Underground, o.WaterAmount != 0, o.RandomPlayers ? null : o.Players))
+        .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Path, StringComparer.OrdinalIgnoreCase).ToList();
+
     internal void GenerateForTest()
     {
         // Dev/test hook: H5_RMG_CHECKALL=1 checks every row (fixed values) before generating.
@@ -231,12 +239,11 @@ public partial class RmgDialog : UiScreen
     void Generate()
     {
         var o = InitialParams();
-        var listed = AdvNetGame.Maps.Rmg.Templates.Values
-            .Where(t => t.ListedFor(o.RandomSize ? null : o.Size, o.RandomUnderground ? null : o.Underground, o.WaterAmount != 0, o.RandomPlayers ? null : o.Players))
-            .Select(t => t.Name).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        var listed = Listed(o);
         var custom = Get(Custom);
-        o.Template = custom is { Checked: true, Combo: { Selected: >= 0 } c } && c.Selected < _templates.Count ? _templates[c.Selected]
-            : listed.Count > 0 ? listed[(int)(GD.Randi() % (uint)listed.Count)] : "";
+        var db = AdvNetGame.Maps.Rmg;
+        o.Template = custom is { Checked: true, Combo: { Selected: >= 0 } c } && c.Selected < _templates.Count ? db.KeyOf(_templates[c.Selected])
+            : listed.Count > 0 ? db.KeyOf(listed[(int)(GD.Randi() % (uint)listed.Count)]) : "";
         if (o.Template.Length == 0)
         {
             UiNavigator.ShowOverlay(new MessageNotice(AdvNetScreens.Text("UI/RMGScreen/NoTemplatesText.txt")));
@@ -288,7 +295,7 @@ public partial class RmgDialog : UiScreen
         UiNavigator.CloseOverlay(this);
         if (_generated != null)
         {
-            var name = (Find("MapNameEdit") as UiEditLine)?.Value ?? "RMG Map";
+            var name = (Find("MapNameEdit") as UiEditLine)?.Value is { Length: > 0 } typed ? typed : "RMG Map";
             _done(_generated, $"{name} ({_generated.Template})");
         }
     }
