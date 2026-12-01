@@ -325,8 +325,8 @@ public partial class AdvTooltip : Control
     /// with hero_level, 005fb280) and OwnedBy; the full window adds for an ally the Attributes rows (attack, defence, spell
     /// power, knowledge, morale, luck against their bases, mana / max mana: 005fb6b0 / 005fb810, bases hero vf 0x23c =
     /// 00b4c190), the army faces and the threat level (<see cref="H5.Adventure.Engine.Adventure.HeroTooltipFacts"/>).
-    /// GAP: the attack..knowledge values are the base plus worn artifacts (hero vf 0x10..0x1c also add the +0x128 town
-    /// bonus and subtract +0x228); the morale / luck bases are taken as the permanent script changes.
+    /// The values are the hero getters of <see cref="H5.Adventure.Engine.Adventure.HeroAttack"/> etc. (the hero screen shows
+    /// the same ones).
     /// </summary>
     Control HeroContent(HeroState h, bool full)
     {
@@ -349,15 +349,15 @@ public partial class AdvTooltip : Control
             if (ally)
             {
                 w.Show("Attributes", true);
-                int Worn(Func<H5.Core.Data.ArtifactDef, int> f) => h.Artifacts.Sum(a => Game.Instance.Db.Artifacts.TryGetValue(a, out var d) ? f(d) : 0);
+                var b = H5.Adventure.Engine.Adventure.HeroStatBases(h);
                 FillAttributes(w, UiGameRoot.Text("TOOLTIP_HERO_ATTRIBUTES_NAME_TEXT") ?? "", new (string, string, int?, int?, int?, string)[]
                 {
-                    ("ICON_ATTRIBUTE_ATTACK", "TOOLTIP_ATTIRBUTE_ATTACK", Math.Max(0, h.Attack + Worn(a => a.Attack)), Math.Max(0, h.Attack), null, ""),
-                    ("ICON_ATTRIBUTE_DEFENCE", "TOOLTIP_ATTIRBUTE_DEFENCE", Math.Max(0, h.Defence + Worn(a => a.Defence)), Math.Max(0, h.Defence), null, ""),
-                    ("ICON_ATTRIBUTE_SPELLPOWER", "TOOLTIP_ATTIRBUTE_SPELLPOWER", Math.Max(1, h.SpellPower + Worn(a => a.SpellPower)), Math.Max(1, h.SpellPower), null, ""),
-                    ("ICON_ATTRIBUTE_KNOWLEDGE", "TOOLTIP_ATTIRBUTE_KNOWLEDGE", Math.Max(1, h.Knowledge + Worn(a => a.Knowledge)), Math.Max(1, h.Knowledge), null, ""),
-                    ("ICON_ATTRIBUTE_MORALE", "TOOLTIP_ATTIRBUTE_MORALE", g.ScriptHeroMorale(h), h.ScriptMorale, null, ""),
-                    ("ICON_ATTRIBUTE_LUCK", "TOOLTIP_ATTIRBUTE_LUCK", g.ScriptHeroLuck(h), h.ScriptLuck, null, ""),
+                    ("ICON_ATTRIBUTE_ATTACK", "TOOLTIP_ATTIRBUTE_ATTACK", g.HeroAttack(h), b.Attack, null, ""),
+                    ("ICON_ATTRIBUTE_DEFENCE", "TOOLTIP_ATTIRBUTE_DEFENCE", g.HeroDefence(h), b.Defence, null, ""),
+                    ("ICON_ATTRIBUTE_SPELLPOWER", "TOOLTIP_ATTIRBUTE_SPELLPOWER", g.HeroSpellPower(h), b.SpellPower, null, ""),
+                    ("ICON_ATTRIBUTE_KNOWLEDGE", "TOOLTIP_ATTIRBUTE_KNOWLEDGE", g.HeroKnowledge(h), b.Knowledge, null, ""),
+                    ("ICON_ATTRIBUTE_MORALE", "TOOLTIP_ATTIRBUTE_MORALE", g.HeroMoraleStat(h), b.Morale, null, ""),
+                    ("ICON_ATTRIBUTE_LUCK", "TOOLTIP_ATTIRBUTE_LUCK", g.HeroLuckStat(h), b.Luck, null, ""),
                     ("ICON_ATTRIBUTE_MANA", "TOOLTIP_ATTIRBUTE_MANA", h.Mana, null, g.MaxMana(h), ""),
                 });
             }

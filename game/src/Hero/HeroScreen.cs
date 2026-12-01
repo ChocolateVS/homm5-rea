@@ -266,15 +266,19 @@ public partial class HeroScreen : Control
                 : UiResources.StripMarkup(tip.Replace("<value=current>", h.Experience.ToString()).Replace("<value=next>", next.ToString()));
         }
 
-        var (morale, luck) = (h.NextBattleMorale + h.ScriptMorale, h.NextBattleLuck + h.ScriptLuck);
+        // 006c3220 → 006be820 over the record 00666b50 copies from the hero's tooltip info (00b584f0 / 00b582c0): the values
+        // are hero vf 0x10 / 0x14 / 0x18 / 0x1c / 0xc / 8 (worn artifacts, the kingdom's buildings), each coloured by
+        // 006be780 against the bases of vf 0x23c (00b4c190): Attribute_red below, Attribute_green above, else Attribute.
+        var g = _adv.Session.Game;
+        var bases = H5.Adventure.Engine.Adventure.HeroStatBases(h);
         foreach (var attrs in panel.Page.FindChildren("Attributes", "", true, false).OfType<UiNode>())
         {
-            Set(attrs, "Attack", h.Attack);
-            Set(attrs, "Defence", h.Defence);
-            Set(attrs, "SpellPower", h.SpellPower);
-            Set(attrs, "Knowledge", h.Knowledge);
-            Set(attrs, "Morale", morale);
-            Set(attrs, "Luck", luck);
+            Set(attrs, "Attack", g.HeroAttack(h), bases.Attack);
+            Set(attrs, "Defence", g.HeroDefence(h), bases.Defence);
+            Set(attrs, "SpellPower", g.HeroSpellPower(h), bases.SpellPower);
+            Set(attrs, "Knowledge", g.HeroKnowledge(h), bases.Knowledge);
+            Set(attrs, "Morale", g.HeroMoraleStat(h), bases.Morale);
+            Set(attrs, "Luck", g.HeroLuckStat(h), bases.Luck);
             if (attrs.FindChild("Mana", true, false) is UiNode mana)
             {
                 mana.SetValue("Attribute", h.Mana.ToString());
@@ -380,9 +384,12 @@ public partial class HeroScreen : Control
         return string.IsNullOrEmpty(tex) ? null : Game.Instance.LoadTexture(XdbRef.Parse(tex, bg).Path);
     }
 
-    static void Set(UiNode attrs, string name, int value)
+    /// <summary>006be780: the values are cleared (00b298f0), then "Attribute" + "_red" (value &lt; base) / "_green" (value &gt; base) is set.</summary>
+    static void Set(UiNode attrs, string name, int value, int @base)
     {
-        if (attrs.FindChild(name, true, false) is UiNode n) n.SetValue("Attribute", value.ToString());
+        if (attrs.FindChild(name, true, false) is not UiNode n) return;
+        string key = value < @base ? "Attribute_red" : value > @base ? "Attribute_green" : "Attribute";
+        foreach (var k in new[] { "Attribute", "Attribute_red", "Attribute_green" }) n.SetValue(k, k == key ? value.ToString() : "");
     }
 
     void OpenSpellbook()

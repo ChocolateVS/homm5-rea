@@ -419,12 +419,7 @@ public sealed partial class Adventure
             h.Mana = Math.Max(h.Mana, max);
     }
 
-    /// <summary>
-    /// The hero's knowledge as hero vf 0x1c (00b4cd80) returns it: base plus worn artifacts, results below 2 read 1
-    /// (the getter GetHeroStat(STAT_KNOWLEDGE) reports).
-    /// </summary>
-    public int HeroKnowledge(HeroState h) =>
-        Math.Max(1, h.Knowledge + h.Artifacts.Sum(a => Core.Artifacts.TryGetValue(a, out var d) ? d.Knowledge : 0));
+    // HeroKnowledge (hero vf 0x1c = 00b4cd80): Adventure.HeroStats.cs.
 
     /// <summary>
     /// Maximum mana (hero vf 0x12c = +0x140, kept as vf 0x130 of vf 0x1c by 00b50470 / 00b5ad10 / the constructor
