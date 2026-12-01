@@ -56,5 +56,6 @@ score (`Ranks`: Single/CampaignMinPointCount), `MapSizes` and `uiDifficulties` p
 prefixes. Points (H5_Game.exe 0068d3e0, `H5.Adventure.Engine.HallOfFameScore`): days = the world's 0-based
 day counter; none below 1; else trunc(difficultyFactor · sizeFactor · 50 / log10(days · 0.002 + 1)) in float
 steps. Single wins (007760e0 → 0068ed10) score once per map entry ("<size short> - <map>"), campaigns
-(00693370 → 0068e970) sum their missions (see AUDIT_CAMPAIGN). Each entry keeps its best ten (0068d8e0);
-a kept result opens the Hall of Fame on its entry after the game (CCreateHallOfFameScreen).
+(00693370 → 0068e970) sum their missions (see AUDIT_CAMPAIGN). Each entry keeps its best ten (0068d8e0:
+merge sort 00690180 / 0068fa30 — more points first, equal points by insertion number +0x3c, older first; ranks
+renumbered 1..); a kept result opens the Hall of Fame on its entry, scrolled to its row (CCreateHallOfFameScreen).

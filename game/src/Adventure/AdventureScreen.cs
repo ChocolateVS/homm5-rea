@@ -518,7 +518,7 @@ public partial class AdventureScreen : Control
             Info = hof.SizeShort(size),
             Scenario = Session.Map.Name,
         };
-        if (Profiles.HallOfFame.Record(entry) >= 0) Profiles.HallOfFame.Pending = (false, Profiles.HallOfFame.LabelOf(entry));
+        if (Profiles.HallOfFame.Record(entry) is var rank and >= 0) Profiles.HallOfFame.Pending = (false, Profiles.HallOfFame.LabelOf(entry), rank);
     }
 
     /// <summary>An aimed adventure spell waiting for its target tile (Instant Travel), with its caster.</summary>

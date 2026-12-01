@@ -104,9 +104,9 @@ public sealed class HallOfFame
     /// <summary>
     /// A result kept by <see cref="Record"/> that the Hall of Fame opens on next (CCreateHallOfFameScreen queued by
     /// 0068a200 from 007760e0 / 00693370; 0068b210 picks the Single / Campaign bookmark by the result's kind and
-    /// 0068a7c0 shows the result's scenario entry). The row highlight of 0068a7c0 is not reproduced.
+    /// 0068a7c0 shows the result's scenario entry, scrolled to the result's rank).
     /// </summary>
-    public static (bool Campaign, string Label)? Pending;
+    public static (bool Campaign, string Label, int Rank)? Pending;
 
     public static string LabelOf(Entry e) => e.Info.Length > 0 ? $"{e.Info} - {e.Scenario}" : e.Scenario;
 
@@ -130,8 +130,9 @@ public sealed class HallOfFame
     /// <summary>
     /// Adds a result to its scenario entry (0068d9e0: one entry per map / campaign, keyed by kind, prefix and name;
     /// appended, sorted by points (00690180) and cut to ten (0068d8e0)). Returns the result's 0-based rank in its
-    /// entry, or -1 when it did not stay. The sort's handling of equal points is not decoded: a new result goes
-    /// after the ones with the same points (UNVERIFIED).
+    /// entry, or -1 when it did not stay. The sort (00690180, a merge sort with 0068fa30's order) puts more points first
+    /// and, for equal points, the lower insertion number (+0x3c, the Hall of Fame's counter +0x10 at 0068d9e0) first: a
+    /// new result goes after the ones with the same points; ranks +0 are renumbered 1.. (0068d8e0).
     /// </summary>
     public static int Record(Entry entry)
     {
@@ -153,22 +154,26 @@ public sealed class HallOfFame
 }
 
 /// <summary>
-/// UI/HallOfFame: Single Scenario / Campaign bookmarks, the ranked table (Rank, Name,
-/// Days, Points, Icon = the rank creature's portrait), the scenario filter combo, Clear
-/// (UI/MainMenu2/HallOfFame/MsgBoxClear*) and Close.
+/// UI/HallOfFame: Single Scenario / Campaign bookmarks, the ranked table, the scenario filter combo, Clear
+/// (UI/MainMenu2/HallOfFame/MsgBoxClear*) and Close. The table (0068a7c0) is the PlayersCont scrollable container with
+/// one copy of its PlayersItem template per result (container vf 8): RankItemView / NameItemView / DaysItemView /
+/// PointsItemView value = the result's rank (+0, "%d"), name (+4), days (+0x10, "%d") and points (+0x14, "%d"), PictureItem
+/// the rank creature's icon (+0x40) with its name as `creature` (+0x48, TTPictureItem). Then the container scrolls
+/// (00887910): to the given rank's row at the top as far as the range allows (vf 0x20 = 00887b10, after a kept result),
+/// else just enough to show the first row whose name is the current profile's (vf 0x1c = 00887ab0, 0068aea0).
 /// </summary>
 public partial class HallOfFameScreen : UiScreen
 {
     const string Dir = "UI/MainMenu2/HallOfFame/";
     readonly Action _close;
     bool _campaign;
-    readonly HallOfFameRows _rows = new();
     string? _filter;
+    int _rank = -1;
 
     public HallOfFameScreen(Action close) : base("UI/HallOfFame.(WindowScreen).xdb")
     {
         _close = close;
-        Find("PlayersCont")?.AddChild(_rows);
+        if (Find("PlayersItem") is { } tpl) tpl.Visible = tpl.Window.Visible = false;
         Bus.On("close", () => _close());
         Bus.On("bookmark01", () => Show(false));
         Bus.On("bookmark02", () => Show(true));
@@ -184,7 +189,9 @@ public partial class HallOfFameScreen : UiScreen
             {
                 c.SetItems(c.Items.ToList(), i);
                 _filter = p.Label;
+                _rank = p.Rank;
                 Refresh();
+                _rank = -1;
             }
         }
         else Show(false);
@@ -208,57 +215,67 @@ public partial class HallOfFameScreen : UiScreen
         Refresh();
     }
 
+    readonly List<UiNode> _rows = new();
+
     void Refresh()
     {
         var entries = HallOfFame.Results().Where(e => e.Campaign == _campaign)
             .Where(e => _filter == null || (e.Info.Length > 0 ? $"{e.Info} - {e.Scenario}" : e.Scenario) == _filter)
             .OrderByDescending(e => e.Points).Take(HallOfFame.MaxEntries).ToList();
-        _rows.Set(entries, _campaign);
-    }
-}
-
-/// <summary>The table rows, in the header columns' geometry (Rank 65, Name 345, Days 80, Points 87, Icon 70).</summary>
-public partial class HallOfFameRows : Control
-{
-    // Column x offsets relative to PlayersCont (x=138) from the stock header windows.
-    static readonly (float X, float W)[] Cols = { (0, 65), (69, 345), (418, 80), (502, 87), (593, 70) };
-    const float Top = 30, RowH = 41;
-    List<HallOfFame.Entry> _entries = new();
-    bool _campaign;
-    readonly string _rank = UiResources.Instance.Text("UI/MainMenu2/HallOfFame/RankItem.txt") ?? "<h3><center><value=value>";
-    readonly string _name = UiResources.Instance.Text("UI/MainMenu2/HallOfFame/NameItem.txt") ?? "<h3><value=value>";
-    readonly string _days = UiResources.Instance.Text("UI/MainMenu2/HallOfFame/DaysItem.txt") ?? "<h3><center><value=value>";
-    readonly string _points = UiResources.Instance.Text("UI/MainMenu2/HallOfFame/PointsItem.txt") ?? "<h3><center><value=value>";
-
-    public HallOfFameRows()
-    {
-        AnchorRight = 1;
-        AnchorBottom = 1;
-        ClipContents = true;
-        MouseFilter = MouseFilterEnum.Ignore;
-        TextureFilter = TextureFilterEnum.ParentNode;
-    }
-
-    public void Set(List<HallOfFame.Entry> entries, bool campaign) { _entries = entries; _campaign = campaign; QueueRedraw(); }
-
-    public override void _Draw()
-    {
-        for (int i = 0; i < _entries.Count; i++)
+        if (Find("PlayersCont") is not UiScrollableContainer list || Find("PlayersItem") is not { } tpl) return;
+        list.ClearItems();
+        foreach (var r in _rows) RemoveInstance(r);
+        _rows.Clear();
+        var tip = UiResources.Instance.Text(Dir + "TTPictureItem.txt");
+        UiNode? mine = null;
+        for (int i = 0; i < entries.Count; i++)
         {
-            var e = _entries[i];
-            float y = Top + i * RowH;
-            void Cell(int c, string fmt, string value) =>
-                BitmapTextLayout.Build(fmt, new Dictionary<string, string> { ["value"] = value }, new Rect2(Cols[c].X, y, Cols[c].W, RowH), UiAlign.Center, wrap: false).Draw(this);
-            Cell(0, _rank, (i + 1).ToString());
-            Cell(1, _name, e.Name.Replace('<', '‹').Replace('>', '›'));
-            Cell(2, _days, e.Days > 0 ? e.Days.ToString() : "");
-            Cell(3, _points, e.Points.ToString());
-            if (Icon(HallOfFame.Data.CreatureFor(e.Points, _campaign)) is { } tex)
+            var e = entries[i];
+            var row = Instantiate(tpl.Window, list.Window, Int2.Zero);
+            _rows.Add(row);
+            void Value(string name, string value) { if (row.Window.Find(name) is { } w && NodeOf(w) is { } n) n.SetValue("value", value); }
+            Value("RankItemView", (i + 1).ToString());
+            Value("NameItemView", e.Name.Replace('<', '‹').Replace('>', '›'));
+            Value("DaysItemView", e.Default ? "" : e.Days.ToString());
+            Value("PointsItemView", e.Points.ToString());
+            if (row.Window.Find("PictureItem") is { } pw && NodeOf(pw) is { } pic)
             {
-                float s = RowH - 4;
-                DrawTextureRect(tex, new Rect2(Cols[4].X + (Cols[4].W - s) / 2, y + 2, s, s), false);
+                var creature = HallOfFame.Data.CreatureFor(e.Points, _campaign);
+                if (Icon(creature) is { } tex)
+                    pic.AddChild(new TextureRect
+                    {
+                        Texture = tex, AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore,
+                        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
+                    });
+                var name = Game.Instance.Db.Creatures.TryGetValue(creature, out var cd) && cd.Name.Length > 0 ? cd.Name : creature;
+                if (tip is { Length: > 0 }) pic.SetTooltip(tip.Replace("<value=creature>", name));
             }
+            list.AddItem(row);
+            if (mine == null && !e.Default && e.Name == ProfileManager.CurrentName) mine = row;
         }
+        var target = _rank >= 0 && _rank < _rows.Count ? _rows[_rank] : mine;
+        if (target != null) ScrollTo(list, _rows.IndexOf(target), toTop: _rank >= 0);
+    }
+
+    /// <summary>
+    /// 00887910 with mode 1 (vf 0x20): the row's top becomes the scroll position, clamped to the range; mode 0 (vf 0x1c):
+    /// unchanged while the row is fully visible, else the least scroll that shows it.
+    /// </summary>
+    void ScrollTo(UiScrollableContainer list, int index, bool toTop)
+    {
+        Callable.From(() =>
+        {
+            if (!IsInstanceValid(list) || list.Border == null || index < 0 || index >= list.Items.Count) return;
+            float top = 0;
+            for (int k = 0; k < index; k++) top += list.Items[k].Window.Rect.H;
+            float h = list.Items[index].Window.Rect.H, view = list.Border.Window.Rect.H, total = top;
+            for (int k = index; k < list.Items.Count; k++) total += list.Items[k].Window.Rect.H;
+            float pos = list.ScrollPosition, max = Math.Max(0, total - view);
+            if (toTop) pos = Math.Min(top, max);
+            else if (top < pos) pos = top;
+            else if (top + h > pos + view) pos = top + h - view;
+            list.ScrollPosition = pos;
+        }).CallDeferred();
     }
 
     static readonly Dictionary<string, Texture2D?> _icons = new();

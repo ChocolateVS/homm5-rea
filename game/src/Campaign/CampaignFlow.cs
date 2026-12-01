@@ -181,10 +181,11 @@ public static class CampaignFlow
         bool shown = p.IsCampaignCompleted(a.Campaign) && RecordHallOfFame(a.Campaign, p);
         if (a.Mission.Index + 1 < a.Campaign.Missions.Count)
         {
-            // The next mission is selected on the mission submenu (0069b6b0) and +0x50 set; with a Hall of Fame result
-            // the menu goes to state 5 first. Ours opens the next mission's PWL screen (the +0x50 consumer is not traced).
-            _after = After.NextMission;
-            if (shown) HallOfFame.Pending = null; // not shown on this path (GAP)
+            // The next mission is selected on the mission submenu (0069b6b0) and +0x50 set. Without a Hall of Fame result
+            // the menu state is left as it was (no 00695290 call): ours opens the next mission's PWL screen (no reader of
+            // +0x50 was found). With one — a replayed mission of a completed campaign whose result stays — 0068a200 queues
+            // the Hall of Fame and the menu goes to state 5, the campaign's mission list.
+            _after = shown ? After.Missions : After.NextMission;
             return;
         }
         int index = set.ToList().IndexOf(a.Campaign);
@@ -225,8 +226,8 @@ public static class CampaignFlow
             Name = Profiles.ProfileManager.CurrentName, Days = days, Points = points, Campaign = true,
             Info = c.UserCampaign ? hof.UserCampaignPrefix : hof.CampaignPrefix, Scenario = c.Name,
         };
-        if (HallOfFame.Record(entry) < 0) return false;
-        HallOfFame.Pending = (true, HallOfFame.LabelOf(entry));
+        if (HallOfFame.Record(entry) is not (var rank and >= 0)) return false;
+        HallOfFame.Pending = (true, HallOfFame.LabelOf(entry), rank);
         return true;
     }
 
