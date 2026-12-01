@@ -1503,8 +1503,10 @@ public partial class AdventureScreen : Control
                 }
                 case "sanctuary":
                     // CEnterSanctuaryDialogLogEntry (005a5d90): the adventure screen's related text T_ENTER_SANCTUARY_CONFIMRATION
-                    // (UI/AdventureScreen-heavy/EnterSanctuary.txt) in a yes / no box with no header (00679150(1, 0, …)).
-                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, "", AdvTexts.Get("UI/AdventureScreen-heavy/EnterSanctuary.txt"), null, y => { accept = y; done(); }));
+                    // (UI/AdventureScreen-heavy/EnterSanctuary.txt) in a yes / no box with no header (00679150(1, 0, …)); 00679150 →
+                    // 00677d80 gives a question box the UIGameRoot ID_CONFIRM_ICO picture (00675cf0).
+                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, "", AdvTexts.Get("UI/AdventureScreen-heavy/EnterSanctuary.txt"),
+                        UiResources.Instance.Texture(UiGameRoot.Texture("ID_CONFIRM_ICO")), y => { accept = y; done(); }));
                     break;
                 case "join_free":
                     await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), AdvTexts.Get(AdvTexts.CreaturesJoin), null, y => { accept = y; done(); }, () => { option = -1; done(); }));

@@ -357,8 +357,11 @@ public sealed partial class Adventure
         "HERO_SKILL_LIGHT_MAGIC", "HERO_SKILL_SUMMONING_MAGIC",
     };
 
-    /// <summary>008754f0: a Stronghold hero's counterpart of the hut's skill (3 → 0xb7, 8 → 0xbb, 9..12 → 0xbf / 0xc3 / 0xc7 / 0xcb).</summary>
-    public static string WitchHutSkillFor(string? heroTown, string skill) => heroTown != "TOWN_STRONGHOLD" ? skill : skill switch
+    /// <summary>
+    /// 008754f0: a Barbarian's counterpart of the hut's skill (3 → 0xb7, 8 → 0xbb, 9..12 → 0xbf / 0xc3 / 0xc7 / 0xcb). 00b00af0 asks
+    /// the hero's vf 0x258 = 00b4c0f0 (IHero +0x88), the hero class — 8 = HERO_CLASS_BARBARIAN; vf 0x254 (+0x84) is the town type.
+    /// </summary>
+    public static string WitchHutSkillFor(string? heroClass, string skill) => heroClass != "HERO_CLASS_BARBARIAN" ? skill : skill switch
     {
         "HERO_SKILL_LEARNING" => "HERO_SKILL_BARBARIAN_LEARNING",
         "HERO_SKILL_SORCERY" => "HERO_SKILL_VOICE",
@@ -389,7 +392,7 @@ public sealed partial class Adventure
         {
             os.SkillId = WitchHutSkills[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 0, 0xb)];
         }
-        string? skill = os.SkillId == null ? null : WitchHutSkillFor(h.Town, os.SkillId);
+        string? skill = os.SkillId == null ? null : WitchHutSkillFor(h.Class, os.SkillId);
         var mastery = skill == null ? Mastery.None : h.MasteryOf(skill);
         string result;
         if (skill == null || h.VisitedOnce.Contains(o.Index) || mastery >= Mastery.Expert) result = "known";

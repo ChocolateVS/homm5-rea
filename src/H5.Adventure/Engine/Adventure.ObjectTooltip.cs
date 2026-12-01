@@ -244,7 +244,7 @@ public sealed partial class Adventure
                 {
                     // 00b00af0 with the hero (a Stronghold hero sees the counterpart); 008755e0(skill, 0) names it by its
                     // NameFileRef item 0 (the Basic name), as the client's skill name is read.
-                    t.NameSkill = os.SkillId == null ? null : WitchHutSkillFor(hero.Town, os.SkillId);
+                    t.NameSkill = os.SkillId == null ? null : WitchHutSkillFor(hero.Class, os.SkillId);
                     if (!heroVisited) t.Mark = "TT_NOT_LEARNED";
                 }
                 if (heroVisited) t.Mark = "TT_LEARNED";

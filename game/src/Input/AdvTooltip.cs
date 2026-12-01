@@ -526,7 +526,7 @@ public partial class AdvTooltip : Control
             name = T(tt.NameRef);
             desc = tt.DescRpg != null ? AdvTexts.Rpg(tt.DescRpg) : tt.DescRef != null ? T(tt.DescRef) : "";
             // 00457a30: the warren's DescriptionCaptured values.
-            if (tt.DescResource is int res) desc = Fill(desc, ("resource_type", AdvTexts.ResourceName(res)), ("resource_count", "1"));
+            if (tt.DescResource is int res) desc = Fill(desc, ("resource_type", AdvTexts.ResourceInfoName(res)), ("resource_count", "1"));
         }
         // 00b01470: the witch hut name gets L" (" + the skill's name + L")" (e7a584 / e7a580).
         if (tt.NameSkill != null)

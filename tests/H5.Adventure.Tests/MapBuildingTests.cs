@@ -193,12 +193,12 @@ public class WitchHutAndTreeTests(Fixture f)
     public void WitchHutGivesStrongholdHeroesTheirCounterpart()
     {
         // 008754f0 for a hero with vf 0x258 = 8: learning → 0xb7, sorcery → 0xbb, the schools → 0xbf / 0xc3 / 0xc7 / 0xcb.
-        Assert.Equal("HERO_SKILL_BARBARIAN_LEARNING", Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", "HERO_SKILL_LEARNING"));
-        Assert.Equal("HERO_SKILL_VOICE", Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", "HERO_SKILL_SORCERY"));
-        Assert.Equal("HERO_SKILL_SHATTER_LIGHT_MAGIC", Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", "HERO_SKILL_LIGHT_MAGIC"));
-        Assert.Equal("HERO_SKILL_LUCK", Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", "HERO_SKILL_LUCK"));
-        Assert.Equal("HERO_SKILL_LIGHT_MAGIC", Engine.Adventure.WitchHutSkillFor("TOWN_HEAVEN", "HERO_SKILL_LIGHT_MAGIC"));
-        foreach (var s in Engine.Adventure.WitchHutSkills) Assert.True(f.Db.Perks.ContainsKey(Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", s)));
+        Assert.Equal("HERO_SKILL_BARBARIAN_LEARNING", Engine.Adventure.WitchHutSkillFor("HERO_CLASS_BARBARIAN", "HERO_SKILL_LEARNING"));
+        Assert.Equal("HERO_SKILL_VOICE", Engine.Adventure.WitchHutSkillFor("HERO_CLASS_BARBARIAN", "HERO_SKILL_SORCERY"));
+        Assert.Equal("HERO_SKILL_SHATTER_LIGHT_MAGIC", Engine.Adventure.WitchHutSkillFor("HERO_CLASS_BARBARIAN", "HERO_SKILL_LIGHT_MAGIC"));
+        Assert.Equal("HERO_SKILL_LUCK", Engine.Adventure.WitchHutSkillFor("HERO_CLASS_BARBARIAN", "HERO_SKILL_LUCK"));
+        Assert.Equal("HERO_SKILL_LIGHT_MAGIC", Engine.Adventure.WitchHutSkillFor("HERO_CLASS_KNIGHT", "HERO_SKILL_LIGHT_MAGIC"));
+        foreach (var s in Engine.Adventure.WitchHutSkills) Assert.True(f.Db.Perks.ContainsKey(Engine.Adventure.WitchHutSkillFor("HERO_CLASS_BARBARIAN", s)));
     }
 
     [StockFact]

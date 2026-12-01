@@ -90,6 +90,18 @@ public static class AdvTexts
         return name.Length > 0 ? name : ResourceFolders[index];
     }
 
+    /// <summary>
+    /// The resource table 01024bd4 (filled by 00ae2380 from GameMechanics/RefTables/ResourcesInfo.xdb, 0x3c per row) row's
+    /// NameFileRef, as 00ad5aa0 returns it; "" when missing. (Crystal reads "Crystal" here, "Crystals" in Text/Game/Treasures.)
+    /// </summary>
+    public static string ResourceInfoName(int index)
+    {
+        const string info = "GameMechanics/RefTables/ResourcesInfo.xdb";
+        if (index < 0 || !Game.Instance.Fs.Exists(info)) return "";
+        var item = Game.Instance.Xdb.Load(info).Root?.Element("objects")?.Elements("Item").ElementAtOrDefault(index);
+        return Game.Instance.Xdb.ReadText((string?)item?.Element("obj")?.Element("NameFileRef")?.Attribute("href"), info)?.Trim() ?? "";
+    }
+
     /// <summary>Moon week display name (Text/WeekTexts/&lt;id&gt;-name.txt), e.g. "Week of Air".</summary>
     public static string WeekName(string moonWeek) =>
         string.IsNullOrEmpty(moonWeek) ? "" : Get($"Text/WeekTexts/{moonWeek}-name.txt");
