@@ -274,10 +274,11 @@ public partial class CombatHud : Control
         cp.Position = _cursorPos + new Vector2(-100 * s, 32 * s);
     }
 
-    public void SetDesync(bool desynced)
+    public void SetDesync(bool desynced, string text)
     {
         if (!desynced) { if (_desync != null) _desync.Visible = false; return; }
         _desync ??= AddWarning();
+        _desync.Text = text;
         _desync.Visible = true;
     }
 
@@ -285,7 +286,6 @@ public partial class CombatHud : Control
     {
         var l = new Label
         {
-            Text = "Desync detected: this client's battle state differs from the server's.",
             Position = new Vector2(16, 16), Modulate = new Color(1, 0.4f, 0.3f),
         };
         AddChild(l);

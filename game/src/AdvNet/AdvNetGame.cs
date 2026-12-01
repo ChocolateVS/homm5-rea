@@ -54,10 +54,16 @@ public sealed class AdvNetGame
         switch (m)
         {
             case GameUpdate u:
+            {
+                int mapEdits = Replica.MapEdits, resyncs = Replica.Resyncs;
                 Replica.Apply(u);
+                // The host changed its map (script edits, spawns) or resent everything: bring every model in line
+                // once the update's events have played, as after a local map script.
+                if (Replica.MapEdits != mapEdits || Replica.Resyncs != resyncs) Replica.Events.Enqueue(new H5Reborn.Adventure.ScriptResync());
+                if (Replica.Resyncs != resyncs) { _resyncAsked = false; GD.Print("[advnet] resynced from the host"); }
                 if (u.Events is JsonObject payload && payload["save"] is JsonArray notices)
                     foreach (var n in notices.OfType<JsonObject>()) SaveNotice?.Invoke(n);
-                if (Replica.Desynced) GD.PushWarning("[advnet] view desync — the client will resync on reconnect");
+                RequestResyncIfNeeded();
                 // 005a5d90 case 0x21: approve at once when asked; show the message box when flagged.
                 while (Replica.SimultaneousNotices.TryDequeue(out var n))
                 {
@@ -70,11 +76,26 @@ public sealed class AdvNetGame
                 }
                 Updated?.Invoke();
                 break;
+            }
             case CommandRejected rej:
                 GD.Print($"[advnet] command rejected: {rej.Reason}");
                 Rejected?.Invoke(rej.Reason);
                 break;
         }
+    }
+
+    bool _resyncAsked;
+
+    /// <summary>
+    /// A desynced copy asks the host for the whole state again, without a reconnect (AdvNetCommands.Resync; the
+    /// combat screen calls this too after applying a battle update). Asked once until the answer arrives.
+    /// </summary>
+    public void RequestResyncIfNeeded()
+    {
+        if (!Replica.Desynced || _resyncAsked) return;
+        _resyncAsked = true;
+        GD.PushWarning("[advnet] desync: this client's copy differs from the host's; asking the host for the whole state");
+        _send(AdvNetCommands.Resync());
     }
 
     public bool Busy => _pending() > 0;

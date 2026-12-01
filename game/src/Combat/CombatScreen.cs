@@ -388,7 +388,7 @@ public partial class CombatScreen : Control
             UpdateHover();
             Hud.UpdateCursorPrediction(MousePos);
         }
-        Hud.SetDesync(Session.Desynced);
+        Hud.SetDesync(Session.Desynced, Session.DesyncText);
     }
 
     void AutoplayStep()
@@ -2296,7 +2296,7 @@ public partial class CombatScreen : Control
         }
         // A networked duel returns to its lobby room (the server keeps the room after the
         // game ends), like the original's MP flow; local games go back to the main menu.
-        if (Session.IsNetworked && Ui.Net.LobbyService.Instance.Room != null) MainMenu.ReturnScreen = "wait";
+        if (Session.IsNetworked && Ui.Net.LobbyService.Instance.Room is { } room) MainMenu.ReturnScreen = room.Mode == "triple" ? "triplewait" : "wait";
         Session.Leave();
         CombatCursors.Reset();
         Autoplay = false;

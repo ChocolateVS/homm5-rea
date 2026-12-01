@@ -13,6 +13,11 @@ public static class AdvNetCommands
 {
     public static JsonNode Adv(AdvCommand c) => new JsonObject { ["$t"] = "adv", ["cmd"] = JsonNode.Parse(AdvJson.Serialize(c)) };
     public static JsonNode Battle(BattleCommand c) => new JsonObject { ["$t"] = "battle", ["cmd"] = JsonNode.Parse(MessageJson.Serialize(c)) };
+    /// <summary>
+    /// Asks the host for the whole state again after a desync (no reconnect): the next update for this player carries
+    /// the full view, the map against the map as loaded and the running battle's state, marked <c>"resync"</c>.
+    /// </summary>
+    public static JsonNode Resync() => new JsonObject { ["$t"] = "resync" };
     public static JsonNode Chat(string text) => new JsonObject { ["$t"] = "chat", ["text"] = text };
     /// <summary>CRunScriptCallbackCmd: this player's answer to a script message / question box (see ScriptDialogRouter).</summary>
     public static JsonNode ScriptAnswer(int id, bool yes) => new JsonObject { ["$t"] = "scriptui", ["id"] = id, ["yes"] = yes };
@@ -43,11 +48,21 @@ public sealed class BattleReplica
         Opening = Battle.Begin();
     }
 
+    static readonly FieldInfo[] BattleStateFields = typeof(BattleState).GetFields(BindingFlags.Public | BindingFlags.Instance);
+
     public bool IsMyTurn => !Ended && (Battle.State.Phase == BattlePhase.Tactics ? !Battle.State.TacticsDone[MySide] : Battle.SideToAct == MySide);
 
     /// <summary>Applies one authoritative battle update; returns the events to animate.</summary>
     public IReadOnlyList<BattleEvent> Apply(JsonObject update)
     {
+        if (update["resync"] is JsonObject rs)
+        {
+            // The host's current battle state replaces this copy's in place (the screen keeps its Battle).
+            var fresh = BattleState.Deserialize(rs["state"]!.ToJsonString());
+            foreach (var f in BattleStateFields) f.SetValue(Battle.State, f.GetValue(fresh));
+            Desynced = Battle.State.ComputeHash() != (string?)rs["hash"];
+            return Array.Empty<BattleEvent>();
+        }
         if (update["end"] is JsonObject end) { Ended = true; Winner = (int?)end["winner"]; return Array.Empty<BattleEvent>(); }
         var cmd = MessageJson.DeserializeCommand(update["command"]!.ToJsonString());
         var r = Battle.Apply(cmd);
@@ -77,6 +92,10 @@ public sealed class AdventureNetReplica
     public AdvNetSettings Settings { get; }
     public IReadOnlyList<(int Side, int MapPlayer, string Name)> Players { get; }
     public bool Desynced { get; private set; }
+    /// <summary>Full resyncs received from the host (<see cref="AdvNetCommands.Resync"/>).</summary>
+    public int Resyncs { get; private set; }
+    /// <summary>Map deltas applied (MapSync); the UI redraws the map objects when it changes.</summary>
+    public int MapEdits { get; private set; }
     public BattleReplica? Battle { get; private set; }
     public JsonObject? Ghosts { get; private set; }
     public JsonObject? Turn { get; private set; }
@@ -97,6 +116,8 @@ public sealed class AdventureNetReplica
     public event Action<BattleReplica>? BattleEnded;
 
     readonly ViewReceiver _view = new();
+    /// <summary>The map as loaded, before the game changed it (a map resync starts again from it).</summary>
+    readonly MapBaseline _loadedMap;
 
     public AdventureNetReplica(AdvMapSource maps, GameStarted started)
     {
@@ -109,6 +130,7 @@ public sealed class AdventureNetReplica
         Map = maps.Load(Settings, userMap);
         if (MapHash.Of(Map.Map) != (string?)mapInfo["hash"])
             throw new InvalidDataException("This map differs from the host's copy (different version or random map generator output).");
+        _loadedMap = new MapBaseline(Map.Map);
         Players = s["players"]!.AsArray().Select(p => ((int)p!["side"]!, (int)p["mapPlayer"]!, (string)p["name"]!)).ToList();
 
         _view.Apply(s["view"]!.AsObject());
@@ -117,10 +139,15 @@ public sealed class AdventureNetReplica
         Absorb(s);
     }
 
+    /// <summary>Flags this copy as desynced (tests and tools that corrupt it on purpose); <see cref="AdvNetCommands.Resync"/> repairs it.</summary>
+    public void MarkDesynced() => Desynced = true;
+
     /// <summary>Applies an authoritative update from the host.</summary>
     public void Apply(GameUpdate update)
     {
         var p = update.Events.AsObject();
+        // The host's answer to AdvNetCommands.Resync: the whole view, the whole map and the running battle's state follow.
+        if ((bool?)p["resync"] == true) { Desynced = false; Resyncs++; }
         HashSet<string>? fields;
         try { fields = _view.Apply(p["view"]!.AsObject()); }
         catch (Exception) { Desynced = true; return; }
@@ -135,20 +162,36 @@ public sealed class AdventureNetReplica
 
     void Absorb(JsonObject p)
     {
+        // The host's map changes (script edits, random objects, spawns): applied before the events that show them.
+        if (p["mapEdits"] is JsonObject mapEdits)
+        {
+            try { MapSync.Apply(Game, mapEdits, _loadedMap); MapEdits++; }
+            catch (Exception) { Desynced = true; }
+        }
         if (p["events"] is JsonArray evs)
             foreach (var e in AdvJson.DeserializeEvents(evs.ToJsonString())) Events.Enqueue(e);
         if (p["battle"] is JsonArray bs)
             foreach (var n in bs)
             {
                 var o = n!.AsObject();
-                if (o["start"] is JsonObject start)
+                if (o["resync"] is JsonObject rs && Battle == null)
+                {
+                    // Resynced in a battle this copy never saw start: it begins from the host's current state.
+                    Battle = new BattleReplica(Map.Db.Core, rs);
+                    BattleEvents.Enqueue((Battle, Battle.Opening));
+                    BattleStarted?.Invoke(Battle);
+                }
+                else if (o["start"] is JsonObject start)
                 {
                     Battle = new BattleReplica(Map.Db.Core, start);
                     BattleEvents.Enqueue((Battle, Battle.Opening));
                     BattleStarted?.Invoke(Battle);
                 }
                 else if (Battle != null && DeferBattleUpdates)
+                {
+                    if (o.ContainsKey("resync")) _battleResyncQueued++;
                     _pendingBattle.Enqueue((Battle, o));
+                }
                 else if (Battle != null)
                 {
                     var evts = Battle.Apply(o);
@@ -178,6 +221,7 @@ public sealed class AdventureNetReplica
     public bool DeferBattleUpdates { get; set; }
     readonly Queue<(BattleReplica Battle, JsonObject Update)> _pendingBattle = new();
     public int PendingBattleUpdates => _pendingBattle.Count;
+    int _battleResyncQueued;
 
     /// <summary>Applies the next queued battle update (deferred mode); returns its events to animate.</summary>
     public bool TakeBattleUpdate(out BattleReplica battle, out IReadOnlyList<BattleEvent> events)
@@ -186,7 +230,9 @@ public sealed class AdventureNetReplica
         var (b, o) = _pendingBattle.Dequeue();
         battle = b;
         events = b.Apply(o);
-        if (b.Desynced) Desynced = true;
+        if (o.ContainsKey("resync")) _battleResyncQueued--;
+        // Older updates still queued ahead of a resync do not count again: the resync puts the battle right.
+        if (b.Desynced && _battleResyncQueued == 0) Desynced = true;
         if (b.Ended)
         {
             if (ReferenceEquals(Battle, b)) Battle = null;

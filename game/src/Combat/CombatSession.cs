@@ -25,6 +25,8 @@ public abstract class CombatSession
     /// <summary>True while a submitted command awaits the authority's answer.</summary>
     public abstract bool Busy { get; }
     public virtual bool Desynced => false;
+    /// <summary>The warning shown while <see cref="Desynced"/> (no text in the exe: its CRC check only logs "Multiplayer get out of sync", 007c9410).</summary>
+    public virtual string DesyncText => "Desync detected: this client's battle state differs from the server's.";
     public bool Ended => EndResult != null;
     public (int? Winner, string Reason)? EndResult { get; protected set; }
     public string? LastRejection { get; protected set; }

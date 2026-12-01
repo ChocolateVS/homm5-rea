@@ -45,8 +45,8 @@ sealed class RecordingSession(AdventureNetSession inner) : IGameSession, ITickab
 {
     public AdventureNetSession Inner => inner;
     int _seq;
-    /// <summary>Per update sequence number: each side's canonical view hash and the host's full state hash.</summary>
-    public readonly ConcurrentDictionary<int, (string[] Views, string State)> Expected = new();
+    /// <summary>Per update sequence number: each side's canonical view hash, the host's full state hash and its map (objects, blocked tiles).</summary>
+    public readonly ConcurrentDictionary<int, (string[] Views, string State, string? Map)> Expected = new();
     public volatile bool DeepCheck = true;
     public volatile string? Failure;
 
@@ -65,7 +65,7 @@ sealed class RecordingSession(AdventureNetSession inner) : IGameSession, ITickab
         SessionResult r;
         try { r = inner.Apply(side, command); }
         catch (Exception e) { Failure ??= $"Apply({side}, {command.ToJsonString()}) threw {e}"; throw; }
-        if (r is not SessionResult.Rejected) Record(++_seq);
+        if (r is not SessionResult.Rejected) Record(++_seq, mapToo: (string?)command["$t"] == "resync");
         return r;
     }
 
@@ -80,12 +80,20 @@ sealed class RecordingSession(AdventureNetSession inner) : IGameSession, ITickab
 
     public GameEnded? OnSideLeft(int side) => inner.OnSideLeft(side);
 
-    void Record(int seq)
+    int _mapDay = -1;
+
+    /// <summary>
+    /// The map (all objects serialised, blocked tiles) is compared at the start, on every new day, every tenth update
+    /// and after a resync: comparing it after every update would serialise every object on each side each time.
+    /// </summary>
+    void Record(int seq, bool mapToo = false)
     {
+        bool map = DeepCheck && (mapToo || seq % 10 == 0 || inner.Game.S.Day != _mapDay);
+        _mapDay = inner.Game.S.Day;
         var views = new string[_sides];
         if (DeepCheck)
             for (int s = 0; s < _sides; s++) views[s] = JsonDiff.CanonicalHash(inner.ViewFor(inner.MapPlayerOf(s)));
-        Expected[seq] = (views, inner.Game.S.ComputeHash());
+        Expected[seq] = (views, inner.Game.S.ComputeHash(), map ? MapSync.Fingerprint(inner.Map) : null);
     }
 }
 
@@ -146,6 +154,8 @@ sealed class SoakClient : IAsyncDisposable
                 Updates++;
                 UpdateBytes += u.Events.ToJsonString().Length;
                 Replica.Apply(u);
+                if (ExpectDesync && Replica.Resyncs > _resyncsBefore) { ExpectDesync = false; Resynced++; }
+                if (ExpectDesync) break; // corrupted on purpose: wait for the host's resync
                 if (Replica.Desynced) Problems.Add($"replica desynced at update {u.Seq}");
                 Check(u.Seq);
                 break;
@@ -168,6 +178,29 @@ sealed class SoakClient : IAsyncDisposable
         if (!s.Expected.TryGetValue(seq, out var e) || e.Views[Replica.MySide] is not { } want) return;
         var got = JsonDiff.CanonicalHash(JsonNode.Parse(Replica.View.Serialize()));
         if (got != want) Problems.Add($"view of side {Replica.MySide} differs from the host after update {seq}");
+        if (e.Map is { } map && MapSync.Fingerprint(Replica.Map.Map) != map && _mapProblems++ < 3)
+            Problems.Add($"map objects / blocked tiles of side {Replica.MySide} differ from the host after update {seq}");
+    }
+
+    int _mapProblems, _resyncsBefore;
+    /// <summary>The copy was corrupted on purpose and asked the host for a resync; checks wait for the answer.</summary>
+    public bool ExpectDesync;
+    public int Resynced;
+
+    /// <summary>Corrupts this player's copy (view, a map object, a blocked tile) and asks the host for the whole state again.</summary>
+    public void CorruptAndResync()
+    {
+        if (Replica == null) return;
+        var map = Replica.Map.Map;
+        var o = map.Objects[map.Objects.Count / 2];
+        o.Pos = new Tile(o.Pos.X + 1, o.Pos.Y, o.Pos.Floor);
+        o.Name += "-corrupt";
+        if (map.Floor(0) is { Blocked.Length: > 0 } f) f.Blocked[f.Blocked.Length / 2] ^= true;
+        foreach (var p in Replica.View.Players) p.Purse[H5.Adventure.State.Purse.Gold] += 777;
+        Replica.MarkDesynced();
+        ExpectDesync = true;
+        _resyncsBefore = Replica.Resyncs;
+        Net.SendCommand(AdvNetCommands.Resync());
     }
 
     public ValueTask DisposeAsync() => Net.DisposeAsync();
@@ -289,16 +322,20 @@ sealed record SoakPlan(string Map, int Players, int Days)
     public bool StartAdjacent { get; init; }
     public bool QuickCombat { get; init; }
     public bool Ghost { get; init; }
+    /// <summary>MMH55_Utility's ScriptsOnEveryMap: the host runs the scripts on maps without a map script too.</summary>
+    public bool Scripts { get; init; }
     public ulong Seed { get; init; } = 1;
     /// <summary>Day on which a client's connection is cut (it reconnects with its resume token), 0 = never.</summary>
     public int DisconnectDay { get; init; } = 2;
+    /// <summary>Day on which the first client's copy is corrupted and repaired by an in-place resync. 0 = never.</summary>
+    public int DesyncDay { get; init; } = 2;
     /// <summary>Day on which a save is ordered; when written, every player leaves and the game is reloaded from it. 0 = never.</summary>
     public int SaveDay { get; init; } = 3;
     /// <summary>Compare each replica's whole view with the host's after every update (slower).</summary>
     public bool DeepCheck { get; init; } = true;
     /// <summary>host:port of a running server (h5server) to play on instead of an in-process one; no saves there.</summary>
     public string? Server { get; init; }
-    public override string ToString() => $"{Map} x{Players} {Days}d simul={Simultaneous} pest={Pest}{(Ghost ? " ghost" : "")}{(QuickCombat ? " quick" : "")}{(StartAdjacent ? " adjacent" : "")}";
+    public override string ToString() => $"{Map} x{Players} {Days}d simul={Simultaneous} pest={Pest}{(Ghost ? " ghost" : "")}{(QuickCombat ? " quick" : "")}{(StartAdjacent ? " adjacent" : "")}{(Scripts ? " scripts" : "")}";
 }
 
 /// <summary>
@@ -321,7 +358,7 @@ sealed class SoakRun : IAsyncDisposable
     SoakClient[] _clients = Array.Empty<SoakClient>();
     RecordingSession? _session;
     public static readonly TimeSpan Stall = TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("H5_SOAK_STALL") is { } st ? int.Parse(st) : 120);
-    public int Battles, MaxConcurrentBattles, Reloads, Reconnects;
+    public int Battles, MaxConcurrentBattles, Reloads, Reconnects, Resyncs;
 
     public SoakRun(SoakPlan plan)
     {
@@ -343,7 +380,7 @@ sealed class SoakRun : IAsyncDisposable
     JsonObject Settings() => new AdvNetSettings
     {
         Map = Plan.Map, SimultaneousTurns = Plan.Simultaneous, Pest = Plan.Pest, DevStartAdjacent = Plan.StartAdjacent,
-        QuickCombat = Plan.QuickCombat, GhostMode = Plan.Ghost,
+        QuickCombat = Plan.QuickCombat, GhostMode = Plan.Ghost, ScriptsOnEveryMap = Plan.Scripts,
     }.ToJson();
 
     async Task Pump(Func<bool> until, string what, Action? step = null)
@@ -377,13 +414,18 @@ sealed class SoakRun : IAsyncDisposable
             await Pump(() => _clients.All(c => c.Net.Connected), "connections");
             await StartRoom(Settings());
 
-            bool disconnected = false, saved = false;
+            bool disconnected = false, saved = false, corrupted = false;
             int targetDay = Plan.Days + 1;
             while (Day() < targetDay)
             {
-                await Pump(() => Day() >= targetDay || (!disconnected && Plan.DisconnectDay > 0 && Day() >= Plan.DisconnectDay)
+                await Pump(() => Day() >= targetDay || (!corrupted && Plan.DesyncDay > 0 && Day() >= Plan.DesyncDay) || (!disconnected && Plan.DisconnectDay > 0 && Day() >= Plan.DisconnectDay)
                     || (!saved && Plan.SaveDay > 0 && _server != null && Day() >= Plan.SaveDay) || _clients.Any(c => c.Ended != null), "play", Step);
                 if (_clients.Any(c => c.Ended != null)) { Notes.Add($"game ended on day {Day()}: {_clients.First(c => c.Ended != null).Ended}"); break; }
+                if (!corrupted && Plan.DesyncDay > 0 && Day() >= Plan.DesyncDay)
+                {
+                    corrupted = true;
+                    await Resync(_clients[0]);
+                }
                 if (!disconnected && Plan.DisconnectDay > 0 && Day() >= Plan.DisconnectDay)
                 {
                     disconnected = true;
@@ -442,6 +484,17 @@ sealed class SoakRun : IAsyncDisposable
         foreach (var c in _clients) c.Session = () => _factory.Sessions.LastOrDefault();
     }
 
+    /// <summary>Corrupts a client's copy; it asks the host for a resync and must match the host again afterwards.</summary>
+    async Task Resync(SoakClient c)
+    {
+        await Pump(() => c.Net.PendingCommands == 0, $"{c.Name} idle before corrupting it", Step);
+        Notes.Add($"day {Day()}: corrupting {c.Name}'s copy at update {c.LastSeq}");
+        c.CorruptAndResync();
+        await Pump(() => !c.ExpectDesync, $"{c.Name}'s resync", Step);
+        if (c.Replica!.Desynced) Problems.Add($"{c.Name}: still desynced after the resync");
+        Resyncs++;
+    }
+
     /// <summary>Cuts a client's transport mid-game; NetClient redials with its resume token and the host replays what it missed.</summary>
     async Task CutConnection(SoakClient c)
     {
@@ -484,7 +537,7 @@ sealed class SoakRun : IAsyncDisposable
     public string Report()
     {
         var bots = _clients.Select(c => $"{c.Name}: {c.Updates} updates ({c.UpdateBytes / 1024} KB), {c.Rejections} rejected, sent {string.Join(" ", c.Bot.Sent.OrderBy(k => k.Key).Select(k => $"{k.Key}={k.Value}"))}");
-        return $"{Plan}: day {Day()}, battles {Battles} (max concurrent {MaxConcurrentBattles}), reloads {Reloads}, reconnects {Reconnects}\n  "
+        return $"{Plan}: day {Day()}, battles {Battles} (max concurrent {MaxConcurrentBattles}), reloads {Reloads}, reconnects {Reconnects}, resyncs {Resyncs}\n  "
             + string.Join("\n  ", bots.Concat(Notes));
     }
 

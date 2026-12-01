@@ -53,7 +53,8 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps) : IGameSe
 ///   {"$t":"battle","cmd":BattleCommand}   command in a battle you take part in
 ///   {"$t":"ghost", …}                     ghost-mode action while another player moves
 ///   {"$t":"chat","text":"…"}              in-game chat; "/a" all, "/t" team, "/&lt;name&gt; " private (UI/MPChatInGame)
-/// Update payload per side: {"events":[AdvEvent], "view":segment patch (ViewSegments), "battle":[…], "chat":[…], "ghosts":{…}, "turn":{…}}.
+/// Update payload per side: {"events":[AdvEvent], "view":segment patch (ViewSegments), "battle":[…], "chat":[…], "ghosts":{…}, "turn":{…},
+/// "mapEdits":{…} (MapSyncSender)}.
 /// </summary>
 public sealed partial class AdventureNetSession : IGameSession, ITickableSession
 {
@@ -74,6 +75,8 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     AdventureScripting? _scripts;
     /// <summary>Script message / question boxes waiting for the players they are for (see <see cref="ScriptDialogRouter"/>).</summary>
     readonly ScriptDialogRouter _dialogs = new();
+    /// <summary>Sends the clients what changed on the host's map (script edits, random objects, spawns).</summary>
+    MapSyncSender? _mapSync;
     GhostMode? _ghosts;
     /// <summary>
     /// Running interactive battles. Every player holds its own combat (CPlayer vf +0x8c; both side owners get it
@@ -187,6 +190,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         if (_set.Rmg is { Seed: 0 } r) r.Seed = (int)(seed % int.MaxValue) | 1;
         _lm = _src.Load(_set);
         _mapHash = MapHash.Of(_lm.Map);
+        _mapSync = new MapSyncSender(_lm.Map);
         var map = _lm.Map;
         if (_set.NetSetup && _set.Setup != null)
         {
@@ -308,6 +312,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
                 ["ghosts"] = payload["ghosts"]?.DeepClone(),
                 ["turn"] = payload["turn"]?.DeepClone(),
                 ["simul"] = payload["simul"]?.DeepClone(),
+                ["mapEdits"] = payload["mapEdits"]?.DeepClone(),
             });
         }
         return setups;
@@ -378,6 +383,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             "simul" => DoSimul(me, (string?)c["action"]),
             "save" => OrderSave(side, (string?)c["name"]),
             "scriptui" => _scripts == null ? "no scripts" : MarkDirty(_dialogs.Answer(me, (int?)c["id"] ?? -1, (bool?)c["yes"] ?? true, _scripts)),
+            "resync" => MarkDirty(Resync(side)),
             _ => "unknown command",
         };
         if (err != null) return new SessionResult.Rejected(err);
@@ -385,6 +391,15 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     }
 
     string? MarkDirty(string? err) { if (err == null) _dirty = true; return err; }
+
+    /// <summary>
+    /// A client whose copy desynced asks for the whole state again (AdvNetCommands.Resync). The exe has no such path:
+    /// with the console checks mp_check_crc / mp_check_object_crc on (both off by default, 007cb230) a mismatch only logs
+    /// "Multiplayer get out of sync" and writes one async_N_M.sav (007c9410). Here the host is authoritative, so its next
+    /// update for that player carries the full view, the map against the map as loaded and the running battle's state.
+    /// </summary>
+    string? Resync(int side) { _resync.Add(side); return null; }
+    readonly HashSet<int> _resync = new();
 
     string? DoAdv(int me, JsonNode? cmdNode)
     {
@@ -849,12 +864,15 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         var hashes = new string[n];
         if (_shownCurrent.Length != n) _shownCurrent = Enumerable.Repeat(-1, n).ToArray();
         var objectTexts = new ViewDocBuilder.ObjectTexts(_g.S);
+        var mapEdits = _mapSync?.Delta();
         for (int s = 0; s < n; s++)
         {
             int mp = _sideMapPlayer[s];
             int? viewCurrent = _simul?.ViewCurrentFor(mp);
             var segments = WithOwnSlots(mp, () => _viewBuilders[s].Build(_g.S, _lm.Map, mp, viewCurrent, objectTexts));
             var patch = _viewSenders[s].Update(segments);
+            bool resync = _resync.Contains(s);
+            if (resync) patch = _viewSenders[s].Snapshot();
             hashes[s] = _viewSenders[s].Hash;
 
             var evs = new List<AdvEvent>();
@@ -883,7 +901,16 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
                 ["view"] = patch,
                 ["turn"] = TurnInfo(mp),
             };
-            if (_battleOut.TryGetValue(s, out var bl) && bl.Count > 0) payload["battle"] = new JsonArray(bl.Select(x => (JsonNode)x.DeepClone()).ToArray());
+            var battle = _battleOut.TryGetValue(s, out var bl) ? bl.Select(x => (JsonNode)x.DeepClone()).ToList() : new List<JsonNode>();
+            if (resync && Running(mp) is { } rb && !rb.Net.Finished && rb.Net.BattleSideOf(s) is { } bs)
+                battle.Add(new JsonObject
+                {
+                    ["resync"] = new JsonObject
+                    {
+                        ["state"] = JsonNode.Parse(rb.Net.Battle.State.Serialize()), ["hash"] = rb.Net.Battle.State.ComputeHash(), ["mySide"] = bs,
+                    },
+                });
+            if (battle.Count > 0) payload["battle"] = new JsonArray(battle.ToArray());
             var chat = new JsonArray();
             foreach (var (from, scope, to, text) in _chat)
             {
@@ -899,6 +926,9 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             if (_saveNotices.Count > 0) payload["save"] = new JsonArray(_saveNotices.Select(x => (JsonNode)x.DeepClone()).ToArray());
             if (_ghosts != null) payload["ghosts"] = _ghosts.ViewFor(mp, _lm.Map);
             if (_scripts != null && _dialogs.For(mp, _scripts, r => _lm.Files?.ReadText(r)) is { } dialogs) payload["scriptUi"] = dialogs;
+            if (resync && _mapSync != null) payload["mapEdits"] = _mapSync.Full();
+            else if (mapEdits != null) payload["mapEdits"] = mapEdits.DeepClone();
+            if (resync) payload["resync"] = true;
             if (_simul != null && _simul.Notices.Any(x => x.MapPlayer == mp))
                 payload["simul"] = new JsonArray(_simul.Notices.Where(x => x.MapPlayer == mp)
                     .Select(x => (JsonNode)new JsonObject { ["approve"] = x.Approve, ["message"] = x.Message }).ToArray());
@@ -910,6 +940,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         _battleOut.Clear();
         _chat.Clear();
         _saveNotices.Clear();
+        _resync.Clear();
         _dirty = false;
 
         NetGameEnded? ended = null;

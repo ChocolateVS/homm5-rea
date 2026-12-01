@@ -449,6 +449,13 @@ public sealed partial class Adventure
         _actionIndex = null;
     }
 
+    /// <summary>The map objects were changed from outside (a network client copying the host's map): rebuild the lookups.</summary>
+    public void MapObjectsChanged()
+    {
+        _activeIndex = null;
+        _actionIndex = null;
+    }
+
     /// <summary>SetObjectRotation: changes the footprint orientation (quarter turns).</summary>
     /// <summary>
     /// COverrideObjectTooltipNameAndDescriptionCmd execute (0042a710): the object's tooltip name / description text paths

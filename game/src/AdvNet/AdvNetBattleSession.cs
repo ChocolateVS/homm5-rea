@@ -35,6 +35,7 @@ public sealed class AdvNetBattleSession : CombatSession
     public override ulong Seed => 0;
     public override bool Busy => _net.Busy || _net.Replica.PendingBattleUpdates > 0;
     public override bool Desynced => _replica.Desynced || _net.Desynced;
+    public override string DesyncText => "Desync detected: this client's game differs from the host's; getting the whole state from the host again.";
 
     /// <summary>The surrender box's gold check (00570cf0): my player's gold in the replicated adventure state.</summary>
     public override long Gold(int side) => side == _replica.MySide
@@ -49,7 +50,9 @@ public sealed class AdvNetBattleSession : CombatSession
 
     public override bool TryDequeue(out IReadOnlyList<BattleEvent> events)
     {
-        if (_net.Replica.TakeBattleUpdate(out var b, out events) && ReferenceEquals(b, _replica))
+        bool took = _net.Replica.TakeBattleUpdate(out var b, out events);
+        if (took) _net.RequestResyncIfNeeded();
+        if (took && ReferenceEquals(b, _replica))
         {
             if (_replica.Ended && EndResult == null)
             {

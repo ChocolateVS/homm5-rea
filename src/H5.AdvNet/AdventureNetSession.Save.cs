@@ -171,6 +171,7 @@ public sealed partial class AdventureNetSession
         _battleSeq = save.BattleSeq;
         _lm = _src.Load(_set);
         _mapHash = MapHash.Of(_lm.Map);
+        _mapSync = new MapSyncSender(_lm.Map);
         var state = AdvState.Deserialize(save.State);
         _g = new H5.Adventure.Engine.Adventure(_lm.Db, _lm.Map, state);
 
