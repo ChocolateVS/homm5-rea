@@ -36,6 +36,9 @@ public sealed partial class Adventure
         g.ResetTrainingPoints();
         g.PlaceGrail();
         g.SetupRumours();
+        // The map start (0041ecd0 → 0041a9e0) calls vf 0xf0 = 00cd2720 on every town of the world's list (world vf
+        // 0x80 = +0x74): each tavern opens with one fresh rumour, as after a new week.
+        foreach (var t in g.S.Towns) g.TownWeeklyRumour(t);
         g.SyncArtifactInstances();
         foreach (var h in s.Heroes) g.ResetHeroDay(h, newWeek: true);
         foreach (var p in s.Players) g.RevealOwned(p);

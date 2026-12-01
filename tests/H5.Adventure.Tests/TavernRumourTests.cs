@@ -18,6 +18,7 @@ public class TavernRumourTests(Fixture f)
         var g = f.NewGame();
         var t = g.S.Towns.First(x => x.Owner == g.Current.Index);
         t.Built["TB_TAVERN"] = 1;
+        t.Rumours.Clear();   // the map start's rumour (see EveryTownStartsWithOneRumour)
         g.Current.Purse = new Purse(new Resources(0, 0, 0, 0, 0, 0, gold));
         return (g, t);
     }
@@ -46,7 +47,8 @@ public class TavernRumourTests(Fixture f)
         var g = f.NewGame();
         Assert.Equal(f.Db.CommonRumours.Count + g.Map.Rumours.Count, g.S.Rumours.Plain.Count);
         Assert.Equal(f.Db.CommonRumours[0].Text, g.S.Rumours.Plain[0].Text);
-        Assert.All(g.S.Rumours.Plain, r => Assert.Equal(0, r.Told));
+        // Only the towns' map-start rumours (at most two tries each) have been told.
+        Assert.InRange(g.S.Rumours.Plain.Sum(r => r.Told), 0, 2 * g.S.Towns.Count);
         Assert.Equal(8, g.S.Rumours.Last.Length);
     }
 
@@ -202,6 +204,14 @@ public class TavernRumourTests(Fixture f)
         while (g.S.DayOfWeek != 1 || g.S.Day == day) Assert.True(g.Apply(new EndTurnCmd { Player = g.Current.Index }).Ok);
         Assert.Single(t.Rumours);
         Assert.NotEqual("old", t.Rumours[0].Text);
+    }
+
+    [Fact]
+    public void EveryTownStartsWithOneRumour()
+    {
+        // 0041ecd0 → 0041a9e0: the map start runs town vf 0xf0 (00cd2720) on every town, as the new week does.
+        var g = f.NewGame();
+        Assert.All(g.S.Towns, t => Assert.Single(t.Rumours));
     }
 
     [Fact]
