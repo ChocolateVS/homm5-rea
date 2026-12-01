@@ -14,6 +14,8 @@ public static class AdvNetCommands
     public static JsonNode Adv(AdvCommand c) => new JsonObject { ["$t"] = "adv", ["cmd"] = JsonNode.Parse(AdvJson.Serialize(c)) };
     public static JsonNode Battle(BattleCommand c) => new JsonObject { ["$t"] = "battle", ["cmd"] = JsonNode.Parse(MessageJson.Serialize(c)) };
     public static JsonNode Chat(string text) => new JsonObject { ["$t"] = "chat", ["text"] = text };
+    /// <summary>CRunScriptCallbackCmd: this player's answer to a script message / question box (see ScriptDialogRouter).</summary>
+    public static JsonNode ScriptAnswer(int id, bool yes) => new JsonObject { ["$t"] = "scriptui", ["id"] = id, ["yes"] = yes };
     /// <summary>CApproveSimultaneousConflict: the answer to a simultaneous-turns notice with <c>Approve</c> set.</summary>
     public static JsonNode SimultaneousApprove() => new JsonObject { ["$t"] = "simul", ["action"] = "approve" };
     public static JsonNode GhostMove(int hero, int x, int y, int floor) =>
@@ -56,6 +58,9 @@ public sealed class BattleReplica
 
 public sealed record ChatLine(int FromSide, string Name, string Scope, string Text);
 
+/// <summary>A map-script dialog waiting for this player's answer (kind message_box / question_box / talk_box).</summary>
+public sealed record ScriptDialog(int Id, string Kind, string Text, string? Title, string? Icon);
+
 /// <summary>
 /// Client side of a networked adventure game. Holds this player's redacted view of the game in a
 /// real <see cref="AdvState"/> wrapped in an <see cref="H5.Adventure.Engine.Adventure"/> so the
@@ -80,6 +85,8 @@ public sealed class AdventureNetReplica
     public readonly Queue<AdvEvent> Events = new();
     public readonly Queue<(BattleReplica Battle, IReadOnlyList<BattleEvent> Events)> BattleEvents = new();
     public readonly Queue<ChatLine> Chat = new();
+    /// <summary>The script dialogs this player still has to answer, oldest first (each update carries the whole list).</summary>
+    public IReadOnlyList<ScriptDialog> ScriptDialogs { get; private set; } = Array.Empty<ScriptDialog>();
     /// <summary>
     /// CEventSimultaneousConflict notices (005a5d90 case 0x21): with <c>Approve</c> the client answers
     /// <see cref="AdvNetCommands.SimultaneousApprove"/>; with <c>Message</c> it shows "Simultaneous turns finished".
@@ -154,6 +161,9 @@ public sealed class AdventureNetReplica
             foreach (var c in chat)
                 Chat.Enqueue(new ChatLine((int)c!["from"]!, (string)c["name"]!, (string)c["scope"]!, (string)c["text"]!));
         if (p["ghosts"] is JsonObject g) Ghosts = g;
+        ScriptDialogs = p["scriptUi"] is JsonArray sd
+            ? sd.OfType<JsonObject>().Select(d => new ScriptDialog((int)d["id"]!, (string?)d["kind"] ?? "", (string?)d["text"] ?? "", (string?)d["title"], (string?)d["icon"])).ToList()
+            : Array.Empty<ScriptDialog>();
         if (p["simul"] is JsonArray sn)
             foreach (var x in sn) SimultaneousNotices.Enqueue(((bool?)x?["approve"] == true, (bool?)x?["message"] == true));
         if (p["turn"] is JsonObject t) Turn = t;

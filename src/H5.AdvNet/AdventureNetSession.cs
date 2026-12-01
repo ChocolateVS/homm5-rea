@@ -72,6 +72,8 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     string _mapHash = "";
     H5.Adventure.Engine.Adventure _g = null!;
     AdventureScripting? _scripts;
+    /// <summary>Script message / question boxes waiting for the players they are for (see <see cref="ScriptDialogRouter"/>).</summary>
+    readonly ScriptDialogRouter _dialogs = new();
     GhostMode? _ghosts;
     /// <summary>
     /// Running interactive battles. Every player holds its own combat (CPlayer vf +0x8c; both side owners get it
@@ -343,9 +345,10 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     {
         var fs = _src.Fs;
         var scripts = AdventureScripting.Create(_g, _lm.Files!, new EnumTables(fs), new SharedCatalog(new H5.Core.Xdb.XdbLoader(fs)));
-        // Map-script dialogs cannot block a shared game: they are answered on the host and
-        // their texts are passed on as messages.
+        // Message / question / talk boxes go to the players they are for (ScriptDialogRouter, as the exe's
+        // dialog log 00a7d2c0); the other requests (scenes, map dialogs) are answered on the host.
         scripts.AutoAnswerUi = true;
+        scripts.AutoAnswerFilter = r => !ScriptDialogRouter.Routed(r);
         scripts.Multiplayer = true;
         scripts.RunWithoutMapScript = _set.ScriptsOnEveryMap;
         scripts.PlayerInGhostMode = InGhostMode;
@@ -372,6 +375,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             "chat" => DoChat(side, (string?)c["text"]),
             "simul" => DoSimul(me, (string?)c["action"]),
             "save" => OrderSave(side, (string?)c["name"]),
+            "scriptui" => _scripts == null ? "no scripts" : MarkDirty(_dialogs.Answer(me, (int?)c["id"] ?? -1, (bool?)c["yes"] ?? true, _scripts)),
             _ => "unknown command",
         };
         if (err != null) return new SessionResult.Rejected(err);
@@ -686,9 +690,9 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             if (segs > 0)
             {
                 _scriptCarryMs -= segs * 200;
-                int before = _scripts.GameEvents.Count;
+                int before = _scripts.GameEvents.Count, uiBefore = _scripts.World.NextUiId;
                 _scripts.Tick(Math.Min(segs, 50));
-                if (_scripts.GameEvents.Count > before) changed = true;
+                if (_scripts.GameEvents.Count > before || _scripts.World.NextUiId != uiBefore) changed = true;
             }
         }
         _lastTickMs = nowMs;
@@ -831,7 +835,8 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         if (_scripts != null)
         {
             _events.AddRange(_scripts.TakeGameEvents());
-            foreach (var se in _scripts.Events.Where(e => e.Kind == "ui_request"))
+            _dialogs.Update(_scripts, _g.S, IsHuman);
+            foreach (var se in _scripts.Events.Where(e => e.Kind == "ui_request" && !(e.Data.GetValueOrDefault("kind") is "message_box" or "question_box" or "talk_box")))
                 if (se.Data.TryGetValue("resource", out var res) && res.Length > 0)
                     _events.Add((new H5.Adventure.Engine.Message("script_ui", _lm.Files?.ReadText(res) ?? res), -1));
             _scripts.Events.Clear();
@@ -891,6 +896,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             if (chat.Count > 0) payload["chat"] = chat;
             if (_saveNotices.Count > 0) payload["save"] = new JsonArray(_saveNotices.Select(x => (JsonNode)x.DeepClone()).ToArray());
             if (_ghosts != null) payload["ghosts"] = _ghosts.ViewFor(mp, _lm.Map);
+            if (_scripts != null && _dialogs.For(mp, _scripts, r => _lm.Files?.ReadText(r)) is { } dialogs) payload["scriptUi"] = dialogs;
             if (_simul != null && _simul.Notices.Any(x => x.MapPlayer == mp))
                 payload["simul"] = new JsonArray(_simul.Notices.Where(x => x.MapPlayer == mp)
                     .Select(x => (JsonNode)new JsonObject { ["approve"] = x.Approve, ["message"] = x.Message }).ToArray());

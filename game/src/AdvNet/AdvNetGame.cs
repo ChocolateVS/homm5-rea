@@ -81,6 +81,8 @@ public sealed class AdvNetGame
     public int Send(AdvCommand c) => _send(AdvNetCommands.Adv(c));
     public int Send(BattleCommand c) => _send(AdvNetCommands.Battle(c));
     public int Chat(string text) => _send(AdvNetCommands.Chat(text));
+    /// <summary>Answers a script dialog the host routed to this player (yes / no; OK = yes).</summary>
+    public int Answer(int scriptDialogId, bool yes) => _send(AdvNetCommands.ScriptAnswer(scriptDialogId, yes));
     public int Ghost(JsonNode ghostCommand) => _send(ghostCommand);
     /// <summary>Orders a save of the network game (the host writes it when the turn has passed).</summary>
     public int OrderSave(string name) => _send(new JsonObject { ["$t"] = "save", ["name"] = name });
