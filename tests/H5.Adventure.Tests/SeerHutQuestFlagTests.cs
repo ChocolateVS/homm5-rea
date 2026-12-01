@@ -222,6 +222,23 @@ public class SeerHutQuestFlagTests(Fixture f)
     }
 
     [Fact]
+    public void HeroEventsCompleteTheQuestBetweenVisits()
+    {
+        // The hero's own artifact events (00b52790 → 00b4d940 → checker slot 7, kind 14 flags 1) check the player's quest
+        // with that hero; the hut's box and the hand-in read the state without a check.
+        var (g, hut, a, _, art) = Make();
+        a.Artifacts.Remove(art);
+        Assert.True(As(g, a, new AcceptSeerQuestCmd(a.Id, hut.Index)));
+        Assert.DoesNotContain(a.Owner, g.S.Obj(hut.Index).QuestMetBy);
+        Assert.False(As(g, a, new CompleteSeerQuestCmd(a.Id, hut.Index)));   // not met: nothing changed
+        a.Artifacts.Add(art);                                                  // e.g. a script's GiveArtifact
+        Assert.DoesNotContain(a.Owner, g.S.Obj(hut.Index).QuestMetBy);
+        // The next command sees the hero's change (the event) and checks with that hero; the hand-in then pays.
+        Assert.True(As(g, a, new CompleteSeerQuestCmd(a.Id, hut.Index)));
+        Assert.Contains(a.Owner, g.S.Obj(hut.Index).QuestDoneBy);
+    }
+
+    [Fact]
     public void CanUncompleteReturnsTheQuestToActive()
     {
         // 00c60480: with +0x78 a check finding the condition no longer met returns the objective to state 2.

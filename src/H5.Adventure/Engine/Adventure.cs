@@ -131,6 +131,7 @@ public sealed partial class Adventure
         if (S.Finished) return AdvResult.Reject("game is over");
         _ev = new List<AdvEvent>();
         if (cmd.Player != Current.Index) return AdvResult.Reject("not your turn");
+        HeroQuestEventsBegin();
         string? err;
         if (S.Battle != null && cmd is not ResolveBattleCmd) err = "a battle must be resolved first";
         else if (S.Choice != null && cmd is not AnswerChoiceCmd) err = "a choice must be answered first";
@@ -197,6 +198,7 @@ public sealed partial class Adventure
             _ => "unknown command",
         };
         if (err == null) SyncArtifactInstances();
+        HeroQuestEventsEnd();
         var result = err != null ? AdvResult.Reject(err) : new AdvResult { Ok = true, Events = _ev };
         Observer?.Invoke(cmd, result);
         return result;
