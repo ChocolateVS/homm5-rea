@@ -266,6 +266,17 @@ public sealed class HeroState
     /// <summary>Artifacts given with GiveArtefact(hero, id, 1): CArtifact +0x24 = 0, they cannot pass to another hero (006c9490).</summary>
     public List<string> BoundArtifacts = new();
     /// <summary>
+    /// Saves written before the two-row bag (until 882d81e) hold a flat "Backpack" list: loading one puts each artifact
+    /// in the bag in order the way the exe adds a carried artifact (FUN_00ca8360, <see cref="Engine.Adventure.BagAdd"/>).
+    /// Never written.
+    /// </summary>
+    [JsonPropertyName("Backpack"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? LegacyBackpack
+    {
+        get => null;
+        set { if (value != null) foreach (var a in value) Engine.Adventure.BagAdd(this, a); }
+    }
+    /// <summary>
     /// The paper doll keeps fixed positions (worn vector, 00ca7c50): when the only ring worn sits at Ring_2 (Ring_1 was
     /// emptied), this names it; ignored unless it is the one ring in <see cref="Artifacts"/>.
     /// </summary>

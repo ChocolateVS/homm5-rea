@@ -68,8 +68,17 @@ public sealed class SimultaneousTurns
 
     int IndexOf(int mapPlayer) => _g.S.Players.FindIndex(p => p.Index == mapPlayer);
 
-    /// <summary>Records a check requested by a command (the trigger table in SIMULTANEOUS.md §4).</summary>
-    public void OnCommand(AdvCommand cmd)
+    /// <summary>The check requested and not yet run.</summary>
+    public CheckKind Requested => _requested;
+
+    /// <summary>
+    /// Records a check requested by a command (the trigger table in SIMULTANEOUS.md §4). <paramref name="events"/> are
+    /// the command's events: CHero vf 0x84 (00b4b610, the hero receives an artifact — worn through vf 0x8c or carried
+    /// through vf 0x88) asks for an immediate check when it is ANGEL_WINGS (0x1e) or BOOTS_OF_LEVITATION (0x36); that
+    /// is our <see cref="ArtifactGained"/>. Moving an artifact in the hero screen (CSwapMoveArtifactCmd 00431060 →
+    /// vf 0x90 / 0x8c) never reaches vf 0x84, so it asks for nothing.
+    /// </summary>
+    public void OnCommand(AdvCommand cmd, IReadOnlyList<AdvEvent>? events = null)
     {
         if (!Active) return;
         var kind = cmd switch
@@ -77,10 +86,11 @@ public sealed class SimultaneousTurns
             CastAdventureSpellCmd { Spell: "SPELL_SUMMON_BOAT" } => CheckKind.Immediate,     // 00865af2
             CastAdventureSpellCmd { Spell: "SPELL_DIMENSION_DOOR" } => CheckKind.Deferred,   // 008656e0 case 0x32
             BuildShipCmd => CheckKind.Immediate,                                            // 0042e083
-            MoveArtifactCmd { ToBackpack: false, Artifact: "ANGEL_WINGS" or "BOOTS_OF_LEVITATION" } => CheckKind.Immediate, // 00b4b610
             ResolveBattleCmd => CheckKind.Deferred,                                         // 00af35f0 (condition GAP)
             _ => CheckKind.None,
         };
+        if (events != null && events.Any(e => e is ArtifactGained { Artifact: "ANGEL_WINGS" or "BOOTS_OF_LEVITATION" }))
+            kind = CheckKind.Immediate;                                                     // 00b4b6e3
         if (kind > _requested) _requested = kind;
     }
 

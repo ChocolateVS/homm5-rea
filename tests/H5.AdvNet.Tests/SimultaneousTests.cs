@@ -24,6 +24,23 @@ public class SimultaneousTests
     }
 
     [Fact]
+    public void WingsOrLevitationBootsReceivedAskForAnImmediateCheckButHeroScreenMovesDoNot() // 00b4b610 / 00431060
+    {
+        var h = new Harness(2, s => s.SimultaneousTurns = true);
+        var sim = h.Session.Simultaneous!;
+        sim.Step();
+        Assert.Equal(SimultaneousTurns.CheckKind.None, sim.Requested);
+        // CSwapMoveArtifactCmd: vf 0x90 / 0x8c only, never vf 0x84 — even for the wings put on.
+        sim.OnCommand(new SwapMoveArtifactCmd(0, 0, H5.Adventure.Engine.Adventure.BagSlot(0, 0), 3, true), new AdvEvent[] { new ArmyChanged(0, -1) });
+        Assert.Equal(SimultaneousTurns.CheckKind.None, sim.Requested);
+        // vf 0x84 (map pick-up, GiveArtefact): ANGEL_WINGS (0x1e) / BOOTS_OF_LEVITATION (0x36) → 009c22f0(1).
+        sim.OnCommand(new SwapMoveArtifactCmd(0, 0, 0, 1024, false), new AdvEvent[] { new ArtifactGained(0, "RING_OF_LIFE") });
+        Assert.Equal(SimultaneousTurns.CheckKind.None, sim.Requested);
+        sim.OnCommand(new SwapMoveArtifactCmd(0, 0, 0, 1024, false), new AdvEvent[] { new ArtifactGained(0, "BOOTS_OF_LEVITATION") });
+        Assert.Equal(SimultaneousTurns.CheckKind.Immediate, sim.Requested);
+    }
+
+    [Fact]
     public void AreaLimitIsMaxMovementPlusLargestMovementBonus() // 009c2660, RPGStats adventure +0x18..+0x2c
     {
         var h = new Harness(2, s => s.SimultaneousTurns = true);

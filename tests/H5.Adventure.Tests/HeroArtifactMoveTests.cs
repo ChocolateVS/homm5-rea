@@ -127,4 +127,25 @@ public class HeroArtifactMoveTests(Fixture f)
         Assert.True(g.Apply(new SwapMoveArtifactCmd(h.Id, other.Id, B(0, 0), B(0, 0), false) { Player = p }).Ok);
         Assert.Contains(helm, other.Backpack);
     }
+
+    [Fact]
+    public void OldSaveFlatBackpackLoadsIntoTheBagInAddOrder()
+    {
+        var (g, h) = Hero(f);
+        var a = g.Core.Artifacts.Values.Where(x => x.Slot == "PRIMARY").Select(x => x.Id).Take(3).ToList();
+        // The save format before the two-row bag: the hero object has a flat "Backpack" and no Bag / BoundArtifacts / RingOnSecond.
+        var root = System.Text.Json.Nodes.JsonNode.Parse(g.S.Serialize())!;
+        var hero = root["Heroes"]!.AsArray().First(x => (int)x!["Id"]! == h.Id)!.AsObject();
+        foreach (var k in new[] { "Bag", "BoundArtifacts", "RingOnSecond" }) Assert.True(hero.Remove(k), k);
+        hero["Backpack"] = new System.Text.Json.Nodes.JsonArray(a.Select(x => (System.Text.Json.Nodes.JsonNode?)x).ToArray());
+        Assert.DoesNotContain("\"Bag\"", hero.ToJsonString());
+        var loaded = AdvState.Deserialize(root.ToJsonString());
+        var lh = loaded.Hero(h.Id)!;
+        // FUN_00ca8360 in order: rows of fewest artifacts, first empty entry.
+        Assert.Equal(new string?[] { a[0], a[2], null, null, null }, lh.Bag[0]);
+        Assert.Equal(new string?[] { a[1], null, null, null, null }, lh.Bag[1]);
+        Assert.Equal(new[] { a[0], a[2], a[1] }, lh.Backpack);
+        // Written back in the new format only.
+        Assert.DoesNotContain("\"Backpack\"", loaded.Serialize());
+    }
 }

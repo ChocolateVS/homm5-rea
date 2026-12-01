@@ -231,7 +231,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         {
             if (!res.Ok) return;
             foreach (var e in res.Events) _events.Add((e, cmd.Player));
-            _simul?.OnCommand(cmd);
+            _simul?.OnCommand(cmd, res.Events);
         };
         _g.AttackRefused = (_, dh, dobj) => AttackRefused(dh, dobj);
         if (_set.SimultaneousTurns)

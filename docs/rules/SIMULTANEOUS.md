@@ -93,7 +93,7 @@ standard turn based mode now." (`UI/AdventureScreen/EnemyTurnBox/Texts.(WindowRe
 | `SPELL_SUMMON_BOAT` (0x31) cast | `008656e0` → `00865af2` | immediate |
 | `SPELL_DIMENSION_DOOR` (0x32) cast | `008656e0` (requires `!CWorld+0x84`) | deferred |
 | Ship built at a shipyard | `CBuildShipCmd` slot 7 `0042de80` → `0042e083` | immediate |
-| `ANGEL_WINGS` / `BOOTS_OF_LEVITATION` put on | `CHero` slot 33 `00b4b610` | immediate |
+| `ANGEL_WINGS` / `BOOTS_OF_LEVITATION` received (worn or carried; map pick-up, GiveArtefact) | `CHero` slot 33 `00b4b610` → `00b4b6e3` | immediate (our `ArtifactGained` event); moving them in the hero screen (`CSwapMoveArtifactCmd` 00431060 → vf 0x90 / 0x8c) does not check |
 | Adventure battle finished | `CCombat` slot 55 `00af6680` → `00af35f0` (needs `!CWorld+0x84`, `!combat vf+0x108`, participant vf `+0x1c` or `+0x50` non-zero) | deferred |
 | Town Portal, hero hire, ordinary movement | — | no check (areas already bound a whole day's movement) |
 
@@ -141,7 +141,7 @@ standard turn based mode now." (`UI/AdventureScreen/EnemyTurnBox/Texts.(WindowRe
 | 17 | Summon Boat → immediate | FIXED | `00865af2` |
 | 18 | Dimension Door → deferred | FIXED | `008656e0` case 0x32 |
 | 19 | Build ship → immediate | FIXED | `0042e083` |
-| 20 | Equip Angel Wings / Boots of Levitation → immediate | FIXED | `00b4b610` |
+| 20 | Angel Wings / Boots of Levitation received → immediate | FIXED | `00b4b610` (vf 0x84 = receive, not the hero-screen move `00431060`; was keyed on our old MoveArtifactCmd) |
 | 21 | Battle end → deferred | GAP | applied after every adventure battle; the participant condition (vf `+0x1c`/`+0x50`) is not identified |
 | 22 | Immediate break restarts turns: first human current, others wait, end flags cleared | FIXED | `0098fa60` → `0098f7a0` |
 | 23 | Deferred break: pending flags, clients auto-approve, switch when none pending | FIXED | `009c25c0`, `004289a0`, `009c2270`, `005a5d90` |
