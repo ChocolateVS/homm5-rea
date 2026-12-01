@@ -34,7 +34,7 @@ public partial class TownScreen
         }).CallDeferred();
     }
 
-    Ui.UiNode? _buildingTip;
+    Control? _buildingTip;
 
     /// <summary>
     /// Right button held over a building shows its tooltip (UIGameRoot ID_TOWN_HALL_TOOLTIP =
@@ -52,10 +52,14 @@ public partial class TownScreen
     void ShowBuildingTooltip(BuildingView view, Vector2 at)
     {
         // Name and description are original markup texts: inserted as is, height measured with the stock fonts.
-        var markup = (Ui.UiResources.Instance.Text("UI/Tooltips/TownHall/nameDesc.txt") ?? "")
-            .Replace("<value=name>", view.Name).Replace("<value=desc>", TooltipDescription(view));
-        var text = Interaction.AdvTooltip.Text(markup, 200);
-        _buildingTip = Interaction.AdvTooltip.Frame("UI/Tooltips/TownHall/BuildingToolTip.(WindowGathering).xdb", text);
+        if (ResourceTooltip(view) is { } res) _buildingTip = res;
+        else
+        {
+            var markup = (Ui.UiResources.Instance.Text("UI/Tooltips/TownHall/nameDesc.txt") ?? "")
+                .Replace("<value=name>", view.Name).Replace("<value=desc>", TooltipDescription(view));
+            var text = Interaction.AdvTooltip.Text(markup, 200);
+            _buildingTip = Interaction.AdvTooltip.Frame("UI/Tooltips/TownHall/BuildingToolTip.(WindowGathering).xdb", text);
+        }
         AddChild(_buildingTip);
         var vp = GetViewportRect().Size;
         var p = at + new Vector2(16, 16);
@@ -71,8 +75,8 @@ public partial class TownScreen
     /// for the town's vf 0x94 / 0x98 bonuses when non-zero; otherwise building type 5 (Blacksmith) takes 00664aa0's
     /// text: the description with &lt;value=warmachine&gt; = the name of the town type's machine (town vf 0xe8 =
     /// 00cceac0: type data +0xc4, 0 → 1; SWarMachine +0x9c visual, +0x44 name). Name, description and an empty third
-    /// string go to the 0x48 tooltip object (00585d40). GAP: abilities 0xc / 0xd (mystic pond) and 0x1d (trade guild)
-    /// use the 0x74 resource tooltip (0061f2b0, UI/Tooltips/TownHall/TradeGuild); the shipyard (type 3) appends
+    /// string go to the 0x48 tooltip object (00585d40). Abilities 0xc / 0xd (mystic pond) and 0x1d (trade guild) use
+    /// the 0x74 resource tooltip instead (<see cref="ResourceTooltip"/>). GAP: the shipyard (type 3) appends
     /// shipyard_deserted after a test (00e95610-side interface vf 0xc) that is not identified.
     /// </summary>
     string TooltipDescription(BuildingView view)
@@ -93,11 +97,83 @@ public partial class TownScreen
         return desc;
     }
 
+    const string TownScreenTexts = "UI/TownScreen/texts.(WindowRelatedTexts).xdb";
+
+    /// <summary>
+    /// 0061a5d0 cases 0xc / 0xd (table 00f7c998: Preserve TB_SPECIAL_2 levels 1 / 2) and 0x1d (Dungeon TB_SPECIAL_4): the
+    /// 0x74 tooltip object 0061f2b0 (name, description, two purses, two labels), drawn by its converter 00664510 into
+    /// UI/Tooltips/TownHall/TradeGuild: Info (CommonAdvObjTooltip/Info: Name = name, ObjectInfo = object_info, HeroFace
+    /// and OwnedBy hidden), then money1 / money2 (LabeledMoney: label + the FortHill money strip, 006643a0 → 007804e0),
+    /// each shown only when its purse is not empty (009d04a0). Mystic pond: purse 1 = town vf 0x84 (00cce350, the pond's
+    /// resource of the current week, only with ability 0xc), label mystic_pond_bonus. Trade guild: town vf 0x88
+    /// (00cce3c0): purse 1 = the gold bonus (+0xe0), purse 2 = the week's resource (+0xe4 / +0xe8); labels
+    /// trade_guild_income_bonus / trade_guild_this_week_bonus (UI/TownScreen texts).
+    /// </summary>
+    Control? ResourceTooltip(BuildingView view)
+    {
+        bool pond = Town.Type == H5.Combat.Towns.Sylvan && view.Def.Type == "TB_SPECIAL_2";
+        bool guild = Town.Type == H5.Combat.Towns.Dungeon && view.Def.Type == "TB_SPECIAL_4";
+        if (!pond && !guild) return null;
+        var p1 = new H5.Adventure.State.Purse();
+        var p2 = new H5.Adventure.State.Purse();
+        string l1, l2 = "";
+        if (pond)
+        {
+            Session.Game.MysticPond(Town, p1);
+            l1 = Ui.UiGameRoot.RelatedTextAt(TownScreenTexts, "mystic_pond_bonus") ?? "";
+        }
+        else
+        {
+            p1[H5.Adventure.State.Purse.Gold] += Town.TradeGuildGold;
+            if (Town.TradeGuildResource is >= 0 and < 7) p2[Town.TradeGuildResource] += Town.TradeGuildAmount;
+            l1 = Ui.UiGameRoot.RelatedTextAt(TownScreenTexts, "trade_guild_income_bonus") ?? "";
+            l2 = Ui.UiGameRoot.RelatedTextAt(TownScreenTexts, "trade_guild_this_week_bonus") ?? "";
+        }
+        var screen = new Ui.UiScreen("UI/Tooltips/TownHall/TradeGuild.(WindowGathering).xdb")
+        { AnchorRight = 0, AnchorBottom = 0, MouseFilter = MouseFilterEnum.Ignore };
+        screen.Find("Name")?.SetValue("name", view.Name);
+        screen.Find("ObjectInfo")?.SetValue("object_info", TooltipDescription(view));
+        // 00664510: vf 0 shows Info (hidden in the layout) and within it Name and ObjectInfo, hides HeroFace and OwnedBy.
+        foreach (var (w, shown) in new[] { ("Info", true), ("Name", true), ("HeroFace", false), ("ObjectInfo", true), ("OwnedBy", false) })
+            if (screen.Find(w) is { } n) n.Visible = n.Window.Visible = shown;
+        void Money(string name, H5.Adventure.State.Purse purse, string label)
+        {
+            if (screen.Find(name) is not { } row) return;
+            bool shown = purse.R.Any(v => v != 0);
+            row.Visible = row.Window.Visible = shown;
+            if (!shown) return;
+            if (row.Window.Find("label") is { } lw && screen.NodeOf(lw) is { } ln) ln.SetValue("label", label);
+            string[] keys = { "wood", "ore", "mercury", "crystal", "sulfur", "gem", "gold" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (row.Window.Find(keys[i]) is not { } rw || screen.NodeOf(rw) is not { } r) continue;
+                r.Visible = rw.Visible = purse[i] > 0;
+                if (rw.Find("value") is { } vw && screen.NodeOf(vw) is { } v) { v.SetValue("value", purse[i].ToString()); v.SetValue("valuered", ""); }
+            }
+            if (row.Window.Find("Free") is { } fw && screen.NodeOf(fw) is { } free) free.Visible = fw.Visible = false;
+        }
+        Money("money1", p1, l1);
+        Money("money2", p2, l2);
+        // Lay out now (off the tree) so the holder can take the gathering's size.
+        screen.Root.Placement = screen.Root.Placement.MergedWith(new H5.Core.Ui.UiPlacement { Size = (new H5.Core.Ui.Int2(200 + 26, 0), true) });
+        screen.Size = new Vector2(1024, 768);
+        screen.Relayout();
+        var rect = screen.Root.Rect;
+        var holder = new Control { MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(rect.W, rect.H), CustomMinimumSize = new Vector2(rect.W, rect.H) };
+        screen.Position = new Vector2(-rect.X, -rect.Y);
+        holder.AddChild(screen);
+        return holder;
+    }
+
     /// <summary>Dev (`--town-tip=TB_…`): the tooltip of that building's built level, as on a right click at the screen centre.</summary>
     public void DevBuildingTooltip(string type)
     {
         // Dev: a building the map does not allow is granted at the type's maximum level.
-        if (Town.Level(type) <= 0 && Session.Db.MaxLevel(Town.Type, type) is > 0 and var max) Town.Built[type] = max;
+        if (Town.Level(type) <= 0 && Session.Db.MaxLevel(Town.Type, type) is > 0 and var max)
+        {
+            Town.Built[type] = max;
+            Session.Game.RollTradeGuild(Town);   // as a build would (00cd4a40 draws for ability 0x1d)
+        }
         var view = TownData.Defs(Session.Db, Town).Where(d => d.Type == type && Town.Level(type) >= d.Level)
             .OrderByDescending(d => d.Level).Select(TownData.View).FirstOrDefault();
         if (view == null) { GD.PushWarning($"[H5] --town-tip: {type} not built"); return; }

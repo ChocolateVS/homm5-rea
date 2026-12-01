@@ -99,18 +99,25 @@ public sealed class MarketController
     /// <summary>The state a clicked two-state button was in before UiNode advanced it.</summary>
     static int LeftState(UiNode n) => n.State;
 
+    /// <summary>
+    /// The screen's give choice 0062a7a0: choosing the resource that is the current get first moves get to the old
+    /// give (model setter 0062b6e0, which refuses a value outside 0..6, so with no give yet both stay equal), then
+    /// sets give (0062b6c0); each setter resets the amount.
+    /// </summary>
     void SelectGive(int i)
     {
+        if (_get == i && _give is >= 0 and < 7) _get = _give;
         _give = i;
-        // A resource can't be exchanged for itself (its rate shows "-------"); the exe's setter keeps the other choice.
-        if (_get == i) _get = -1;
         _received = 0;
         Refresh();
     }
 
+    /// <summary>The get choice 0062a7f0: the mirror of <see cref="SelectGive"/> (a get equal to give swaps them).</summary>
     void SelectGet(int i)
     {
-        if (i != _give) { _get = i; _received = 0; }
+        if (_give == i && _get is >= 0 and < 7) _give = _get;
+        _get = i;
+        _received = 0;
         Refresh();
     }
 
