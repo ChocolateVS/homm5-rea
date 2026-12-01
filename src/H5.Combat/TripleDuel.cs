@@ -18,6 +18,10 @@ public sealed class DuelArmy
     /// <summary>The army's units while it is stored (exe +0x24 vector filled by the capture 00863640); empty while current
     /// (its units are then in <see cref="BattleState.Units"/>).</summary>
     public List<Unit> Units = new();
+    /// <summary>The unit ids of the army's last capture (exe +0x24, filled by 00863640: at registration, when the army
+    /// leaves the field and when its placement ends). The alive test (vf 0 = 00862ef0) reads only this list, so a stack
+    /// that joined the side after the capture (a summon, a Phantom copy) does not keep the current army alive.</summary>
+    public List<int> Captured = new();
     /// <summary>False while the army's records were never put on the field (exe +0x34..+0x38 non-empty: deploying it runs
     /// the side's placement, army vf 0xd4 = 004d9520).</summary>
     public bool Placed;
@@ -65,8 +69,11 @@ public sealed partial class Battle
     public bool DuelArmyPending(int side) => Triple(side)?.Pending ?? false;
 
     /// <summary>
-    /// CDuelArmy vf 0 (00862ef0): an army is alive while its records are not yet placed (+0x34 ≠ +0x38) or one of its units
-    /// is a creature (vf 0 == 1) that is neither dead (vf 0x5c) nor gone (vf 0x58).
+    /// CDuelArmy vf 0 (00862ef0, on the interface at +0x1c: its +8 / +0xc is the object's +0x24 capture list): an army is
+    /// alive while its records are not yet placed (+0x34 ≠ +0x38) or one of its captured units is a creature (vf 0 == 1)
+    /// that is neither dead (vf 0x5c) nor gone (vf 0x58). For the army on the field the captured units are looked up on the
+    /// field (was: every unit of the side, so a later summon or Phantom copy kept a beaten army "alive" and the forced
+    /// switch 00af23f0 re-chose it at every step).
     /// </summary>
     public bool DuelArmyAlive(int side, int i)
     {
@@ -74,9 +81,15 @@ public sealed partial class Battle
         if (t == null || i < 0 || i >= t.Armies.Count) return false;
         var a = t.Armies[i];
         if (!a.Placed) return true;
-        var units = i == t.Current ? S.Units.Where(u => u.Side == side) : a.Units;
+        var units = i == t.Current ? a.Captured.Select(id => S.Unit(id)).OfType<Unit>() : a.Units;
         return units.Any(u => u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed);
     }
+
+    /// <summary>The capture 00863640's filter: war machines (vf 0x7c) and creatures that are not dead (vf 0x5c) and not
+    /// gone (vf 0x58).</summary>
+    internal static bool CapturableUnit(Unit u) => Capturable(u);
+
+    static bool Capturable(Unit u) => !u.IsObject && (u.IsWarMachine || u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed);
 
     /// <summary>The side's army is in its placement (army vf 0xbc: flag +100).</summary>
     bool InTactics(int side) => S.Phase == BattlePhase.Tactics && !S.TacticsDone[side];
@@ -185,10 +198,10 @@ public sealed partial class Battle
     {
         var t = Triple(side)!;
         var army = t.Armies[t.Current];
-        var captured = S.Units.Where(u => u.Side == side && !u.IsObject
-            && (u.IsWarMachine || u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed)).ToList();
+        var captured = S.Units.Where(u => u.Side == side && Capturable(u)).ToList();
         foreach (var u in captured) S.Units.Remove(u);
         army.Units = captured;
+        army.Captured = captured.Select(u => u.Id).ToList();
         army.Hero = S.Heroes[side];
         S.Heroes[side] = new HeroState { Side = side };
         if (S.Active is int a && (Actor.IsHero(a) ? Actor.HeroSide(a) == side : captured.Any(u => u.Id == a))) S.Active = null;
@@ -265,6 +278,8 @@ public sealed partial class Battle
                 army.Placed = true;
                 foreach (var u in mine) { if (u.Reserve) u.Removed = true; else u.StartPos = u.Pos; }
             }
+            // The placement's capture (storage vf 0x28 → 00863640) renews the army's list.
+            army.Captured = mine.Where(Capturable).Select(u => u.Id).ToList();
             if (t.Accepted)
             {
                 foreach (var u in mine.Where(u => u.IsWarMachine || u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed))
@@ -318,7 +333,8 @@ public static class TripleDuelSetup
         for (int side = 0; side < 2; side++)
         {
             var t = s.Triple[side];
-            t.Armies.Add(new DuelArmy { Placed = true });
+            // The registration capture (008639b0 → 00863640) of the army on the field.
+            t.Armies.Add(new DuelArmy { Placed = true, Captured = s.Units.Where(u => u.Side == side && Battle.CapturableUnit(u)).Select(u => u.Id).ToList() });
             t.Current = 0;
             for (int i = 1; i < n; i++)
             {
@@ -338,7 +354,7 @@ public static class TripleDuelSetup
                 var units = s.Units.GetRange(before, s.Units.Count - before);
                 s.Units.RemoveRange(before, units.Count);
                 s.Heroes[side] = keep;
-                t.Armies.Add(new DuelArmy { Hero = hero, Units = units, Placed = false });
+                t.Armies.Add(new DuelArmy { Hero = hero, Units = units, Placed = false, Captured = units.Select(u => u.Id).ToList() });
             }
         }
         return s;

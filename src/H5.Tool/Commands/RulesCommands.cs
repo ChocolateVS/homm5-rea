@@ -104,7 +104,7 @@ sealed class DuelSimCommand : ICommand
 sealed class DuelMatrixCommand : ICommand
 {
     public string Name => "duel-matrix";
-    public string Help => "duel-matrix [seed] [--stride N] [--ai=..] [--ai0=..] [--ai1=..] [--difficulty=..]  - AI vs AI for every preset pair (robustness + win rates; with different AIs per side, also reports AI-vs-AI results)";
+    public string Help => "duel-matrix [seed] [--stride N] [--triple] [--ai=..] [--ai0=..] [--ai1=..] [--difficulty=..]  - AI vs AI for every preset pair (robustness + win rates; with different AIs per side, also reports AI-vs-AI results; decision time per move; --triple: triple duels of presets a, a+1, a+2 against b, b+1, b+2 with the army switches counted)";
 
     public int Run(ToolContext ctx, string[] args)
     {
@@ -117,6 +117,9 @@ sealed class DuelMatrixCommand : ICommand
         var wins = new int[n];
         var played = new int[n];
         var aiWins = new int[3];
+        bool triple = args.Contains("--triple");
+        var timing = new DecisionTiming();
+        int chosenSwitches = 0, forcedSwitches = 0, rechosen = 0;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (int a = 0; a < n; a++)
         for (int b = 0; b < n; b += stride)
@@ -124,10 +127,25 @@ sealed class DuelMatrixCommand : ICommand
             if (a == b) continue;
             try
             {
-                var s = H5.Combat.BattleSetup.CreateDuel(db, a, b, seed + (ulong)(a * n + b));
+                ulong gameSeed = seed + (ulong)(a * n + b);
+                var s = triple
+                    ? H5.Combat.TripleDuelSetup.Create(db, new[] { a, a + 1, a + 2 }.Select(i => db.DuelPresets[i % n].Hero).ToList(),
+                        new[] { b, b + 1, b + 2 }.Select(i => db.DuelPresets[i % n].Hero).ToList(), gameSeed)
+                    : H5.Combat.BattleSetup.CreateDuel(db, a, b, gameSeed);
+                // A triple duel side without a human accepts its army choice at once (TripleDuel.SetDuelArmy).
+                if (triple) s.AiControlled[0] = s.AiControlled[1] = true;
                 var battle = new H5.Combat.Battle(db, s);
                 var (ai0, ai1) = AiArgs.Create(args);
-                H5.Combat.BattleRunner.RunToEnd(battle, ai0, ai1);
+                var t0 = new TimedAI(ai0, timing);
+                var t1 = new TimedAI(ai1, timing);
+                var log = H5.Combat.BattleRunner.RunToEnd(battle, t0, t1);
+                chosenSwitches += t0.Switches + t1.Switches;
+                var cur = new[] { 0, 0 };
+                foreach (var e in log.OfType<H5.Combat.DuelArmyChanged>())
+                {
+                    if (e.Index != cur[e.Side]) forcedSwitches++; else rechosen++;
+                    cur[e.Side] = e.Index;
+                }
                 games++;
                 played[a]++; played[b]++;
                 if (s.Winner == 0) wins[a]++; else if (s.Winner == 1) wins[b]++;
@@ -141,6 +159,8 @@ sealed class DuelMatrixCommand : ICommand
             }
         }
         Console.WriteLine($"{games} games, {errors} errors, {sw.Elapsed.TotalSeconds:F0}s");
+        Console.WriteLine($"  decisions {timing.Count}, mean {timing.MeanMs:F2} ms, worst {timing.WorstMs:F1} ms");
+        if (triple) Console.WriteLine($"  army switches: {forcedSwitches} (by AI choice: {chosenSwitches}); the same army chosen again: {rechosen}");
         var (n0, n1) = AiArgs.Names(args);
         Console.WriteLine($"  side 0 AI '{n0}' won {aiWins[0]}, side 1 AI '{n1}' won {aiWins[1]}, unfinished {aiWins[2]}");
         for (int i = 0; i < n; i++)
@@ -170,7 +190,32 @@ sealed class DbCheckCommand : ICommand
     }
 }
 
-/// <summary>Shared --ai/--ai0/--ai1/--difficulty parsing for the duel commands.</summary>
+/// <summary>Decision times of the duel commands' AIs (wall clock per Decide).</summary>
+sealed class DecisionTiming
+{
+    public int Count;
+    public double TotalMs, WorstMs;
+    public double MeanMs => Count == 0 ? 0 : TotalMs / Count;
+    public void Add(double ms) { Count++; TotalMs += ms; if (ms > WorstMs) WorstMs = ms; }
+}
+
+/// <summary>Times each decision of an AI and counts its army-switch commands (the same commands as the AI alone).</summary>
+sealed class TimedAI(H5.Combat.IBattleAI inner, DecisionTiming timing) : H5.Combat.IBattleAI
+{
+    public int Switches;
+
+    public H5.Combat.BattleCommand Decide(H5.Combat.Battle battle, int side)
+    {
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var cmd = inner.Decide(battle, side);
+        timing.Add(System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds);
+        if (cmd is H5.Combat.SetDuelArmyCmd or H5.Combat.AcceptDuelArmyCmd) Switches++;
+        return cmd;
+    }
+}
+
+/// <summary>Shared --ai/--ai0/--ai1/--difficulty parsing for the duel commands. The default is the original AI: the exe
+/// has one combat AI class (NWorld::CCombatAI); the greedy AI is our earlier stand-in.</summary>
 static class AiArgs
 {
     static string? Opt(string[] args, string name) =>
@@ -178,7 +223,7 @@ static class AiArgs
 
     public static (string, string) Names(string[] args)
     {
-        var both = Opt(args, "--ai") ?? H5.Combat.AI.BattleAiRegistry.Greedy;
+        var both = Opt(args, "--ai") ?? H5.Combat.AI.BattleAiRegistry.Original;
         return (Opt(args, "--ai0") ?? both, Opt(args, "--ai1") ?? both);
     }
 

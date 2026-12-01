@@ -1,3 +1,5 @@
+using H5.Core.Numerics;
+
 namespace H5.Combat.AI;
 
 /// <summary>
@@ -324,18 +326,35 @@ public sealed class CombatValue
     /// without ability 1 (shooter); a shooter (ability 1) that cannot shoot (vf 0x1e0) × 0.9 with ability 2 (no melee
     /// penalty), else × 0.5; ability 4 (range penalty) and able to shoot × 0.5; × (0.95 + 0.1·clamp(ATB, 0, 1)) when the unit
     /// is not x (always in the position value: x is an army there); × (1 + 0.1·mana/max) when max mana &gt; 0.
-    /// GAP-details: the Gating term (effect 0x9f: × (1 − min(ceil(max(1 − ATB, 0) · vf 0x174) / ticks per turn, 3)/6)), the
-    /// Forgetfulness term for a shooter (effect 0x11: × (2 − FUN_00976b30)/2, its power FUN_00a34c40 not identified), the
-    /// creature's attack and defence terms (× (1 + 0.1·(creature interface +0x20)/record +0x78), × (1 + 0.1·(+0x24)/record
-    /// +0x7c): fields not identified), the rune share FUN_00bfb3d0 (× (1 + 0.1·share); ours: no creature runes) and
-    /// × 1.1 for vf 0x1e4 (FUN_008a10e0, field −0x80 not identified) without ability 0x22 are not applied; the shooter
-    /// ability is read as having shots (war machines: no); Seduce is read on the unit itself (the exe reads it through vf 0x30).
+    /// Ported (00bfb539..00bfb5be, 00bfb6a6..00bfb6dc, vf 0x1e4 = 008a10e0; were not applied): a stack still being gated
+    /// (effect 0x9f) × (1 − min(ceil(max(1 − ATB, 0) · vf 0x174) / 00a2d700, 3) · 1/6) after the disabled term (vf 0x174 =
+    /// one full turn, 00a2d700 = ATBBaseTime / SpellInitiative; the product goes through a double to ceil and back to a
+    /// float); a stack that can shoot (vf 0x1e0) under Forgetfulness (effect 0x11) × ((1 − f) + 1) · 0.5 with f =
+    /// FUN_00976b30 = clamp(the forgotten portion, 0, 1) (the same value the damage roll 00a59804 uses); last, × 1.1 when the
+    /// creature can retaliate (vf 0x1e4 = 008a10e0: retaliations left, field −0x80 — decremented by 008a1120 unless ability 6
+    /// Unlimited Retaliation, set to 1 by 008a1990 — above 0 and not fully forgotten, f &lt; 1) without ability 0x22
+    /// (ABILITY_RANGED_RETALIATE).
+    /// GAP-details: the charge terms (× (1 + 0.1·(creature interface +0x20)/record +0x78), × (1 + 0.1·(+0x24)/record +0x7c)
+    /// when the record value is above 0: record +0x78 / +0x7c are SpellPoints1 / SpellPoints2, the interface fields the charges
+    /// left, set at set-up by 008aaec0 from FUN_004bab70 / 004bab80; ours keeps per-ability uses, not one counter) and the
+    /// rune share FUN_00bfb3d0 (× (1 + 0.1·share); ours: no creature runes) are not applied; vf 0x1e4 of a war machine is
+    /// another implementation (not traced; ours: no term); the shooter ability is read as having shots (war machines: no);
+    /// Seduce is read on the unit itself (the exe reads it through vf 0x30).
     /// </summary>
     internal static float ExeBonus(Battle b, Unit u)
     {
         float k = (float)((b.MoraleOf(u) * (double)0.1f + 1.0) * (b.LuckOf(u) * (double)0.1f + 1.0));
         float t = DisabledTime(u);
         if (t > 0.1f) k = (float)((1.0 - Math.Min(t, 5f) * (double)(1f / 6f)) * k);
+        if (u.HasEffect(Battle.GatedEffect))
+        {
+            float left = Math.Max(X87.Sub(1f, (float)u.Atb), 0f);
+            float turn = X87.Chop(b.FullTurnTime(u));
+            float ticks = (float)Math.Ceiling((double)X87.Mul(left, turn));
+            float turns = X87.Div(ticks, X87.Chop(b.SpellTurnLength()));
+            if (!(turns <= 3f)) turns = 3f;
+            k = X87.Mul(X87.Sub(1f, X87.Mul(turns, 0.16666667f)), k);
+        }
         float init = (float)b.InitiativeOf(u);
         float c = Math.Max(2f, Math.Min(init, 30f));
         k = (float)((double)c * k * 0.1f);
@@ -344,9 +363,13 @@ public sealed class CombatValue
         bool shoots = b.CanShoot(u);
         if (shooterAbility && !shoots) k *= u.Has(Ab.NoMeleePenalty) ? 0.9f : 0.5f;
         if (u.Has(Ab.RangePenalty) && shoots) k *= 0.5f;
+        float forgotten = u.GetEffect("SPELL_FORGETFULNESS") is { } fe ? Math.Clamp((float)fe.Value, 0f, 1f) : 0f;
+        if (shoots && u.HasEffect("SPELL_FORGETFULNESS"))
+            k = X87.Mul(X87.Mul(X87.Add(X87.Sub(1f, forgotten), 1f), 0.5f), k);
         float atb = Math.Max(0f, Math.Min((float)u.Atb, 1f));
         k = (float)((atb * (double)0.1f + 1.0 - 0.05f) * k);
         if (u.MaxMana > 0) k = (float)((u.Mana * (double)0.1f / u.MaxMana + 1.0) * k);
+        if (!u.IsWarMachine && u.RetaliationsLeft > 0 && forgotten < 1f && !u.Has(Ab.RangedRetaliate)) k = X87.Mul(k, 1.1f);
         return k < 0f ? 0f : k > 13f ? 13f : k;
     }
 

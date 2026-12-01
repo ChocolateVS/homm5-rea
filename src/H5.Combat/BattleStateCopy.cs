@@ -67,6 +67,7 @@ public static class BattleStateCopy
             var d = M(a);
             d.Hero = a.Hero == null ? null : Hero(a.Hero);
             d.Units = Map(a.Units, Unit);
+            d.Captured = a.Captured == null ? null! : new List<int>(a.Captured);
             return d;
         });
         return c;

@@ -86,7 +86,7 @@ public sealed partial class Battle
     }
 
     /// <summary>Turn length in combat time used by 00a2d700: ATBBaseTime (≤ 0 → 100000) / SpellInitiative (≤ 0 → 1).</summary>
-    double SpellTurnLength()
+    internal double SpellTurnLength()
     {
         int baseTime = (int)Stats.Get("ATBBaseTime", 100000);
         if (baseTime < 1) baseTime = 100000;

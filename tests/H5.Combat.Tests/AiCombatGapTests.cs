@@ -398,11 +398,45 @@ public class AiCombatGapTests(GameDataFixture f)
     }
 
     [Fact]
+    public void BonusFactorHasTheGatingForgetfulnessAndRetaliationTerms()   // FUN_00bfb4b0 00bfb539 / 00bfb6a6, 008a10e0
+    {
+        var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_ARCHER", 20, 1, new Cell(2, 5), new Cell(9, 5));
+        var u = b.State.Units[0];
+        u.Atb = 0;
+        u.RetaliationsLeft = 0;
+        float k0 = CombatValue.ExeBonus(b, u);
+        // A stack that can still retaliate (field −0x80 > 0) and lacks ABILITY_RANGED_RETALIATE: × 1.1, last.
+        u.RetaliationsLeft = 1;
+        Assert.Equal(H5.Core.Numerics.X87.Mul(k0, 1.1f), CombatValue.ExeBonus(b, u));
+        u.RetaliationsLeft = 0;
+        // Being gated (effect 0x9f): × (1 − min(ceil((1 − ATB) · full turn) / turn length, 3) / 6).
+        b.AddEffect(u, new Effect { Id = Battle.GatedEffect, Positive = true, Dispellable = false });
+        double turns = Math.Min(Math.Ceiling(b.FullTurnTime(u)) / b.SpellTurnLength(), 3);
+        Assert.Equal((float)((1 - turns / 6) * k0), CombatValue.ExeBonus(b, u), 5);
+        u.Atb = 0.75;
+        float k75 = CombatValue.ExeBonus(b, u);
+        b.RemoveEffect(u, Battle.GatedEffect);
+        turns = Math.Min(Math.Ceiling(0.25 * b.FullTurnTime(u)) / b.SpellTurnLength(), 3);
+        Assert.Equal((float)((1 - turns / 6) * CombatValue.ExeBonus(b, u)), k75, 5);
+        // Forgetfulness on a stack that can shoot: × ((1 − f) + 1) / 2; fully forgotten it also cannot retaliate.
+        var a = b.State.Units.First(x => x.Side == 1 && x.CreatureId == "CREATURE_ARCHER");
+        Assert.True(b.CanShoot(a));
+        a.Atb = 0;
+        a.RetaliationsLeft = 1;
+        float s0 = CombatValue.ExeBonus(b, a);
+        b.AddEffect(a, new Effect { Id = "SPELL_FORGETFULNESS", Value = 0.5 });
+        Assert.Equal(s0 * 0.75f, CombatValue.ExeBonus(b, a), 5);
+        a.GetEffect("SPELL_FORGETFULNESS")!.Value = 1;
+        Assert.Equal(s0 * 0.5f / 1.1f, CombatValue.ExeBonus(b, a), 5);
+    }
+
+    [Fact]
     public void BonusFactorFollowsTheExeTerms()   // FUN_00bfb4b0 (00e12f10 0.1, 00e12f18 0.05, 00e87cf4 1/6, 00e2f798 5, 00e87cf0 13)
     {
         var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
         var u = b.State.Units[0];
         u.Atb = 0;
+        u.RetaliationsLeft = 0;   // the retaliation term (vf 0x1e4) has its own test
         float k0 = CombatValue.ExeBonus(b, u);
         // Without luck or morale: clamp(initiative, 2, 30) · 0.1 · (1 + 0.05 · (speed − 5)) · (0.95 + 0.1 · ATB).
         float expect = (float)((float)Math.Max(2f, Math.Min((float)b.InitiativeOf(u), 30f)) * 1.0 * 0.1f);
@@ -583,11 +617,11 @@ public class AiCombatGapTests(GameDataFixture f)
         var b = f.Duel("CREATURE_PEASANT", 100, "CREATURE_PEASANT", 5, 1, new Cell(5, 5), new Cell(6, 5));
         Assert.Equal((true, 1), OriginalBattleAI.CombatLength(b, 0, CombatValue.Of(b, 0)));
         Assert.True(OriginalBattleAI.ShortCombat(b, 0, CombatValue.Of(b, 0)));
-        // 20 against 20: 15 damage vs 63 health a side → five rounds, not short (MMH55: 8 HP Peasants, 168 health).
+        // 20 against 20: 16 damage (with the ×1.1 retaliation bonus term) vs 63 health a side → four rounds, not short (MMH55: 8 HP Peasants, 17 damage, 168 health).
         var even = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(5, 5), new Cell(6, 5));
         var v = CombatValue.Of(even, 0);
-        Assert.Equal((15, DataFixture.Pick(63, 168)), (v.My.DamageMeasure(v.Enemy), OriginalBattleAI.HealthMeasure(v.My)));
-        Assert.Equal((true, DataFixture.Pick(5, 12)), OriginalBattleAI.CombatLength(even, 0, v));
+        Assert.Equal((DataFixture.Pick(16, 17), DataFixture.Pick(63, 168)), (v.My.DamageMeasure(v.Enemy), OriginalBattleAI.HealthMeasure(v.My)));
+        Assert.Equal((true, DataFixture.Pick(4, 10)), OriginalBattleAI.CombatLength(even, 0, v));
         var far = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(0, 0), new Cell(11, 9));
         Assert.False(OriginalBattleAI.ShortCombat(far, 0, CombatValue.Of(far, 0)));
     }
