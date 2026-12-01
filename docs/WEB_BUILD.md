@@ -521,7 +521,7 @@ scenarios* below):
    floor got an exact ray test (an engine call each). Now objects whose bounds the ray misses are skipped, the rest are
    tested nearest bounds first, and the search stops once a hit is nearer than the next bounds (`AdvWorld.PickModel`):
    the same object is picked.
-8. **Shader warm-up list** re-recorded with a whole AI battle (spells, effects) and an end turn: 124 programs (was 111);
+7. **Shader warm-up list** re-recorded with a whole AI battle (spells, effects) and an end turn: 124 programs (was 111);
    the 13 new ones were compiled mid-battle (`getProgramParameter` 4 % of a battle's profile).
 
 Before / after (AOT builds of main 9c5fa02 and of 590bc7f + these changes, headless Chromium on the GPU, stock install, A2M1;
