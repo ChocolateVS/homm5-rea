@@ -55,6 +55,8 @@ public partial class MainMenu : Control
         UiNavigator.Register("credits", () => new FrontEnd.CreditsScreen());
         UiNavigator.Register("hotseatduel", () => new Combat.HotseatDuelScreen());
         UiNavigator.Register("hotseattriple", () => new Combat.TripleHotseatDuelScreen());
+        // Also opened straight after a game whose result entered the Hall of Fame (ReturnScreen, HallOfFame.Pending).
+        UiNavigator.Register("halloffame", () => new Profiles.HallOfFameScreen(() => UiNavigator.Goto("mainmenu")));
 
         DevArgs.Parse();
         // `--goto=xdb:UI/CombatScreen-Heavy.(WindowScreen).xdb` shows any original screen as-is.

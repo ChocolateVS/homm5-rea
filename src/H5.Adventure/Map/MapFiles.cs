@@ -128,6 +128,11 @@ public static class MapCatalog
             return new MapRef("user:" + Path.GetFileNameWithoutExtension(query), Path.GetFullPath(query), true);
         var all = All(game, install);
         query = PakFileSystem.Normalize(query);
+        // A campaign mission's descriptor named by its map tag (AdvMapDesc href), whatever its file name: the MMH55
+        // C1–C6 maps are Maps/Scenario/C1M1/C1M1.xdb (no map.xdb).
+        if (query.EndsWith(".xdb", StringComparison.OrdinalIgnoreCase) && game.Exists(query)
+            && !all.Any(m => m.Source.Equals(query, StringComparison.OrdinalIgnoreCase)))
+            return new MapRef(query.Contains('/') ? query[..query.LastIndexOf('/')] : query, query, false);
         return all.FirstOrDefault(m => m.Id.Equals(query, StringComparison.OrdinalIgnoreCase) || m.Source.Equals(query, StringComparison.OrdinalIgnoreCase))
             ?? all.FirstOrDefault(m => m.Id.EndsWith("/" + query, StringComparison.OrdinalIgnoreCase) || m.Id.Equals("user:" + query, StringComparison.OrdinalIgnoreCase))
             // A map folder outside the catalogue's folders, e.g. MMH55's ARMG demo maps under Maps/RMG (listed by the

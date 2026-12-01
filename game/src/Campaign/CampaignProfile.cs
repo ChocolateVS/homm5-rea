@@ -23,6 +23,18 @@ public sealed class CampaignProfile
     /// it (0045f460 → record +0x18, handed on by 0045f080). Kept for the map's placeholder heroes; not consumed yet (GAP).
     /// </summary>
     public Dictionary<string, List<CampaignHeroRecord>> CarriedExtras = new();
+    /// <summary>
+    /// "&lt;campaign&gt;:&lt;mission&gt;" → the mission's record at its last win (0045f460: +0x3c the world's day counter, world
+    /// vf 0xa8 = +0x48, 0-based; +0x40 world vf 0x120 = +0x4c, read through 00a33780 as the UI difficulty), read by the
+    /// campaign's Hall of Fame entry (0045eb80 / 0045ebe0 from 0068e970).
+    /// </summary>
+    public Dictionary<string, MissionRecord> MissionRecords = new();
+
+    public sealed class MissionRecord
+    {
+        public int Days;
+        public int Difficulty;
+    }
 
     static readonly JsonSerializerOptions Json = new()
     {

@@ -462,6 +462,7 @@ public partial class AdventureScreen : Control
     void ReturnToMainMenu()
     {
         AdvCursors.Reset();
+        if (Profiles.HallOfFame.Pending != null) MainMenu.ReturnScreen = "halloffame";
         GetTree().ChangeSceneToFile("res://scenes/MainMenu.tscn");
     }
 
@@ -497,30 +498,26 @@ public partial class AdventureScreen : Control
 
     AdvNet.HotSeatController? _hotSeat;
 
-    static readonly string[] MapSizeEnums =
-        { "E_MAP_TINY_SIZE", "E_MAP_SMALL_SIZE", "E_MAP_MEDIUM_SIZE", "E_MAP_LARGE_SIZE", "E_MAP_EXTRALARGE_SIZE", "E_MAP_HUGE_SIZE", "E_MAP_IMPOSSIBLE_SIZE" };
-
     /// <summary>
-    /// Single-player (non-campaign, non-network, single human) victories enter the Hall of Fame. The map size
-    /// (from its width, RMG size table 72..320) and difficulty factors come from UI/UIGameRoot. TODO(exe): the
-    /// original base score was not recovered from H5_Game.exe (only the HallOfFame data readers at
-    /// 0051dd20/0051fdc0/005194a0 were located); a fixed base of 1000 is used, so ranking follows size and difficulty.
+    /// A single-player win enters the Hall of Fame (007760e0 → 0068a740 → 0068ed10, not for campaign missions, network or
+    /// hot-seat games here): points from the world's 0-based day counter, the map's size (007c4ef0 of its tiles) and the
+    /// UI difficulty (00a33780 of world +0x4c) by 0068d3e0; the entry is the map (size short name, map name); the result
+    /// keeps the day counter. A result that stays opens the Hall of Fame after the game (0068a200 → CCreateHallOfFameScreen).
     /// </summary>
     void RecordHallOfFame()
     {
         if (Session.IsRemote || Session.IsHotSeat || Campaign.CampaignFlow.Active != null) return;
-        var tiles = H5.Rmg.RmgSizes.Tiles;
-        int idx = Array.FindIndex(tiles, t => Session.Map.TilesX <= t);
-        var size = MapSizeEnums[idx < 0 ? MapSizeEnums.Length - 1 : idx];
         var hof = Profiles.HallOfFame.Data;
-        int points = hof.Score(1000, size, Session.S.Difficulty);
-        Profiles.HallOfFame.Record(new Profiles.HallOfFame.Entry
+        int size = hof.SizeOf(Session.Map.TilesX, Session.Map.TilesY);
+        var entry = new Profiles.HallOfFame.Entry
         {
             Name = Profiles.ProfileManager.CurrentName,
-            Days = Session.S.Day,
-            Points = points,
-            Scenario = $"{(hof.MapSizes.TryGetValue(size, out var s) ? s.Short : size)} - {Session.Map.Name}",
-        });
+            Days = Session.S.Day - 1,
+            Points = hof.Points(Session.S.Day - 1, size, Session.S.Difficulty),
+            Info = hof.SizeShort(size),
+            Scenario = Session.Map.Name,
+        };
+        if (Profiles.HallOfFame.Record(entry) >= 0) Profiles.HallOfFame.Pending = (false, Profiles.HallOfFame.LabelOf(entry));
     }
 
     /// <summary>An aimed adventure spell waiting for its target tile (Instant Travel).</summary>

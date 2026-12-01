@@ -36,6 +36,16 @@ public sealed class HallOfFame
     public List<(string Creature, int Single, int Campaign)> Ranks = new();
     public Dictionary<string, (string Short, float Factor)> MapSizes = new();
     public float[] DifficultyFactors = { 0.8f, 1f, 1.2f, 1.4f };
+    /// <summary>uiDifficulties PointFactor by UIDifficulty (UI_GAME_DIFFICULTY_EASY = 0 … HEROIC = 3, types.xml order).</summary>
+    public Dictionary<int, float> DifficultyFactorById = new();
+    /// <summary>UIGameRoot MapSizeTable rows (Size enum E_MAP_TINY_SIZE = 0 …, MaxSize) in table order (007c4ef0).</summary>
+    public List<(int Size, int MaxSize)> SizeTable = new();
+    /// <summary>CampaignPrefixFileRef / UserCampaignPrefixFileRef (HallOfFame +0x40 / +0x4c, 0068d670): "C" / "U".</summary>
+    public string CampaignPrefix = "", UserCampaignPrefix = "";
+
+    public static readonly string[] SizeEnums =
+        { "E_MAP_TINY_SIZE", "E_MAP_SMALL_SIZE", "E_MAP_MEDIUM_SIZE", "E_MAP_LARGE_SIZE", "E_MAP_EXTRALARGE_SIZE", "E_MAP_HUGE_SIZE", "E_MAP_IMPOSSIBLE_SIZE" };
+    static readonly string[] UiDifficultyIds = { "UI_GAME_DIFFICULTY_EASY", "UI_GAME_DIFFICULTY_NORMAL", "UI_GAME_DIFFICULTY_HARD", "UI_GAME_DIFFICULTY_HEROIC" };
 
     static HallOfFame? _data;
     public static HallOfFame Data => _data ??= Load();
@@ -59,6 +69,14 @@ public sealed class HallOfFame
             h.MapSizes[(string?)it.Element("Size") ?? ""] = (Text(it.Element("ShortNameFileRef")), F(it.Element("PointFactor")));
         var diffs = root.Element("uiDifficulties")?.Elements("Item").Select(e => F(e.Element("PointFactor"))).ToArray();
         if (diffs is { Length: 4 }) h.DifficultyFactors = diffs;
+        foreach (var it in root.Element("uiDifficulties")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+            if (Array.IndexOf(UiDifficultyIds, (string?)it.Element("UIDifficulty")) is var id and >= 0)
+                h.DifficultyFactorById.TryAdd(id, F(it.Element("PointFactor")));
+        foreach (var it in xdb.Load(RootPath).Root?.Element("MapSizeTable")?.Element("Items")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+            if (Array.IndexOf(SizeEnums, (string?)it.Element("Size")) is var sz and >= 0)
+                h.SizeTable.Add((sz, I(it.Element("MaxSize"))));
+        h.CampaignPrefix = Text(root.Element("CampaignPrefixFileRef"));
+        h.UserCampaignPrefix = Text(root.Element("UserCampaignPrefixFileRef"));
         return h;
     }
 
@@ -67,13 +85,30 @@ public sealed class HallOfFame
         Ranks.LastOrDefault(r => points >= (campaign ? r.Campaign : r.Single)).Creature is { Length: > 0 } c ? c : "CREATURE_PEASANT";
 
     /// <summary>
-    /// A finished game's score: <paramref name="basePoints"/> scaled by the data's map size and
-    /// difficulty factors. How the original derives the base value (from days, etc.) has not
-    /// been recovered from H5_Game.exe; callers supply it.
+    /// A win's points (0068d3e0, <see cref="H5.Adventure.Engine.HallOfFameScore"/>): <paramref name="days"/> is the
+    /// world's 0-based day counter, the factors the data's MapSizes (by Size enum) and uiDifficulties (by UIDifficulty);
+    /// 1 for an id the data does not list (0068d360 / 0068d3a0).
     /// </summary>
-    public int Score(int basePoints, string mapSizeEnum, int difficulty) =>
-        (int)Math.Round(basePoints * (MapSizes.TryGetValue(mapSizeEnum, out var s) ? s.Factor : 1f)
-                        * DifficultyFactors[Math.Clamp(difficulty, 0, DifficultyFactors.Length - 1)]);
+    public int Points(int days, int sizeEnum, int uiDifficulty) =>
+        H5.Adventure.Engine.HallOfFameScore.Points(days,
+            sizeEnum >= 0 && sizeEnum < SizeEnums.Length && MapSizes.TryGetValue(SizeEnums[sizeEnum], out var s) ? s.Factor : 1f,
+            DifficultyFactorById.TryGetValue(uiDifficulty, out var d) ? d : 1f);
+
+    /// <summary>The map size enum of a map's tiles (007c4ef0).</summary>
+    public int SizeOf(int tileX, int tileY) => H5.Adventure.Engine.HallOfFameScore.MapSize(tileX, tileY, SizeTable);
+
+    /// <summary>The size's ShortNameFileRef ("S", "M" …: the single-scenario entry prefix, 0068d4a0).</summary>
+    public string SizeShort(int sizeEnum) =>
+        sizeEnum >= 0 && sizeEnum < SizeEnums.Length && MapSizes.TryGetValue(SizeEnums[sizeEnum], out var s) ? s.Short : "";
+
+    /// <summary>
+    /// A result kept by <see cref="Record"/> that the Hall of Fame opens on next (CCreateHallOfFameScreen queued by
+    /// 0068a200 from 007760e0 / 00693370; 0068b210 picks the Single / Campaign bookmark by the result's kind and
+    /// 0068a7c0 shows the result's scenario entry). The row highlight of 0068a7c0 is not reproduced.
+    /// </summary>
+    public static (bool Campaign, string Label)? Pending;
+
+    public static string LabelOf(Entry e) => e.Info.Length > 0 ? $"{e.Info} - {e.Scenario}" : e.Scenario;
 
     // ---------------------------------------------------------------- per-profile results
 
@@ -92,13 +127,19 @@ public sealed class HallOfFame
         return list;
     }
 
-    public static void Record(Entry entry)
+    /// <summary>
+    /// Adds a result to its scenario entry (0068d9e0: one entry per map / campaign, keyed by kind, prefix and name;
+    /// appended, sorted by points (00690180) and cut to ten (0068d8e0)). Returns the result's 0-based rank in its
+    /// entry, or -1 when it did not stay. The sort's handling of equal points is not decoded: a new result goes
+    /// after the ones with the same points (UNVERIFIED).
+    /// </summary>
+    public static int Record(Entry entry)
     {
-        var list = Results();
-        list.Add(entry);
-        var kept = list.Where(e => e.Campaign).OrderByDescending(e => e.Points).Take(MaxEntries)
-            .Concat(list.Where(e => !e.Campaign).OrderByDescending(e => e.Points).Take(MaxEntries)).ToList();
-        Save(kept);
+        var list = Results().Where(e => !e.Default).ToList();
+        bool Same(Entry e) => e.Campaign == entry.Campaign && LabelOf(e) == LabelOf(entry);
+        var group = list.Where(Same).Append(entry).OrderByDescending(e => e.Points).Take(MaxEntries).ToList();
+        Save(list.Where(e => !Same(e)).Concat(group).ToList());
+        return group.IndexOf(entry);
     }
 
     public static void Clear() => Save(new List<Entry>());
@@ -135,7 +176,18 @@ public partial class HallOfFameScreen : UiScreen
             T("MsgBoxClearText.txt", "Clear All Results. Are You sure?"), yes => { if (yes) { HallOfFame.Clear(); Show(_campaign); } }));
         if (Find("ScenarioListComboBox") is UiComboBox combo)
             combo.SelectionChanged += i => { _filter = i <= 0 ? null : combo.Items[i]; Refresh(); };
-        Show(false);
+        if (HallOfFame.Pending is { } p)
+        {
+            HallOfFame.Pending = null;
+            Show(p.Campaign);
+            if (Find("ScenarioListComboBox") is UiComboBox c && c.Items.IndexOf(p.Label) is var i and > 0)
+            {
+                c.SetItems(c.Items.ToList(), i);
+                _filter = p.Label;
+                Refresh();
+            }
+        }
+        else Show(false);
     }
 
     static string T(string file, string fallback) => UiResources.Instance.Text(Dir + file)?.Trim() is { Length: > 0 } t ? t : fallback;

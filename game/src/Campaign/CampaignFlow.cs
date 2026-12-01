@@ -2,6 +2,7 @@ using Godot;
 using H5.Adventure.State;
 using H5.Assets.Scenes;
 using H5Reborn.Adventure;
+using H5Reborn.Profiles;
 using H5Reborn.Ui;
 
 namespace H5Reborn.Campaign;
@@ -79,7 +80,7 @@ public static class CampaignFlow
         var profile = CampaignProfile.Current;
         // 0045f080: the previous mission's extra heroes reach this mission's start info (+0x18).
         var extras = profile.CarriedExtras.GetValueOrDefault(CampaignProfile.CarryKey(c.InternalName, m.Index));
-        var session = AdventureSession.Start(m.MapId, seed, difficulty: CampaignMenu.Difficulty, campaign: true, campaignExtras: extras);
+        var session = AdventureSession.Start(m.MapPath.Length > 0 ? m.MapPath : m.MapId, seed, difficulty: CampaignMenu.Difficulty, campaign: true, campaignExtras: extras);
         ApplyCarryOver(session, c, m, profile);
         return session;
     }
@@ -119,51 +120,148 @@ public static class CampaignFlow
             if (s.Game.HeroByNameAnywhere(saved.ScriptName) is { } h) s.Game.ApplyCampaignRecord(h, saved);
     }
 
-    /// <summary>Called when the active mission's game ends; records progress and carries heroes forward (CCampaign vf 0x24 = 0045fab0).</summary>
+    /// <summary>What the mission-won handler (00693370) decided for the screen after the results window.</summary>
+    enum After { Missions, NextMission, CampaignList, CampaignListWithMessage, MainPanel }
+    static After _after = After.Missions;
+
+    /// <summary>
+    /// 00693370's two passes over the set: campaigns open (set vf 0x10 = 0050a350) counted up to and including the first
+    /// one not completed (vf 8); taken before and after the win's progress update.
+    /// </summary>
+    static int OpenCount(IReadOnlyList<CampaignDef> set, CampaignProfile p)
+    {
+        int n = 0;
+        foreach (var c in set)
+        {
+            if (IsUnlocked(c, p)) n++;
+            if (!p.IsCampaignCompleted(c)) break;
+        }
+        return n;
+    }
+
+    /// <summary>
+    /// Called when the active mission's game ends (00693370, player 1 in state 2 = won): records progress and carries
+    /// heroes forward (CCampaign vf 0x24 = 0045fab0), keeps the mission's record (day counter, difficulty) and, with the
+    /// campaign completed, its Hall of Fame result (0068a6a0 → 0068e970); then decides where the menu goes (see Continue).
+    /// A lost mission goes back to the campaign's mission list (state 5).
+    /// </summary>
     public static void OnMissionEnded(bool won)
     {
         if (Active is not { } a) return;
         var p = CampaignProfile.Current;
-        if (won)
+        _after = After.Missions;
+        HallOfFame.Pending = null;
+        if (!won) return;
+        var set = UserCampaigns.Contains(a.Campaign) ? UserCampaigns : Campaigns;
+        int before = OpenCount(set, p);
+        p.MarkCompleted(a.Campaign.InternalName, a.Mission.Index);
+        p.MissionRecords[CampaignProfile.CarryKey(a.Campaign.InternalName, a.Mission.Index)] =
+            new CampaignProfile.MissionRecord { Days = a.Session.S.Day - 1, Difficulty = a.Session.S.Difficulty };
+        foreach (var pool in a.Mission.HeroesPool)
         {
-            p.MarkCompleted(a.Campaign.InternalName, a.Mission.Index);
-            foreach (var pool in a.Mission.HeroesPool)
-            {
-                var h = a.Session.Game.HeroByNameAnywhere(pool.HeroScriptName);
-                if (h == null) continue;
-                if (a.Campaign.CarryTarget(pool, Campaigns) is not { } target) continue;
-                var key = CampaignProfile.CarryKey(target.Campaign.InternalName, target.Mission);
-                if (!p.CarriedHeroes.TryGetValue(key, out var list)) p.CarriedHeroes[key] = list = new();
-                list.RemoveAll(x => x.ScriptName == h.DefId);
-                list.Add(H5.Adventure.Engine.CampaignHeroRecord.From(h));
-            }
-            // 0045f460: Count beyond the entries (plus empty entries) takes the most experienced heroes into the won
-            // mission's record, which 0045f080 hands to the next mission of the campaign.
-            var mine = a.Session.S.Heroes.Where(h => h.Alive && h.Owner == a.Session.Human.Index).ToList();
-            var extras = H5.Adventure.Engine.CampaignHeroRecord.ExtraHeroes(mine, a.Mission.HeroesPoolCount, a.Mission.HeroesPool.Count,
-                a.Mission.HeroesPool.Count(e => e.HeroScriptName.Length == 0));
-            var nextKey = CampaignProfile.CarryKey(a.Campaign.InternalName, a.Mission.Index + 1);
-            if (extras.Count > 0) p.CarriedExtras[nextKey] = extras.Select(H5.Adventure.Engine.CampaignHeroRecord.From).ToList();
-            else p.CarriedExtras.Remove(nextKey);
-            p.Save();
+            var h = a.Session.Game.HeroByNameAnywhere(pool.HeroScriptName);
+            if (h == null) continue;
+            if (a.Campaign.CarryTarget(pool, Campaigns) is not { } target) continue;
+            var key = CampaignProfile.CarryKey(target.Campaign.InternalName, target.Mission);
+            if (!p.CarriedHeroes.TryGetValue(key, out var list)) p.CarriedHeroes[key] = list = new();
+            list.RemoveAll(x => x.ScriptName == h.DefId);
+            list.Add(H5.Adventure.Engine.CampaignHeroRecord.From(h));
+        }
+        // 0045f460: Count beyond the entries (plus empty entries) takes the most experienced heroes into the won
+        // mission's record, which 0045f080 hands to the next mission of the campaign.
+        var mine = a.Session.S.Heroes.Where(h => h.Alive && h.Owner == a.Session.Human.Index).ToList();
+        var extras = H5.Adventure.Engine.CampaignHeroRecord.ExtraHeroes(mine, a.Mission.HeroesPoolCount, a.Mission.HeroesPool.Count,
+            a.Mission.HeroesPool.Count(e => e.HeroScriptName.Length == 0));
+        var nextKey = CampaignProfile.CarryKey(a.Campaign.InternalName, a.Mission.Index + 1);
+        if (extras.Count > 0) p.CarriedExtras[nextKey] = extras.Select(H5.Adventure.Engine.CampaignHeroRecord.From).ToList();
+        else p.CarriedExtras.Remove(nextKey);
+        p.Save();
+        int after = OpenCount(set, p);
+
+        bool shown = p.IsCampaignCompleted(a.Campaign) && RecordHallOfFame(a.Campaign, p);
+        if (a.Mission.Index + 1 < a.Campaign.Missions.Count)
+        {
+            // The next mission is selected on the mission submenu (0069b6b0) and +0x50 set; with a Hall of Fame result
+            // the menu goes to state 5 first. Ours opens the next mission's PWL screen (the +0x50 consumer is not traced).
+            _after = After.NextMission;
+            if (shown) HallOfFame.Pending = null; // not shown on this path (GAP)
+            return;
+        }
+        int index = set.ToList().IndexOf(a.Campaign);
+        if (index + 1 < set.Count)
+            _after = after > before || a.Campaign.UserCampaign ? After.CampaignListWithMessage : After.CampaignList;
+        else if (a.Campaign.UserCampaign)
+            _after = After.CampaignListWithMessage;
+        else
+        {
+            // The set's last campaign: state 7 (no submenu) and no Hall of Fame screen (0068a200 is not called there).
+            _after = After.MainPanel;
+            HallOfFame.Pending = null;
         }
     }
 
-    /// <summary>After the results window: the next mission's PWL screen, or the campaign menu.</summary>
+    /// <summary>
+    /// The campaign's Hall of Fame result (0068e970): every mission must be completed and have its map tag and map; the
+    /// points are the sum of each mission's (0068d470 → 0068d3e0: its record's days and difficulty, its map's size), the
+    /// days their sum; the entry is the campaign (prefix CampaignPrefix, or UserCampaignPrefix for a UserCampaign
+    /// (+0xb8, vf 0xc), and the campaign's name). Returns whether the result stays (0068d9e0 ≥ 0).
+    /// </summary>
+    static bool RecordHallOfFame(CampaignDef c, CampaignProfile p)
+    {
+        var hof = HallOfFame.Data;
+        int points = 0, days = 0;
+        foreach (var m in c.Missions)
+        {
+            if (!p.IsCompleted(c.InternalName, m.Index) || m.MapTag.Length == 0 || !Game.Instance.Fs.Exists(m.MapTag)) return false;
+            var tag = Game.Instance.Xdb.Load(m.MapTag).Root;
+            int tx = int.TryParse((string?)tag?.Element("TileX"), out var x) ? x : 0, ty = int.TryParse((string?)tag?.Element("TileY"), out var y) ? y : 0;
+            // A missing record reads as 0 days, world difficulty 0 (00a33780: UI normal).
+            var r = p.MissionRecords.GetValueOrDefault(CampaignProfile.CarryKey(c.InternalName, m.Index)) ?? new CampaignProfile.MissionRecord { Difficulty = 1 };
+            points += hof.Points(r.Days, hof.SizeOf(tx, ty), r.Difficulty);
+            days += r.Days;
+        }
+        var entry = new HallOfFame.Entry
+        {
+            Name = Profiles.ProfileManager.CurrentName, Days = days, Points = points, Campaign = true,
+            Info = c.UserCampaign ? hof.UserCampaignPrefix : hof.CampaignPrefix, Scenario = c.Name,
+        };
+        if (HallOfFame.Record(entry) < 0) return false;
+        HallOfFame.Pending = (true, HallOfFame.LabelOf(entry));
+        return true;
+    }
+
+    /// <summary>
+    /// After the results window (00693370): a won mission with a next one → that mission's PWL screen; the campaign's
+    /// last mission → the campaign list (state 0xc), with the New Campaign / Campaign Complete box when the win opened
+    /// another campaign of the set or the campaign is a UserCampaign, or — for the set's last standard campaign — the
+    /// main menu without a submenu (state 7); a lost mission → the campaign's mission list (state 5). A Hall of Fame
+    /// result opens the Hall of Fame first (0068a200 is queued before the main menu, 00693160).
+    /// </summary>
     public static void Continue(Node host, bool won)
     {
         var a = Active;
         Active = null;
-        if (a != null && won && a.Mission.Index + 1 < a.Campaign.Missions.Count)
+        if (a != null && won && _after == After.NextMission)
         {
             OpenPwl(host, a.Campaign.InternalName, a.Mission.Index + 1);
             return;
         }
-        CampaignMenu.OpenOnStart = a != null;
-        CampaignMenu.OpenUserList = a != null && UserCampaigns.Contains(a.Campaign);
-        // 00693370 (mission won, last mission of the campaign): the select-campaign submenu's message flag (+0x48,
-        // 00699b90) is set when the campaign is now completed (CCampaign vf 0x0c); the list then opens (state 0xc).
-        if (a != null && won && CampaignProfile.Current.IsCampaignCompleted(a.Campaign)) CampaignMenu.PendingCompletionMessage = true;
+        if (a != null)
+        {
+            switch (_after)
+            {
+                case After.Missions:
+                    CampaignMenu.OpenMissionsOf = a.Campaign.InternalName;
+                    break;
+                case After.CampaignList:
+                case After.CampaignListWithMessage:
+                    CampaignMenu.OpenOnStart = true;
+                    CampaignMenu.OpenUserList = UserCampaigns.Contains(a.Campaign);
+                    CampaignMenu.PendingCompletionMessage = _after == After.CampaignListWithMessage;
+                    break;
+            }
+            if (HallOfFame.Pending != null) MainMenu.ReturnScreen = "halloffame";
+        }
         host.GetTree().ChangeSceneToFile("res://scenes/MainMenu.tscn");
     }
 }

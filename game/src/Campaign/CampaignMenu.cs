@@ -21,6 +21,12 @@ public static class CampaignMenu
     /// <summary>With <see cref="OpenOnStart"/>: land on the user-campaign list (the finished mission was a user campaign's).</summary>
     public static bool OpenUserList;
 
+    /// <summary>
+    /// Set before switching to the main menu to land on this campaign's mission list (menu state 5, 00695290 →
+    /// 0069b980 with the selected campaign): after a lost mission (00693370).
+    /// </summary>
+    public static string? OpenMissionsOf;
+
     /// <summary>The select-campaign submenu's message flag (+0x48, set by 00699b90 from the mission-won handler 00693370).</summary>
     public static bool PendingCompletionMessage;
 
@@ -122,7 +128,16 @@ public static class CampaignMenu
             CampaignFlow.OpenPwl(menu, current.InternalName, node.GetMeta("mission").AsInt32());
         });
 
-        if (OpenOnStart)
+        if (OpenMissionsOf is { } missionsOf)
+        {
+            OpenMissionsOf = null;
+            if (CampaignFlow.Find(missionsOf) is { } mc)
+            {
+                user = CampaignFlow.UserCampaigns.Contains(mc);
+                ShowMissions(mc);
+            }
+        }
+        else if (OpenOnStart)
         {
             OpenOnStart = false;
             user = OpenUserList;

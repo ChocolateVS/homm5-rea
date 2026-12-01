@@ -40,6 +40,11 @@ public sealed class CampaignMission
     public string MapTag = "";
     /// <summary>The scenario map id for the adventure loader, e.g. "A2C1M1".</summary>
     public string MapId = "";
+    /// <summary>
+    /// Pak path of the map descriptor the tag names (AdvMapDescTag/AdvMapDesc href, as the exe reaches the map:
+    /// 0068e970 / 0050fd30 cast the tag's AdvMapDesc), e.g. Maps/Scenario/C1M1/C1M1.xdb; empty when the tag is missing.
+    /// </summary>
+    public string MapPath = "";
     public List<CampaignBonus> Bonuses = new();
     public int HeroesPoolCount;
     public List<CarryOverHero> HeroesPool = new();
@@ -142,6 +147,9 @@ public static class CampaignLoader
             };
             var parts = mission.MapTag.Split('/');
             mission.MapId = parts.Length >= 2 ? parts[^2] : "";
+            if (mission.MapTag.Length > 0 && xdb.FileSystem.Exists(mission.MapTag)
+                && Href(xdb.Load(mission.MapTag).Root?.Element("AdvMapDesc"), mission.MapTag) is { } desc)
+                mission.MapPath = desc;
             foreach (var b in m.Element("Bonuses")?.Elements("Item") ?? Enumerable.Empty<XElement>())
                 mission.Bonuses.Add(ReadBonus(b, path));
             var pool = m.Element("HeroesPool");
