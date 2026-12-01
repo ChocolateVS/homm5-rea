@@ -46,27 +46,27 @@ public static class DeterminismSuite
         {
             ["stock"] = new Dictionary<string, string>
             {
-                ["duel-1v2-s5-original"] = "c15193a3a548e91f",
-                ["duel-0v3-s42-original"] = "e0f2be118e31b3a5",
-                ["duel-9v12-s99-original"] = "9363ceb306b5da33",
-                ["duel-4v7-s3-original"] = "8baecf2288fc810d",
+                ["duel-1v2-s5-original"] = "c9b7cb2e29dd848a",
+                ["duel-0v3-s42-original"] = "7734a9f8413e5f78",
+                ["duel-9v12-s99-original"] = "9172665a1dc4a711",
+                ["duel-4v7-s3-original"] = "0c9c646c9df3248e",
                 ["duel-1v2-s5-greedy"] = "33d85e801474d365",
                 ["duel-5v6-s11-greedy"] = "f259ae89ed31003d",
-                ["mapheroes-1v2-s5-original"] = "942a693d75e8ac32",
+                ["mapheroes-1v2-s5-original"] = "e300cb6b65a93a89",
                 ["mapheroes-6v10-s7-original"] = "fd651f5257de91cc",
-                ["adv-A2M1-7d-s1"] = "3ed5ef31d832cea3",
+                ["adv-A2M1-7d-s1"] = "1c1407caf25d5dc9",
             },
             ["mmh55"] = new Dictionary<string, string>
             {
-                ["duel-1v2-s5-original"] = "47f60ece7b955135",
-                ["duel-0v3-s42-original"] = "3dd395712d34877c",
-                ["duel-9v12-s99-original"] = "56053828ffc89e2c",
-                ["duel-4v7-s3-original"] = "244977986028b941",
+                ["duel-1v2-s5-original"] = "9db79a54b255de15",
+                ["duel-0v3-s42-original"] = "4ac08856c5076a29",
+                ["duel-9v12-s99-original"] = "353a228c45a25c57",
+                ["duel-4v7-s3-original"] = "c0c6fb07074e8da4",
                 ["duel-1v2-s5-greedy"] = "42ddc4c49dfb264a",
                 ["duel-5v6-s11-greedy"] = "a0604f4400f59480",
-                ["mapheroes-1v2-s5-original"] = "5cdf9c6911d14a6d",
+                ["mapheroes-1v2-s5-original"] = "cd4bfd8a548fd57d",
                 ["mapheroes-6v10-s7-original"] = "bfe625fbe23689c5",
-                ["adv-A2M1-7d-s1"] = "3fd0c210e8e64449",
+                ["adv-A2M1-7d-s1"] = "f9b476c8c2cf928a",
             },
         };
 

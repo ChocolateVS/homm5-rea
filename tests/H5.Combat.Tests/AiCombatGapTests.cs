@@ -535,6 +535,48 @@ public class AiCombatGapTests(GameDataFixture f)
     }
 
     [Fact]
+    public void TheHeroPartIsTheArmysFieldDamage()   // FUN_0085b4a0: owned, active Land Mines / Fire Walls / storms
+    {
+        var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
+        Assert.Equal(0, CombatValue.Of(b, 0).My.HeroPotential);
+        b.State.Fields.Add(new FieldObject { Kind = "MINE", Side = 0, Damage = 50 });
+        b.State.Fields.Add(new FieldObject { Kind = "FIREWALL", Side = 0, Damage = 30, Remaining = 2 });
+        b.State.Fields.Add(new FieldObject { Kind = "FIREWALL", Side = 0, Damage = 99, Remaining = 0 });   // expired
+        b.State.Fields.Add(new FieldObject { Kind = "STORM", Side = 1, Damage = 40 });                    // the enemy's
+        b.State.Fields.Add(new FieldObject { Kind = "SNARE", Side = 0, Damage = 7 });                     // not a type 0 / 3 / 5
+        Assert.Equal(80, CombatValue.FieldDamage(b, 0));
+        Assert.Equal(80, CombatValue.Of(b, 0).My.HeroPotential);
+        b.State.Time = 1.0;   // n = 2
+        Assert.Equal(40, CombatValue.Of(b, 0).My.HeroPotential);
+    }
+
+    [Fact]
+    public void ExpertCelestialShieldDoublesAndBloodRageAddsHealth()   // 00bfbc97 (00e15a94 2.0), FUN_00a5b780 at 00bfbcf3
+    {
+        var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_ARCHER", 20, 1, new Cell(2, 5), new Cell(9, 5));
+        var u = b.State.Units[0];
+        int hp = (int)u.TotalHealth;
+        b.AddEffect(u, new Effect { Id = "SPELL_CELESTIAL_SHIELD", Remaining = 3, Mastery = Mastery.Expert });
+        Assert.Equal((int)(hp * 2f), (int)CombatValue.Of(b, 0).My.Health);
+        b.State.Units[0].Effects.Clear();
+        // Blood Rage: needs the army's hero; without one, nothing.
+        u.RagePoints = 100;
+        Assert.Equal((0, 0f), b.AiBloodRageHealth(u));
+    }
+
+    [Fact]
+    public void OnlyTheCatapultIsLeftOutOfTheCategoriesAndCopiesOutOfTroops()   // 00bfba50: vf 0x7c record +0x1c == 2; [8] vf 0x58
+    {
+        var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
+        var v0 = CombatValue.Of(b, 0).My;
+        b.State.Units[0].IsClone = true;
+        var v1 = CombatValue.Of(b, 0).My;
+        Assert.Equal(0, v1.TroopsHealth);
+        Assert.Equal(1, v1.Health);
+        Assert.True(v0.TroopsHealth > 0);
+    }
+
+    [Fact]
     public void CelestialShieldAndDeflectArrowsRaiseHealth()   // FUN_00bfba50 00bfbc97..00bfbcef (00e239bc 1.25), 00bfbd58..00bfbdb4
     {
         var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_ARCHER", 20, 1, new Cell(2, 5), new Cell(9, 5));

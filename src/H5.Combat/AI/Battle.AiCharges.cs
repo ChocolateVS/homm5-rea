@@ -76,4 +76,37 @@ public sealed partial class Battle
             || sp.Id == "SPELL_RUNE_OF_BERSERKING" && u.Count >= u.InitialCount) return 2;
         return h.AbilityUses.ContainsKey($"{sp.Id}:{u.Id}") ? 1 : 0;
     }
+
+    /// <summary>Effect 0x41 on the combat hero: its Counterspell is armed (the hero link the engine keeps for it).</summary>
+    internal bool AiCounterspellArmed(HeroState h) => h.Links.ContainsKey(LinkCounterspell);
+
+    /// <summary>
+    /// The [5] multiplier's sum: hero unit vf 0x244(an empty spell info, 0) = FUN_00a6a7e0, the hero's cast power for no
+    /// particular spell (ours <see cref="HeroSpellPower"/> with a spell of no id and no school), plus hero vf 0x40 =
+    /// FUN_00bc0730: the adventure hero's Knowledge (+0x10 vf 0x1c) + the in-combat Knowledge change (+0x50) — ours the
+    /// combat hero's Knowledge. GAP-detail: FUN_00a6a7e0's Defile Magic factor (effect 0x146 with +0x28 = 2, RPGStats
+    /// +0x51c) is not applied (ours halves the power of the one cast instead).
+    /// </summary>
+    internal int AiHeroPowerAndKnowledge(HeroState h) => (int)HeroSpellPower(h, NoSpell) + h.Knowledge;
+
+    static readonly SpellDef NoSpell = new();
+
+    /// <summary>
+    /// FUN_00a5b780(unit, &amp;ratio, &amp;addend), the Blood Rage health term of the combat value (00bfbcf3..00bfbd56): for a
+    /// creature (unit vf 0x70) whose army has a hero and whose rage points (vf 0x2d0) are at least 1, addend = max health
+    /// (vf 0x1a8) · count (vf 0x1d8) · RP / HealthToRageTransferCoef (RPGStats +0x4cc; 32-bit, signed division) and ratio =
+    /// clamp(DamageAbsorbtionPerHeroSkill[the hero's Blood Rage mastery, vf 0x174(0xac)], 0, 100) · 0.01 (+0x4c0; read
+    /// whether or not the hero has the skill). The caller adds max(addend, chop(hp / (1 − ratio))) when ratio ≤ 0.99, else
+    /// the addend (the exe takes the larger, so even a 0 % level doubles the health).
+    /// </summary>
+    internal (int Addend, float Ratio) AiBloodRageHealth(Unit u)
+    {
+        if (u.Kind != UnitKind.Creature || u.RagePoints < 1) return (0, 0f);
+        var h = HeroOf(u);
+        if (!h.Present) return (0, 0f);
+        int coef = (int)Stats.Get("combat/Creatures/Stronghold/DemonRage/HealthToRageTransferCoef", 2500);
+        int addend = unchecked(MaxHealthOf(u) * u.Count * u.RagePoints) / Math.Max(1, coef);
+        int pct = Math.Clamp(BloodRageAbsorbPercent((int)h.SkillLevel(Sk.BloodRage)), 0, 100);
+        return (addend, pct * 0.01f);
+    }
 }

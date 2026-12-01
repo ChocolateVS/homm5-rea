@@ -175,20 +175,29 @@ public sealed class CombatValue
     /// The hero part [1] (00bfc00e..00bfc08b): n = trunc(elapsed combat time / ticks per turn + 1) (FUN_00af1c00 /
     /// FUN_00a2d700, FISTP chop; ours: <see cref="BattleState.Time"/>); n &gt; 2 → [1] stays 0; else [1] = X / max(1, n)
     /// (integer division).
-    /// GAP-details (not ported): X = FUN_0085b4a0(combat vf 0x18, army) — the sum of vf 0x1c(0,0,0) over the objects of
-    /// that list (+0x54) of type 0 / 3 / 5 with vf 0x18(0,0) set owned by the army — is not identified (ours:
-    /// <see cref="HeroStrikePotential"/>); [16] is <see cref="StormShare"/>; the [5] multiplier 1 + 0.05 · (hero unit vf 0x244(no spell) + hero
-    /// vf 0x40 = FUN_00bc0730) unless the hero holds effect 0x41 (vf 0x40 not identified); the think-record damage
-    /// multiplier FUN_00a314c0 (1.0 unless set); FUN_00a5b780's health addend (unit vf 0x70 / vf 0x2d0 / vf 0x1a8,
-    /// RPGStats +0x4cc / +0x4c0); Celestial Shield's ×2 branch (effect +0x20 / 100000 &gt; 2, field not identified); the
-    /// category skip for a unit whose vf 0x7c object has +0x1c = 2 (ours: a war machine that cannot shoot); the [8] / a3
-    /// test (unit vf 0 = 1 and creature interface vf 0x58 = +0x48 false; ours: not a war machine); the hypnotize rule of
-    /// FUN_00bfbe50 (effect 0x14: counted for the owner while its +0x1c ≤ the unit's vf 0x180, for the other army while
+    /// X = <see cref="FieldDamage"/> (FUN_0085b4a0: the army's own mines, fire walls and storms; was: the hero's mean strike);
+    /// [16] is <see cref="StormShare"/>; after the averages (00bf9ee0) [5] × (1 + 0.05 · (spell power + knowledge)) for the
+    /// army's hero (<see cref="Battle.AiHeroPowerAndKnowledge"/>) unless the opposing hero holds Counterspell (effect 0x41;
+    /// was: not applied). Health: Celestial Shield ×2 when cast at Expert (effect value / 100000 &gt; 2: the cast mastery,
+    /// 0097d8c7), else ×1.25; then the Blood Rage addend (<see cref="Battle.AiBloodRageHealth"/>, FUN_00a5b780; was: not
+    /// applied). Categories: only the catapult (vf 0x7c record +0x1c = 2) is left out, so a First Aid Tent or Ammo Cart is
+    /// a walker (was: every war machine that cannot shoot); [8] / a3 take creatures whose unit vf 0x58 (008ae200, the
+    /// constructor's copy flag +0xd8) is false — ours: not a war machine and not a Phantom copy.
+    /// GAP-details (not ported): the think-record multiplier FUN_00a314c0 (00a30920's per-stack "chance to act" table: for
+    /// the thinking army's own creatures the share of earlier-listed enemies within reach whose estimated damage d gives
+    /// 0.9·d ≤ hp &lt; 1.5·d, halved for non-shooters, mult = 1 − share); the hypnotize rule of FUN_00bfbe50 (effect 0x14:
+    /// counted for the owner while its remaining time ≤ the unit's time to its next turn vf 0x180, for the other army while
     /// ≥) and the berserk rule (effect 0x12: skipped when its FUN_00bbbbc0 target belongs to the valued army; an enemy
-    /// berserker without a target is skipped) — ours: <see cref="Battle.Controller"/>; a unit counts when the valued
-    /// army owns (vf 0xc) or controls (vf 0x18) it.
+    /// berserker without a target too); a unit counts when the valued army owns (vf 0xc) or controls (vf 0x18) it — ours:
+    /// <see cref="Battle.Controller"/>; the copy flag +0xd8 is also set for Conjure Phoenix / Summon Elementals stacks
+    /// (008abad0) and the Guardian Angel summon — ours tests Phantom copies only; X's field damage is the stored damage
+    /// (FUN_0097d600's caster bonuses 00976db0 and its resistance step are not re-applied).
     /// </summary>
-    static SideValue Fill(Battle b, int side)
+    static SideValue Fill(Battle b, int side) => Fill(b, side, null);
+
+    /// <summary>FUN_00bfbe50 over the units of a list (FUN_00bfc3c0(list, army), e.g. the placement's strategy flags
+    /// 00a2fd40): the same half with only the listed units counted; null = every unit.</summary>
+    internal static SideValue Fill(Battle b, int side, Func<Unit, bool>? inList)
     {
         var s = b.State;
         var v = new SideValue();
@@ -203,7 +212,7 @@ public sealed class CombatValue
         float share = ShooterShare(b, 1 - side);
         foreach (var u in s.Living)
         {
-            if (u.IsObject || b.Controller(u) != side) continue;
+            if (u.IsObject || b.Controller(u) != side || inList != null && !inList(u)) continue;
             int dmg = ExpectedDamage(b, u, m);
             bool shooter = b.CanShoot(u);
             if (shooter) dmg = (int)((1.0f - ShooterThreat(b, u, m) + 1.0f) * dmg);
@@ -212,7 +221,7 @@ public sealed class CombatValue
             a0 += (long)(atk + 1) * dmg;
             float bd = (float)(dmg * (double)ExeBonus(b, u));
             a1 += bd;
-            if (!u.IsWarMachine || shooter)
+            if (u.CreatureId != CatapultId)   // the vf 0x7c record +0x1c == 2 skip: only the catapult (tent and ammo cart are walkers)
             {
                 float ad = (float)((double)(atk + 1) * dmg);
                 if (shooter || harpy && u.Has(Ab.StrikeAndReturn) && u.Has(Ab.NoEnemyRetaliation)) { shD += bd; shA = (float)((double)ad + shA); a4 += dmg; }
@@ -223,7 +232,9 @@ public sealed class CombatValue
             bool rune = u.HasEffect(H5.Combat.Fx.RuneEtherealness);
             if (u.Has(Ab.Incorporeal) || rune) hp = (int)(long)(hp * (rune ? 1.1 : 1.4));
             if (u.IsClone) hp = 1;
-            else if (u.HasEffect("SPELL_CELESTIAL_SHIELD")) hp = (int)(hp * 1.25f);
+            else if (u.GetEffect("SPELL_CELESTIAL_SHIELD") is { } cs) hp = (int)cs.Mastery > 2 ? (int)(hp * 2f) : (int)(hp * 1.25f);
+            if (b.AiBloodRageHealth(u) is { Addend: > 0 } br)
+                hp += br.Ratio <= 0.99f ? Math.Max(br.Addend, (int)X87.Div((float)hp, X87.Sub(1f, br.Ratio))) : br.Addend;
             if (u.GetEffect("SPELL_DEFLECT_ARROWS") is { } da)
             {
                 float g = Math.Max(0f, Math.Min((float)da.Value, 0.95f));
@@ -233,7 +244,7 @@ public sealed class CombatValue
             int def2 = u.HasEffect(H5.Combat.Fx.Invisible) ? Fistp(def + (double)def) : def;
             health += hp;
             a2 += (long)(def2 + 1) * hp;
-            if (!u.IsWarMachine)
+            if (!u.IsWarMachine && !u.IsClone)   // [8]: a creature (vf 0 = 1) whose unit vf 0x58 (the copy flag +0xd8) is false
             {
                 troops += hp;
                 a3 += (long)(def + 1) * hp;
@@ -251,8 +262,12 @@ public sealed class CombatValue
         v.FlyerAttack = a5 != 0 ? flA / (float)a5 : flA;
         v.WalkerAttack = a6 != 0 ? waA / (float)a6 : waA;
         int n = (int)((float)s.Time + 1.0f);
-        if (n <= 2) v.HeroPotential = (int)HeroStrikePotential(b, side, enemies) / Math.Max(1, n);
+        if (n <= 2) v.HeroPotential = FieldDamage(b, side) / Math.Max(1, n);
         v.Additive = StormShare(b, 1 - side);
+        // 00bfc0b2..00bfc17f, after the averages (00bf9ee0): [5] × (1 + 0.05 · (spell power + knowledge)) for the army's hero
+        // unless the OPPOSING hero holds Counterspell (effect 0x41).
+        if (hero.Present && !(s.Heroes[1 - side] is { Present: true } oh && b.AiCounterspellArmed(oh)))
+            v.Bonus = X87.Mul(X87.Add(X87.Mul(b.AiHeroPowerAndKnowledge(hero), 0.05f), 1f), (float)v.Bonus);
         return v;
     }
 
@@ -440,13 +455,21 @@ public sealed class CombatValue
         return total != 0 ? (double)threat / total : 1;
     }
 
-    static double HeroStrikePotential(Battle b, int side, List<Unit> enemies)
+    const string CatapultId = "WAR_MACHINE_CATAPULT";
+
+    /// <summary>
+    /// X of the hero part [1], FUN_0085b4a0(combat vf 0x18 = 00af8120: the arena-object manager +0x190, army): over its field
+    /// objects (+0x54) of type 0 (CArenaMine, Land Mine), 3 (CArenaFirewall) and 5 (CArenaStorm) owned by the army (vf 0xc)
+    /// and still active (vf 0x18(0, 0): a mine not triggered, a wall / storm not expired), the sum of vf 0x1c(0, 0, 0) =
+    /// FUN_0097d600(the stored cast, no target, …): the field's spell damage — ours the field's stored damage.
+    /// (Was: the hero's mean strike over the enemy stacks.)
+    /// </summary>
+    internal static int FieldDamage(Battle b, int side)
     {
-        var h = b.State.Heroes[side];
-        if (!h.Present) return 0;
-        var targets = enemies.Where(e => !e.IsWarMachine).ToList();
-        if (targets.Count == 0) return 0;
-        return targets.Average(t => (double)b.HeroStrikeDamage(h, t, 0));
+        int sum = 0;
+        foreach (var f in b.State.Fields)
+            if (f.Side == side && f.Remaining > 0 && f.Kind is "MINE" or "FIREWALL" or "STORM") sum += (int)f.Damage;
+        return sum;
     }
 }
 
