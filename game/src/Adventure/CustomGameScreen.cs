@@ -94,7 +94,7 @@ public partial class CustomGameScreen : UiScreen
 
     internal static MapEntry Generated(GeneratedMaps.Record r) =>
         new(null, r.Settings, r.Name, r.Settings.Template, RmgSizeTiles(r.Settings.Size), Enumerable.Range(0, r.Settings.Players).ToList(),
-            "goal3", null, CustomMapList.Generated, r.Settings.Underground);
+            CustomMapList.GoalKey(CustomMapList.Generated, null, false), null, CustomMapList.Generated, r.Settings.Underground);
 
     /// <summary>The preview images of a list entry (cached per entry).</summary>
     readonly Dictionary<MapEntry, List<Texture2D>> _thumbs = new();
@@ -149,11 +149,22 @@ public partial class CustomGameScreen : UiScreen
             if ((string?)p.Element("ActivePlayer") == "true") teams.Add(customTeams ? (int?)p.Element("Team") ?? teams.Count : teams.Count);
         var custom = Text("CustomGoal");
         var kind = root.Element("Objectives")?.Element("Primary")?.Descendants("Kind").Select(k => k.Value.Trim()).FirstOrDefault();
-        var name = Text("NameFileRef");
-        // No name text: the map's folder name (the exe's fallback is not traced).
-        if (string.IsNullOrEmpty(name)) name = Path.GetFileName(Path.GetDirectoryName(files.MapXdbPath) ?? r.Id);
+        // No name text: an empty name (00704f00 returns its static empty string when the entry has no tag name).
+        var name = Text("NameFileRef") ?? "";
+        // The goal: the map's tag (map-tag.xdb next to map.xdb) as 00705800 reads it.
+        var dir = Path.GetDirectoryName(files.MapXdbPath)?.Replace((char)92, '/') ?? "";
+        var tagPath = (dir.Length > 0 ? dir + "/" : "") + "map-tag.xdb";
+        string goalKey;
+        if (files.Exists(tagPath) && files.LoadXml(tagPath).Root is { } tag)
+        {
+            var goal = (string?)tag.Element("MapGoal")?.Attribute("href") is { Length: > 0 } gh ? files.ReadText(gh, tagPath)?.Trim() : null;
+            bool customFlag = (string?)tag.Element("CustomMapGoal") == "true";
+            goalKey = CustomMapList.GoalKey(folder, goal, customFlag);
+            custom = goalKey == "custom" ? goal : null;
+        }
+        else goalKey = CustomMapList.GoalKey(!string.IsNullOrEmpty(custom), kind);
         return new MapEntry(r, null, name, Text("DescriptionFileRef") ?? "", size, teams,
-            CustomMapList.GoalKey(!string.IsNullOrEmpty(custom), kind), custom, folder, (string?)root.Element("HasUnderground") == "true");
+            goalKey, custom, folder, (string?)root.Element("HasUnderground") == "true");
     }
 
     /// <summary>Map size names by width (UIGameRoot MapSizeTable: S, M, L, XL).</summary>

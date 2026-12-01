@@ -53,8 +53,26 @@ public static class CustomMapList
     };
 
     /// <summary>
-    /// The goal column's key (00706380): "custom" when the map has a CustomGoal text, else "goal%d" for an objective
-    /// kind, else "goal_default" (00705800). Which objective the exe takes is not traced; the first primary one is used.
+    /// The goal column's key (00705800 at 00705a20…00705b2d, shown by 00706380): from the map's tag (map-tag.xdb
+    /// AdvMapDescTag: the MapGoal text +0x6c, CustomMapGoal +0x78) and the folder the list scan passed (00705de0: 1
+    /// Multiplayer, 2 SingleMissions, 4 generated). SingleMissions and generated maps: "custom" when CustomMapGoal is set
+    /// and the text is not empty, else "goal_scenario". Multiplayer maps: an empty text → "goal_default"; CustomMapGoal →
+    /// "custom" (the text is the goal shown); else the text is an OBJECTIVE_KIND_* name → "goal%d" with its enum index
+    /// (00ad50f0). An unknown name: 00ad50f0's result not traced, taken as "goal_default".
+    /// </summary>
+    public static string GoalKey(int folder, string? mapGoal, bool customMapGoal)
+    {
+        bool hasText = !string.IsNullOrEmpty(mapGoal);
+        if (folder is SingleMissions or Generated) return customMapGoal && hasText ? "custom" : "goal_scenario";
+        if (!hasText) return "goal_default";
+        if (customMapGoal) return "custom";
+        int i = Array.IndexOf(ObjectiveKinds, mapGoal!.Trim());
+        return i >= 0 ? $"goal{i}" : "goal_default";
+    }
+
+    /// <summary>
+    /// Maps without a map-tag.xdb (not traced: the exe's list reads only tags): the map.xdb's CustomGoal text, else its
+    /// first primary objective kind.
     /// </summary>
     public static string GoalKey(bool customGoal, string? firstPrimaryKind)
     {

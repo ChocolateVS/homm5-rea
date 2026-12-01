@@ -48,6 +48,13 @@ public class CustomGameSetupTests
         Assert.Equal("goal3", CustomMapList.GoalKey(false, "OBJECTIVE_KIND_DEFEAT_ALL"));
         Assert.Equal("custom", CustomMapList.GoalKey(true, "OBJECTIVE_KIND_DEFEAT_ALL"));
         Assert.Equal("goal_default", CustomMapList.GoalKey(false, null));
+        // 00705800 from the map tag: multiplayer maps by the MapGoal kind, single missions / generated maps "scenario".
+        Assert.Equal("goal3", CustomMapList.GoalKey(CustomMapList.Multiplayer, "OBJECTIVE_KIND_DEFEAT_ALL", false));
+        Assert.Equal("custom", CustomMapList.GoalKey(CustomMapList.Multiplayer, "save the princess", true));
+        Assert.Equal("goal_default", CustomMapList.GoalKey(CustomMapList.Multiplayer, "", false));
+        Assert.Equal("goal_scenario", CustomMapList.GoalKey(CustomMapList.SingleMissions, "OBJECTIVE_KIND_BUILD_GRAAL", false));
+        Assert.Equal("custom", CustomMapList.GoalKey(CustomMapList.SingleMissions, "obtain artifact", true));
+        Assert.Equal("goal_scenario", CustomMapList.GoalKey(CustomMapList.Generated, null, false));
         Assert.Equal("4 (FFA)", CustomMapList.PlayersText(new[] { 1, 1, 1, 1 }, "<value=count> (FFA)", "v"));
         Assert.Equal("2v1", CustomMapList.PlayersText(CustomMapList.TeamSizes(new[] { 0, 0, 1 }), "<value=count> (FFA)", "v"));
         Assert.True(CustomMapList.ComparePlayers(new[] { 1, 1 }, new[] { 2, 1, 1 }) < 0);
