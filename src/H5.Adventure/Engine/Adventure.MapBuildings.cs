@@ -341,15 +341,30 @@ public sealed partial class Adventure
     // ------------------------------------------------------------------ Witch Hut
 
     /// <summary>
-    /// Secondary skills a Witch Hut can teach: the common skills, i.e. those more than two hero classes can
-    /// learn (racial skills and the Stronghold shatter skills belong to one faction's two classes).
-    /// TODO(exe): the hut's roll (CAdvMapBuilding slot +0x1c8, not traced) — uniform over this list.
+    /// The Witch Hut's skill, 00b00af0 (from the visit 00b02740 and the tooltip 00b017b0): r = 008e7840 over 0..11 on the
+    /// hut's own stream (world vf 0x124(0xb) + 008e7860 over the object, so the same every time), skill = the table at
+    /// 00f74318 = HERO_SKILL ids 1..12 (logistics … summoning magic; training is not in it); a Stronghold hero (vf 0x258
+    /// = 8) gets 008754f0's counterpart: learning → barbarian learning, sorcery → voice, the four schools → their shatter
+    /// skills. Ours rolls the index once per hut on the game RNG.
     /// </summary>
-    public IReadOnlyList<string> WitchHutSkills =>
-        Db.SkillProbs.Values.SelectMany(list => list.Where(x => x.Prob > 0).Select(x => x.Skill).Distinct())
-            .GroupBy(x => x).Where(gr => gr.Count() > 2).Select(gr => gr.Key)
-            .Where(id => Db.Perks.TryGetValue(id, out var d) && d.IsSkill)
-            .OrderBy(id => id, StringComparer.Ordinal).ToList();
+    public static readonly string[] WitchHutSkills =
+    {
+        "HERO_SKILL_LOGISTICS", "HERO_SKILL_WAR_MACHINES", "HERO_SKILL_LEARNING", "HERO_SKILL_LEADERSHIP", "HERO_SKILL_LUCK",
+        "HERO_SKILL_OFFENCE", "HERO_SKILL_DEFENCE", "HERO_SKILL_SORCERY", "HERO_SKILL_DESTRUCTIVE_MAGIC", "HERO_SKILL_DARK_MAGIC",
+        "HERO_SKILL_LIGHT_MAGIC", "HERO_SKILL_SUMMONING_MAGIC",
+    };
+
+    /// <summary>008754f0: a Stronghold hero's counterpart of the hut's skill (3 → 0xb7, 8 → 0xbb, 9..12 → 0xbf / 0xc3 / 0xc7 / 0xcb).</summary>
+    public static string WitchHutSkillFor(string? heroTown, string skill) => heroTown != "TOWN_STRONGHOLD" ? skill : skill switch
+    {
+        "HERO_SKILL_LEARNING" => "HERO_SKILL_BARBARIAN_LEARNING",
+        "HERO_SKILL_SORCERY" => "HERO_SKILL_VOICE",
+        "HERO_SKILL_DESTRUCTIVE_MAGIC" => "HERO_SKILL_SHATTER_DESTRUCTIVE_MAGIC",
+        "HERO_SKILL_DARK_MAGIC" => "HERO_SKILL_SHATTER_DARK_MAGIC",
+        "HERO_SKILL_LIGHT_MAGIC" => "HERO_SKILL_SHATTER_LIGHT_MAGIC",
+        "HERO_SKILL_SUMMONING_MAGIC" => "HERO_SKILL_SHATTER_SUMMONING_MAGIC",
+        _ => skill,
+    };
 
     /// <summary>The skill a Witch Hut teaches, rolled once per hut on first visit.</summary>
     public string? WitchHutSkill(int hut) => S.Objects.TryGetValue(hut, out var os) ? os.SkillId : null;
@@ -364,11 +379,10 @@ public sealed partial class Adventure
     {
         if (os.SkillId == null)
         {
-            var pool = WitchHutSkills;
-            if (pool.Count > 0) os.SkillId = pool[S.Rng.Next(pool.Count)];
+            os.SkillId = WitchHutSkills[S.Rng.Next(WitchHutSkills.Length)];
         }
         p.VisitedObjects.Add(o.Index);
-        string? skill = os.SkillId;
+        string? skill = os.SkillId == null ? null : WitchHutSkillFor(h.Town, os.SkillId);
         var mastery = skill == null ? Mastery.None : h.MasteryOf(skill);
         string result;
         if (skill == null || h.VisitedOnce.Contains(o.Index) || mastery >= Mastery.Expert) result = "known";
@@ -388,9 +402,10 @@ public sealed partial class Adventure
     // ------------------------------------------------------------------ Tree of Knowledge
 
     /// <summary>
-    /// A tree's price, rolled once per tree on first visit: free, 2000 gold or 10 gems (the three offers of
-    /// Text/Interface/TreeOfKnowledge desc_free/desc_gold/desc_gems). TODO(exe): the odds are not traced
-    /// (the command carries the price, +0x18); one in three each.
+    /// A tree's price, 00b00a70 (from the visit 00b02740 at 00b054e8): r = 008e7840 over 0..100 on the tree's stream
+    /// (world vf 0x124(100) + 008e7860, the same every call): r &lt; 35 free (0), r &lt; 68 2000 gold (1, purse +0x18), else
+    /// 10 gems (2, purse +0x14) — Text/Interface/TreeOfKnowledge desc_free / desc_gold / desc_gems. Ours rolls r once per
+    /// tree on the game RNG.
     /// </summary>
     public Resources TreeOfKnowledgePrice(int tree)
     {
@@ -403,10 +418,13 @@ public sealed partial class Adventure
         };
     }
 
+    /// <summary>00b00a70's price kind for roll r (0..100): below 35 free, below 68 gold, else gems.</summary>
+    public static int TreeOfKnowledgeVariant(int r) => r < 0x23 ? 0 : r < 0x44 ? 1 : 2;
+
     void VisitTreeOfKnowledge(HeroState h, MapObject o)
     {
         var os = S.Obj(o.Index);
-        if (os.Variant < 0) os.Variant = S.Rng.Next(3);
+        if (os.Variant < 0) os.Variant = TreeOfKnowledgeVariant(S.Rng.Range(0, 100));
         Emit(new ObjectVisited(h.Id, o.Index, h.VisitedOnce.Contains(o.Index) ? "BUILDING_TREE_OF_KNOWLEDGE:visited" : "BUILDING_TREE_OF_KNOWLEDGE"));
     }
 

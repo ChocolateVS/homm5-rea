@@ -173,6 +173,30 @@ public class MapBuildingTests(Fixture f)
 [Collection("adv")]
 public class WitchHutAndTreeTests(Fixture f)
 {
+    [Fact]
+    public void TreeOfKnowledgePriceFollowsTheRollBands()
+    {
+        // 00b00a70: r in 0..100; r < 0x23 free, r < 0x44 2000 gold, else 10 gems.
+        Assert.Equal(0, Engine.Adventure.TreeOfKnowledgeVariant(0));
+        Assert.Equal(0, Engine.Adventure.TreeOfKnowledgeVariant(34));
+        Assert.Equal(1, Engine.Adventure.TreeOfKnowledgeVariant(35));
+        Assert.Equal(1, Engine.Adventure.TreeOfKnowledgeVariant(67));
+        Assert.Equal(2, Engine.Adventure.TreeOfKnowledgeVariant(68));
+        Assert.Equal(2, Engine.Adventure.TreeOfKnowledgeVariant(100));
+    }
+
+    [Fact]
+    public void WitchHutGivesStrongholdHeroesTheirCounterpart()
+    {
+        // 008754f0 for a hero with vf 0x258 = 8: learning → 0xb7, sorcery → 0xbb, the schools → 0xbf / 0xc3 / 0xc7 / 0xcb.
+        Assert.Equal("HERO_SKILL_BARBARIAN_LEARNING", Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", "HERO_SKILL_LEARNING"));
+        Assert.Equal("HERO_SKILL_VOICE", Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", "HERO_SKILL_SORCERY"));
+        Assert.Equal("HERO_SKILL_SHATTER_LIGHT_MAGIC", Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", "HERO_SKILL_LIGHT_MAGIC"));
+        Assert.Equal("HERO_SKILL_LUCK", Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", "HERO_SKILL_LUCK"));
+        Assert.Equal("HERO_SKILL_LIGHT_MAGIC", Engine.Adventure.WitchHutSkillFor("TOWN_HEAVEN", "HERO_SKILL_LIGHT_MAGIC"));
+        foreach (var s in Engine.Adventure.WitchHutSkills) Assert.True(f.Db.Perks.ContainsKey(Engine.Adventure.WitchHutSkillFor("TOWN_STRONGHOLD", s)));
+    }
+
     [StockFact]
     public void WitchHutTeachesItsSkillOnce()
     {
@@ -180,13 +204,13 @@ public class WitchHutAndTreeTests(Fixture f)
         var p = g.Current;
         var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
         var hut = g.Map.Objects.First(o => o.Shared.Type == "BUILDING_WITCH_HUT");
-        Assert.Equal(12, g.WitchHutSkills.Count);
-        Assert.DoesNotContain("HERO_SKILL_NECROMANCY", g.WitchHutSkills);
+        Assert.Equal(12, Engine.Adventure.WitchHutSkills.Length);   // 00f74318: HERO_SKILL ids 1..12
+        Assert.DoesNotContain("HERO_SKILL_TRAINING", Engine.Adventure.WitchHutSkills);
         h.Skills.Clear();
         g.InteractWithObject(h, hut.Index);
         var skill = g.WitchHutSkill(hut.Index);
         Assert.NotNull(skill);
-        Assert.Contains(g.WitchHutSkills, s => s == skill);
+        Assert.Contains(Engine.Adventure.WitchHutSkills, s => s == skill);
         Assert.Equal(Mastery.Basic, h.MasteryOf(skill!));
         Assert.Contains(hut.Index, p.VisitedObjects);
         // Once per hero.
