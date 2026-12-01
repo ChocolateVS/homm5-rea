@@ -119,4 +119,22 @@ public class UiE2eFindingsTests(GameDataFixture f)
         Assert.True(peasants.Alive);
         Assert.False(angels.Alive);
     }
+
+    // The death routine FUN_00a6fa50 raises vf 0x20 (+0x38) only to the hit time; the "death" clip's end goes to +0x70.
+    // Stacks killed by one blow tie, and the picker (strictly larger replaces) keeps the first in list order.
+    [Fact]
+    public void StacksKilledByOneBlowTieAndTheFirstInListOrderIsRaised()
+    {
+        var (b, peasants, _) = HeroDuel("CREATURE_PEASANT", "CREATURE_PEASANT", new Cell(1, 1), new Cell(14, 10));
+        var angels = BattleSetup.AddCreature(f.Db, b.State, 0, "CREATURE_ANGEL", 5, new Cell(1, 5), summoned: false);
+        b.State.Heroes[0].Perks.Add(Sk.GuardianAngel);
+        b.Begin();
+        b.BeginMoment();
+        b.Kill(peasants, Actor.Hero(1));
+        b.Kill(angels, Actor.Hero(1));
+        b.EndMoment();
+        Assert.Equal(peasants.DiedOrder, angels.DiedOrder);
+        Assert.True(peasants.Alive);   // listed before the angels; the old death counter raised the angels
+        Assert.False(angels.Alive);
+    }
 }

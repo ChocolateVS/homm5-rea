@@ -610,7 +610,9 @@ public sealed partial class Battle
         _warlockLuck = fromHero ? RollWarlocksLuck(S.Heroes[side], sp) : 1;   // once per cast (exe 00983ab3)
         try
         {
-            ResolveSpellCore(caster, side, sp, m, power, target, cell, fromHero);
+            BeginMoment();   // one cast's damage lands at one time (Unit.DiedOrder)
+            try { ResolveSpellCore(caster, side, sp, m, power, target, cell, fromHero); }
+            finally { EndMoment(); }
             MarkOfTheWizardRecast(caster, side, sp, m, power, fromHero);
         }
         finally { _spellDamageScale = prevScale; _warlockLuck = prevLuck; }

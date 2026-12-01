@@ -409,11 +409,13 @@ public sealed partial class Battle
                 u.AbilityUses[c.Ability] = 1;
                 int power = CreatureSpellPower(u.Count, Math.Max(1, u.WeeklyGrowth));
                 double dmg = 9 + 9 * power;                                   // p.306
+                BeginMoment();
                 foreach (var v in Adjacent(u).ToList())
                 {
                     var spell = Db.Spell("SPELL_ABILITY_EXPLOSION") ?? Db.Spell("SPELL_FIREBALL")!;
                     DealDamage(v, (int)(dmg * SpellDamageMultiplier(v, spell, Controller(u), casterIsHero: false)), u.Id, AttackKind.Ability, c.Ability);
                 }
+                EndMoment();
                 break;
             }
             case Ab.HarmTouch:
@@ -439,6 +441,7 @@ public sealed partial class Battle
                 float wailConst = (float)Stats.Get("combat/Creatures/Necropolis/DeathWailDamageConst", 10);
                 float wailCoef = (float)Stats.Get("combat/Creatures/Necropolis/DeathWailDamageCoef", 2);
                 float wailArg = (float)Stats.Get("combat/Creatures/Necropolis/DeathWailDamageArgument", 2);
+                BeginMoment();   // every wail victim is hit at one time (Unit.DiedOrder)
                 foreach (var v in S.Living.Where(o => Controller(o) != Controller(u) && !o.IsObject && !o.IsWarMachine
                              && !IsUndeadLike(o) && !o.Has(Ab.Mechanical) && Distance(u, o) >= 1 && Distance(u, o) <= range).ToList())
                 {
@@ -446,6 +449,7 @@ public sealed partial class Battle
                     int baseDamage = (int)((float)u.Count * (wailConst - MoraleOf(v)) * wailCoef);
                     DealDamage(v, (int)(baseDamage / DetMath.Pow(wailArg, d - 1)), u.Id, AttackKind.Ability, c.Ability);
                 }
+                EndMoment();
                 break;
             }
             case Ab.CallLightning:
@@ -512,11 +516,13 @@ public sealed partial class Battle
                 var victims = S.Living.Where(o => !o.IsObject && o.Cells().Any(x => x.Chebyshev(center) <= 1)).ToList();
                 // One attack (exe 00987788 → FUN_00a65d50 → FUN_00a673c0): luck is rolled once for all its targets.
                 double luck = victims.Count > 0 ? RollLuck(u, S.At(center) ?? victims[0]) : 1;
+                BeginMoment();
                 foreach (var v in victims)
                 {
                     int dmg = ComputeDamage(u, v, new Hit { Kind = AttackKind.Ranged, Multiplier = 0.5, Special = 0x9e }, ranged: true, luck);
                     DealDamage(v, dmg, u.Id, AttackKind.Ranged, c.Ability);
                 }
+                EndMoment();
                 break;
             }
             case Ab.Invisibility:

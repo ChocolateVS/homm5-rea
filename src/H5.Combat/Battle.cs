@@ -41,6 +41,7 @@ public sealed partial class Battle
     {
         if (S.Phase == BattlePhase.Finished) return ApplyResult.Reject("battle is over");
         _ev = new List<BattleEvent>();
+        _momentDepth = 0;   // a moment never spans commands (Unit.DiedOrder)
         string? err = cmd switch
         {
             DeployCmd c => DoDeploy(c),

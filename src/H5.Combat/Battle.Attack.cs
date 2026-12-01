@@ -326,6 +326,8 @@ public sealed partial class Battle
 
         int primaryDamage = 0, primaryKilled = 0;
         bool stunned = false;
+        BeginMoment();   // the strike's targets are hit at one time (deaths share it: Unit.DiedOrder)
+        try {
         for (int ti = 0; ti < targets.Count; ti++)
         {
             var (target, factor) = targets[ti];
@@ -383,6 +385,7 @@ public sealed partial class Battle
             if (primary) OnHitExtras(a, target, !ranged, hit.Kind == AttackKind.Retaliation, dmg);
             if (!a.Alive) break;
         }
+        } finally { EndMoment(); }
         if (!hit.BattleDiveFinish) MarkOfTheDamnedTrigger(a);   // exe FUN_00a673c0 (00a68686): after every strike, not 0x9b
         return new StrikeResult(primaryDamage, primaryKilled, stunned);
     }
@@ -1091,11 +1094,31 @@ public sealed partial class Battle
 
     internal void Kill(Unit t, int source) => DealDamage(t, t.TotalHealth, source, AttackKind.Other, "KILL", RageAbsorb.None);
 
+    /// <summary>
+    /// Deaths at one moment of the exe's action clock (Unit.DiedOrder stands in for unit vf 0x20 = FUN_00a69f00, object
+    /// +0x38: the death routine FUN_00a6fa50 raises it only to the HIT time — 00a6fa5d..00a6fa6e; the "death" clip's length
+    /// FUN_008b7f10 goes to +0x70 (00a6fbc0..00a6fbd0 / 00a6febf..00a6fecf), which vf 0x20 does not read). The stacks one
+    /// blow kills therefore share the value and the pickers (00b3db60, 00988860's caller: strictly larger replaces) take
+    /// the first of them in list order. A moment spans one strike's target loop (00a673c0), one spell's damage (the area
+    /// resolvers FUN_0085e7c0 / FUN_0085edb0 deal every amount at the cast's time) and the area abilities.
+    /// </summary>
+    int _momentDepth, _momentStamp;
+
+    internal void BeginMoment() { if (_momentDepth++ == 0) _momentStamp = 0; }
+    internal void EndMoment() => _momentDepth--;
+
+    int NextDeathStamp()
+    {
+        if (_momentDepth == 0) return ++S.Deaths;
+        if (_momentStamp == 0) _momentStamp = ++S.Deaths;
+        return _momentStamp;
+    }
+
     void OnDeath(Unit t, int source)
     {
         t.Count = 0;
         t.TopHealth = 0;
-        t.DiedOrder = ++S.Deaths;
+        t.DiedOrder = NextDeathStamp();
         Emit(new UnitDied(t.Id));
         AvatarOfDeathDied(t);   // exe 008a6e20 @ 008a7492 (Battle.Sweep18.cs)
         EndSeductionOf(t);

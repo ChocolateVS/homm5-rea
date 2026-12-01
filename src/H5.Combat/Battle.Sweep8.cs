@@ -23,9 +23,11 @@ public sealed partial class Battle
         if (!HasAbilityNow(a, Ab.StormStrike) || !t.Alive) return;
         var victims = StormStrikeVictims(a, t);
         Emit(new AbilityTriggered(a.Id, Ab.StormStrike, t.Id));
+        BeginMoment();
         foreach (var v in victims)
             DealDamage(v, ComputeDamage(a, v, new Hit { Kind = kind, TotalRoll = roll, Secondary = true }, ranged: false, luck),
                 a.Id, AttackKind.Ability, Ab.StormStrike);
+        EndMoment();
     }
 
     /// <summary>
