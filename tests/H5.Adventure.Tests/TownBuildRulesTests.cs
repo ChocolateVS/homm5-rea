@@ -150,10 +150,33 @@ public class TownBuildRulesTests(Fixture f)
         var (g, t) = Town();
         if (f.Db.MaxLevel(t.Type, "TB_SHIPYARD") <= 0) return;
         Max(g, t, "TB_SHIPYARD");
-        bool water = g.SlipwayOf(t.Object) is { } s && g.IsWaterTile(s);
         var why = g.BuildCheck(t, "TB_SHIPYARD", g.Current.Purse);
-        if (!water) Assert.Equal(BuildDenial.NoWater, why);
+        if (!g.TownShipyardHasWater(t.Object)) Assert.Equal(BuildDenial.NoWater, why);
         else Assert.NotEqual(BuildDenial.NoWater, why);
+    }
+
+    [Fact]
+    public void TownShipyardTableHasSixtyFourShipOffsetsBuiltFromEightRows()
+    {
+        // 00dde8b0 fills 010d9620 with eight rows; 00c5a480 tries eight orientations of each.
+        var p = Engine.Adventure.TownShipPatterns().ToList();
+        Assert.Equal(64, p.Count);
+        Assert.Equal(((1, 8), (1, 7)), p[0]);                     // row (0, 8, 0, 7), first orientation
+        Assert.Equal(((-8, 0), (-7, 0)), p[7]);                   // (−b, a | −d, c)
+        Assert.Contains(p, x => x.Ship == (4, -8));               // row (3, 7, 2, 7), third orientation
+    }
+
+    [Fact]
+    public void TownShipyardNeedsItsShipTileInTheTableWithWaterThereAndLandAtTheShore()
+    {
+        // A2M1's Sylvan town #2007: ShipTile (4, −8) is a table offset (row (3, 7, 2, 7)); water at +(4, −8), land at
+        // +(3, −8). The plain slipway test also needs the ShipTile in the table.
+        var map = f.Loader.Load(H5.Adventure.Map.MapCatalog.Find(f.Fs, f.Install, "A2M1")!);
+        var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.AllPlayers(map, 0, 1)).Game;
+        var o = map.Objects.First(x => x.Kind == H5.Adventure.Map.ObjectKind.Town && x.ShipTile == (4, -8));
+        Assert.True(g.TownShipyardHasWater(o.Index));
+        o.ShipTile = (4, -7);                                      // not a ship offset of the table
+        Assert.False(g.TownShipyardHasWater(o.Index));
     }
 
     [Fact]

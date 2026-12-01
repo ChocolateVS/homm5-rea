@@ -16,7 +16,7 @@ public sealed partial class Adventure
     /// <summary>Creates the initial state for a map and returns the engine plus the opening events.</summary>
     public static (Adventure Game, List<AdvEvent> Opening) NewGame(AdventureDb db, AdvMap map, GameSetup setup)
     {
-        var s = new AdvState { MapId = map.Id, Rng = new Rng(setup.Seed), WorldSeed = unchecked((int)setup.Seed), Difficulty = Math.Clamp(setup.Difficulty, 0, 3), Campaign = setup.Campaign };
+        var s = new AdvState { MapId = map.Id, Rng = new Rng(setup.Seed), WorldSeed = unchecked((int)setup.Seed), Difficulty = Math.Clamp(setup.Difficulty, 0, 3), Campaign = setup.Campaign, Networked = setup.Networked };
         var g = new Adventure(db, map, s);
         g._ev = new List<AdvEvent>();
         g.SetupPlayers(setup);
@@ -149,6 +149,14 @@ public sealed partial class Adventure
             t.Built[b.Type] = Math.Min(b.Initial, limit);
         }
         if (t.Level("TB_TOWN_HALL") < 1) t.Built["TB_TOWN_HALL"] = 1;
+        // 00cd6460 builds every start level through 00cd4a40 (free); in a network game that path draws and rerolls
+        // (TownSpellsOnBuild). The guild, runes and warcries are rolled again below, so only the draws remain.
+        // The town hall's raise to level 1 is not traced as a build. Order: the map's list (the exe walks a hash map;
+        // only the number of draws survives the rolls below).
+        if (S.Networked)
+            foreach (var b in buildings)
+                for (int lvl = 0; lvl < Math.Min(b.Initial, t.MaxLevel.GetValueOrDefault(b.Type)); lvl++)
+                    TownSpellsOnBuild(t, b.Type, lvl);
         // Buildings the map doesn't mention are allowed up to the town type's maximum.
         if (Db.Buildings.TryGetValue(type, out var defs))
             foreach (var d in defs)

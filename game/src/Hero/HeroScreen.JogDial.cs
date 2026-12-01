@@ -117,7 +117,23 @@ public partial class HeroScreen
     /// <summary>006c6c70(0): creature info for the hero's first stack.</summary>
     void ShowCreatureInfo()
     {
-        if (_hero.Army.FirstOrDefault(s => s != null && s.Count > 0) is { } stack)
-            Interaction.CreatureInfoWindow.Show(this, stack.Creature, stack.Count, _hero);
+        int slot = Array.FindIndex(_hero.Army, s => s is { Count: > 0 });
+        if (slot < 0) return;
+        var stack = _hero.Army[slot]!;
+        var (allowed, controllable) = InfoRules(_hero.Id);
+        var ctx = _preview ? null : new Interaction.CreatureInfoWindow.ArmyContext(_adv.Session.S, _hero.Id, -1, slot, allowed, controllable,
+            cmd => Apply(cmd));
+        Interaction.CreatureInfoWindow.Show(this, stack.Creature, stack.Count, _hero, ctx);
+    }
+
+    /// <summary>
+    /// 006c6c70 → 00789600: dismiss is allowed unless the screen is in mode 1 (a tavern offer) or a duel mode (3 / 5 / 6
+    /// without the DAT_00fdf0b4 cheat; not reachable here); the stack is controllable (+0x1ca, 0x80000001) when it is in
+    /// the shown hero's army (+0x1b0) or the second hero (+0x1b4) has the same owner (006c1b90).
+    /// </summary>
+    (bool DismissAllowed, bool Controllable) InfoRules(int heroId)
+    {
+        bool controllable = heroId == _hero.Id || (_meet is { } m && _adv.Session.S.Hero(heroId) is { } o && o.Owner == _hero.Owner);
+        return (!_preview, controllable);
     }
 }

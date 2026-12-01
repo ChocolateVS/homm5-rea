@@ -558,6 +558,37 @@ public sealed partial class Adventure
     public bool CanDismiss(HeroState h) =>
         h.Alive && !(S.Heroes.Count(x => x.Alive && x.Owner == h.Owner) == 1 && !S.Towns.Any(t => t.Owner == h.Owner));
 
+    /// <summary>
+    /// The army a creature info screen shows a stack of (a hero's, else a town garrison's) and whether its dismiss rule
+    /// passes: army vf 0x18 — a hero (CHero's IArmy, 00b4d830) only while it holds two or more stacks with creatures
+    /// (0045a320), a town garrison (CAdvMapTown, 00458480) always.
+    /// </summary>
+    public bool CanDismissCreature(int hero, int town, int slot) => CanDismissCreature(S, hero, town, slot);
+
+    /// <inheritdoc cref="CanDismissCreature(int, int, int)"/>
+    public static bool CanDismissCreature(AdvState s, int hero, int town, int slot)
+    {
+        var army = hero >= 0 ? s.Hero(hero)?.Army : town >= 0 ? s.Town(town)?.Garrison : null;
+        if (army == null || slot < 0 || slot >= army.Length || army[slot] is not { Count: > 0 }) return false;
+        return hero < 0 || army.StackCount() >= 2;
+    }
+
+    /// <summary>
+    /// CDismissCreatureCmd 00427c40: a valid stack in a valid army; a hero's army holding fewer than two stacks
+    /// (0045a320) refuses; else army vf 0x14 (hero 00b4d7f0 / town 00cd0250: the stack's index, then vf 0x10(index, 0))
+    /// empties the slot. The exe command checks no owner; ours lets only the army's owner send it.
+    /// </summary>
+    string? DoDismissCreature(DismissCreatureCmd c)
+    {
+        var army = c.Hero >= 0 ? (S.Hero(c.Hero) is { Alive: true } h && h.Owner == Current.Index ? h.Army : null)
+            : c.Town >= 0 && S.Town(c.Town) is { } t && t.Owner == Current.Index ? t.Garrison : null;
+        if (army == null) return "not your army";
+        if (!CanDismissCreature(c.Hero, c.Town, c.Slot)) return "a hero cannot be left without troops";
+        army[c.Slot] = null;
+        Emit(new ArmyChanged(c.Hero, c.Hero >= 0 ? -1 : c.Town));
+        return null;
+    }
+
     void RemoveHero(HeroState h, string reason)
     {
         h.Alive = false;

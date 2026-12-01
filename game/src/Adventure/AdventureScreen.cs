@@ -521,30 +521,48 @@ public partial class AdventureScreen : Control
         if (Profiles.HallOfFame.Record(entry) >= 0) Profiles.HallOfFame.Pending = (false, Profiles.HallOfFame.LabelOf(entry));
     }
 
-    /// <summary>An aimed adventure spell waiting for its target tile (Instant Travel).</summary>
-    string? _pendingSpell;
+    /// <summary>An aimed adventure spell waiting for its target tile (Instant Travel), with its caster.</summary>
+    (int Hero, string Spell)? _pendingSpell;
 
     /// <summary>
-    /// The adventure spellbook (the stock 3D book opened on its adventure tab) for the selected hero.
-    /// Town Portal and Summon Creatures cast at once (Summon Creatures takes the whole garrison of the
-    /// nearest own town); Instant Travel waits for a click on the destination.
+    /// The adventure HUD's spellbook button (00597ab2 → 00688f90 with flags 1 / 1 / 0) for the selected hero; see
+    /// <see cref="OpenSpellbookFor"/>.
     /// </summary>
     public void OpenAdventureSpellbook()
     {
         if (InputLocked || Selected is not { } h) return;
+        OpenSpellbookFor(h, _dialogLayer);
+    }
+
+    /// <summary>
+    /// 00688f90(hero, …, s3, s4, s5): a hero of class 8 (vf 0x258, Barbarian) gets the warcry book CCreateOrcsSpellBook
+    /// (0067b950 → 0067fcf0 → 006815b0 → 0067e940 with s4, s3), any other the spell book CCreateSpellBook (00683280 →
+    /// 00687e60 → 006883e0 → 006867c0 with s3, s4, s5). s3 = "opened on the map" (request +0x1c → book param 6: the
+    /// Adventure tab +0x19c = 1, else a saved Adventure tab becomes the Combat tab; the orc book's +0x190 = !s3);
+    /// s4 = "keep the page" (+0x244: on close 00683040 sends CSetHeroPageCmd with +0x19c / +0x190 to the hero);
+    /// s5 = +0x245, which drops spells of kind 5 (00a345b0) from the lists (00684830). The adventure HUD (00597ab2),
+    /// the town screen (0061976a) and the hero screen (006c1ec3) all pass 1 / 1 / 0; combat passes 0 / 1 (00541c8a,
+    /// 00541d2c, 00545603). The book itself casts nothing per caller: its MB_CastSpell pick (00684ae0, castable by
+    /// 00682e80: the hero's vf 0x154) goes to the adventure screen's cast handling (00600e70 / 00601cc0 / 00604f80 →
+    /// CCastAdvSpellCmd 00601790), so the same spells cast from every caller.
+    /// </summary>
+    public Combat.SpellBook3D OpenSpellbookFor(HeroState h, Control host)
+    {
         var g = Session.Game;
         var spells = g.BookSpells(h);
         var options = spells
             .Where(sp => Game.Instance.Db.Spell(sp)?.School == "MAGIC_SCHOOL_ADVENTURE" && h.Mana >= g.AdventureSpellCost(h, sp))
             .Select(sp => new H5.Combat.SpellOption { Spell = sp, ManaCost = g.AdventureSpellCost(h, sp) }).ToList();
-        var book = new Combat.SpellBook3D(spells, options, h.Mana, g.MaxMana(h), warcries: false, adventure: true);
+        var book = new Combat.SpellBook3D(spells, options, h.Mana, g.MaxMana(h), warcries: h.Class == "HERO_CLASS_BARBARIAN", adventure: true,
+            casterKey: h.DefId is { Length: > 0 } id ? "hero:" + id : null);
         book.Chosen += opt =>
         {
-            if (opt.Spell == H5.Adventure.Engine.Adventure.SpellDimensionDoor) { _pendingSpell = opt.Spell; return; }
+            if (opt.Spell == H5.Adventure.Engine.Adventure.SpellDimensionDoor) { _pendingSpell = (h.Id, opt.Spell); return; }
             CastAdventureSpell(h, opt.Spell, null);
         };
         book.Closed += () => book.QueueFree();
-        _dialogLayer.AddChild(book);
+        host.AddChild(book);
+        return book;
     }
 
     void CastAdventureSpell(HeroState h, string spell, Tile? target)
@@ -570,7 +588,7 @@ public partial class AdventureScreen : Control
         if (_pendingSpell is { } aimed)
         {
             _pendingSpell = null;
-            if (Selected is { } caster) CastAdventureSpell(caster, aimed, tile);
+            if (s.Hero(aimed.Hero) is { Alive: true } caster) CastAdventureSpell(caster, aimed.Spell, tile);
             return;
         }
         // Own hero: select it.

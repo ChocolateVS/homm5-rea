@@ -90,9 +90,27 @@ public class MageGuildTests(Fixture f)
     }
 
     [Fact]
+    public void BuildingKeepsTheGuildOutsideANetworkGame()
+    {
+        // 00cd4a40 skips its spell block when world vf 0x14 (+0x88, the network byte) is 0.
+        var (g, t) = Town("TOWN_HEAVEN");
+        g.Current.Purse = Rich();
+        t.Built["TB_MAGIC_GUILD"] = 1;
+        t.MaxLevel["TB_MAGIC_GUILD"] = 5;
+        for (int i = 0; i < 5; i++) t.MageGuild[i] = new() { "MARK" };
+        foreach (var (k, _) in t.MaxLevel.ToList()) if (k != "TB_MAGIC_GUILD") t.Built[k] = g.Db.MaxLevel(t.Type, k);
+        var rng = (g.S.Rng.S0, g.S.Rng.S1);
+        var r = g.Apply(new BuildCmd(t.Object, "TB_MAGIC_GUILD") { Player = g.Current.Index });
+        Assert.True(r.Ok, r.Error);
+        Assert.All(t.MageGuild, c => Assert.Equal(new[] { "MARK" }, c));
+        Assert.Equal(rng, (g.S.Rng.S0, g.S.Rng.S1));
+    }
+
+    [Fact]
     public void BuildingAGuildLevelRerollsThatCircleAndTheOnesAbove()
     {
         var (g, t) = Town("TOWN_HEAVEN");
+        g.S.Networked = true;
         g.Current.Purse = Rich();
         t.Built["TB_MAGIC_GUILD"] = 1;
         t.MaxLevel["TB_MAGIC_GUILD"] = 5;

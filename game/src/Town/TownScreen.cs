@@ -154,7 +154,8 @@ public partial class TownScreen : Control
         // The dndicon template is only used by the original drag code.
         _hud.SetVisible("dndicon", false);
 
-        _army = new ArmySlots(_dialogLayer, () => ApplyArmyMove);
+        // 0061720f: the town screen opens the creature info with dismiss allowed and the stack controllable (1 / 1).
+        _army = new ArmySlots(_dialogLayer, () => ApplyArmyMove) { InfoRules = _ => (true, true) };
         _army.Changed += Refresh;
         for (int k = 1; k <= 7; k++)
         {

@@ -179,7 +179,7 @@ public partial class AdventureScreen
         if (_pendingSpell is { } aimed)
         {
             _pendingSpell = null;
-            if (Selected is { } caster) CastAdventureSpell(caster, aimed, tile);
+            if (s.Hero(aimed.Hero) is { Alive: true } caster) CastAdventureSpell(caster, aimed.Spell, tile);
             return;
         }
         // 00600e70: an unexplored cell without a visible picked object is action 8 — nothing to do.

@@ -658,6 +658,10 @@ public sealed class AdvState
     /// </summary>
     public int HeroesExpCoef = 100;
     public bool Campaign;
+    /// <summary>CWorld +0x88 byte 0: a network game (<see cref="Engine.GameSetup.Networked"/>).</summary>
+    public bool Networked;
+    /// <summary>CWorld +0x12c: 0 from the ctor 009978d0, +1 at the end of every GiveTurnToNextPlayers (00998060 at 009984b8).</summary>
+    public int TurnPasses;
     public Rng Rng = new(1);
     public List<PlayerState> Players = new();
     /// <summary>

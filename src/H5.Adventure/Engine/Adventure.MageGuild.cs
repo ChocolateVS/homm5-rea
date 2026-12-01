@@ -276,13 +276,23 @@ public sealed partial class Adventure
         RollWarcries(t, 1, 3);
     }
 
+    /// <summary>The entries of the world's player list (+0x5c, world vf 0x88): 00c9fa80 makes all eight player numbers.</summary>
+    const int WorldPlayerEntries = 8;
+
     /// <summary>
-    /// The spell side of building one level (00cd4a40, before the level is raised): magic guild (type 6) rerolls
-    /// circles old + 1 .. 5; town ability 0x20 (Fortress TB_SPECIAL_1) at levels 0 / 1 / 2 rolls runes 1–2 / 3–4 / 5;
-    /// ability 0x27 (Stronghold TB_SPECIAL_1) at levels 0 / 1 / 2 rolls warcry circle 1 / 2 / 3.
+    /// The spell side of building one level (00cd4a40, before the level is raised), run only in a network game: the
+    /// block 00cd4b79..00cd4cc5 is skipped when world vf 0x14 (+0x88, the network byte) is 0 — in single player and
+    /// hot-seat the spells stay as the town placement rolled them (00cd79d0). Then: the extra draw (n = 008e7840(0, 5)
+    /// on the seed 008e7930(town +8, world +0x12c, entries of world vf 0x88), and town +0x10 vf 0x20 — the generator
+    /// 00cd1b40 picks with — is advanced n times); magic guild (type 6) rerolls circles old + 1 .. 5; town ability 0x20
+    /// (Fortress TB_SPECIAL_1) at levels 0 / 1 / 2 rolls runes 1–2 / 3–4 / 5; ability 0x27 (Stronghold TB_SPECIAL_1)
+    /// at levels 0 / 1 / 2 rolls warcry circle 1 / 2 / 3.
     /// </summary>
     void TownSpellsOnBuild(TownState t, string building, int oldLevel)
     {
+        if (!S.Networked) return;
+        int draws = ExeHashRandom.Range(ExeHashRandom.Hash(t.Object, S.TurnPasses, WorldPlayerEntries), 0, 5);
+        for (int i = 0; i < draws; i++) S.Rng.NextU64();
         if (building == "TB_MAGIC_GUILD") RollMageGuild(t, oldLevel + 1, 5);
         if (building != "TB_SPECIAL_1") return;
         if (t.Type == "TOWN_FORTRESS")

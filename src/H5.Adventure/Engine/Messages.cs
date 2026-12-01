@@ -67,6 +67,7 @@ namespace H5.Adventure.Engine;
 [JsonDerivedType(typeof(BuyAllToCaravanCmd), "buy_all_to_caravan")]
 [JsonDerivedType(typeof(BuyMultipleToCaravanCmd), "buy_multiple_to_caravan")]
 [JsonDerivedType(typeof(DismissCaravanCmd), "dismiss_caravan")]
+[JsonDerivedType(typeof(DismissCreatureCmd), "dismiss_creature")]
 public abstract record AdvCommand
 {
     /// <summary>Issuing player; the session layer fills it from the connection.</summary>
@@ -106,6 +107,11 @@ public sealed record ResolveBattleCmd(int WinnerSide, List<ArmySlot> AttackerSur
     public int[]?[]? WandCharges { get; init; }
 }
 public sealed record DismissHeroCmd(int HeroId) : AdvCommand;
+/// <summary>
+/// CDismissCreatureCmd (vtable 00e0e1bc, execute 00427c40): removes one whole stack from a hero's army or a town's
+/// garrison — the creature info screen's CreatureDismiss button (007896a0 / 0078a6b0 case 4 / 00788960 answer 0).
+/// </summary>
+public sealed record DismissCreatureCmd(int Hero, int Town, int Slot) : AdvCommand;
 public sealed record BuyWarMachineCmd(int TownObject, int HeroId, string Machine) : AdvCommand;
 /// <summary>Move/split creatures between two armies at the same place (hero ↔ hero, hero ↔ town garrison).</summary>
 public sealed record TransferStackCmd(int FromHero, int FromTown, int FromSlot, int ToHero, int ToTown, int ToSlot, int Count) : AdvCommand

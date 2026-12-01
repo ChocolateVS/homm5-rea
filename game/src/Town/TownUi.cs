@@ -105,6 +105,12 @@ public sealed class ArmySlots
     /// in a split. Null on the other screens (the base controller has no such minimum).</summary>
     public Func<int, bool>? IsForeignHero;
 
+    /// <summary>
+    /// What the screen passes the creature info screen for a stack (00789600 arguments 2 and 8: dismiss allowed,
+    /// controllable +0x1ca); null: no jog dial.
+    /// </summary>
+    public Func<ArmySlotView, (bool DismissAllowed, bool Controllable)>? InfoRules;
+
     public ArmySlots(Control overlay, Func<AdvCommandSink> sink)
     {
         _overlay = overlay;
@@ -148,7 +154,11 @@ public sealed class ArmySlots
                 _dragFrom = null;
                 _selected = null;
                 Changed?.Invoke();
-                H5Reborn.Interaction.CreatureInfoWindow.Show(_overlay, st.Creature, st.Count, v.Snapshot ?? (v.Hero >= 0 ? _infoState.Hero(v.Hero) : null));
+                var ctx = InfoRules != null && v.Snapshot == null && InfoRules(v) is var (allowed, controllable)
+                    ? new H5Reborn.Interaction.CreatureInfoWindow.ArmyContext(_infoState, v.Hero, v.Hero >= 0 ? -1 : v.Town, v.Slot, allowed, controllable,
+                        cmd => { bool ok = _sink()(cmd); Changed?.Invoke(); return ok; })
+                    : null;
+                H5Reborn.Interaction.CreatureInfoWindow.Show(_overlay, st.Creature, st.Count, v.Snapshot ?? (v.Hero >= 0 ? _infoState.Hero(v.Hero) : null), ctx);
                 return;
             }
             if (ReadOnly) return;

@@ -18,6 +18,7 @@ public sealed partial class Adventure
             if (next >= 0) S.CurrentPlayer = next;
             ReleaseTavernHolds(Current);
             CaravansTurn(Current.Index);   // 00998060 → 00995f40: the caravans of the player getting the turn
+            S.TurnPasses++;                // 00998060 at 009984b8: world +0x12c
             if (!S.Finished) EmitTurnStarted();
             return null;
         }
@@ -37,6 +38,7 @@ public sealed partial class Adventure
         S.CurrentPlayer = idx;
         ReleaseTavernHolds(Current);
         CaravansTurn(Current.Index);       // 00998060 → 00995f40: the caravans of the player getting the turn
+        S.TurnPasses++;                    // 00998060 at 009984b8: world +0x12c
         if (!S.Finished) EmitTurnStarted();
         return null;
     }

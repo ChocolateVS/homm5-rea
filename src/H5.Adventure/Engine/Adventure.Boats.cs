@@ -169,6 +169,56 @@ public sealed partial class Adventure
         return o.Pos.Offset(st.X, st.Y);
     }
 
+    /// <summary>
+    /// The (x1, y1, x2, y2) rows of the table at 010d9620, written at start-up by 00dde8b0 and read by 00c5a480 (rows of
+    /// 16 bytes, floats rounded to int).
+    /// </summary>
+    static readonly (int A, int B, int C, int D)[] TownShipOffsets =
+        { (0, 8, 0, 7), (1, 8, 1, 7), (2, 8, 2, 7), (3, 7, 2, 7), (3, 7, 3, 6), (4, 7, 4, 6), (5, 6, 4, 6), (5, 6, 5, 5) };
+
+    /// <summary>
+    /// The eight (ship, shore) offsets 00c5a480 derives from a row (a, b, c, d) of <see cref="TownShipOffsets"/>, in the
+    /// order it tries them: (a+1, b | c+1, d), (b+1, a | d+1, c), (a+1, −b−1 | c+1, −d−1), (b+1, −a−1 | d+1, −c−1),
+    /// (−a, −b−1 | −c, −d−1), (−b, −a−1 | −d, −c−1), (−a, b | −c, d), (−b, a | −d, c).
+    /// </summary>
+    public static IEnumerable<((int X, int Y) Ship, (int X, int Y) Shore)> TownShipPatterns()
+    {
+        foreach (var (a, b, c, d) in TownShipOffsets)
+        {
+            yield return ((a + 1, b), (c + 1, d));
+            yield return ((b + 1, a), (d + 1, c));
+            yield return ((a + 1, -b - 1), (c + 1, -d - 1));
+            yield return ((b + 1, -a - 1), (d + 1, -c - 1));
+            yield return ((-a, -b - 1), (-c, -d - 1));
+            yield return ((-b, -a - 1), (-d, -c - 1));
+            yield return ((-a, b), (-c, d));
+            yield return ((-b, a), (-d, c));
+        }
+    }
+
+    /// <summary>
+    /// The shipyard build test of a town (00cd0e20 → 00c5a9d0 → 00c5a480): the town's ShipTile (CTown +0x12c) must be the
+    /// ship offset of one of <see cref="TownShipPatterns"/> whose ship tile (town tile + offset) is water (00c0f720) while
+    /// its shore tile is neither water nor a cliff (00c0e440, via 00c59da0 / 00c59c00). The town tile is the object's map
+    /// position (00c5a9d0: floor(vf 0xa0 position × 0.5)).
+    /// </summary>
+    public bool TownShipyardHasWater(int objectIndex)
+    {
+        var o = O(objectIndex);
+        if (o.ShipTile is not { } st || Map.Floor(o.Pos.Floor) is not { } f) return false;
+        bool Water(int x, int y) => f.Data is { } t
+            ? TerrainPassability.IsWater(t, f.Index != 0, f.LayerTypes, x, y)
+            : f.InBounds(x, y) && f.IsWater(x, y);
+        bool Cliff(int x, int y) => f.Data is { } t && TerrainPassability.Cliff(t, f.Index != 0, x, y);
+        foreach (var (ship, shore) in TownShipPatterns())
+        {
+            if (ship != st) continue;
+            int sx = o.Pos.X + ship.X, sy = o.Pos.Y + ship.Y, lx = o.Pos.X + shore.X, ly = o.Pos.Y + shore.Y;
+            if (Water(sx, sy) && !Water(lx, ly) && !Cliff(lx, ly)) return true;
+        }
+        return false;
+    }
+
     /// <summary>"ok", "deserted" (no water at the slipway) or "blocked" (a ship or hero on it).</summary>
     public string ShipyardStatus(int objectIndex)
     {

@@ -24,6 +24,11 @@ public sealed class GameSetup
     /// <summary>0 = Easy, 1 = Normal, 2 = Hard, 3 = Heroic (DefaultStats index).</summary>
     public int Difficulty = 1;
     public bool Campaign;
+    /// <summary>
+    /// A network game: byte 0 of the world's game-mode record (CWorld +0x88, world vf 0x14 = 0098c470; filled by
+    /// 00c9e390 and set through world vf 0x18 = 0098f740). Hot-seat (+0x89) does not set it.
+    /// </summary>
+    public bool Networked;
     public ulong Seed = 1;
     /// <summary>
     /// Campaign start info +0x18 (0045f080: the previous mission's extra heroes, HeroesPool Count beyond its entries),
@@ -38,7 +43,7 @@ public sealed class GameSetup
     /// </summary>
     public GameSetup Restart(ulong seed) => new()
     {
-        Difficulty = Difficulty, Campaign = Campaign, Seed = seed, CampaignExtras = CampaignExtras.ToList(),
+        Difficulty = Difficulty, Campaign = Campaign, Networked = Networked, Seed = seed, CampaignExtras = CampaignExtras.ToList(),
         Players = Players.Select(p => new PlayerSetup { MapPlayer = p.MapPlayer, Human = p.Human, Race = p.Race, StartHero = p.StartHero, Bonus = p.Bonus }).ToList(),
     };
 
@@ -195,6 +200,7 @@ public sealed partial class Adventure
             BuyAllToCaravanCmd c => DoBuyAllToCaravan(c),
             BuyMultipleToCaravanCmd c => DoBuyMultipleToCaravan(c),
             DismissCaravanCmd c => DoDismissCaravan(c),
+            DismissCreatureCmd c => DoDismissCreature(c),
             _ => "unknown command",
         };
         if (err == null) SyncArtifactInstances();

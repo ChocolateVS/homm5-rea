@@ -146,6 +146,7 @@ public partial class HeroScreen : Control
             ReadOnly = _preview,
             // 006bd5b0: the screen's player (+0x2c) against the hero's owner.
             IsForeignHero = id => _adv.Session.S.Hero(id) is { } fh && fh.Owner != _adv.Session.Human.Index,
+            InfoRules = v => InfoRules(v.Hero),
         };
         _army.Changed += Refresh;
         foreach (var p in _panels)
@@ -172,6 +173,24 @@ public partial class HeroScreen : Control
         if (_startPage != null) ShowPageByName(_startPage);
         if (_mentor) SetUpMentor();
         else SetUpJogDial();
+        // Dev (screenshots): `--hero-dev=msg;msg;...` sends each message 0.8 s apart: "info:<m>" to the last creature
+        // info screen's bus, "cast" opens the spell book, anything else
+        // goes to this screen's bus (e.g. jd_button_4_reaction).
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--hero-dev=")) is { } dev)
+        {
+            double t = 1.0;
+            foreach (var m in dev["--hero-dev=".Length..].Split(';'))
+            {
+                var msg = m;
+                GetTree().CreateTimer(t).Timeout += () =>
+                {
+                    if (msg == "cast") OpenSpellbook();
+                    else if (msg.StartsWith("info:")) Interaction.CreatureInfoWindow.Last?.Bus.Send(msg[5..]);
+                    else DevSend(msg);
+                };
+                t += 0.8;
+            }
+        }
     }
 
     void Add3DStand()
@@ -394,18 +413,14 @@ public partial class HeroScreen : Control
 
     /// <summary>
     /// cast_spell = 006c1ee0: nothing with a second hero on the screen (+0x1b4, the meeting has its own
-    /// cast_spell_meet 006c0790) or in mode 6; else 00688f90(hero, cast, ?, 0), which opens the warcry book (0067b950)
-    /// for a hero of class 8 (vf 0x258) and the spell book (00683280) otherwise — the same entry the adventure HUD uses
-    /// (005b3d00). The two flags (stored at +0x1c / +0x1d of the book request, 00687e60) are 1 here and 0 / 1 from the
-    /// HUD; 0 / 0 in the duel modes 3 / 5. Their meaning is not traced: ours opens the book without casting.
+    /// cast_spell_meet 006c0790) or in mode 6; else 00688f90 with s3 / s4 / s5 = 1 / 1 / 0 (0 / 0 in the duel modes
+    /// 3 / 5 / 6), the HUD's flags — the same book, Adventure tab, page kept, spells cast as from the map
+    /// (<see cref="AdventureScreen.OpenSpellbookFor"/>).
     /// </summary>
     void OpenSpellbook()
     {
-        if (_meet != null) return;
-        var book = new Combat.SpellBook3D(_adv.Session.Game.BookSpells(_hero), Array.Empty<H5.Combat.SpellOption>(), _hero.Mana, _adv.Session.Game.MaxMana(_hero),
-            warcries: _hero.Class == "HERO_CLASS_BARBARIAN");
-        book.Closed += () => book.QueueFree();
-        AddChild(book);
+        if (_meet != null || _preview) return;
+        _adv.OpenSpellbookFor(_hero, this).Closed += Refresh;
     }
 
     internal static string ClassName(string cls)

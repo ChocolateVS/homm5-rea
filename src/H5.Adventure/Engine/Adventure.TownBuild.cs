@@ -50,7 +50,7 @@ public sealed partial class Adventure
             return BuildDenial.CantBuild;
         int level = t.Level(type);
         // 00cd0e20
-        if (type == "TB_SHIPYARD" && (SlipwayOf(t.Object) is not { } slip || !IsWaterTile(slip))) return BuildDenial.NoWater;
+        if (type == "TB_SHIPYARD" && !TownShipyardHasWater(t.Object)) return BuildDenial.NoWater;   // 00cd0e20 → 00c5a9d0 → 00c5a480
         if (type == "TB_TOWN_HALL" && level + 1 > 3 && PlayerHasCapitol(t.Owner))
             return t.Level("TB_TOWN_HALL") >= 4 ? BuildDenial.AlreadyBuilt : BuildDenial.OnlyOneCapitol;
         if (type == "TB_GRAIL")
