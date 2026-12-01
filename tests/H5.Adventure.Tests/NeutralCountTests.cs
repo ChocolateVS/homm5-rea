@@ -103,6 +103,26 @@ public class NeutralCountTests(Fixture f)
     }
 
     [Fact]
+    public void ScriptCreatedMonstersAreScaledToo()
+    {
+        // CreateMonster (005c8aa0) queues the command of vtable 00e0e030; its execute (vf 0x1c = 0042e790) builds the
+        // monster (004f06f0) and adds it through 0041aad0, whose 0041aa40 → 004ef500 applies CountCoef as at the map load.
+        var map = f.Map("A2S4");
+        var setup = GameSetup.AllPlayers(map, 0, 7);
+        setup.Difficulty = 2;
+        var g = Engine.Adventure.NewGame(f.Db, map, setup).Game;
+        float k = Coef(g, "CountCoefs");
+        var placed = g.Map.Objects.First(o => o.Kind == ObjectKind.Monster && o.Creature != null);
+        var o = new MapObject
+        {
+            Kind = ObjectKind.Monster, Tag = "AdvMapMonster", Pos = placed.Pos, Name = "scripted",
+            SharedPath = placed.SharedPath, Shared = placed.Shared, Creature = placed.Creature, Amount = 100, CustomAmount = true,
+        };
+        g.ScriptAddObject(o);
+        Assert.Equal(Math.Max(1, (int)X87.Mul(100, k)), g.S.Obj(o.Index).Guards[0].Count);
+    }
+
+    [Fact]
     public void WeeklyGrowthKeepsTheRemainder()
     {
         // 004eec20: v = (int)((rem + 100·count) · k), rem = v % 100, count += v / 100 − count.

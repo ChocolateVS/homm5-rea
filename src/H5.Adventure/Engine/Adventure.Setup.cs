@@ -180,7 +180,7 @@ public sealed partial class Adventure
                         var (custom, amount2) = i < o.AdditionalStackRolls.Count ? o.AdditionalStackRolls[i] : (true, 0);
                         os.Guards.Add(new Stack(a.Creature, MonsterStackCount(a.Creature, custom, a.Count, amount2, 0)));
                     }
-                    if (!o.ScriptCreated) ApplyNeutralCountCoef(o, os);
+                    ApplyNeutralCountCoef(o, os);   // map load, and CreateMonster's command (0042e790 → 0041aad0) alike
                     break;
                 }
                 case ObjectKind.Treasure:
@@ -659,8 +659,9 @@ public sealed partial class Adventure
     /// (RPGStats +0xc8) in a campaign (game settings +9) or NeutralsNotInCampaign/CountCoefs (+0xf0), 1 past the list;
     /// 004f6850 maps the difficulty enum 0 → item 1, 1 → item 0, 2 → 2, 3 → 3, i.e. items easy, normal, hard, heroic
     /// as our <see cref="AdvState.Difficulty"/>. Monsters entering with the hook: the map load (0041e600 → 0041e570) and
-    /// the creature-week spawn (009919a0). UNVERIFIED: script-created monsters (CreateMonster 005c8aa0 queues a command)
-    /// are left unscaled. The vf's first part (world vf 0xd4 → 0063ee50) is not ported.
+    /// the creature-week spawn (009919a0) and the script's CreateMonster (005c8aa0 queues the command of vtable 00e0e030,
+    /// whose execute vf 0x1c = 0042e790 builds the monster with 004f06f0 and adds it through 0041aad0 like the others).
+    /// The vf's first part (world vf 0xd4 → 0063ee50) is not ported.
     /// </summary>
     void ApplyNeutralCountCoef(MapObject o, ObjState os)
     {

@@ -513,7 +513,10 @@ public sealed partial class Adventure
         if (c.ResourcesSpent is { Length: 14 } spent)
             foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
                 if (h != null && h.Owner >= 0 && h.Owner < S.Players.Count)
+                {
                     for (int i = 0; i < 7; i++) S.Players[h.Owner].Purse[i] = Math.Max(0, S.Players[h.Owner].Purse[i] - spent[side * 7 + i]);
+                    PurseChanged(S.Players[h.Owner]);
+                }
 
         // Experience: killed creatures' Exp (p.298), neutral difficulty coefficient, +500 for a defeated hero.
         long ExpFor(List<Stack> before, List<ArmySlot> after)

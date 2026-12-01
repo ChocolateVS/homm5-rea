@@ -73,7 +73,12 @@ public sealed partial class Adventure
         RestoreSpawnedMonsters();
     }
 
-    void Emit(AdvEvent e) => _ev.Add(e);
+    void Emit(AdvEvent e)
+    {
+        _ev.Add(e);
+        // Every purse change emits ResourcesChanged; the exe's purse setters notify the objectives checker (see PurseChanged).
+        if (e is ResourcesChanged rc && PlayerByIndex(rc.Player) is { } p) PurseChanged(p);
+    }
 
     /// <summary>
     /// An engine over another state of the same map (the AI's simulations): no scripts, observers or hooks; the static

@@ -86,9 +86,22 @@ public sealed partial class Adventure
     }
 
     /// <summary>The quest objective's condition check (vtable +0x10, see <see cref="SeerQuestMet"/>) for this hero.</summary>
-    bool SeerConditionMet(HeroState h, int hut, SeerQuest q)
+    bool SeerConditionMet(HeroState h, int hut, SeerQuest q) => SeerConditionMet(h.Owner, h, hut, q);
+
+    /// <summary>
+    /// The check for a player with or without a hero: with none (the resources event, check-all) the artifact and army
+    /// conditions look at every hero of the player (vf 0xc0) and are met when one of them qualifies.
+    /// </summary>
+    bool SeerConditionMet(int player, HeroState? hero, int hut, SeerQuest q)
     {
-        var p = PlayerByIndex(h.Owner)!;
+        if (hero == null)
+        {
+            var (k, _, _, _) = QuestRequirement(q);
+            if (k is "artifact" or "army")
+                return S.Heroes.Any(x => x.Alive && x.Owner == player && SeerConditionMet(player, x, hut, q));
+        }
+        var p = PlayerByIndex(player)!;
+        var h = hero!;
         var (kind, id, amount, name) = QuestRequirement(q);
         var prm = q.Objective.Parameters;
         int P(int i, int dflt) => i < prm.Count && int.TryParse(prm[i], out int v) ? v : dflt;
@@ -119,7 +132,7 @@ public sealed partial class Adventure
             {
                 int need = prm.Count > 0 ? Math.Max(1, P(0, 0)) : 0;
                 int level = prm.Count > 1 ? Math.Clamp(P(1, 0), 0, 40) : 1;
-                int have = S.Heroes.Count(x => x.Alive && x.Owner == h.Owner && (name == null || x.DefId == name || x.Name == name) && x.Level >= level);
+                int have = S.Heroes.Count(x => x.Alive && x.Owner == player && (name == null || x.DefId == name || x.Name == name) && x.Level >= level);
                 return have >= need;
             }
             case "neutrals":
@@ -127,7 +140,7 @@ public sealed partial class Adventure
                     Map.Objects.Where(m => m.Kind == ObjectKind.Monster && m.Name == n).All(m => S.Obj(m.Index).Removed));
             case "kill":
                 // 00b42840: creature set and KilledCount − baseline (+0x38) ≥ the count.
-                return id != null && KilledCount(h.Owner, id) - S.Obj(hut).QuestKillBaseline.GetValueOrDefault(h.Owner) >= amount;
+                return id != null && KilledCount(player, id) - S.Obj(hut).QuestKillBaseline.GetValueOrDefault(player) >= amount;
             default: return false;
         }
     }
@@ -192,24 +205,41 @@ public sealed partial class Adventure
     /// / 0x12, none of which a hut quest uses): then a check carrying flag 2 re-checks it (00c60480) and a condition no
     /// longer met (the conditions answer "decided" only when met, e.g. 00b422c0) returns it to state 2.
     /// The exe checks at the take (004f2560, flags 3, the taking hero) and on the IObjectivesChecker events (vtable
-    /// 00e7a474, sources not traced). TODO(exe): those events are not modelled; ours checks at the take, when the hero visits
-    /// the hut and at the hand-in, with that hero.
+    /// 00e7a474): the resources event (slot 1, every purse change) is modelled by <see cref="PurseChanged"/>; the hero
+    /// events' sources are not traced (TODO(exe)), so for the other kinds ours checks at the take, when the hero visits the
+    /// hut and at the hand-in, with that hero.
     /// </summary>
-    void SeerQuestCheck(HeroState h, int hut)
+    void SeerQuestCheck(HeroState h, int hut) => SeerQuestCheck(h.Owner, h, hut);
+
+    void SeerQuestCheck(int pl, HeroState? h, int hut)
     {
         var os = S.Obj(hut);
         if (Map.Objects.ElementAtOrDefault(hut)?.Quest is not { } q) return;
-        int pl = h.Owner;
         if (!os.QuestTakenBy.Contains(pl) || os.QuestDoneBy.Contains(pl) || os.QuestFailedBy.Contains(pl)) return;
         if (os.QuestMetBy.Contains(pl))
         {
-            if (q.CanUncomplete && !SeerConditionMet(h, hut, q)) os.QuestMetBy.Remove(pl);
+            if (q.CanUncomplete && !SeerConditionMet(pl, h, hut, q)) os.QuestMetBy.Remove(pl);
             return;
         }
-        if (!SeerConditionMet(h, hut, q)) return;
+        if (!SeerConditionMet(pl, h, hut, q)) return;
         os.QuestMetBy.Add(pl);
         SeerQuestStateChanged(hut, pl, completed: true);
     }
+
+    /// <summary>
+    /// The purse changed (player vf 0xdc = 004fc3e0, vf 0xe0 = 004fc530, vf 0xe4 = 004fc490 all end with the player's
+    /// IObjectivesChecker, +0x144 (set by vf 0xa8 = 004fdcf0), vf 4 = slot 1 00afdaf0 → system vf 0(world, player, kind 7,
+    /// flags 3, no hero)): every COLLECT_RESOURCES quest the player has taken is checked at once, completing (state 3) when
+    /// the purse holds the amount and, with CanUncomplete, returning to active when it no longer does.
+    /// </summary>
+    void PurseChanged(PlayerState p)
+    {
+        _questHuts ??= Map.Objects.Where(o => o.Quest != null).Select(o => o.Index).ToArray();
+        foreach (int hut in _questHuts)
+            if (Map.Objects[hut].Quest!.Objective.Kind == "OBJECTIVE_KIND_COLLECT_RESOURCES") SeerQuestCheck(p.Index, null, hut);
+    }
+
+    int[]? _questHuts;
 
     string? DoAcceptSeerQuest(AcceptSeerQuestCmd c)
     {
@@ -276,16 +306,23 @@ public sealed partial class Adventure
                     else if (h.Backpack.Remove(id)) TakeInstance(h, id, false);
                     break;
                 case "army":
+                    // ASSEMBLE_ARMY's effect 00b42e40: for each (creature, count) of the requirement map, the hero's army
+                    // (hero vf 0x48, a getter: the pushed (creature, −1) are 0045a440's own arguments) loses that many
+                    // (0045a440(army, creature, count, slot −1)): the slots from the last to the first; a stack larger than
+                    // what is left is cut down (004ba8f0); a stack that would go whole is removed only when the army allows
+                    // it (army vf 0x18 = 00c66e90), else it keeps one creature; the walk stops once the count is taken.
                     foreach (var (cr, n) in ArmyRequirement(q))
                     {
                         int left = n;
-                        for (int i = 0; i < h.Army.Length && left > 0; i++)
+                        for (int i = h.Army.Length - 1; i >= 0 && left > 0; i--)
                         {
                             if (h.Army[i] is not { } st || st.Creature != cr) continue;
-                            int take = Math.Min(left, st.Count);
-                            st.Count -= take;
+                            if (left < st.Count) { st.Count -= left; left = 0; continue; }
+                            int take = st.Count;
+                            if (!(h.Army.StackCount() > 1)) take = st.Count - 1;   // army vf 0x18, as the Slave Market's
+                            if (take < st.Count) st.Count -= take;
+                            else h.Army[i] = null;
                             left -= take;
-                            if (st.Count == 0) h.Army[i] = null;
                         }
                     }
                     Emit(new ArmyChanged(h.Id, -1));

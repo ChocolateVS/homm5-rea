@@ -249,4 +249,74 @@ public class SeerHutQuestFlagTests(Fixture f)
         Assert.True(g.Map.Regions.ContainsKey("haven"));
         Assert.True(g.Map.Regions.ContainsKey("necro"));
     }
+
+    [Fact]
+    public void AResourceQuestIsCheckedWheneverThePurseChanges()
+    {
+        // Player vf 0xdc / 0xe0 / 0xe4 (004fc3e0 / 004fc530 / 004fc490) end with the IObjectivesChecker at player +0x144,
+        // vf 4 = 00afdaf0 → kind 7 (COLLECT_RESOURCES), flags 3, no hero: the quest completes as soon as the purse holds the
+        // amount — away from the hut — and, with CanUncomplete, returns to active when it no longer does.
+        var (g, hut, a, _, _) = Make();
+        var q = hut.Quest!;
+        var (kind, prm, cu) = (q.Objective.Kind, q.Objective.Parameters, q.CanUncomplete);
+        try
+        {
+            q.Objective.Kind = "OBJECTIVE_KIND_COLLECT_RESOURCES";
+            q.Objective.Parameters = new List<string> { "6", "50000" };
+            q.CanUncomplete = false;
+            var p = g.S.Players.First(x => x.Index == a.Owner);
+            g.ScriptGive(a.Owner, 6, -p.Purse[6]);
+            Assert.True(As(g, a, new AcceptSeerQuestCmd(a.Id, hut.Index)));
+            var os = g.S.Obj(hut.Index);
+            Assert.DoesNotContain(a.Owner, os.QuestMetBy);
+            g.ScriptGive(a.Owner, 6, 50000);
+            Assert.Contains(a.Owner, os.QuestMetBy);
+            g.ScriptGive(a.Owner, 6, -50000);
+            Assert.Contains(a.Owner, os.QuestMetBy);   // state 3 is final without +0x78
+            q.CanUncomplete = true;
+            g.ScriptGive(a.Owner, 6, 1);
+            Assert.DoesNotContain(a.Owner, os.QuestMetBy);   // 00c60480: back to active
+        }
+        finally { (q.Objective.Kind, q.Objective.Parameters, q.CanUncomplete) = (kind, prm, cu); }
+    }
+
+    [Fact]
+    public void TheArmyContributionIsTakenFromTheLastSlotFirst()
+    {
+        // 00b42e40 → 0045a440(army, creature, count, −1): slots from the last to the first, a larger stack is cut down, a
+        // whole stack goes only when the army allows it (vf 0x18), else it keeps one creature.
+        var (g, hut, a, _, _) = Make();
+        var q = hut.Quest!;
+        var (kind, prm) = (q.Objective.Kind, q.Objective.Parameters);
+        try
+        {
+            int idx = Enumerable.Range(1, 178).First(i => f.Db.EnumName("CreatureType", i) is { } n && f.Db.Core.Creatures.ContainsKey(n));
+            string cr = f.Db.EnumName("CreatureType", idx)!;
+            q.Objective.Kind = "OBJECTIVE_KIND_ASSEMBLE_ARMY";
+            q.Objective.Parameters = new List<string> { idx.ToString(), "15" };
+            for (int i = 0; i < a.Army.Length; i++) a.Army[i] = null;
+            a.Army[0] = new Stack(cr, 10);
+            a.Army[3] = new Stack(cr, 10);
+            Assert.True(As(g, a, new AcceptSeerQuestCmd(a.Id, hut.Index)));
+            Assert.True(As(g, a, new CompleteSeerQuestCmd(a.Id, hut.Index)));
+            Assert.Null(a.Army[3]);
+            Assert.Equal(5, a.Army[0]!.Count);
+
+            // A quest met earlier (state 3 latched) with the hero's only stack now no larger than the requirement: the
+            // stack is not removable and keeps one creature.
+            q.Objective.Kind = kind;   // Make() looks the hut up by its kind
+            var (g2, hut2, b, _, _) = Make();
+            Assert.Same(q, hut2.Quest);   // the fixture's games share the loaded map
+            q.Objective.Kind = "OBJECTIVE_KIND_ASSEMBLE_ARMY";
+            for (int i = 0; i < b.Army.Length; i++) b.Army[i] = null;
+            b.Army[2] = new Stack(cr, 11);
+            q.Objective.Parameters = new List<string> { idx.ToString(), "10" };
+            Assert.True(As(g2, b, new AcceptSeerQuestCmd(b.Id, hut2.Index)));
+            Assert.Contains(b.Owner, g2.S.Obj(hut2.Index).QuestMetBy);
+            b.Army[2]!.Count = 10;
+            Assert.True(As(g2, b, new CompleteSeerQuestCmd(b.Id, hut2.Index)));
+            Assert.Equal(1, b.Army[2]!.Count);
+        }
+        finally { (q.Objective.Kind, q.Objective.Parameters) = (kind, prm); }
+    }
 }
