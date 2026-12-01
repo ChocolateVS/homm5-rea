@@ -4,12 +4,16 @@ Things the user noticed while playing. Each is only a pointer that something dif
 original: the fix must come from the exe and the original data (see docs/AGENT_RULES.md), never
 from the description. Move an item to "Done" with the commit when fixed.
 
-## Open — reported 2026-11-10 (browser build 3c4ea8b)
+## Open
 
-6. **Browser — data picker page:** the first screen (choosing the game files) is very hard to read;
-   make it readable and themed like the game.
-7. **Browser — F11:** the game captures key input, so F11 full screen does not work in the browser.
+(none)
+
 ## Done
+
+6. **Browser — data picker page:** the first screen (choosing the game files) was very hard to read; now readable and
+   themed like the game — commit 68ec3be ("Web: game-themed, readable game-files page; F11 goes to the browser").
+7. **Browser — F11:** the game captured key input, so F11 full screen did not work in the browser; F11 now goes to
+   the browser — commit 68ec3be.
 
 5. **Town hire screen double click:** traced again in the exe: the double click is CHireItem's IClickNotify slot 1
    006d8a40 — with the row flag +0x3c (1 for the hire_window rows, 006df6d0 → 006ddb60) it presses the dial's Buy
