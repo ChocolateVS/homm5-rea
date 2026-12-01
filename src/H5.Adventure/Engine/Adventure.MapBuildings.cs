@@ -345,7 +345,7 @@ public sealed partial class Adventure
     /// hut's own stream (world vf 0x124(0xb) + 008e7860 over the object, so the same every time), skill = the table at
     /// 00f74318 = HERO_SKILL ids 1..12 (logistics … summoning magic; training is not in it); a Stronghold hero (vf 0x258
     /// = 8) gets 008754f0's counterpart: learning → barbarian learning, sorcery → voice, the four schools → their shatter
-    /// skills. Ours rolls the index once per hut on the game RNG.
+    /// skills. The hut's world id (+8) is taken as its map object index (as the trade guild's town id).
     /// </summary>
     public static readonly string[] WitchHutSkills =
     {
@@ -379,7 +379,7 @@ public sealed partial class Adventure
     {
         if (os.SkillId == null)
         {
-            os.SkillId = WitchHutSkills[S.Rng.Next(WitchHutSkills.Length)];
+            os.SkillId = WitchHutSkills[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 0, 0xb)];
         }
         p.VisitedObjects.Add(o.Index);
         string? skill = os.SkillId == null ? null : WitchHutSkillFor(h.Town, os.SkillId);
@@ -402,10 +402,10 @@ public sealed partial class Adventure
     // ------------------------------------------------------------------ Tree of Knowledge
 
     /// <summary>
-    /// A tree's price, 00b00a70 (from the visit 00b02740 at 00b054e8): r = 008e7840 over 0..100 on the tree's stream
-    /// (world vf 0x124(100) + 008e7860, the same every call): r &lt; 35 free (0), r &lt; 68 2000 gold (1, purse +0x18), else
-    /// 10 gems (2, purse +0x14) — Text/Interface/TreeOfKnowledge desc_free / desc_gold / desc_gems. Ours rolls r once per
-    /// tree on the game RNG.
+    /// A tree's price, 00b00a70 (from the visit 00b02740 at 00b054e8): r = 008e7840(1, 100) (EDX = 1 at 00b00a8b) on the
+    /// tree's stream H(world seed, tree +8) (008e7860, the same every call): r ≤ 34 free (0), r &lt; 68 2000 gold (1, purse
+    /// +0x18), else 10 gems (2, purse +0x14) — Text/Interface/TreeOfKnowledge desc_free / desc_gold / desc_gems. The
+    /// tree's world id (+8) is taken as its map object index.
     /// </summary>
     public Resources TreeOfKnowledgePrice(int tree)
     {
@@ -424,7 +424,7 @@ public sealed partial class Adventure
     void VisitTreeOfKnowledge(HeroState h, MapObject o)
     {
         var os = S.Obj(o.Index);
-        if (os.Variant < 0) os.Variant = TreeOfKnowledgeVariant(S.Rng.Range(0, 100));
+        if (os.Variant < 0) os.Variant = TreeOfKnowledgeVariant(ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 1, 100));
         Emit(new ObjectVisited(h.Id, o.Index, h.VisitedOnce.Contains(o.Index) ? "BUILDING_TREE_OF_KNOWLEDGE:visited" : "BUILDING_TREE_OF_KNOWLEDGE"));
     }
 

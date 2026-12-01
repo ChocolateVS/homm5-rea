@@ -22,8 +22,11 @@ public sealed partial class Adventure
     /// (CRiddlesPool 00ced780: index clamp(trunc(n·f), 0, n−1) with f = rand[0,100]·0.01, the pick is swapped
     /// with the last entry and dropped; an empty pool is refilled from GameMechanics/SphinxRiddles/RandomGroup).
     /// </summary>
-    /// <summary>r = 008e7840(0, 100) on the sphinx's own stream (world vf 0x124 + 008e7930 over the object id); the game RNG here.</summary>
-    int PickRiddleRoll() => S.Rng.Range(0, 100);
+    /// <summary>
+    /// r = 008e7840(0, 100) on the sphinx's own seed H(world seed, sphinx +8, 0) (009cb1b1..009cb1d8: world vf 0x124 = +0x50,
+    /// 008e7930), the same at every visit; the sphinx's world id (+8) is taken as its map object index.
+    /// </summary>
+    int PickRiddleRoll(MapObject o) => ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index, 0), 0, 100);
 
     /// <summary>The pool index for a pool of <paramref name="n"/> and roll <paramref name="r"/> (009cb1e1 → 00ced7b9).</summary>
     public static int RiddleIndex(int n, int r) => Math.Clamp((int)X87.Mul(n, X87.Mul(r, 0.01f)), 0, n - 1);
@@ -38,7 +41,7 @@ public sealed partial class Adventure
         // The visit 009cb070 computes f: FILD r (008e7840(0, 100)), FMUL float 0.01 (00e15a80) under the game's _PC_24 /
         // _RC_CHOP, FSTP float (009cb1dd..009cb1f0); the pool then does FILD n, FMUL f (chopped) and a C cast (OR AH,0xc,
         // 00ced7b9..00ced7d5): truncated.
-        int i = RiddleIndex(n, PickRiddleRoll());
+        int i = RiddleIndex(n, PickRiddleRoll(o));
         int pick = S.RiddlePool[i];
         S.RiddlePool[i] = S.RiddlePool[n - 1];
         S.RiddlePool.RemoveAt(n - 1);

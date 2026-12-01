@@ -354,8 +354,8 @@ public sealed partial class Adventure
     /// (+0xd0) takes a hero from the pool (vf 0x30 = 00ce77f0 → vf 0x34 = 00ce7f50 with race 2 = any: heroes passing vf 0x1c =
     /// 00ce7920 — in the pool, no player, not taken — one at FUN_008e7840(n − 1)), marks him taken (vf 0x2c = 00ce7bc0),
     /// gives him his full army (vf 0x1f0(true)) and clears the flag.
-    /// UNVERIFIED: the floor's object order (taken as the map's) and the RNG (the exe seeds world stream 0 with the object
-    /// through 008e7860; ours is the game RNG).
+    /// UNVERIFIED: the floor's object order (taken as the map's), the pool list's order (+0x48, taken as ours) and the
+    /// prison's world id +8 (taken as its map object index) in the seed H(world seed, id) (0045580d → 008e7860).
     /// </summary>
     void SetupRandomPrisoners()
     {
@@ -366,7 +366,9 @@ public sealed partial class Adventure
                 if (os.Removed || os.PrisonerDef != null) continue;
                 var cand = S.HeroPool.Where(id => Core.Heroes.ContainsKey(id) && !S.Players.Any(p => p.Tavern.Contains(id))).ToList();
                 if (cand.Count == 0) continue;
-                var id = cand[S.Rng.Next(cand.Count)];
+                // 0045580d: the seed H(world seed, prison +8) (008e7860) goes to the pool's vf 0x30, whose 00ce7f50 draws
+                // 008e7840(seed, 0, n − 1) over the candidates.
+                var id = cand[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 0, cand.Count - 1)];
                 S.HeroPool.Remove(id);
                 var d = Core.Heroes[id];
                 var tmp = new HeroState { DefId = id, Town = d.Town, Specialization = d.Specialization };
