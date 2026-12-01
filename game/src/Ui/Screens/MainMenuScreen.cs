@@ -51,8 +51,8 @@ public partial class MainMenuScreen : UiScreen
     public override void _Ready()
     {
         base._Ready();
-        // Dev/test hook (synthetic clicks do not reach the off-screen window's menu): `--menu-messages=single,user_campaign`
-        // sends those UI messages in order once, as the buttons' reactions would.
+        // Dev/test hook: `--menu-messages=single,user_campaign` sends those UI messages in order once, as the buttons'
+        // reactions would (`--click=` works here too, in game pixels: DevArgs.ToWindow).
         if (Godot.OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--menu-messages=")) is { } arg && !_sentDevMessages)
         {
             _sentDevMessages = true;

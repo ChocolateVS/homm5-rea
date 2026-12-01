@@ -24,6 +24,17 @@ public static class DevArgs
     /// </summary>
     public static readonly List<(string Op, Vector2 Pos, float Arg, double At)> MouseOps = new();
     public static readonly List<(string Key, double At)> Keys = new();
+    /// <summary>Device id of the synthetic mouse events (tells them apart from the OS mouse when debugging input).</summary>
+    public const int DeviceId = 0x4835;
+
+    /// <summary>
+    /// Test coordinates are the game's own pixels (the screenshot's). Input events carry window pixels, and the window
+    /// is not always the game's size: the front end runs at the content scale of the user's display mode (stretch mode
+    /// Viewport, e.g. 1920×1080 shown in a 3440×1440 window: ×1.333 plus a 440-pixel bar), so a click given in game pixels
+    /// landed elsewhere on the main menu and the duel screens. The root window's final transform maps them back.
+    /// </summary>
+    public static Vector2 ToWindow(Vector2 p) =>
+        Engine.GetMainLoop() is SceneTree t ? t.Root.GetFinalTransform() * p : p;
     static bool _parsed;
 
     public static void Parse()
@@ -102,30 +113,31 @@ public static class DevArgs
     static void Mouse(string op, Vector2 pos, float arg)
     {
         GD.Print($"[H5] dev input {op} {pos} {arg}");
+        pos = ToWindow(pos);
         var mask = _held ? MouseButtonMask.Left : 0;
-        Input.ParseInputEvent(new InputEventMouseMotion { Position = pos, GlobalPosition = pos, ButtonMask = mask });
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonMask = mask });
         switch (op)
         {
             case "wheel":
                 var button = arg < 0 ? MouseButton.WheelUp : MouseButton.WheelDown;
                 for (int i = 0; i < Math.Max(1, (int)Math.Abs(arg)); i++)
                     foreach (var pressed in new[] { true, false })
-                        Input.ParseInputEvent(new InputEventMouseButton { Position = pos, GlobalPosition = pos, ButtonIndex = button, Pressed = pressed, Factor = 1 });
+                        Input.ParseInputEvent(new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = button, Pressed = pressed, Factor = 1 });
                 break;
             case "press":
                 _held = true;
-                Input.ParseInputEvent(new InputEventMouseButton { Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = true, ButtonMask = MouseButtonMask.Left });
+                Input.ParseInputEvent(new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = true, ButtonMask = MouseButtonMask.Left });
                 break;
             case "dblclick":
                 foreach (var dbl in new[] { false, true })
                 {
-                    Input.ParseInputEvent(new InputEventMouseButton { Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = true, DoubleClick = dbl, ButtonMask = MouseButtonMask.Left });
-                    Input.ParseInputEvent(new InputEventMouseButton { Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = false });
+                    Input.ParseInputEvent(new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = true, DoubleClick = dbl, ButtonMask = MouseButtonMask.Left });
+                    Input.ParseInputEvent(new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = false });
                 }
                 break;
             case "release":
                 _held = false;
-                Input.ParseInputEvent(new InputEventMouseButton { Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = false });
+                Input.ParseInputEvent(new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = false });
                 break;
         }
     }

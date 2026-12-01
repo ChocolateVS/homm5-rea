@@ -97,9 +97,11 @@ public partial class MainMenu : Control
 
     internal static void Click(Vector2 pos)
     {
+        GD.Print($"[H5] dev input click {pos}");
+        pos = DevArgs.ToWindow(pos);
         // Buttons fire only while hovered; move there first (the window may be off-screen in tests).
-        Input.ParseInputEvent(new InputEventMouseMotion { Position = pos, GlobalPosition = pos });
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = DevArgs.DeviceId, Position = pos, GlobalPosition = pos });
         foreach (var pressed in new[] { true, false })
-            Input.ParseInputEvent(new InputEventMouseButton { Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = pressed });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = DevArgs.DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = pressed });
     }
 }
