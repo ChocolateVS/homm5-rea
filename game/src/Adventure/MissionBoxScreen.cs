@@ -194,7 +194,10 @@ public sealed partial class MissionBoxScreen : Control
             _ui.Find($"KO_Resources/{ResKeys[r]}_income")?.SetValue("count", income[r].ToString());
         }
         var week = _adv.Session.Db.MoonWeeks.FirstOrDefault(w => w.Id == s.MoonWeek)?.Name ?? "";
-        _ui.Find("KO_Resources/moon_week_name")?.SetValue("text", week);
+        var weekName = _ui.Find("KO_Resources/moon_week_name");
+        weekName?.SetValue("text", week);
+        // 005b2e40: the week's description (world +0xb0 → 00ad5ac0) is the name's tooltip.
+        weekName?.SetTooltip(AdvTexts.WeekDescription(s.MoonWeek));
         var date = _ui.Find("KO_Resources/month_week_day");
         date?.SetValue("month", s.Month.ToString());
         date?.SetValue("week", s.WeekOfMonth.ToString());

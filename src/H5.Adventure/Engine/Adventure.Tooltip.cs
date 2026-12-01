@@ -54,16 +54,23 @@ public sealed partial class Adventure
     /// <summary>
     /// 004ea7a0: the threat level of <paramref name="guards"/> for <paramref name="hero"/> — monster strength M (no hero)
     /// and hero strength H (its army with the hero, 004ea5c0), level of M / (H + M); null without a hero or live
-    /// monsters (004ea750). TODO(exe): 004ea5c0's hero term (vcall 0x184 / 0x120) and per-stack bonuses are not
-    /// compared with <see cref="ArmyPower"/>.
+    /// monsters (004ea750). 004ea5c0 is the AI's army sum (<see cref="AI.OriginalAdventureAI.AiArmyPower"/>, mode 0):
+    /// per stack max(Power, 1) · the hero's level factor (world vf 0x120 → the difficulty row, 00c02a90) · count, × the
+    /// difficulty's CowardiceVersusHuman + 1 when the hero's player is human (player vf 0x184, 00c02ac0); both sums go to
+    /// floats (FILD / FSTP) and the share is a float division (004ea7f4..004ea80c).
     /// </summary>
     public int? MonsterDanger(HeroState? hero, IEnumerable<Stack> guards)
     {
         var live = guards.Where(g => g is { Count: > 0 } && !string.IsNullOrEmpty(g.Creature)).ToList();
         if (hero == null || !hero.Alive || live.Count == 0) return null;
-        double m = ArmyPower(live, null), h = ArmyPower(hero.Army.Live(), hero);
-        return DangerLevel(m / (h + m));
+        return DangerShare(AiSum(live, null), AiSum(hero.Army.Live(), hero));
     }
+
+    long AiSum(IEnumerable<Stack> army, HeroState? hero) =>
+        AI.OriginalAdventureAI.AiArmyPower(this, AiStats, AiStats.Difficulty[Math.Clamp(S.Difficulty, 0, 3)], army, hero);
+
+    /// <summary>004e9ac0 of t / (h + t), each sum a float, the sum and the quotient chopped to 24 bits.</summary>
+    static int DangerShare(long t, long h) => DangerLevel(H5.Core.Numerics.X87.Div((float)t, H5.Core.Numerics.X87.Add((float)h, (float)t)));
 
     /// <summary>00a85030: both players exist and have the same team (player vf 0x14).</summary>
     public bool SameTeam(int a, int b) =>
@@ -71,14 +78,13 @@ public sealed partial class Adventure
 
     /// <summary>
     /// 004ea880: the threat level of <paramref name="target"/>'s army with the hero for <paramref name="selected"/> — target
-    /// strength T and selected strength H (each army with its hero, 004ea5c0), level of T / (H + T); null without a
+    /// strength T and selected strength H (each army with its hero, 004ea5c0 as in <see cref="MonsterDanger"/>), level of T / (H + T); null without a
     /// selected hero or when the target's army has no live stack (004ea750).
     /// </summary>
     public int? HeroDanger(HeroState? selected, HeroState target)
     {
         if (selected == null || !selected.Alive || !target.Army.Live().Any()) return null;
-        double t = ArmyPower(target.Army.Live(), target), h = ArmyPower(selected.Army.Live(), selected);
-        return DangerLevel(t / (h + t));
+        return DangerShare(AiSum(target.Army.Live(), target), AiSum(selected.Army.Live(), selected));
     }
 
     /// <summary>
