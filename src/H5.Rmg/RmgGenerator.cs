@@ -59,6 +59,12 @@ public sealed class RmgZone
     public int WaterWidth;
     /// <summary>CGameWaterBorderedZone +0x148: the zone tiles vf 0x24 turned into water (border distance below 0).</summary>
     public List<(float X, float Y)> WaterTiles = new();
+    /// <summary>
+    /// The water list of vf 0x24 (0x00bae0f0): every tile whose border distance was below the width (zone map −1,
+    /// painted and given depth by 0x00916790). Those with the new border distance 0 stay in the tile list +0xcc
+    /// (0x00918bf0 then gives them zone id −2).
+    /// </summary>
+    public List<(int X, int Y)> Sea = new();
     /// <summary>CGameWaterBorderedZone +0x154: the water treasures 0x00bad280 placed.</summary>
     public List<(float X, float Y)> WaterObjects = new();
     /// <summary>
@@ -247,6 +253,7 @@ public sealed partial class RmgGenerator
         // 0x0090e7e0: with the water option (+0xa6) 0x00904770 gives every surface zone its water border (vf 0x24).
         if (HasWater) WaterBorders(result);
         Mark("FillDistToTownsTable");
+        FillDistToTowns();
         Mark("ZoneConnections");
         CreateConnections(result);
         Mark("MainObjects");
@@ -654,6 +661,66 @@ public sealed partial class RmgGenerator
                     // FISTP under a control word with RC = chop (0x00904622 .. 0x00904638): truncated.
                     f.BorderDist[i] = (int)best;
                 }
+        }
+    }
+
+    // ---- stage 8: distance to towns (exe 0x00904c10, "FillDistToTownsTable") ------------------
+
+    /// <summary>
+    /// exe 0x00904c10 (after "towns placed" and the water border): per floor, per zone in the floor's zone map order,
+    /// 0x00918bf0. The floor's table (+0x110: rows +0x114, size +0x118 / +0x11c) is filled with 10000 once, when its
+    /// size differs from the map's; nothing else reads it. 0x00918bf0 floods it over the zone's tile list (+0xcc) from
+    /// the tile equal to the chopped zone point (+0x0c / +0x10: the town's anchor, or the tile centroid of 0x00919810):
+    /// pass k = 0, 1, … while k &lt; 3·W, every listed tile with value k gives its orthogonal (0x00f467d8) neighbours
+    /// k + 2 and its diagonal (0x00f467f8) ones k + 3 when they lie on the map, carry the zone's id in the zone map and
+    /// hold more; the passes stop once a pass sees no tile at 10000. Every listed tile still at 10000 gets zone id −2:
+    /// a land piece the water border (0x00bae0f0) cut off from the zone point leaves the zone, and the footprint test
+    /// (0x00919be0, zone id) keeps every later object out of it; the distance field (0x009191a0) gives it 1000. The
+    /// flood reads no tile flags (an object's footprint does not stop it). The tile list itself keeps those tiles.
+    /// </summary>
+    void FillDistToTowns()
+    {
+        foreach (var f in Floors)
+        {
+            var table = new int[W * H];
+            Array.Fill(table, 10000);
+            foreach (var z in f.Zones.Values) ZoneDistToTown(f, z, table);
+        }
+    }
+
+    void ZoneDistToTown(RmgFloor f, RmgZone z, int[] t)
+    {
+        // The passes written as a bucket queue: a tile is expanded in pass k = its final value, so the tiles left at
+        // 10000 are the same (the start counts when it is a listed tile, whatever its zone id).
+        int sx = (int)z.Point.X, sy = (int)z.Point.Y;   // FISTP under RC = chop
+        int passes = 3 * W;
+        var buckets = new List<int>[passes + 3];
+        if (z.Tiles.Contains((sx, sy)))
+        {
+            t[f.At(sx, sy)] = 0;
+            (buckets[0] = new()).Add(f.At(sx, sy));
+        }
+        for (int k = 0; k < passes; k++)
+        {
+            if (buckets[k] is not { } bucket) continue;
+            foreach (int i in bucket)
+            {
+                if (t[i] != k) continue;
+                int x = i / H, y = i % H;
+                foreach (var (dx, dy) in Ortho4) Relax(x + dx, y + dy, k + 2);
+                foreach (var (dx, dy) in Diag4) Relax(x + dx, y + dy, k + 3);
+            }
+        }
+        foreach (var (x, y) in z.Tiles)
+            if (t[f.At(x, y)] == 10000) f.Zone[f.At(x, y)] = -2;
+
+        void Relax(int x, int y, int v)
+        {
+            if (x < 0 || x >= W || y < 0 || y >= H) return;
+            int n = f.At(x, y);
+            if (f.Zone[n] != z.Id || v >= t[n]) return;
+            t[n] = v;
+            (buckets[v] ??= new()).Add(n);
         }
     }
 }

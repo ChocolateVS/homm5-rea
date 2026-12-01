@@ -815,6 +815,7 @@ public sealed partial class RmgGenerator
     /// </summary>
     void Finish(RmgResult r)
     {
+        var sea = HasWater ? Floors[0].Zones.Values.SelectMany(z => z.Sea).ToHashSet() : null;
         foreach (var f in Floors)
         {
             var blocked = new bool[W * H];
@@ -842,6 +843,17 @@ public sealed partial class RmgGenerator
                 var seen = new HashSet<(int, int)> { hub.Value };
                 var queue = new Queue<(int X, int Y)>();
                 queue.Enqueue(hub.Value);
+                // With the water option the sea (every zone's water list, 0x00bae0f0) borders the land: a hero lands from a
+                // boat on any free zone tile next to it, so those tiles are reached as well. The exe leaves land pieces that
+                // the town's footprint and the sea close off (no flag-aware connectivity pass; 0x00918bf0 floods the zone
+                // map only), row "Water pockets".
+                if (sea != null && f.Index == 0)
+                    foreach (var (x, y) in z.Tiles)
+                    {
+                        int i = f.At(x, y);
+                        if (f.Zone[i] != z.Id || blocked[i] || seen.Contains((x, y))) continue;
+                        if (Around8.Any(d => sea.Contains((x + d.Dx, y + d.Dy)))) { seen.Add((x, y)); queue.Enqueue((x, y)); }
+                    }
                 while (queue.Count > 0)
                 {
                     var (x, y) = queue.Dequeue();

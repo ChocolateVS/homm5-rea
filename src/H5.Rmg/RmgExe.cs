@@ -237,6 +237,7 @@ public sealed partial class RmgGenerator
         for (int t = 0; t < z.Tiles.Count; t++)
         {
             var (x, y) = z.Tiles[t];
+            if (f.Zone[f.At(x, y)] != z.Id) continue;   // −2 (0x00918bf0): 1000 from the loop above
             float best = nodeMin?[t] ?? 10000f;
             foreach (var list in lists)
                 foreach (var p in list)

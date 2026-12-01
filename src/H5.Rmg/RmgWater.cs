@@ -45,6 +45,7 @@ public sealed partial class RmgGenerator
             if (f.BorderDist[i] < w)
             {
                 water.Add((y, x));
+                z.Sea.Add((x, y));
                 f.Zone[i] = -1;
             }
             f.BorderDist[i] += 1 - w;
