@@ -6,26 +6,40 @@ namespace H5.Combat;
 // smaller activated abilities.
 public sealed partial class Battle
 {
-    /// <summary>Cowardice / Maneuver: a struck stack runs off; Maneuver also shoots back at half damage (p.173, p.178).</summary>
+    /// <summary>Cowardice: a struck stack runs off instead of retaliating (exe FUN_00a629b0 @ 00a62d86, FUN_00a5d790 mode 0).</summary>
     bool ReactiveRetreat(Unit attacker, Unit t)
     {
-        if (!t.Alive || !attacker.Alive) return false;
-        bool cowardice = HasAbilityNow(t, Ab.Cowardice), maneuver = HasAbilityNow(t, Ab.Maneure);
-        if (!cowardice && !maneuver) return false;
+        if (!t.Alive || !attacker.Alive || !HasAbilityNow(t, Ab.Cowardice)) return false;
         if (!CanMove(t)) return false;
-        // exe FUN_00a5d790(mode 0 Cowardice / 1 Manoeuvre) → FUN_008a0250 / FUN_0089fd90 (sweep 10, ExeFleeDestination).
-        if (ExeFleeDestination(t, attacker, cowardice ? 0 : 1) is not { } dest) return false;
+        // exe FUN_00a5d790(mode 0 Cowardice) → FUN_008a0250 / FUN_0089fd90 (sweep 10, ExeFleeDestination).
+        if (ExeFleeDestination(t, attacker, 0) is not { } dest) return false;
         if (!Reachable(t).ContainsKey(dest)) return false;
-        Emit(new AbilityTriggered(t.Id, cowardice ? Ab.Cowardice : Ab.Maneure, attacker.Id));
+        Emit(new AbilityTriggered(t.Id, Ab.Cowardice, attacker.Id));
         MoveUnit(t, dest);
         // Running costs Cowardice stacks UseCowardiceRP blood rage (exe FUN_00a629b0: only when the run succeeded).
-        if (cowardice) RageEvent(t, "UseCowardiceRP");
-        if (maneuver && t.Alive && CanShoot(t))
-        {
-            if (!HasAmmoCart(t.Side)) t.Shots--;
-            Strike(t, attacker, new Hit { Kind = AttackKind.Retaliation, Multiplier = 0.5 }, pattern: false, rangedRetaliation: true);
-        }
+        RageEvent(t, "UseCowardiceRP");
         return true;
+    }
+
+    /// <summary>
+    /// Manoeuvre (exe FUN_00a629b0 @ 00a62e1b): the struck stack runs (FUN_00a5d790 mode 1 → 008a0520), then answers
+    /// when r holds: r = the run context's byte +0x68 (FUN_0089ffc0 sets 1; 008a0520 keeps it when no destination is
+    /// found, else the move's result FUN_00a66050, or 1 without moving for ABILITY_HOLD_GROUND), replaced by the
+    /// adjacency test FUN_00b3d3f0 when the stack cannot shoot (vf 0x1e0). The answer is the ordinary retaliation
+    /// FUN_00a646b0, a shot when the stack can shoot (<see cref="Retaliate"/>); the exe has no half-damage factor for it.
+    /// <paramref name="moved"/>: the stack left its cell.
+    /// </summary>
+    bool ManoeuvreRun(Unit attacker, Unit t, out bool moved)
+    {
+        moved = false;
+        bool ran = true;
+        if (CanMove(t) && ExeFleeDestination(t, attacker, 1) is { } dest && Reachable(t).ContainsKey(dest))
+        {
+            Emit(new AbilityTriggered(t.Id, Ab.Maneure, attacker.Id));
+            if (!HasAbilityNow(t, Ab.HoldGround)) { MoveUnit(t, dest); moved = true; }
+        }
+        if (!t.Alive || !attacker.Alive) return false;
+        return CanShoot(t) ? ran : AreAdjacent(attacker, t);
     }
 
     /// <summary>

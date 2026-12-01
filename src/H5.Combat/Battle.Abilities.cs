@@ -595,7 +595,9 @@ public sealed partial class Battle
                 u.AbilityUses[c.Ability] = 1;
                 var f = AddField("STORM", u.Side, cells, Stats.Get("combat/Creatures/Academy/CallStorm_DurationInRounds", 3),
                     Stats.Get("combat/Creatures/Academy/CallStorm_DamagePerCreature", 10) * u.Count, u.Id);
-                f.Power = Math.Min(Stats.Get("combat/Creatures/Academy/CallStorm_MaxShootPenalty", 0.9), Stats.Get("combat/Creatures/Academy/CallStorm_ShootPenaltyPerCreature", 0.01) * u.Count);
+                // The field's shot penalty points (exe FUN_00c99420 @ 00c99585..00c995c8, field +0x70): the caster's count ×
+                // trunc(chop(chop(ShootPenaltyPerCreature · 100) + 0.5)) — percent per creature, fixed at the cast.
+                f.Power = u.Count * (int)X87.Add(X87.Mul((float)Stats.Get("combat/Creatures/Academy/CallStorm_ShootPenaltyPerCreature", 0.01), 100f), 0.5f);
                 break;
             }
             case Ab.HarpoonStrike:

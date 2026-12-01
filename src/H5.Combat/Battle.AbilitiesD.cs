@@ -105,7 +105,7 @@ public sealed partial class Battle
     {
         if (ranged && HasAbilityNow(a, Ab.MagicAttack)) return null;
         if (HasAbilityNow(a, Ab.LightningBreath) || HasAbilityNow(a, Ab.RainbowBreath)) return null;
-        if (!ranged && HasAbilityNow(a, Ab.Flamewave)) return null;
+        if (!ranged && HasAbilityNow(a, Ab.Flamewave)) return FlamewaveTargets(a, t, hit);
         if (HasAbilityNow(a, Ab.CrushingBlow)) return null;
         var p = PatternFor(a, ranged, hit.CellsWalked, acidBlood: false);
         if (p == null) return null;

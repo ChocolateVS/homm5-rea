@@ -164,12 +164,20 @@ public sealed partial class Battle
             if (u.Alive && t.Alive && !noRetBase && !r.Stunned
                 && !(preparation && retaliated && !HasAbilityNow(t, Ab.UnlimitedRetaliation)) && CanRetaliate(t, u))
             {
-                // A would-be retaliator with Cowardice / Manoeuvre runs instead (and Manoeuvre shoots back from its new
-                // place); one that can't move retaliates normally.
-                if (fleeingTarget && (fled = ReactiveRetreat(u, t)))
-                    break;
-                Retaliate(t, u);
-                retaliated = true;
+                // A would-be retaliator with Cowardice runs instead; one that can't move retaliates normally. Manoeuvre
+                // runs and then answers (exe FUN_00a629b0: a shot from the new place, or a blow while still adjacent).
+                if (fleeingTarget && !HasAbilityNow(t, Ab.Cowardice))
+                {
+                    if (ManoeuvreRun(u, t, out fled)) { Retaliate(t, u); retaliated = true; }
+                    if (fled) break;
+                }
+                else
+                {
+                    if (fleeingTarget && (fled = ReactiveRetreat(u, t)))
+                        break;
+                    Retaliate(t, u);
+                    retaliated = true;
+                }
             }
             // Assault (Brutality): after the first strike, a proc adds one more strike to the loop (FUN_00a65260).
             if (i == 0 && HasAbilityNow(u, Ab.Brutality) && t.Alive && u.Alive
@@ -191,7 +199,6 @@ public sealed partial class Battle
         if (u.HasEffect(H5.Combat.Fx.RuneBerserking) && t.Alive) RemoveEffect(u, H5.Combat.Fx.RuneBerserking);
         if (runeBattleRage) RemoveEffect(u, H5.Combat.Fx.RuneBattleRage);
 
-        if (u.Alive && t.Alive) Flamewave(u, t);
         PowerfulBlowFollowUp(u, t, melee: true);
         if (!runeBattleRage) RetaliationStrikeTrigger(u, t);   // exe 00a655a2: not when the attacker had Rune of Battlerage
 
@@ -225,7 +232,10 @@ public sealed partial class Battle
     {
         if (t.RetaliationsLeft != int.MaxValue) t.RetaliationsLeft--;
         var hit = new Hit { Kind = AttackKind.Retaliation };   // Battle Frenzy: ComputeDamage multiplies FrenzyStacks times
-        Strike(t, attacker, hit, pattern: true);
+        // exe FUN_00a646b0: a retaliator with ABILITY_MANEURE (0x6e) that can shoot (vf 0x1e0) answers with the ranged flag.
+        bool shot = HasAbilityNow(t, Ab.Maneure) && CanShoot(t);
+        if (shot && !HasAmmoCart(t.Side)) t.Shots--;
+        Strike(t, attacker, hit, pattern: true, rangedRetaliation: shot);
         if (t.Alive) StrikeHelpers(t, attacker, retaliation: true);   // Pack Hunter after a retaliation (exe FUN_00a646b0)
         if (HasAbilityNow(t, Ab.BattleFrenzy))
         {
@@ -502,7 +512,9 @@ public sealed partial class Battle
             if (HasAbilityNow(a, Ab.FierceRetaliation)) M(Stats.Get("combat/Creatures/Stronghold/FierceRetaliationCoef", 1.5));
         }
         if (sp is 0x140 or 0x14b) M(hit.Multiplier);                          // 00a59297..00a592e1: Leap / Harpoon, 1 + x
-        if (a.HasEffect("FX_STORM_PENALTY") && ranged) M(OneMinus(Fx(a, "FX_STORM_PENALTY")));
+        // 00a592e5..00a5931c: a ranged strike of a creature stack (attacker vf 0x70 = its creature interface) × chop(1 − chop(n · 0.01f)),
+        // n = that interface's vf 0x78 (+0x54), the storm penalty points kept by 008a4b70 (StormShotPenalty).
+        if (ranged && !a.IsWarMachine && !a.IsObject && StormShotPenalty(a) is var n && n != 0) M(X87.Sub(1f, X87.Mul(n, 0.01f)));
 
         // ---- range penalty (exe 00a5c5a0): nearest-cell squared distance > (width/2)^2
         if (ranged && !a.IsWarMachine && !HasAbilityNow(a, Ab.NoRangePenalty) && !HasAbilityNow(a, Ab.RangePenalty))
@@ -1179,6 +1191,21 @@ public sealed partial class Battle
             if (!u.Alive) break;
             DealElementalDamage(u, (int)f.Damage, Elements.Fire, f.SourceUnit, Ab.LiquidFlameBreath);
         }
+    }
+
+    /// <summary>
+    /// The storm penalty points of a stack (exe 008a4b70 @ 008a53d1..008a5427, kept at the creature interface +0x54 and read by
+    /// 00a58de0's vf 0x78): the sum of field +0x70 over the kind-5 fields (Call Storm, vtable 00e91e6c) whose 3×3 square
+    /// (vf 0x10 = 00c99280: |dx| &lt; 2 and |dy| &lt; 2 round the centre) touches one of the stack's cells — either side's, vf 0x18
+    /// (0098b2b0) ignores the unit — capped at trunc(chop(chop(CallStorm_MaxShootPenalty + 0.001f) · 100)), at least 0.
+    /// </summary>
+    internal int StormShotPenalty(Unit u)
+    {
+        int sum = 0;
+        foreach (var f in S.Fields)
+            if (f.Kind == "STORM" && f.Cells.Any(u.Occupies)) sum += (int)f.Power;
+        int cap = (int)X87.Mul(X87.Add((float)Stats.Get("combat/Creatures/Academy/CallStorm_MaxShootPenalty", 0.9), 0.001f), 100f);
+        return Math.Max(0, Math.Min(sum, cap));
     }
 
     FieldObject AddField(string kind, int side, List<Cell> cells, double duration, double damage, int source = -1)

@@ -1,4 +1,5 @@
 using H5.Core.Data;
+using H5.Core.Numerics;
 
 namespace H5.Combat;
 
@@ -286,31 +287,63 @@ public sealed partial class Battle
     }
 
     /// <summary>
-    /// Flamewave: on a melee attack, chance (FlameWave_ProcFactor) of a fire wave: a cone FlameWave_WaveLength
-    /// rows long from the target cell, widening by one cell per side each row; row n takes D/n (physical).
+    /// Flamewave (exe FUN_00a62030 @ 00a62367..00a62477, the strike loop's target builder): a melee strike (any strike of the
+    /// loop, retaliations included) of a stack with ABILITY_FLAMEWAVE (0xa6) that is not the Flamestrike special 0x159 rolls
+    /// FlameWave_ProcFactor (FUN_00a59990 flag 1, FUN_00a5a170). On a failure the list stays empty and the strike hits the
+    /// main target alone (00a67581). On a success the wave cells are FUN_00a5d8d0 (<see cref="FlamewaveCells"/>), the
+    /// victims the target's army on them (FUN_00b3d850, cell order, once each) and every victim's share is
+    /// chop(1.0f / d) (FILD d, FDIVR 1.0), d = FUN_00b3c730 = the footprint gap between attacker and victim (1 next to
+    /// it); the strike loop then multiplies each victim's truncated damage by its share (00a67bf3). Estimates (FixedRoll)
+    /// do not roll.
     /// </summary>
-    void Flamewave(Unit a, Unit t)
+    List<(Unit U, double F)> FlamewaveTargets(Unit a, Unit t, Hit hit)
     {
-        if (!HasAbilityNow(a, Ab.Flamewave) || !a.Alive || !ProcRoll(a, t, Stats.Get("combat/Creatures/Fortress/FlameWave_ProcFactor", 2), soldiersLuckDoubles: true, secondRoll: false))
-            return;
-        Emit(new AbilityTriggered(a.Id, Ab.Flamewave, t.Id));
-        int dx = Math.Sign(t.Pos.X - a.Pos.X), dy = Math.Sign(t.Pos.Y - a.Pos.Y);
-        if (dx == 0 && dy == 0) dx = a.Side == 0 ? 1 : -1;
-        int length = (int)Stats.Get("combat/Creatures/Fortress/FlameWave_WaveLength", 5);
-        var hit = new HashSet<int> { t.Id };
-        for (int row = 1; row < length; row++)
+        var list = new List<(Unit U, double F)>();
+        if (hit.FixedRoll == null && hit.Special != 0x159
+            && ProcRoll(a, t, Stats.Get("combat/Creatures/Fortress/FlameWave_ProcFactor", 2), soldiersLuckDoubles: true, secondRoll: false))
         {
-            var centre = new Cell(t.Pos.X + dx * row, t.Pos.Y + dy * row);
-            for (int w = -row; w <= row; w++)
-            {
-                var c = dx != 0 && dy == 0 ? new Cell(centre.X, centre.Y + w)
-                      : dx == 0 ? new Cell(centre.X + w, centre.Y)
-                      : new Cell(centre.X + (w > 0 ? 0 : w), centre.Y + (w > 0 ? -w : 0));
-                if (S.At(c) is not { } v || !hit.Add(v.Id) || Controller(v) == Controller(a) || v.IsObject) continue;
-                int dmg = ComputeDamage(a, v, new Hit { Kind = AttackKind.Melee, Multiplier = 1.0 / (row + 1), Secondary = true }, false);
-                DealDamage(v, dmg, a.Id, AttackKind.Ability, Ab.Flamewave);
-            }
+            Emit(new AbilityTriggered(a.Id, Ab.Flamewave, t.Id));
+            var pa = ExePos(a);
+            foreach (var c in FlamewaveCells(a, t))
+                foreach (var v in S.Living)
+                    if (v.Side == t.Side && !v.IsObject && !list.Any(x => x.U == v) && v.Cells().Contains(c))
+                        list.Add((v, X87.Div(1.0, ExeFootprintDistance(pa, a.Size, ExePos(v), v.Size))));
         }
+        if (list.Count == 0) list.Add((t, 1));
+        return list;
+    }
+
+    /// <summary>
+    /// The wave cells (exe FUN_00a5d8d0): the first cell of ExeRing(P, size, 1) round the attacker's exe position P that the
+    /// target covers (vf 0xc0); none → no wave. d = that cell − P per axis, a negative component + size − 1 (FUN_00b3c690).
+    /// Then for i = 1 .. FlameWave_WaveLength − 1 (RPGStats +0x3c8): the cell moves by d, k = its index on
+    /// ring_i = ExeRing(P, size + i, i + 1) (the ring length when absent), and the 2i + 1 ring cells from index k − i on are
+    /// added (index mod the ring length). The exe takes C's remainder there, which reads before the ring for k &lt; i; that
+    /// case wraps round the ring here.
+    /// </summary>
+    internal List<Cell> FlamewaveCells(Unit a, Unit t)
+    {
+        var cells = new List<Cell>();
+        var p = ExePos(a); int s = a.Size;
+        var covered = t.Cells().ToHashSet();
+        var first = ExeRing(p, s, 1).FirstOrDefault(covered.Contains, new Cell(int.MinValue, int.MinValue));
+        if (first.X == int.MinValue) return cells;
+        cells.Add(first);
+        int dx = first.X - p.X, dy = first.Y - p.Y;
+        if (dx < 0) dx += s - 1;
+        if (dy < 0) dy += s - 1;
+        var cur = first;
+        int length = (int)Stats.Get("combat/Creatures/Fortress/FlameWave_WaveLength", 5);
+        for (int i = 1; i < length; i++)
+        {
+            var ring = ExeRing(p, s + i, i + 1);
+            int n = ring.Count;
+            cur = new Cell(cur.X + dx, cur.Y + dy);
+            int k = ring.IndexOf(cur);
+            if (k < 0) k = n;
+            for (int j = 0; j < 2 * i + 1; j++) cells.Add(ring[(((k - i + j) % n) + n) % n]);
+        }
+        return cells;
     }
 
     /// <summary>Resolves an expired dive field: the griffins strike the cell's occupants (and, for Pack Dive, the line beyond).</summary>
