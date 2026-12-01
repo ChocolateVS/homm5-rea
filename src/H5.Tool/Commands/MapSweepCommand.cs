@@ -15,7 +15,7 @@ namespace H5.Tool.Commands;
 sealed class MapSweepCommand : ICommand
 {
     public string Name => "map-sweep";
-    public string Help => "map-sweep [days=3] [seed=1] [--jobs=4] [--timeout=180] [--only=<substring>] [--no-user] [--mode=game|hotseat|network] [-v]  - start every map like the game (scripts + AI days) in worker processes; report exceptions, script errors, hangs";
+    public string Help => "map-sweep [days=3] [seed=1] [--jobs=4] [--timeout=180] [--only=<substring>] [--no-user] [--mode=game|hotseat|network] [--rmg=N] [-v]  - start every map (--rmg=N: N generated random maps instead, spread over the listed template / size / underground / player combinations) like the game (scripts + AI days) in worker processes; report exceptions, script errors, hangs";
 
     const string Begin = "#BEGIN ", End = "#END ";
 
@@ -40,6 +40,7 @@ sealed class MapSweepCommand : ICommand
             .Where(m => !(args.Contains("--no-user") && m.IsUserMap))
             .Where(m => only == null || m.Id.Contains(only, StringComparison.OrdinalIgnoreCase))
             .Select(m => m.Id).ToList();
+        if (Opt(args, "--rmg=", 0) is > 0 and var rmgCount) maps = RmgSample(ctx, rmgCount, only);
         Console.WriteLine($"map-sweep: {maps.Count} maps on {ctx.Install.Root}, {days} days, seed {seed}, mode {mode}, {jobs} workers, {timeout} s per map");
 
         var queue = new Queue<string>(maps);
@@ -176,6 +177,35 @@ sealed class MapSweepCommand : ICommand
     /// (CustomGameSetup.ForHotSeat, Hotseat flag); "network" = the custom-game slots with the Multiplayer flag (the
     /// world host's script rule, AdventureScripting.StartupRuns).
     /// </summary>
+    const string RmgPrefix = "rmg|";
+
+    /// <summary>
+    /// <paramref name="count"/> generated maps, ids "rmg|key|size|underground|players|seed": every combination the RMG
+    /// screen lists (RmgTemplate.ListedFor, as rmg-stats), taken at an even stride.
+    /// </summary>
+    static List<string> RmgSample(ToolContext ctx, int count, string? only)
+    {
+        var db = H5.Rmg.RmgDatabase.Load(new H5.Core.Xdb.XdbLoader(ctx.Fs));
+        var all = new List<string>();
+        foreach (var t in db.Templates.Values.Where(t => !t.TestTemplate).OrderBy(t => t.Name, StringComparer.Ordinal))
+            for (int size = 0; size <= 6; size++)
+                foreach (bool ug in new[] { false, true })
+                    for (int p = t.MinPlayers; p <= t.MaxPlayers; p++)
+                        if (t.ListedFor(size, ug, false, p))
+                            all.Add($"{RmgPrefix}{db.KeyOf(t)}|{size}|{(ug ? 1 : 0)}|{p}|{4711 + all.Count}");
+        if (only != null) all = all.Where(id => id.Contains(only, StringComparison.OrdinalIgnoreCase)).ToList();
+        double stride = Math.Max(1.0, all.Count / (double)count);
+        return Enumerable.Range(0, Math.Min(count, all.Count)).Select(i => all[(int)(i * stride)]).ToList();
+    }
+
+    static AdvMap GenerateRmg(ToolContext ctx, MapLoader loader, string id)
+    {
+        var f = id[RmgPrefix.Length..].Split('|');
+        var o = new H5.Rmg.RmgOptions { Template = f[0], Size = int.Parse(f[1]), Underground = f[2] == "1", Players = int.Parse(f[3]), Seed = int.Parse(f[4]) };
+        var db = H5.Rmg.RmgDatabase.Load(new H5.Core.Xdb.XdbLoader(ctx.Fs));
+        return new H5.Rmg.RmgGenerator(db, o).Generate().ToAdvMap(loader.Catalog);
+    }
+
     internal static (string Status, List<string> Lines) RunOne(ToolContext ctx, H5.Adventure.Data.AdventureDb db, MapLoader loader, EnumTables ids,
         string id, int days, ulong seed, string startMode = "game")
     {
@@ -184,11 +214,10 @@ sealed class MapSweepCommand : ICommand
         var sw = Stopwatch.StartNew();
         try
         {
-            var mref = MapCatalog.Find(ctx.Fs, ctx.Install, id) ?? throw new FileNotFoundException(id);
-            using var files = mref.Open(ctx.Fs);
+            using var files = id.StartsWith(RmgPrefix) ? null : (MapCatalog.Find(ctx.Fs, ctx.Install, id) ?? throw new FileNotFoundException(id)).Open(ctx.Fs);
             stage = "load";
-            var map = loader.Load(files);
-            bool campaign = files.MapXdbPath.Replace((char)92, '/').TrimStart('/').StartsWith("Maps/Scenario/", StringComparison.OrdinalIgnoreCase);
+            var map = files == null ? GenerateRmg(ctx, loader, id) : loader.Load(files);
+            bool campaign = files != null && files.MapXdbPath.Replace((char)92, '/').TrimStart('/').StartsWith("Maps/Scenario/", StringComparison.OrdinalIgnoreCase);
             stage = "setup";
             GameSetup setup;
             string mode;
@@ -209,16 +238,20 @@ sealed class MapSweepCommand : ICommand
             stage = "new game";
             var (g, _) = Adventure.Engine.Adventure.NewGame(db, map, setup);
             stage = "script start";
-            var host = AdventureScripting.Create(g, files, ids, loader.Catalog);
-            host.AutoAnswerUi = true;
-            host.Hotseat = startMode == "hotseat";
-            host.Multiplayer = startMode == "network";
-            host.SegmentsPerCommand = 2;
+            // A generated map has no map files and no scripts (AdventureNetSession hosts none for it either).
+            var host = files == null ? null : AdventureScripting.Create(g, files, ids, loader.Catalog);
+            if (host != null)
+            {
+                host.AutoAnswerUi = true;
+                host.Hotseat = startMode == "hotseat";
+                host.Multiplayer = startMode == "network";
+                host.SegmentsPerCommand = 2;
+            }
             var combatHosts = new List<CombatScripting>();
             g.BattleScripts = battle =>
             {
                 var pb = g.S.Battle;
-                if (pb == null) return null;
+                if (pb == null || host == null) return null;
                 bool human = g.S.Heroes.Any(h => (h.Id == pb.AttackerHero || h.Id == pb.DefenderHero) && g.Player(h.Owner) is { Human: true });
                 if (!human || !CombatScripting.ScriptsAllowed(host.Multiplayer, host.Hotseat)) return null;
                 var cs = host.CreateCombatScripts(battle);
@@ -226,13 +259,13 @@ sealed class MapSweepCommand : ICommand
                 combatHosts.Add(cs);
                 return cs;
             };
-            string? src = map.ScriptPath != null && files.TryReadAllBytes(map.ScriptPath, out var b) ? ScriptText.FromBytes(b) : null;
-            host.Start(map.ScriptPath, src);
-            host.Tick(30);
+            string? src = map.ScriptPath != null && files != null && files.TryReadAllBytes(map.ScriptPath, out var b) ? ScriptText.FromBytes(b) : null;
+            host?.Start(map.ScriptPath, src);
+            host?.Tick(30);
             stage = "play";
             // The last refused commands (distinct), for a turn that never ends.
             var refused = new List<string>();
-            var sink = g.CommandSink!;
+            var sink = g.CommandSink ?? g.Apply;
             g.CommandSink = cmd =>
             {
                 var res = sink(cmd);
@@ -240,8 +273,11 @@ sealed class MapSweepCommand : ICommand
                 {
                     Console.Error.WriteLine($"[day {g.S.Day} p{g.Current.Index + 1}] {cmd} -> {(res.Ok ? "ok" : res.Error)}");
                     foreach (var e in res.Events) Console.Error.WriteLine("      " + e);
-                    foreach (var e in host.GameEvents) Console.Error.WriteLine("      script: " + e);
-                    host.GameEvents.Clear();
+                    if (host != null)
+                    {
+                        foreach (var e in host.GameEvents) Console.Error.WriteLine("      script: " + e);
+                        host.GameEvents.Clear();
+                    }
                 }
                 if (!res.Ok)
                 {
@@ -261,15 +297,16 @@ sealed class MapSweepCommand : ICommand
             while (!g.S.Finished && g.S.Day <= days && turns < maxTurns)
             {
                 stage = $"play day {g.S.Day} player {g.S.CurrentPlayer + 1}";
-                for (int guard = 0; host.World.GameBlocked && guard < 3000; guard++) host.Tick();
+                for (int guard = 0; host != null && host.World.GameBlocked && guard < 3000; guard++) host.Tick();
                 if (g.Current.Human) bot.PlayTurn(g, seed * 1000003UL + (ulong)turns);
                 else ai.PlayTurn(g, seed * 1000003UL + (ulong)turns);
-                host.Tick(20);
+                host?.Tick(20);
                 turns++;
             }
-            foreach (var cs in combatHosts) host.Errors.AddRange(cs.Errors.Select(e => "combat: " + e));
-            var own = host.Errors.Where(e => !ScriptRunCommand.IsStockError(e)).Distinct().ToList();
-            int stock = host.Errors.Count(ScriptRunCommand.IsStockError);
+            var errors = host?.Errors ?? new List<string>();
+            foreach (var cs in combatHosts) errors.AddRange(cs.Errors.Select(e => "combat: " + e));
+            var own = errors.Where(e => !ScriptRunCommand.IsStockError(e)).Distinct().ToList();
+            int stock = errors.Count(ScriptRunCommand.IsStockError);
             lines.Add($"{mode}, script {(src != null ? "yes" : "no")}, day {g.S.Day}{(g.S.Finished ? " (finished)" : "")}, combats {combatHosts.Count}, " +
                       $"errors {own.Count} (+{stock} the exe raises too), {sw.ElapsedMilliseconds} ms");
             lines.AddRange(own.Select(e => "error: " + e));
