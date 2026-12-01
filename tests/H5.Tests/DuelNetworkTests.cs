@@ -111,4 +111,85 @@ public class DuelNetworkTests
         Assert.True(sent > 5);
         foreach (var p in players) await p.Net.DisposeAsync();
     }
+
+    /// <summary>Network triple duel (room mode "triple"): each page travels as player options and the battle holds three armies a side.</summary>
+    [Fact]
+    public async Task TripleDuelStartsFromBothPagesAndStaysInLockstep()
+    {
+        var db = Db.Value;
+        await using var server = new LobbyServer(new IGameSessionFactory[] { new DuelSessionFactory(db), new TripleDuelSessionFactory(db) });
+        server.Start(0, IPAddress.Loopback);
+        var alice = new Player("Alice", 0);
+        var bob = new Player("Bob", 1);
+        var players = new[] { alice, bob };
+        foreach (var p in players)
+        {
+            p.Net.MessageReceived += m =>
+            {
+                switch (m)
+                {
+                    case GameStarted gs: p.Replica = new DuelReplica(db, gs); p.Inbox.Add(m); break;
+                    case GameUpdate up: p.Replica!.Apply(up); break;
+                    case CommandRejected: p.Rejections++; break;
+                    default: p.Inbox.Add(m); break;
+                }
+            };
+            await p.Net.ConnectAsync("127.0.0.1", server.Port, p.Name, "");
+            await Pump(p, () => p.Net.Connected);
+        }
+        static JsonObject Page(params int[] presets) => new()
+        {
+            ["triple"] = new JsonArray(presets.Select(x => (JsonNode)new JsonObject { ["preset"] = x, ["random"] = false }).ToArray()),
+        };
+        alice.Net.Send(new CreateRoom("triple", "triple", 2, null, null));
+        await Pump(alice, () => alice.Inbox.OfType<RoomState>().Any());
+        bob.Net.Send(new JoinRoom(alice.Inbox.OfType<RoomState>().First().RoomId, null));
+        await Pump(bob, () => bob.Inbox.OfType<RoomState>().Any());
+        bob.Net.Send(new SetPlayerOptions(Page(1, 1, 2)));   // a page repeating a preset is refused
+        await Pump(bob, () => bob.Inbox.OfType<ErrorMsg>().Any());
+        alice.Net.Send(new SetPlayerOptions(Page(0, 2, 4)));
+        bob.Net.Send(new SetPlayerOptions(Page(3, 1, 5)));
+        bob.Net.Send(new SetReady(true));
+        await Pump(alice, () => alice.Inbox.OfType<RoomState>().Any(r => r.Players.Count == 2 && r.Players[1].Ready && r.Players.All(x => x.Options?["triple"] != null)));
+        alice.Net.Send(new StartGame());
+        foreach (var p in players) await Pump(p, () => p.Replica != null);
+        var setup = alice.Inbox.OfType<GameStarted>().First().Setup;
+        Assert.Equal("[[0,2,4],[3,1,5]]", setup["triple"]!.ToJsonString());
+        Assert.True(alice.Replica!.Battle.IsTripleDuel);
+        Assert.Equal(3, alice.Replica.Battle.DuelArmyCount(0));
+        Assert.Equal(3, alice.Replica.Battle.DuelArmyCount(1));
+
+        foreach (var p in players) p.Net.SendCommand(JsonNode.Parse(MessageJson.Serialize(new EndTacticsCmd()))!);
+        var ai = new GreedyBattleAI { MaxCandidates = 8 };
+        for (int step = 0; step < 400 && players.All(p => p.Replica!.Battle.State.Phase != BattlePhase.Combat || p.Net.PendingCommands > 0); step++)
+        {
+            foreach (var p in players) p.Net.Poll();
+            await Task.Delay(2);
+        }
+        int sent = 0;
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (sent < 12 && DateTime.UtcNow < deadline)
+        {
+            foreach (var p in players)
+            {
+                p.Net.Poll();
+                var r = p.Replica!;
+                if (r.Battle.State.Phase != BattlePhase.Combat || !r.IsMyTurn || p.Net.PendingCommands > 0) continue;
+                p.Net.SendCommand(JsonNode.Parse(MessageJson.Serialize(ai.Decide(r.Battle, r.MySide)))!);
+                sent++;
+            }
+            await Task.Delay(1);
+        }
+        foreach (var p in players) await Pump(p, () => p.Net.PendingCommands == 0);
+        // Both copies take every update (the last one may still be on its way to the other player).
+        for (int i = 0; i < 2000 && alice.Replica.Battle.State.ComputeHash() != bob.Replica!.Battle.State.ComputeHash(); i++)
+        {
+            foreach (var p in players) p.Net.Poll();
+            await Task.Delay(2);
+        }
+        foreach (var p in players) Assert.False(p.Replica!.Desynced, $"{p.Name} desynced");
+        Assert.True(sent > 0);
+        Assert.Equal(alice.Replica.Battle.State.ComputeHash(), bob.Replica!.Battle.State.ComputeHash());
+        foreach (var p in players) await p.Net.DisposeAsync();
+    }
 }

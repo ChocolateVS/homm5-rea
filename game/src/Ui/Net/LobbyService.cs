@@ -165,6 +165,8 @@ public partial class LobbyService : Node
         {
             new H5.Duel.DuelSessionFactory(Game.Instance.Db,
                 (a, b, seed) => H5.Adventure.Engine.Adventure.DuelHeroes(H5Reborn.Adventure.AdventureSession.SharedDb, a, b, seed)),
+            new H5.Duel.TripleDuelSessionFactory(Game.Instance.Db,
+                (a, b, seed) => H5.Adventure.Engine.Adventure.DuelHeroes(H5Reborn.Adventure.AdventureSession.SharedDb, a, b, seed)),
             new H5.AdvNet.AdventureSessionFactory(AdvNet.AdvNetGame.Maps),
         }, s => GD.Print($"[server] {s}"));
         var hostPort = _host.Port;
@@ -364,6 +366,14 @@ public partial class LobbyService : Node
         Settings.Save();
     }
 
+    /// <summary>Remembers the Create Game dialog's triple_heroes box (0072f260 stores duel_triple_heroes_default on OK).</summary>
+    public void SetTripleHeroes(bool on)
+    {
+        if (Settings.TripleHeroes == on) return;
+        Settings = Settings with { TripleHeroes = on };
+        Settings.Save();
+    }
+
     public void SetMasterUrl(string? url)
     {
         Settings = Settings with { MasterUrl = string.IsNullOrWhiteSpace(url) ? null : url.Trim() };
@@ -386,7 +396,8 @@ public partial class LobbyService : Node
 /// --master= dev switch override it. No master is configured by default: the user
 /// runs their own (see docs/MULTIPLAYER.md).
 /// </summary>
-public sealed record NetSettings(string? PlayerName = null, string? MasterUrl = null, bool MapRouterPorts = true)
+/// <para>TripleHeroes: the Create Game dialog's triple_heroes box (the exe's duel_triple_heroes_default, 0072f260).</para>
+public sealed record NetSettings(string? PlayerName = null, string? MasterUrl = null, bool MapRouterPorts = true, bool TripleHeroes = false)
 {
     const string FilePath = "user://net_settings.json";
 

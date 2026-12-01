@@ -33,7 +33,36 @@ public sealed class DuelSessionFactory(GameDatabase db, Func<int, int, ulong, (H
     public IGameSession Create() => new DuelSession(db, heroes);
 }
 
-public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInstance A, HeroInstance B)>? heroes = null) : IGameSession
+/// <summary>
+/// Network triple duel ("Chess 3x3" over the network: the stock Create Game dialog's triple_heroes box, its default kept in
+/// duel_triple_heroes_default (0072f260 / 0072f3d0); the room then runs CMPDMWaitScreen&lt;CTripleHeroesView&gt; with
+/// CDMMultiplayerHost/ClientLogic&lt;CTripleHeroesView&gt;). Each player's page state (CTripleHeroesView::SState: three
+/// slots, each set / random / preset, random slots already rolled by their owner, 00748050) travels as that player's
+/// options, {"triple":[{"preset":p,"random":b}×3]}, as CSetPresets&lt;SState&gt; does (serialiser 007415d0: the state and
+/// an int); the start (CStartDMGame&lt;SState&gt;, serialiser 00741c80: settings, host state, client state, players' start
+/// info) builds the battle of the three pairs (CDuelCombatCmd 00a77b10, <see cref="TripleDuelSetup"/>), pair i from
+/// slot i of both pages, each pair's heroes as the hot seat makes them (seed + i).
+/// </summary>
+public sealed class TripleDuelSessionFactory(GameDatabase db, Func<int, int, ulong, (HeroInstance A, HeroInstance B)>? heroes = null) : IGameSessionFactory
+{
+    public string Mode => "triple";
+    public int MinPlayers => 2;
+    public int MaxPlayers => 2;
+
+    public string? ValidatePlayerOptions(JsonObject? options)
+    {
+        if (options?["triple"] is null) return null;
+        var picks = DuelSession.TripleOf(options);
+        // 00748510 rejects a state without exactly three slots; a page never repeats a preset (00748050 / 00747300).
+        if (picks == null || picks.Length != 3) return "a triple duel needs three heroes";
+        if (picks.Any(p => p < 0 || p >= db.DuelPresets.Count)) return $"preset must be 0..{db.DuelPresets.Count - 1}";
+        return picks.Distinct().Count() == 3 ? null : "the three heroes must differ";
+    }
+
+    public IGameSession Create() => new DuelSession(db, heroes, triple: true);
+}
+
+public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInstance A, HeroInstance B)>? heroes = null, bool triple = false) : IGameSession
 {
     Battle _battle = null!;
 
@@ -42,22 +71,51 @@ public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInst
     public static int PresetOf(RoomPlayer p, int fallback) =>
         p.Options?["preset"] is JsonValue v && v.TryGetValue<int>(out var i) ? i : fallback;
 
+    /// <summary>A player's triple-duel page (the three slots' presets), or null.</summary>
+    public static int[]? TripleOf(JsonObject? options) =>
+        options?["triple"] is JsonArray arr
+            ? arr.Select(n => n is JsonObject o && o["preset"] is JsonValue v && v.TryGetValue<int>(out var i) ? i : -1).ToArray()
+            : null;
+
     public IReadOnlyList<JsonNode> Start(IReadOnlyList<RoomPlayer> playersBySide, JsonObject? roomSettings, ulong seed)
     {
         int a = PresetOf(playersBySide[0], 0), b = PresetOf(playersBySide[1], 1);
         BattleState state;
-        if (heroes == null) state = BattleSetup.CreateDuel(db, a, b, seed);
+        int[]? ta = null, tb = null;
+        if (triple)
+        {
+            ta = TripleOf(playersBySide[0].Options) ?? new[] { 0, 1, 2 };
+            tb = TripleOf(playersBySide[1].Options) ?? new[] { 0, 1, 2 };
+            a = ta[0];
+            b = tb[0];
+            var ha = new List<HeroInstance>();
+            var hb = new List<HeroInstance>();
+            for (int i = 0; i < Math.Min(ta.Length, tb.Length); i++)
+            {
+                var (x, y) = heroes != null ? heroes(ta[i], tb[i], seed + (ulong)i) : (db.DuelPresets[ta[i]].Hero, db.DuelPresets[tb[i]].Hero);
+                ha.Add(x);
+                hb.Add(y);
+            }
+            state = TripleDuelSetup.Create(db, ha, hb, seed);
+        }
+        else if (heroes == null) state = BattleSetup.CreateDuel(db, a, b, seed);
         else { var (ha, hb) = heroes(a, b, seed); state = BattleSetup.CreateDuel(db, ha, hb, seed); }
         // The initial state is captured before Begin() so replicas reproduce the opening exactly.
         var stateJson = JsonNode.Parse(state.Serialize())!;
         _battle = new Battle(db, state);
         var opening = JsonNode.Parse(MessageJson.Serialize(_battle.Begin()))!;
-        return playersBySide.Select((_, side) => (JsonNode)new JsonObject
+        return playersBySide.Select((_, side) =>
         {
-            ["side"] = side,
-            ["presets"] = new JsonArray(a, b),
-            ["state"] = stateJson.DeepClone(),
-            ["opening"] = opening.DeepClone(),
+            var setup = new JsonObject
+            {
+                ["side"] = side,
+                ["presets"] = new JsonArray(a, b),
+                ["state"] = stateJson.DeepClone(),
+                ["opening"] = opening.DeepClone(),
+            };
+            if (ta != null && tb != null)
+                setup["triple"] = new JsonArray(new JsonArray(ta.Select(x => (JsonNode)x).ToArray()), new JsonArray(tb.Select(x => (JsonNode)x).ToArray()));
+            return (JsonNode)setup;
         }).ToList();
     }
 

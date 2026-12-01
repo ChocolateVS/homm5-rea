@@ -79,6 +79,7 @@ public static class SessionFactories
         var db = H5.Core.Data.GameDatabase.Load(fs);
         var advDb = new Lazy<H5.Adventure.Data.AdventureDb>(() => H5.Adventure.Data.AdventureDb.Load(db, fs));
         yield return new H5.Duel.DuelSessionFactory(db, (a, b, seed) => H5.Adventure.Engine.Adventure.DuelHeroes(advDb.Value, a, b, seed));
+        yield return new H5.Duel.TripleDuelSessionFactory(db, (a, b, seed) => H5.Adventure.Engine.Adventure.DuelHeroes(advDb.Value, a, b, seed));
         yield return new H5.AdvNet.AdventureSessionFactory(new H5.AdvNet.AdvMapSource(db, fs, install));
     }
 }

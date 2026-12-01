@@ -160,7 +160,7 @@ public partial class DuelLobbyScreen : UiScreen
                 }
                 break;
             case RoomState rs when UiNavigator.Current == this:
-                UiNavigator.Goto(rs.Mode == "adventure" ? "advwait" : "wait");
+                UiNavigator.Goto(rs.Mode switch { "adventure" => "advwait", "triple" => "triplewait", _ => "wait" });
                 break;
         }
     }

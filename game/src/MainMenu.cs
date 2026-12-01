@@ -51,6 +51,7 @@ public partial class MainMenu : Control
         UiNavigator.Register("multiplayer", () => new MainMenuScreen("MultiPlayer"));
         UiNavigator.Register("lobby", () => new DuelLobbyScreen());
         UiNavigator.Register("wait", () => new DuelWaitScreen());
+        UiNavigator.Register("triplewait", () => new TripleDuelWaitScreen());
         UiNavigator.Register("options", () => new OptionsScreen());
         UiNavigator.Register("credits", () => new FrontEnd.CreditsScreen());
         UiNavigator.Register("hotseatduel", () => new Combat.HotseatDuelScreen());
