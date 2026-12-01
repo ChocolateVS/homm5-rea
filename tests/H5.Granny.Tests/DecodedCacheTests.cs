@@ -4,7 +4,13 @@ using H5.Core.Xdb;
 
 namespace H5.Granny.Tests;
 
-/// <summary>The decoded-asset cache (browser build) gives back exactly what decoding gives.</summary>
+/// <summary>
+/// The decoded-asset cache (browser build) gives back exactly what decoding gives.
+/// The cache is process-wide (<see cref="AnimSetLoader.DecodedCache"/>), so this class runs alone: a test class running
+/// meanwhile (GameDataTests / LocomotionTests load the footman's set) could fill the cache between setting it and the
+/// first load here, and that load would then come from the cache (no Granny source) — the failure seen in full runs.
+/// </summary>
+[Collection(nameof(DecodedCacheTests))]
 public class DecodedCacheTests(GameFixture game) : IClassFixture<GameFixture>
 {
     const string FootmanSkeleton = "E5856CB4-F3E3-44FD-9FBF-74639A66F72A";
@@ -28,7 +34,6 @@ public class DecodedCacheTests(GameFixture game) : IClassFixture<GameFixture>
             var stored = new AnimSetLoader(new XdbLoader(game.Fs));
             var skel = stored.LoadSkeletonByUid(FootmanSkeleton)!;
             var baked = stored.LoadBakedByUid(FootmanAttack00)!.Value;
-            // (other test classes may run meanwhile and use the same static cache: check by key)
             Assert.True(cache.Entries.ContainsKey(AnimSetLoader.SkeletonCacheKey(FootmanSkeleton)));
             Assert.True(cache.Entries.ContainsKey(stored.ClipCacheKey(FootmanAttack00)));
 
@@ -78,3 +83,7 @@ public class DecodedCacheTests(GameFixture game) : IClassFixture<GameFixture>
         _ = b;
     }
 }
+
+/// <summary>No other test of the assembly runs while <see cref="DecodedCacheTests"/> sets the process-wide cache.</summary>
+[CollectionDefinition(nameof(DecodedCacheTests), DisableParallelization = true)]
+public sealed class DecodedCacheTestsCollection;
