@@ -170,6 +170,10 @@ public sealed partial class Battle
         if (dmg <= 0) return;
         Emit(new AbilityTriggered(crystal.Id, "SPELL_ARCANE_CRYSTAL"));
         foreach (var u in S.Living.Where(o => o.Id != crystal.Id && AreAdjacent(crystal, o)).ToList())
-            if (u.Alive) DealDamage(u, dmg, crystal.Id, AttackKind.Other, "ARCANE_CRYSTAL");
+            if (u.Alive)
+            {
+                DealDamage(u, dmg, crystal.Id, AttackKind.Other, "ARCANE_CRYSTAL");
+                RageEvent(u, "ReceiveDDSpellRP");   // 00a61008..00a61015, per victim
+            }
     }
 }

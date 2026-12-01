@@ -25,8 +25,11 @@ public sealed partial class Battle
         Emit(new AbilityTriggered(a.Id, Ab.StormStrike, t.Id));
         BeginMoment();
         foreach (var v in victims)
-            DealDamage(v, ComputeDamage(a, v, new Hit { Kind = kind, TotalRoll = roll, Secondary = true }, ranged: false, luck),
-                a.Id, AttackKind.Ability, Ab.StormStrike);
+        {
+            int d = ComputeDamage(a, v, new Hit { Kind = kind, TotalRoll = roll, Secondary = true }, ranged: false, luck);
+            RageEvent(v, "ReceiveRangedAttackRP");   // 00a60a3f..00a60a4c: before the queued blow
+            DealDamage(v, d, a.Id, AttackKind.Ability, Ab.StormStrike);
+        }
         EndMoment();
     }
 

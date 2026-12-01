@@ -1489,8 +1489,10 @@ public sealed partial class Battle
     /// RPCoefUnderBerserk while berserk (0x12) and RPCoefPowerOfBlood with Power of Blood (0xb8), each trunc(chop(rp · coef))
     /// (008a2d1e..008a2d9b), then + ((level − 1) / LevelDivisor) · PerDividedLevel + Base when the army hero carries the
     /// Demon Hunter mark 0xcc (008a2df9). The points are added without a floor (+0x84 may go below 0, 008a2e57).
-    /// GAP: Forgetfulness (0x11) adds PerTrained · effect +0x20 + Base (008a2ce7..008a2cfa); which number the spell stores
-    /// at +0x20 was not traced, so the term is not applied.
+    /// Between the hypnosis rule and the coefficients a Forgetfulness-struck stack (0x11) adds
+    /// ForgetfullnessRPBonusPerTrained · effect +0x20 + ForgetfullnessRPBonusBase (008a2ce7..008a2cfa; RPGStats DemonRage
+    /// +0x70 / +0x6c). +0x20 is the cast's mastery: the effect value getter FUN_004e3e40 passes it as the mastery (EDX) of
+    /// FUN_00a34ca0 with the power +0x28 and the spell +0x38.
     /// </summary>
     internal int AddRage(Unit u, int rp, bool action = false)
     {
@@ -1499,6 +1501,8 @@ public sealed partial class Battle
         const string k = "combat/Creatures/Stronghold/DemonRage/";
         if (u.HasEffect("SPELL_HYPNOTIZE") || u.HasEffect(H5.Combat.Fx.Seduced))
             rp = action ? (int)Stats.Get(k + "ActionRPUnderHypnotize", -50) : rp >= 0 ? 0 : rp;
+        if (u.GetEffect("SPELL_FORGETFULNESS") is { } forgotten)
+            rp += (int)Stats.Get(k + "ForgetfullnessRPBonusPerTrained", -5) * (int)forgotten.Mastery + (int)Stats.Get(k + "ForgetfullnessRPBonusBase", -5);
         if (u.HasEffect("SPELL_BERSERK")) rp = (int)X87.Mul(rp, (float)Stats.Get(k + "RPCoefUnderBerserk", 1));
         if (h.HasPerk(Sk.Bloodfire)) rp = (int)X87.Mul(rp, (float)Stats.Get(k + "RPCoefPowerOfBlood", 1.5));
         if (h.Present && h.AbilityUses.ContainsKey(DemonHunterMark))
@@ -1533,8 +1537,23 @@ public sealed partial class Battle
         {
             u.RageLevel = level;
             Emit(new AbilityTriggered(u.Id, "BLOOD_RAGE_" + level));
-            RefreshHealth(u);
+            RageHealthRefresh(u);
         }
+    }
+
+    /// <summary>
+    /// The health refresh after a rage level change (exe FUN_008a8260(old health, time) from 008a84e0, the old health
+    /// vf 0x1a8 read before the level effects change): the count stays; when the creature health rose, the top creature
+    /// gains the difference (record [1] − old + new), then a top above the new health is cut to it. The engine scaled the
+    /// whole stack's health by new / old and recounted.
+    /// </summary>
+    void RageHealthRefresh(Unit u)
+    {
+        int oldMax = u.MaxHealthCache, newMax = MaxHealthOf(u);
+        u.MaxHealthCache = newMax;
+        if (u.Count <= 0) return;
+        if (oldMax < newMax) u.TopHealth += newMax - oldMax;
+        if (newMax < u.TopHealth) u.TopHealth = newMax;
     }
 
     /// <summary>Key in the hero's AbilityUses for the Demon Hunter mark (exe effect 0xcc on the combat hero).</summary>

@@ -1392,7 +1392,11 @@ public sealed partial class Battle
                 if (target != null)
                 {
                     int dmg = ShoutOfManyDamage(side);
-                    if (dmg > 0) DealDamage(target, dmg, Actor.Hero(side), AttackKind.Spell, sp.Id);
+                    if (dmg > 0)
+                    {
+                        DealDamage(target, dmg, Actor.Hero(side), AttackKind.Spell, sp.Id);
+                        RageEvent(target, "ReceiveRangedAttackRP");   // 009bf4bb..009bf4c8, after the damage pipeline
+                    }
                     affected.Add(target.Id);
                 }
                 break;

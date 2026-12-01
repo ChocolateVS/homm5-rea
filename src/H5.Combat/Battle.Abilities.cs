@@ -589,6 +589,8 @@ public sealed partial class Battle
                 u.AbilityUses[c.Ability] = 1;
                 // exe FUN_00a60be0: base roll → FUN_00a5c790 with luck multiplier 1.0 (no luck roll) and special 0x159 (the
                 // ×Flamestrike multiplier of 00a58de0), dealt directly — no strike effects (Flamewave …), no retaliation.
+                // The target's ReceiveRangedAttackRP comes before the blow lands (00a60c79..00a60c8a).
+                RageEvent(t, "ReceiveRangedAttackRP");
                 DealDamage(t, ComputeDamage(u, t, new Hit { Kind = AttackKind.Ability, Special = 0x159, Multiplier = Stats.Get("combat/Creatures/Fortress/Flamestrike_DamageMultipiler", 1.2) }, ranged: false, luckMult: 1),
                     u.Id, AttackKind.Ability, c.Ability);
                 if (t.Alive && !MarkOfFireRefused(t)) AddEffect(t, new Effect { Id = H5.Combat.Fx.MarkOfFire, Remaining = Stats.Get("combat/Creatures/Fortress/MarkOfFire_EffectDurationInRounds", 2), SourceSide = u.Side });

@@ -41,6 +41,42 @@ public class BloodRageExeTests(GameDataFixture f)
         Assert.Equal(act - 20, g.RagePoints);
     }
 
+    /// <summary>008a2ce7..008a2cfa: under Forgetfulness every gain gets PerTrained · the cast's mastery (effect +0x20) + Base,
+    /// after the hypnosis rule.</summary>
+    [Fact]
+    public void ForgetfulnessAddsItsTermByTheCastMastery()
+    {
+        var b = f.Duel("CREATURE_GOBLIN", 100, "CREATURE_FOOTMAN", 10);
+        var g = Rage(b, 0);
+        b.AddEffect(g, new Effect { Id = "SPELL_FORGETFULNESS", Mastery = Mastery.Advanced, Value = 0.5, SourceSide = 1 });
+        int term = (int)D(b, "ForgetfullnessRPBonusPerTrained") * 2 + (int)D(b, "ForgetfullnessRPBonusBase");
+        Assert.Equal(40 + term, b.AddRage(g, 40));
+        b.AddEffect(g, new Effect { Id = "SPELL_HYPNOTIZE", SourceSide = 1 });
+        Assert.Equal(term, b.AddRage(g, 40));   // the gain was zeroed first, the term still applies
+    }
+
+    /// <summary>008a8260 from 008a84e0: a level change keeps the count; a higher creature health adds the difference to the
+    /// top creature, a lower one only cuts the top down to it.</summary>
+    [Fact]
+    public void LevelChangeAddsTheHealthDifferenceToTheTopCreature()
+    {
+        var b = f.Duel("CREATURE_GOBLIN", 100, "CREATURE_FOOTMAN", 10);
+        var g = Rage(b, 0, Mastery.Expert);
+        int hp0 = g.MaxHealthCache;
+        g.TopHealth = 1;
+        b.AddRage(g, (int)D(b, "RPForLevel1"));
+        Assert.Equal(1, g.RageLevel);
+        int hp1 = g.MaxHealthCache;
+        Assert.True(hp1 > hp0);
+        Assert.Equal(100, g.Count);
+        Assert.Equal(1 + hp1 - hp0, g.TopHealth);
+        g.TopHealth = hp1;
+        b.AddRage(g, -10000);
+        Assert.Equal(0, g.RageLevel);
+        Assert.Equal(100, g.Count);
+        Assert.Equal(hp0, g.TopHealth);
+    }
+
     /// <summary>008a2e57: the points are added without a floor; below 0 there is no level and nothing is absorbed.</summary>
     [Fact]
     public void RageCanGoBelowZero()
