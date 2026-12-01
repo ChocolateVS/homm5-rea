@@ -31,6 +31,7 @@ public class AuditSweep5Tests(GameDataFixture f)
     public void GatingRoundsRandomlyAndMayGateNothing()
     {
         int none = 0, one = 0;
+        double callerAtb = DataFixture.Pick(0.5, 0.25);   // CallerStartATB
         for (ulong seed = 1; seed <= 40; seed++)
         {
             var b = Make(10, 1, seed);
@@ -38,14 +39,17 @@ public class AuditSweep5Tests(GameDataFixture f)
             var h = b.State.Heroes[1];
             h.Skills = new() { new SkillEntry("HERO_SKILL_GATING", Mastery.Basic) };
             var imp = Of(b, "CREATURE_IMP");
-            Assert.Equal(0.3, b.GatingPortion(imp, h), 6);
+            // PortionOfSummonedByGatingLevel[Basic]: stock 0.3, MMH55 0.15.
+            Assert.Equal(DataFixture.Pick(0.3, 0.15), b.GatingPortion(imp, h), 6);
             b.State.Active = imp.Id;
             var r = b.Apply(new UseAbilityCmd(imp.Id, Ab.Gating, null, imp.Pos) { Side = 1 });   // its own cell is allowed (FUN_00860ce0)
             Assert.True(r.Ok, r.Error);
             int summoned = r.Events.OfType<UnitSummoned>().Sum(e => e.Count);
             Assert.InRange(summoned, 0, 1);
             if (summoned == 0) none++; else one++;
-            Assert.Contains(r.Events, e => e is AtbChanged a && a.Actor == imp.Id && Math.Abs(a.Atb - 0.5) < 1e-6);   // the action ended either way
+            // The action ended either way: the caller ATB, or — below 0.5 (MMH55's 0.25) — a good-morale reset (FinishTurn).
+            double ended = r.Events.Any(e => e is MoraleProc m && m.UnitId == imp.Id) ? DataFixture.Pick(0.5, 0.33) : callerAtb;
+            Assert.Contains(r.Events, e => e is AtbChanged a && a.Actor == imp.Id && Math.Abs(a.Atb - ended) < 1e-6);
         }
         Assert.True(none > 15 && one > 3, $"none {none}, one {one}");
     }
@@ -57,11 +61,12 @@ public class AuditSweep5Tests(GameDataFixture f)
     {
         var b = Make(10, 10);
         var h = b.State.Heroes[1];
-        Assert.Equal(0.5, b.GatingCallerAtb(h), 6);
+        // CallerStartATB / QuickGatingStartATB: stock 0.5 / 0.75, MMH55 0.25 / 0.5.
+        Assert.Equal(DataFixture.Pick(0.5, 0.25), b.GatingCallerAtb(h), 6);
         Assert.Equal(0.0, Battle.GatedStartAtb(h));
         h.Perks.Add(Sk.QuickGating);
         h.Perks.Add("HERO_SKILL_ABSOLUTE_GATING");
-        Assert.Equal(0.75, b.GatingCallerAtb(h), 6);
+        Assert.Equal(DataFixture.Pick(0.75, 0.5), b.GatingCallerAtb(h), 6);
         Assert.Equal(BitConverter.Int32BitsToSingle(0x3f7fffef), Battle.GatedStartAtb(h));
     }
 
@@ -79,23 +84,25 @@ public class AuditSweep5Tests(GameDataFixture f)
         h.SpellPower = 3;
         int procs = 0;
         int plain = b.PerkElementalAmount(100 * 0.1f, imp, "SPELL_FIREBALL", simulate: true);
-        int full = b.PerkElementalAmount((100 * 0.1f + 10 + 10 * 3) * 1.5f, imp, "SPELL_FIREBALL", simulate: true);
+        // DemonicFire BaseDamage / DamagePerSpellPower / ManaCost: stock 10 / 10 / 5, MMH55 7 / 7 / 2.
+        var (fireBase, perSp, cost) = DataFixture.Pick((10, 10, 5), (7, 7, 2));
+        int full = b.PerkElementalAmount((100 * 0.1f + fireBase + perSp * 3) * 1.5f, imp, "SPELL_FIREBALL", simulate: true);
         for (int i = 0; i < 400; i++)
         {
             h.Mana = 1000;
             int before = imp.TotalHealth;
             b.FieryWrathAndHellfire(foot, imp, h, 100, false);
             int dealt = before - imp.TotalHealth;
-            if (h.Mana < 1000) { procs++; Assert.Equal(995, h.Mana); Assert.Equal(full, dealt); }
+            if (h.Mana < 1000) { procs++; Assert.Equal(1000 - cost, h.Mana); Assert.Equal(full, dealt); }
             else Assert.Equal(plain, dealt);
             imp.Count = imp.InitialCount; imp.TopHealth = imp.MaxHealthCache;
         }
         Assert.InRange(procs, 80, 160);   // 30/101 of 400 ≈ 119
-        h.Mana = 4;
+        h.Mana = cost - 1;
         for (int i = 0; i < 50; i++)
         {
             b.FieryWrathAndHellfire(foot, imp, h, 100, false);
-            Assert.Equal(4, h.Mana);
+            Assert.Equal(cost - 1, h.Mana);
         }
     }
 

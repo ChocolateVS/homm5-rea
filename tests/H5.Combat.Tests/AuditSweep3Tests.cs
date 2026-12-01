@@ -126,6 +126,15 @@ public class AuditSweep3Tests(GameDataFixture f)
         Assert.True(C("CREATURE_MAGI"));
         Assert.False(C("CREATURE_GENIE"));            // SPELL_ABILITY_RANDOM_CAST_DARK only
         Assert.False(C("CREATURE_MASTER_GREMLIN"));   // SPELL_ABILITY_REPAIR only
+        var h = new HeroState { Present = true };
+        h.Artifacts.Add("DRAGON_TEETH_NECKLACE");
+        var magi = f.Db.Creatures["CREATURE_MAGI"];
+        Assert.Equal((float)(110 * magi.Initiative * 0.01f), (float)SkillAuditH.CreatureInitiative(f.Db, h, magi, "WEEK_OF_NOTHING"), 3);
+    }
+
+    [StockFact]   // no MMH55 creature has ABILITY_DEFILE_MAGIC (its Goblin Defiler lost it)
+    public void DefileMagicNeedsACasterTarget()
+    {
         var b = f.Duel("CREATURE_GOBLIN_DEFILER", 20, "CREATURE_GENIE", 5, 1, new Cell(1, 1), new Cell(8, 5));
         b.Begin();
         Assert.False(Use(b, b.State.Units[0], Ab.DefileMagic, b.State.Units[1]).Ok);
@@ -133,9 +142,6 @@ public class AuditSweep3Tests(GameDataFixture f)
         b2.Begin();
         var r = Use(b2, b2.State.Units[0], Ab.DefileMagic, b2.State.Units[1]);
         Assert.True(r.Ok, r.Error);
-        var h = new HeroState { Present = true };
-        h.Artifacts.Add("DRAGON_TEETH_NECKLACE");
-        var magi = f.Db.Creatures["CREATURE_MAGI"];
-        Assert.Equal((float)(110 * magi.Initiative * 0.01f), (float)SkillAuditH.CreatureInitiative(f.Db, h, magi, "WEEK_OF_NOTHING"), 3);
     }
+
 }

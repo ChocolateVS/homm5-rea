@@ -22,7 +22,8 @@ public class AbsentPlayerScriptTests(Fixture f)
         var host = AdventureScripting.Create(g, files, new EnumTables(f.Fs), new SharedCatalog(new XdbLoader(f.Fs)));
         host.AutoAnswerUi = true;
         host.Start(null, $"print(GetPlayerState({absent + 1}) .. \":\" .. length(GetPlayerHeroes({absent + 1})) .. \":\" .. GetPlayerState({present + 1}))");
-        Assert.Empty(host.Errors);
+        // MMH55's H55_DetectP1AI probes the human player with EnableHeroAI on purpose (docs/mmh55/SCRIPTS.md "Expected errors").
+        Assert.Empty(host.Errors.Where(e => !e.Contains("is not belong to AI player")));
         Assert.True(host.Log.Any(l => l.Trim() == "4:0:1"), string.Join("|", host.Log));
     }
 
@@ -52,7 +53,8 @@ public class AbsentPlayerScriptTests(Fixture f)
             $"local v0 = IsObjectVisible({n}, '{townName}') OpenCircleFog({t.X}, {t.Y}, {t.Floor}, 3, {n}) " +
             $"print(a .. ':' .. GetPlayerResource({n}, 6) .. ':' .. GetPlayerResource({n}, 0) .. ':' .. B(k0) .. ':' .. " +
             $"B(HasBorderguardKey({n}, 3)) .. ':' .. B(v0) .. ':' .. B(IsObjectVisible({n}, '{townName}')) .. ':' .. GetPlayerState({n}))");
-        Assert.Empty(host.Errors);
+        // MMH55's H55_DetectP1AI probes the human player with EnableHeroAI on purpose (docs/mmh55/SCRIPTS.md "Expected errors").
+        Assert.Empty(host.Errors.Where(e => !e.Contains("is not belong to AI player")));
         Assert.True(host.Log.Any(l => l.Trim() == "0:700:5:0:1:0:1:4"), string.Join("|", host.Log));
         Assert.Equal(players, g.S.Players.Count);
         Assert.Contains(g.S.AbsentPlayers, p => p.Index == absent);

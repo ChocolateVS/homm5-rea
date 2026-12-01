@@ -14,7 +14,9 @@ public class AiRetreatTests(GameDataFixture f)
             new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new List<ArmySlot> { new(enemy, theirs) } },
             7, skipTactics: true, arena: "Grass_Big_01");
         s.AiControlled = new[] { true, true };
+        s.Units.RemoveAll(u => u.IsWarMachine);   // the MMH55 presets bring war machines; the cases are about the creatures
         return s;
+
     }
 
     static AiRetreatInfo Valuable => new() { ArtifactValue = 20000, Experience = 60000, HireCost = 2500 };

@@ -90,10 +90,14 @@ public class AuditSweep8Tests(GameDataFixture f)
         b.State.Heroes[0].Level = 5;
         b.ResolveSpell(Actor.Hero(0), 0, f.Db.Spell("SPELL_CONJURE_PHOENIX")!, Mastery.Basic, 10, null, null, fromHero: true);
         var ph = b.State.Units.Single(u => u.Side == 0 && u.Summoned && u.CreatureId == "CREATURE_PHOENIX");
-        // Basic: divisor 3 → health 300 + 30·10/3, damage 10·10/3 … 15·10/3, offence / defence 10 + 2·5/3.
-        Assert.Equal((400, 33, 50, 13, 13), (ph.BaseHealth, ph.BaseMinDamage, ph.BaseMaxDamage, ph.BaseAttack, ph.BaseDefence));
+        // Stock: Basic divisor 3 → health 300 + 30·10/3, damage 10·10/3 … 15·10/3, offence / defence 10 + 2·5/3.
+        // MMH55: Basic divisor 6 → health 100 + 200·10/6, damage 60·10/6 … 80·10/6, offence / defence 10 + 4·10/6,
+        // speed 7 + 0.2·10/6, initiative 14 + 0.3·10/6.
+        Assert.Equal(DataFixture.Pick((400, 33, 50, 13, 13), (433, 100, 133, 16, 16)),
+            (ph.BaseHealth, ph.BaseMinDamage, ph.BaseMaxDamage, ph.BaseAttack, ph.BaseDefence));
         Assert.Equal(7, ph.BaseSpeed);
-        Assert.Equal(15, ph.BaseInitiative, 3);
+        Assert.Equal(DataFixture.Pick(15, 14.5), ph.BaseInitiative, 3);
+
         Assert.Contains("ABILITY_FIRE_SHIELD", ph.Abilities);
         Assert.DoesNotContain("ABILITY_REBIRTH", ph.Abilities);
     }

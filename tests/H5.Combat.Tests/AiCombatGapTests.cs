@@ -178,7 +178,11 @@ public class AiCombatGapTests(GameDataFixture f)
     public void GuardAndBlockMovesNeedUsToOutShoot()   // FUN_008d64e0: FUN_00bf9eb0 = own FUN_00bf9d30 > the enemy's
     {
         var st = CombatAiStats.Load(f.Db);
-        var row = Enum.GetValues<AiDifficulty>().First(r => st.Difficulty[(int)r].UseBlockEnemyMoves && st.Difficulty[(int)r].UseDefendShootersMoves);
+        // MMH55 turns UseDefendShootersMoves off on every row (block moves stay on): it makes no guard moves at all.
+        var row = Enum.GetValues<AiDifficulty>().OrderBy(r => st.Difficulty[(int)r].UseDefendShootersMoves ? 0 : 1)
+            .First(r => st.Difficulty[(int)r].UseBlockEnemyMoves);
+        bool guards = st.Difficulty[(int)row].UseDefendShootersMoves;
+        Assert.Equal(!DataFixture.Mmh55, guards);
         IReadOnlyList<OriginalBattleAI.Candidate> Candidates(int ownArchers, int enemyArchers)
         {
             var s = BattleSetup.Create(f.Db,
@@ -204,7 +208,7 @@ public class AiCombatGapTests(GameDataFixture f)
             return ai.LastCandidates;
         }
         var strong = Candidates(60, 2);
-        Assert.Contains(strong, c => c.Label.StartsWith("guard shooter"));
+        Assert.Equal(guards, strong.Any(c => c.Label.StartsWith("guard shooter")));
         Assert.Contains(strong, c => c.Label.StartsWith("block shooter"));
         var weak = Candidates(2, 60);
         Assert.DoesNotContain(weak, c => c.Label.StartsWith("guard shooter") || c.Label.StartsWith("block shooter"));
@@ -502,12 +506,15 @@ public class AiCombatGapTests(GameDataFixture f)
     [Fact]
     public void ApproachPlannerCutsAtOwnStacksAndCountsTurns()   // FUN_008d0720(0xfc, 0, 1, 0), FUN_00c536f0 modes 0 / 1 / 2
     {
+        // A speed 4 walker: the stock Footman; MMH55's Footman has speed 5, its Swordsman 4.
+        string walker = DataFixture.Pick("CREATURE_FOOTMAN", "CREATURE_SWORDSMAN");
         var s = BattleSetup.Create(f.Db,
-            new ArmySetup { Army = { new ArmySlot("CREATURE_FOOTMAN", 10), new ArmySlot("CREATURE_PEASANT", 10) } },
+            new ArmySetup { Army = { new ArmySlot(walker, 10), new ArmySlot("CREATURE_PEASANT", 10) } },
             new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 10) } },
             1, obstacles: Array.Empty<Cell>(), skipTactics: true);
         var b = new Battle(f.Db, s);
-        var u = s.Units.First(x => x.CreatureId == "CREATURE_FOOTMAN");
+        var u = s.Units.First(x => x.CreatureId == walker);
+
         var own = s.Units.First(x => x.Side == 0 && x.Id != u.Id);
         var enemy = s.Units.First(x => x.Side == 1);
         u.Pos = new Cell(0, 5); own.Pos = new Cell(3, 5); enemy.Pos = new Cell(s.Width - 1, 0);
@@ -577,11 +584,12 @@ public class AiCombatGapTests(GameDataFixture f)
         var b = f.Duel("CREATURE_PEASANT", 100, "CREATURE_PEASANT", 5, 1, new Cell(5, 5), new Cell(6, 5));
         Assert.Equal((true, 1), OriginalBattleAI.CombatLength(b, 0, CombatValue.Of(b, 0)));
         Assert.True(OriginalBattleAI.ShortCombat(b, 0, CombatValue.Of(b, 0)));
-        // 20 against 20: 15 damage vs 63 health a side → five rounds, not short.
+        // 20 against 20: 15 damage vs 63 health a side → five rounds, not short (MMH55: 8 HP Peasants, 168 health).
         var even = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(5, 5), new Cell(6, 5));
         var v = CombatValue.Of(even, 0);
-        Assert.Equal((15, 63), (v.My.DamageMeasure(v.Enemy), OriginalBattleAI.HealthMeasure(v.My)));
-        Assert.Equal((true, 5), OriginalBattleAI.CombatLength(even, 0, v));
+        Assert.Equal((15, DataFixture.Pick(63, 168)), (v.My.DamageMeasure(v.Enemy), OriginalBattleAI.HealthMeasure(v.My)));
+        Assert.Equal((true, DataFixture.Pick(5, 12)), OriginalBattleAI.CombatLength(even, 0, v));
+
         var far = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(0, 0), new Cell(11, 9));
         Assert.False(OriginalBattleAI.ShortCombat(far, 0, CombatValue.Of(far, 0)));
     }
@@ -679,8 +687,9 @@ public class AiCombatGapTests(GameDataFixture f)
         else Assert.Fail("the path crosses no moat");
     }
 
-    [Fact]
-    public void AStackNextToAShooterGuardsItAndStays()   // FUN_00a2fa20(actor, 1) → think +0x1bd; FUN_008d58c0 tail (CDefendCreatureCmd 00e17db8, Turns 1), FUN_008a16b0
+    [StockFact]   // MMH55 sets UseDefendShootersMoves false on every difficulty row
+    public void AStackNextToAShooterGuardsItAndStays()
+   // FUN_00a2fa20(actor, 1) → think +0x1bd; FUN_008d58c0 tail (CDefendCreatureCmd 00e17db8, Turns 1), FUN_008a16b0
     {
         var st = CombatAiStats.Load(f.Db);
         var row = Enum.GetValues<AiDifficulty>().First(r => st.Difficulty[(int)r].UseDefendShootersMoves);

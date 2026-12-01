@@ -156,7 +156,11 @@ public class OriginalAiExeTests(GameDataFixture f)
         b.State.AiControlled = new[] { true, true };
         var normal = new OriginalBattleAI { GameDifficulty = 1 };   // Normal row: ConsiderOnlyShortestPathToEnemy
         normal.Decide(b, 0);
-        Assert.Single(normal.LastCandidates, c => c.Command is AttackCmd);
+        int strikes = normal.LastCandidates.Count(c => c.Command is AttackCmd);
+        // MMH55 sets ConsiderOnlyShortestPathToEnemy false on every row: Normal keeps every strike cell too.
+        if (DataFixture.Mmh55) Assert.True(strikes > 1, $"{strikes}");
+        else Assert.Equal(1, strikes);
+
         var heroic = new OriginalBattleAI { GameDifficulty = 3 };   // Heroic row: every strike cell
         heroic.Decide(b, 0);
         Assert.True(heroic.LastCandidates.Count(c => c.Command is AttackCmd) > 1);

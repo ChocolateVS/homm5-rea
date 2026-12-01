@@ -14,7 +14,9 @@ public class AuditSweep18Tests(GameDataFixture f)
             new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = [new ArmySlot("CREATURE_PEASANT", 10)] },
             7, skipTactics: true, arena: "Grass_Big_01");
         foreach (var hh in s.Heroes) { hh.Specialization = ""; hh.Artifacts.Clear(); hh.Perks.Clear(); hh.Skills.Clear(); }
+        s.Units.RemoveAll(u => u.IsWarMachine);   // the MMH55 presets bring war machines, which would act (and tick the clock) after a cast
         var h = s.Heroes[0];
+
         h.Specialization = "HERO_SPEC_AVATAR_OF_DEATH";
         h.Spells = new() { Aod };
         h.Level = level; h.SpellPower = power; h.Knowledge = knowledge; h.Mana = mana;
@@ -48,12 +50,13 @@ public class AuditSweep18Tests(GameDataFixture f)
         Assert.True(av.Summoned);
         Assert.Equal((int)(F("Health") + 13 * F("Health_PerLevel") + power * F("Health_PerPower") + 5 * F("Health_PerKnowledge")), av.BaseHealth);
         Assert.Equal((int)(F("DamageMax") + 13 * F("DamageMax_PerLevel") + power * F("DamageMax_PerPower")), av.BaseMaxDamage);
-        Assert.Equal((int)(F("Offence") + 13 * F("Offence_PerLevel")), av.BaseAttack);
+        Assert.Equal((int)(F("Offence") + 13 * F("Offence_PerLevel") + power * F("Offence_PerPower")), av.BaseAttack);
         var want = rec.Element("Abilities")!.Elements("Item")
             .Where(i => int.Parse(i.Element("Level")!.Value) <= 13)
             .SelectMany(i => i.Element("Abilities")!.Elements("Item").Select(a => a.Value.Trim())).ToList();
         Assert.Equal(want, av.Abilities);
         Assert.True(av.Atb is >= 0 and < 0.25);
+
         Assert.Equal(500 - 13 * (int)f.Db.Stats.Get("combat/HeroSpecializations/Necromancer/AvatarOfDeath_ManaCostPerLevel", -1), h.Mana);
         Assert.Equal(av.Id, h.Links[Aod]);
     }
@@ -139,8 +142,9 @@ public class AuditSweep18Tests(GameDataFixture f)
     // exe FUN_00c50920: every defiler whose 0x146 links hold the caster counts in N(g); a defiler's turn start
     // (FUN_00bbc8e0) removes the shared effect and clears its links. 00c50b38..00c50b74: the caster term is 1 for a
     // creature with a tier (record +0x8c) or a base creature (+0x100).
-    [Fact]
+    [StockFact]   // no MMH55 creature has ABILITY_DEFILE_MAGIC (its Goblin Defiler lost it)
     public void EveryLinkedDefilerCounts()
+
     {
         var b = f.Duel("CREATURE_GOBLIN_DEFILER", 50, "CREATURE_DRUID", 20, 1, new Cell(2, 5), new Cell(9, 5));
         var g2 = BattleSetup.AddCreature(f.Db, b.State, 0, "CREATURE_GOBLIN_DEFILER", 30, new Cell(2, 8), summoned: false);

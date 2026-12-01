@@ -118,7 +118,8 @@ public class AuditSweep4Tests(GameDataFixture f)
         Assert.Equal(0.5, h.Atb);
         h.Perks.Add(Sk.Empathy);
         b.EmpathyOnMorale(u, good: false);
-        Assert.Equal(0.4, h.Atb, 5);
+        // Empathy_ATBAffectionOnMorale: stock 0.1, MMH55 0.05.
+        Assert.Equal(DataFixture.Pick(0.4, 0.45), h.Atb, 5);
         h.Atb = 1.2;
         b.EmpathyOnMorale(u, good: true);
         Assert.Equal(1.25, h.Atb, 5);
@@ -126,7 +127,7 @@ public class AuditSweep4Tests(GameDataFixture f)
         h.SetPieces[Specials.Lions] = 3;
         h.Atb = 0.5;
         b.EmpathyOnMorale(u, good: true);
-        Assert.Equal(0.6, h.Atb, 5);
+        Assert.Equal(DataFixture.Pick(0.6, 0.55), h.Atb, 5);
     }
 
     // exe FUN_00c562f0: Might over Magic stores the barbarian's spell power / 2 (integer) as effect 0x135 on the enemy hero,
@@ -156,7 +157,8 @@ public class AuditSweep4Tests(GameDataFixture f)
         e.Level = 7;
         int before = Hp(el);
         b.ManaBurst(el);
-        Assert.Equal(70, before - Hp(el));
+        // SunFireDamagePerHeroLevel: stock 10, MMH55 30.
+        Assert.Equal(7 * DataFixture.Pick(10, 30), before - Hp(el));
     }
 
     // exe 0097f610 (cases 0xbd / 0x160): the Plague Tent cannot target war machines, Mechanical, Elemental or Undead stacks.
@@ -202,7 +204,8 @@ public class AuditSweep4Tests(GameDataFixture f)
         var bolt = f.Db.Spell("SPELL_LIGHTNING_BOLT")!;
         Assert.Equal(0, b.CreatureCastAtb(u, bolt));
         b.State.Heroes[1].Perks.Add(Sk.DetainDestructive);
-        Assert.Equal(-0.25, b.CreatureCastAtb(u, bolt), 5);
+        // DetainMagic_CasterExtraATBDrop: stock 0.25, MMH55 0.15.
+        Assert.Equal(-DataFixture.Pick(0.25, 0.15), b.CreatureCastAtb(u, bolt), 5);
         Assert.Equal(0, b.CreatureCastAtb(u, f.Db.Spell("SPELL_BLESS")!));
     }
 
@@ -232,7 +235,8 @@ public class AuditSweep4Tests(GameDataFixture f)
         var p = b.State.Units.First(x => x.Side == 1);
         p.Atb = 1.2;
         b.ResolveSpell(Actor.Hero(0), 0, f.Db.Spell("SPELL_LIGHTNING_BOLT")!, Mastery.Basic, 1, p, null, fromHero: true);
-        Assert.Equal(0.7, p.Atb, 5);
+        // 1 − EmpoweredLightningATBDrop: stock 0.3, MMH55 0.5.
+        Assert.Equal(DataFixture.Pick(0.7, 0.5), p.Atb, 5);
     }
 
     // exe 00984a00 case 0x42 (00985135..0098532d): Banish deals level·Unsummon_DamagePerHeroLevel + Summoning mastery ·
@@ -248,9 +252,13 @@ public class AuditSweep4Tests(GameDataFixture f)
         var p = b.State.Units.First(x => x.Side == 1);
         p.Summoned = true;
         b.AddEffect(p, new Effect { Id = "SPELL_HYPNOTIZE", SourceSide = 0, Remaining = 3 });
-        int before = Hp(p);
         b.State.Active = Actor.Hero(0);
-        Assert.True(b.Apply(new UseAbilityCmd(Actor.Hero(0), "BANISH") { Side = 0 }).Ok);
-        Assert.Equal(50 + 10 * (int)h.SkillLevel(Sk.Summoning), before - Hp(p));
+        var r = b.Apply(new UseAbilityCmd(Actor.Hero(0), "BANISH") { Side = 0 });
+        Assert.True(r.Ok);
+        // The banish hit itself (the MMH55 preset heroes' war machines act right after it). Unsummon_DamagePerHeroLevel /
+        // _DamagePerSkillMastery: stock 10 / 10, MMH55 40 / 40.
+        int per = DataFixture.Pick(10, 40);
+        Assert.Equal(per * 5 + per * (int)h.SkillLevel(Sk.Summoning),
+            r.Events.OfType<Damaged>().Single(d => d.Target == p.Id && d.By == "BANISH").Damage);
     }
 }

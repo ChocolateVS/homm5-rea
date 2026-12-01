@@ -39,13 +39,16 @@ public class AuditSweep11Tests(GameDataFixture f)
     {
         var (b, u, _) = Make("CREATURE_SHAMAN_WITCH", 20, "CREATURE_PEASANT", 10, new Cell(1, 1), new Cell(14, 10));
         int plain = Battle.CreatureSpellPower(20, Math.Max(1, u.WeeklyGrowth));
+        // The FloatParams of rage levels 1..3: stock none / 2 / 4, MMH55 1.2 / 1.5 / 2 (FloatParam is a float).
+        var (m1, m2, m3) = DataFixture.Pick((1f, 2f, 4f), (1.2f, 1.5f, 2f));
         u.RageLevel = 1;
-        Assert.Equal(plain, b.CreatureCasterPower(u, u.Count));
+        Assert.Equal((int)((double)m1 * plain), b.CreatureCasterPower(u, u.Count));
         u.RageLevel = 2;
-        Assert.Equal(2.0, b.RageSpellPowerMult(u));
-        Assert.Equal(2 * plain, b.CreatureCasterPower(u, u.Count));
+        Assert.Equal((double)m2, b.RageSpellPowerMult(u));
+        Assert.Equal((int)((double)m2 * plain), b.CreatureCasterPower(u, u.Count));
         u.RageLevel = 3;
-        Assert.Equal(4 * plain, b.CreatureCasterPower(u, u.Count));
+        Assert.Equal((int)((double)m3 * plain), b.CreatureCasterPower(u, u.Count));
+
     }
 
     // exe FUN_0097b690 (HasSkill 0x5d) → FUN_0085eaa0 → FUN_0085e7c0: the consumed corpse explodes as a hero Fireball at

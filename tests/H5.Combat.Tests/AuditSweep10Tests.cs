@@ -40,7 +40,9 @@ public class AuditSweep10Tests(GameDataFixture f)
         h.Level = 12;
         var res = f.Db.Spell("SPELL_RESURRECT")!;
         Assert.Equal((int)Math.Round(res.DamageAt(Mastery.Expert).Eval(12)), b.GuardianAngelAmount(h));
-        Assert.Equal(240 + 30 * 12, b.GuardianAngelAmount(h));
+        // Resurrect Expert Base / PerPower: stock 240 / 30, MMH55 50 / 50.
+        var (bas, per) = DataFixture.Pick((240, 30), (50, 50));
+        Assert.Equal(bas + per * 12, b.GuardianAngelAmount(h));
     }
 
     // exe FUN_00860660 → FUN_008605a0, FUN_00861d30 (c56750 with creature 0x1a at the chosen cell): the Balors appear at
@@ -190,7 +192,9 @@ public class AuditSweep10Tests(GameDataFixture f)
     [Fact]
     public void LeapLandsInLineWithTheJump()
     {
-        var b = f.Duel("CREATURE_HORNED_LEAPER", 1, "CREATURE_PEASANT", 30, 1, new Cell(1, 1), new Cell(8, 5));
+        // Leap_JumpDistanceMax: stock 8, MMH55 7 (move distance 14 cannot reach (7, 4) from (1, 1): the target moves in).
+        int max = DataFixture.Pick(8, 7);
+        var b = f.Duel("CREATURE_HORNED_LEAPER", 1, "CREATURE_PEASANT", 30, 1, new Cell(1, 1), DataFixture.Pick(new Cell(8, 5), new Cell(7, 5)));
         b.State.Obstacles.Clear();
         b.Begin();
         var u = b.State.Units[0]; var t = b.State.Units[1];
@@ -202,11 +206,12 @@ public class AuditSweep10Tests(GameDataFixture f)
             double d = Math.Abs(a2 - a1);
             return Math.Min(d, 2 * Math.PI - d);
         }
-        var cands = Battle.ExeRing(t.Pos, u.Size, t.Size).Where(c => b.State.InBounds(c) && b.Fits(u, c) && Battle.MoveDistance(u.Pos, c) <= 16).ToList();
+        var cands = Battle.ExeRing(t.Pos, u.Size, t.Size).Where(c => b.State.InBounds(c) && b.Fits(u, c) && Battle.MoveDistance(u.Pos, c) <= 2 * max).ToList();
         double bestA = cands.Min(Ang);
         Assert.True(Ang(land!.Value) <= bestA + 1e-3);
-        Assert.Equal(new Cell(7, 4), land.Value);
-        u.Pos = new Cell(5, 5);
+        Assert.Equal(DataFixture.Pick(new Cell(7, 4), new Cell(6, 4)), land.Value);
+        u.Pos = new Cell(t.Pos.X - 3, 5);
+
         Assert.Null(b.ExeLeapLanding(u, t));   // gap 2 → move distance 4 ≤ 2·3
     }
 
@@ -252,18 +257,20 @@ public class AuditSweep10Tests(GameDataFixture f)
         h.Spells.Add("SPELL_RUNE_OF_CHARGE");
         h.Mana = h.MaxMana = 100;
         h.Resources = new[] { 0, 0, 0, 0, 0, 0, 1000 };
+        // Rune of Charge sSpellCost: stock 1 Wood, MMH55 1 Ore + 5 Mercury.
+        int[] cost = DataFixture.Pick(new[] { 1, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1, 5, 0, 0, 0, 0 });
         b.Begin();
         b.State.Active = Actor.Hero(0);
         var r = b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_RUNE_OF_CHARGE", u.Id) { Side = 0 });
         Assert.False(r.Ok);
         Assert.Equal("COMBAT_NO_ENOUGH_MONEY", r.Error);
-        h.Resources[0] = 4;
+        h.Resources = cost.Select(c => 4 * c).ToArray();
         r = b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_RUNE_OF_CHARGE", u.Id) { Side = 0 });
         Assert.True(r.Ok, r.Error);
-        Assert.Equal(3, h.Resources[0]);
-        Assert.Equal(1, h.ResourcesSpent[0]);
-        Assert.Equal(new[] { 3, 0, 0, 0, 0, 0, 0 }, b.RuneCost(h, f.Db.Spell("SPELL_RUNE_OF_CHARGE")!, u.Id, fineRune: false));
-        Assert.Equal(new[] { 2, 0, 0, 0, 0, 0, 0 }, b.RuneCost(h, f.Db.Spell("SPELL_RUNE_OF_CHARGE")!, u.Id, fineRune: true));
+        Assert.Equal(cost.Select(c => 3 * c), h.Resources);
+        Assert.Equal(cost, h.ResourcesSpent);
+        Assert.Equal(cost.Select(c => 3 * c), b.RuneCost(h, f.Db.Spell("SPELL_RUNE_OF_CHARGE")!, u.Id, fineRune: false));
+        Assert.Equal(cost.Select(c => 2 * c), b.RuneCost(h, f.Db.Spell("SPELL_RUNE_OF_CHARGE")!, u.Id, fineRune: true));
     }
 
     // exe FUN_004199d0: with Fine Rune a first activation is free when the battle RNG float [0, 1) is below
@@ -280,12 +287,15 @@ public class AuditSweep10Tests(GameDataFixture f)
             h.Perks.Add(Sk.FineRune);
             h.Spells.Add("SPELL_RUNE_OF_CHARGE");
             h.Mana = h.MaxMana = 100;
-            h.Resources = new[] { 5, 0, 0, 0, 0, 0, 0 };
+            h.Resources = new[] { 5, 5, 25, 0, 0, 0, 0 };   // Rune of Charge: stock 1 Wood, MMH55 1 Ore + 5 Mercury
             b.Begin();
             b.State.Active = Actor.Hero(0);
             var r = b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_RUNE_OF_CHARGE", u.Id) { Side = 0 });
             Assert.True(r.Ok, r.Error);
-            seen.Add(h.ResourcesSpent[0]);
+            int[] cost = DataFixture.Pick(new[] { 1, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1, 5, 0, 0, 0, 0 });
+            seen.Add(h.ResourcesSpent.SequenceEqual(cost) ? 1 : h.ResourcesSpent.All(x => x == 0) ? 0 : -1);
+
+
         }
         Assert.Equal(new HashSet<int> { 0, 1 }, seen);
     }

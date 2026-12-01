@@ -103,8 +103,10 @@ public class AuditSweep17Tests(GameDataFixture f)
 
     // exe 004e57d0 (Eval ≤ 0 → 0) and FUN_00a72ae0 / FUN_004e3d50: a 0-length effect is created and stays in force until
     // the next clock tick of any length flags it expired (vf 0x28 = FUN_00a6d330 skips it); the engine made it 1 turn.
-    [Fact]
+    // Stock only: every MMH55 combat spell has a duration Base > 0 at every mastery, so none is 0 long at power 0.
+    [StockFact]
     public void AZeroLengthEffectLastsUntilTheNextTick()
+
     {
         var b = Make();
         b.Begin();

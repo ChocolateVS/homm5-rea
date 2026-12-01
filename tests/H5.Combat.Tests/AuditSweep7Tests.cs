@@ -176,8 +176,9 @@ public class AuditSweep7Tests(GameDataFixture f)
     }
 
     // exe FUN_00bbc8e0 (creature turn start): a Defile Magic stack (0x6d) releases every 0x146 it placed.
-    [Fact]
+    [StockFact]   // no MMH55 creature has ABILITY_DEFILE_MAGIC (its Goblin Defiler lost it)
     public void DefileMagicEndsAtTheDefilersTurnStart()
+
     {
         var b = f.Duel("CREATURE_GOBLIN_DEFILER", 50, "CREATURE_DRUID", 20, 1, new Cell(2, 5), new Cell(9, 5));
         b.Begin();

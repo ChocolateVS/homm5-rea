@@ -78,8 +78,9 @@ public class AuditAbilityBTests(GameDataFixture f)
         return (b, b.Apply(new CastSpellCmd(druid.Id, "SPELL_LIGHTNING_BOLT", gob.Id) { Side = 0 }));
     }
 
-    [Fact]
+    [StockFact]   // no MMH55 creature has ABILITY_DEFILE_MAGIC (its Goblin Defiler lost it)
     public void DefileMagicExtraCostOnlyNeedsTheBaseCostAndClampsAtZero()   // FUN_008a11c0 (defile state 3)
+
     {
         var (b0, r0) = DruidCast(1, 1000, defiled: false);
         Assert.True(r0.Ok, r0.Error);
