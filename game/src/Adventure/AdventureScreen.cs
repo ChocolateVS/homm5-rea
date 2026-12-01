@@ -213,6 +213,9 @@ public partial class AdventureScreen : Control
             AddChild(_turnTimer);
             MoveChild(_turnTimer, _dialogLayer.GetIndex());
             if (Session.IsHumanTurn) _turnTimer.NewTurn();
+            // 008dce20: a human's arrival does nothing with less than 1000 ms of the turn left (CWorld vf 0x1c4).
+            var timer = _turnTimer;
+            Session.Game.ArrivalRefused = h => Session.S.Players.Find(p => p.Index == h.Owner) is { Human: true } && timer.TimeLeftMs < 1000;
         }
         // Registered in _EnterTree once the HUD exists (deferred); the HUD is made only now.
         RegisterAdvInput();
@@ -844,6 +847,16 @@ public partial class AdventureScreen : Control
             case ObjectVisited mt when mt.What.StartsWith("magi_tour:") && HumanCaused(player) && !Autoplay:
                 await MagiTour(mt.What["magi_tour:".Length..]);
                 break;
+            case ObjectVisited { What: "BUILDING_SIGN" } sv when HumanCaused(player) && !Autoplay && s.Hero(sv.HeroId) is { } reader:
+                // CAdvMapSign visit 00b4af00: the sign's text (SAdvMapSign 00b4b2b0, 004c7430) flies over the hero (player
+                // vf 0x8c → 009c90e0 type 1), no box.
+                FlyTextAt(World.TileCenter(reader.Pos), Session.Map.Objects[sv.Object].MessageText ?? "");
+                break;
+            case ObjectVisited { What: "artifact_found" } af when HumanCaused(player) && !Autoplay && s.Hero(af.HeroId) is { } finder:
+                // CAdvMapArtifact visit 004eca90: RPGRoot TT_ARTIFACT_FOUND flies over the hero (009c90e0 type 2) before the
+                // artifact's box (009c8990).
+                FlyTextAt(World.TileCenter(finder.Pos), AdvTexts.Rpg("TT_ARTIFACT_FOUND"));
+                break;
             case ObjectVisited ov when HumanCaused(player) && !Autoplay && VisitMessage(ov) is { Length: > 0 } visitText:
                 await Dialog(done => Message("", visitText, null, done));
                 break;
@@ -1469,7 +1482,7 @@ public partial class AdventureScreen : Control
                     // CFleeFightDialogLogEntry (008e1a80): Text/Interface/JoinFlee Flee_Title / Flee_Desc; yes = Pursue!, no = Leave them.
                     await Dialog(done => AdvDialogs.YesNo(_dialogLayer, AdvTexts.Get("Text/Interface/JoinFlee/Flee_Title_Text.txt"),
                         AdvTexts.Get("Text/Interface/JoinFlee/Flee_Desc_Text.txt", ("count", fleeing.Sum(f => f.Count)), ("name", CreatureName(fleeing[0].Creature))),
-                        null, y => { accept = y; done(); }));
+                        null, y => { accept = y; done(); }, () => { option = -1; done(); }));
                     break;
                 case "sanctuary":
                     // CEnterSanctuaryDialogLogEntry (005a5d90): the adventure screen's related text T_ENTER_SANCTUARY_CONFIMRATION
@@ -1477,13 +1490,13 @@ public partial class AdventureScreen : Control
                     await Dialog(done => AdvDialogs.YesNo(_dialogLayer, "", AdvTexts.Get("UI/AdventureScreen-heavy/EnterSanctuary.txt"), null, y => { accept = y; done(); }));
                     break;
                 case "join_free":
-                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), AdvTexts.Get(AdvTexts.CreaturesJoin), null, y => { accept = y; done(); }));
+                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), AdvTexts.Get(AdvTexts.CreaturesJoin), null, y => { accept = y; done(); }, () => { option = -1; done(); }));
                     break;
                 case "shipyard":
                     await Dialog(done => AdvDialogs.Shipyard(_dialogLayer, Session.S.Players.First(p => p.Index == Session.S.Hero(c.Hero)!.Owner), Session.Game.ShipyardStatus(c.Object), y => { accept = y; done(); }));
                     break;
                 case "join_paid":
-                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), AdvTexts.Get(AdvTexts.CreaturesJoinMoney) + $"<br>{c.Gold}", null, y => { accept = y; done(); }));
+                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), AdvTexts.Get(AdvTexts.CreaturesJoinMoney) + $"<br>{c.Gold}", null, y => { accept = y; done(); }, () => { option = -1; done(); }));
                     break;
                 default:
                     await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), c.Kind.Replace('_', ' '), null, y => { accept = y; done(); }));

@@ -59,6 +59,9 @@ public partial class TurnTimerView : Control
     /// <summary>0060ec30: the view follows a new current player.</summary>
     public void NewTurn() => Timer.NewTurn(Now);
 
+    /// <summary>CWorld vf 0x1c4 (0098e4e0) now.</summary>
+    public long TimeLeftMs { get { Timer.Tick(Now); return Timer.TimeLeft(Now); } }
+
     /// <summary>CCloseCombat (004e0f10): the combat's duration does not count against the turn.</summary>
     public void AddCombat(long ms) => Timer.AddCombat(ms);
 

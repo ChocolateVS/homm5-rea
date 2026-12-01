@@ -162,6 +162,40 @@ public class NeutralEncounterTests(Fixture f)
     }
 
     [Fact]
+    public void ArrivalRefusedByThePlayerTestStillPaysTheStep()
+    {
+        // 008dce20: a human's arrival does nothing with under 1000 ms of the turn left; 008dbb40 has paid the step.
+        var (g, h, m) = Setup(f, "CREATURE_PEASANT", 200, "MONSTER_MOOD_HOSTILE");
+        m.Courage = "MONSTER_COURAGE_ALWAYS_FIGHT";
+        g.ArrivalRefused = _ => true;
+        var fl = g.Map.Floor(m.Pos.Floor)!;
+        var from = new[] { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1) }
+            .Select(o => m.Pos.Offset(o.Item1, o.Item2))
+            .First(t => fl.InBounds(t.X, t.Y) && !fl.IsBlocked(t.X, t.Y) && !fl.IsWater(t.X, t.Y) && g.HeroAtTile(t) == null);
+        h.Pos = from; h.InBoat = false; h.MovePoints = 5000;
+        var r = g.Apply(new MoveHeroCmd(h.Id, m.Pos) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.DoesNotContain(r.Events, e => e is BattleRequested or ChoiceOffered);
+        Assert.Equal(5000 - g.StepCost(h, from, m.Pos), h.MovePoints);
+        Assert.Equal(from, h.Pos);
+    }
+
+    [Fact]
+    public void CancellingTheJoinOrFleeBoxLeavesHeroAndMonster()
+    {
+        // Slot 2 of CFleeJoinNotify / CFleeFightNotify: CMonsterCancelInteractionCmd (00429650), nothing else.
+        var (g, h, m) = Setup(f, "CREATURE_PEASANT", 5, "MONSTER_MOOD_FRIENDLY");
+        m.Courage = "MONSTER_COURAGE_ALWAYS_JOIN";
+        Assert.Contains(Attack(g, h, m), e => e is ChoiceOffered { Kind: "join_free" });
+        var r = g.Apply(new AnswerChoiceCmd(false, -1) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.Null(g.S.Choice);
+        Assert.DoesNotContain(r.Events, e => e is BattleRequested or ChoiceOffered);
+        Assert.False(g.S.Obj(m.Index).Removed);
+        Assert.Equal(5, g.S.Obj(m.Index).Guards.Sum(s => s.Count));
+    }
+
+    [Fact]
     public void RefusingAJoinOpensThePursueOrLeaveBox()
     {
         // 005aabf0: CRefuseJoinMonsterCmd with +0x34 = 0 (no effect), then the CFleeFightNotify box over the same monster.

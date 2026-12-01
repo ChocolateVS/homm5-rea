@@ -156,9 +156,13 @@ public class CaravanTests(Fixture f)
         var nb = new[] { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1) }.Select(o => c.Pos.Offset(o.Item1, o.Item2))
             .First(t => g.Map.Floor(t.Floor) is { } fl && fl.InBounds(t.X, t.Y) && !fl.IsBlocked(t.X, t.Y) && !fl.IsWater(t.X, t.Y) && !g.ObjectsAtTile(t).Any() && g.HeroAtTile(t) == null);
         h.Pos = nb; h.InTown = -1; h.InBoat = false; h.MovePoints = 2000;
+        int step = g.StepCost(h, nb, c.Pos);
         var r = g.Apply(new MoveHeroCmd(h.Id, c.Pos) { Player = h.Owner });
         Assert.True(r.Ok, r.Error);
         Assert.Contains(r.Events, e => e is ObjectVisited { What: var w } && w == $"caravan:{c.Id}");   // 0042f870
+        // 00c27d20 → −1 for a caravan: stop count 0, the route's last node is walked (paid) before the meeting.
+        Assert.Equal(c.Pos, h.Pos);
+        Assert.Equal(2000 - step, h.MovePoints);
         int slot = Array.FindIndex(c.Army, s => s is { Count: > 0 });
         int free = Array.FindIndex(h.Army, s => s is not { Count: > 0 });
         Assert.True(free >= 0);

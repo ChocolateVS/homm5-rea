@@ -66,7 +66,8 @@ public sealed partial class Adventure
             case ObjectKind.Artifact:
                 // The map object's artifact object (004ec660: its spell, see SetupObject) goes to the hero (hero
                 // vf 0x84); a scroll is a worn book entry (00b541f0), not a learned spell.
-                if (os.ArtifactId != null) GiveArtifact(h, os.ArtifactId, os.SpellId);
+                // 004eca90: RPGRoot TT_ARTIFACT_FOUND flies over the hero, then the artifact's box (009c8990).
+                if (os.ArtifactId != null) { Emit(new ObjectVisited(h.Id, -1, "artifact_found")); GiveArtifact(h, os.ArtifactId, os.SpellId); }
                 RemoveObject(o.Index);
                 break;
             case ObjectKind.Mine:
@@ -962,6 +963,9 @@ public sealed partial class Adventure
         var h = S.Hero(ch.Hero);
         if (h == null) return null;
         var p = PlayerByIndex(h.Owner)!;
+        // The join and flee boxes' third slot (CFleeJoinNotify / CFleeFightNotify slot 2): CMonsterCancelInteractionCmd
+        // (00429650) only calls the monster's vf 0x18 — the hero and the monster stay as they are.
+        if (c.Option == -1 && ch.Kind is "monster_flee" or "join_free" or "join_paid") return null;
         switch (ch.Kind)
         {
             case "chest":

@@ -487,14 +487,17 @@ public sealed partial class Adventure
             // Blocking interactions on the target tile happen without moving onto it.
             if (isTarget && (HeroAt(next, h.Id) is { } other))
             {
-                MoveStep(h, walked);
                 if (StopsShortOf(h, other)) h.MovePoints -= cost;
-                return MeetHero(h, other);
+                else WalkLastNode(h, next, cost, walked);
+                MoveStep(h, walked);
+                return NoArrival(h) ? null : MeetHero(h, other);
             }
             if (isTarget && CaravanAt(next) is { } caravan)
             {
+                // A caravan: 00c27d20 answers −1 (no monster, no garrison, no hero) → stop count 0, the last node walked.
+                if (!Allied(h.Owner, caravan.Owner) || caravan.Owner == h.Owner) WalkLastNode(h, next, cost, walked);
                 MoveStep(h, walked);
-                return MeetCaravan(h, caravan);
+                return NoArrival(h) ? null : MeetCaravan(h, caravan);
             }
             if (isTarget && IsWaterTile(next) != h.InBoat && TryShoreStep(h, next, walked, cost))
                 return null;
@@ -502,7 +505,7 @@ public sealed partial class Adventure
             {
                 MoveStep(h, walked);
                 h.MovePoints -= cost; // a monster: stop count 1 (00c27d20, IAdvMapObject vf 0x1c), see StopsShortOf
-                StartNeutralEncounter(h, mon);
+                if (!NoArrival(h)) StartNeutralEncounter(h, mon);
                 return null;
             }
 
@@ -524,6 +527,7 @@ public sealed partial class Adventure
             if (GuardAt(next, h) is { } guard && (guard.Hero != null || guard.Object!.Kind == ObjectKind.Monster))
             {
                 MoveStep(h, walked);
+                if (NoArrival(h)) return null;
                 if (guard.Hero is { } enemy) return MeetHero(h, enemy);
                 StartNeutralEncounter(h, guard.Object!);
                 return null;
@@ -531,7 +535,7 @@ public sealed partial class Adventure
             if (isTarget)
             {
                 MoveStep(h, walked);
-                VisitTile(h, next);
+                if (!NoArrival(h)) VisitTile(h, next);
                 return null;
             }
         }
@@ -548,10 +552,28 @@ public sealed partial class Adventure
     /// walker stops on the node next to the target and the finish (008dbb40) then takes the step onto the target with
     /// 008da460 — the cost is paid (free by Snatch, 00b4ec00) and the move is refused when the points do not cover
     /// it — before the arrival 008dce20 meets / attacks; the hero stays where he stopped. With a stop count of 0 the
-    /// route's last node is walked (not modelled: ours stops next to the target without that charge).
+    /// route's last node is walked (<see cref="WalkLastNode"/>).
     /// </summary>
     bool StopsShortOf(HeroState h, HeroState other) =>
         Allied(h.Owner, other.Owner) || (!other.InBoat && other.InTown < 0);
+
+    /// <summary>
+    /// A stop count of 0 (008dffd0 cuts the route by 1 + 0): the walker 008dc9b0 takes the route's last node like every
+    /// other — paid by 008da460 (free by Snatch), the hero placed on it (vf 0x30 = 008dde10) — before the finish
+    /// 008dbb40 and the arrival. A sailing target: the step is paid, the hero is kept next to it (two ships on one cell
+    /// are not modelled).
+    /// </summary>
+    void WalkLastNode(HeroState h, Tile next, int cost, List<Tile> walked)
+    {
+        h.MovePoints -= cost;
+        if (IsWaterTile(next) || h.InBoat) return;
+        h.Pos = next;
+        LeaveSanctuaryIfMoved(h);
+        walked.Add(next);
+        if (h.InTown >= 0 && TownAt(next)?.Object != h.InTown) h.InTown = -1;
+        RevealAround(h);
+    }
+
 
     /// <summary>
     /// H5_Game.exe 00b4ec00, tested by the step 008da460 (CAdvMapHero vf 0x20) before the cost when the route has one

@@ -243,6 +243,8 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             _simul?.OnCommand(cmd, res.Events);
         };
         _g.AttackRefused = (_, dh, dobj) => AttackRefused(dh, dobj);
+        // 008dce20: with a turn time limit (vf 0x1bc), a human's arrival does nothing with less than 1000 ms left (vf 0x1c4).
+        _g.ArrivalRefused = h => _set.TimeLimitMinutes > 0 && IsHuman(h.Owner) && TimeLeft(h.Owner) < 1000;
         // Humans first, then the computer players, then a new day (00998060), in sequential turns too; the turns
         // start with the first human (0098f7a0).
         _g.TurnOrder = i => _g.HumansFirstOrder(i, IsHuman);

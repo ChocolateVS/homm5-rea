@@ -68,7 +68,11 @@ public static partial class AdvDialogs
     /// A question box. The exe's question helpers (00677d80 / 00677e40) open N_BOX0P2 as box type 4 (00676290):
     /// the data's OK / Cancel at the foot of the 650x681 box; Yes / No (types 6 and 7) sit mid-box and are not used here.
     /// </summary>
-    public static void YesNo(Control parent, string title, string text, Texture2D? face, Action<bool> answer)
+    public static void YesNo(Control parent, string title, string text, Texture2D? face, Action<bool> answer) =>
+        YesNo(parent, title, text, face, answer, null);
+
+    /// <summary>A yes / no box whose Escape key runs <paramref name="escape"/> instead of "no" when given.</summary>
+    public static void YesNo(Control parent, string title, string text, Texture2D? face, Action<bool> answer, Action? escape)
     {
         Control? blocker = null;
         var s = Open(parent, Box0p2, b => blocker = b);
@@ -80,7 +84,7 @@ public static partial class AdvDialogs
         void Done(bool yes) { if (closed) return; closed = true; blocker?.QueueFree(); answer(yes); }
         s.Bus.On("confirm", () => Done(true));
         s.Bus.On("cancel", () => Done(false));
-        Bind(s, () => Done(true), () => Done(false));
+        Bind(s, () => Done(true), escape == null ? () => Done(false) : () => { if (closed) return; closed = true; blocker?.QueueFree(); escape(); });
     }
 
     /// <summary>Pick one of two options (left/right buttons with icon and caption), then OK.</summary>

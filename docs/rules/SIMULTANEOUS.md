@@ -176,6 +176,7 @@ standard turn based mode now." (`UI/AdventureScreen/EnemyTurnBox/Texts.(WindowRe
 | 52 | Combat credit details: where the credit is reset, `CWorld+0x12c` identity, tactics phase, `CCloseCombat` timing | GAP | reset at each turn start; "this turn" = the current turn/phase; tactics time counts for nobody (no active army); credited at the battle end, the exe credits when each human closes its result screen (`CCloseCombat+0x10` player) |
 
 | 53 | PEST behaviour on the stock 3.1 target (H5Reborn option "Uninterrupted simultaneous turns", default on) | EXT | user-requested deviation, not exe behaviour: the unpatched 3.1 exe breaks (#32 is the 5.5 target), §7.4 |
+| 54 | A move's arrival (008dce20) for a human player (player vf `+0x184`) does nothing when the player is not current (vf `+0x44`), the move was ordered in another turn (movable `+0x12c` against `CWorld+0x12c`, vf `+0xac`), `CWorld+0x184` (vf `+0x1c8`) is set, or — with a turn limit (vf `+0x1bc`) — `CWorld+0x185` (vf `+0x1dc`) is set or the player has under 1000 ms left (vf `+0x1c4`); the steps already walked stay paid | FIXED | `Adventure.ArrivalRefused`: the session answers the time test (local games: `TurnTimerView`); the turn tests hold by construction (whole commands of a current player); `+0x185` not modelled |
 
 Counts: MATCH 8, FIXED 29, GAP 15, EXT 1 (53 items; EXT = user-requested extension, not original behaviour).
 

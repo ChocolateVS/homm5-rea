@@ -35,6 +35,19 @@ public sealed partial class Adventure
         AttackRefused?.Invoke(attacker, defenderHero, defenderObject) == true;
 
     /// <summary>
+    /// The arrival's player test (008dce20, before the guard and the target): for a hero of a human player (player
+    /// vf 0x184) the arrival does nothing when the player is not current (vf 0x44 ≠ 0), the move was ordered in another
+    /// turn (the movable's +0x12c against CWorld +0x12c, vf 0xac), the world passes the turn at once (vf 0x1c8 =
+    /// +0x184), or, with a turn time limit (vf 0x1bc), in the second network mode (vf 0x1dc = +0x185) or with less than
+    /// 1000 ms of the player's time left (vf 0x1c4 = 0098e4e0). The engine's moves are whole commands of the current
+    /// player, so only the time test can fail here; the session answers it. The steps already taken stay paid.
+    /// Null: no test.
+    /// </summary>
+    public Func<HeroState, bool>? ArrivalRefused { get; set; }
+
+    bool NoArrival(HeroState h) => ArrivalRefused?.Invoke(h) == true;
+
+    /// <summary>
     /// The original's order (00998060 GiveTurnToNextPlayers): the human players that get a turn first, then the
     /// computer players, then a new day; "gets a turn" is FUN_0098e410 (<see cref="GetsTurn"/>), as in the map-order
     /// path. <paramref name="isHuman"/> tells which map players humans control.
