@@ -193,4 +193,38 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
         host.Tick(5);
         Assert.Equal(before + Math.Max(1, kn + bonus), Num(host, t1));
     }
+
+    /// <summary>
+    /// Level-scaled script skills (H55_ContinuesEvent "BaseSkills", H55-Core.lua 9975–10100, like Insights): while the hero
+    /// has the perk the script keeps the stat raised by its power and takes it back when he loses it. Level 30: Secrets of
+    /// Destruction Knowledge + floor(L / 10) = 3; Stamina (Bodybuilding) Defence + floor(L / 10) = 3, plus the "Statboost" +2 from level 10 (9469) = 5; Tribal (Caster
+    /// Certificate) Spell Power + floor(L / 5) = 6.
+    /// </summary>
+    [Theory]
+    [InlineData("WARLOCK_FEAT_SECRETS_OF_DESTRUCTION", 0, 0, 0, 3)]
+    [InlineData("HERO_SKILL_BODYBUILDING", 0, 5, 0, 0)]
+    [InlineData("KNIGHT_FEAT_CASTER_CERTIFICATE", 0, 0, 6, 0)]
+    public void LevelScaledScriptSkillIsGivenAndTakenBack(string perk, int a, int d, int sp, int k)
+    {
+        if (!m.Present) return;
+        var (g, host) = m.Start(Map, noMapScriptCheck: true);
+        var h = HumanHero(g);
+        int player = h.Owner + 1;
+        h.Level = 30;
+        host.L.DoString($"H55_ContinuesEvent({player});", "test");
+        host.Tick(5);
+        var before = Stats(host, h.DefId);
+        var name = m.Ids!.Skills.Name((int)host.L.GetGlobal(perk).N)!;
+        Assert.DoesNotContain(name, h.Perks);
+        h.Perks.Add(name);
+        host.L.DoString($"H55_ContinuesEvent({player});", "test");
+        host.Tick(5);
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        Assert.Equal((before.Att + a, before.Def + d, before.Sp + sp, before.Kn + k, before.Luck), Stats(host, h.DefId));
+        h.Perks.Remove(name);
+        host.L.DoString($"H55_ContinuesEvent({player});", "test");
+        host.Tick(5);
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        Assert.Equal(before, Stats(host, h.DefId));
+    }
 }
