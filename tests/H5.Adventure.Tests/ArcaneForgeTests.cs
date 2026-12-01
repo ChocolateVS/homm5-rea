@@ -99,7 +99,7 @@ public class ArcaneForgeTests(Fixture f)
     public void UltimateArtificerHalvesThePrice()
     {
         var (g, _, h) = AcademyWithWizard(f, Mastery.Ultimate);
-        var a = Engine.Adventure.BuildMicroArtifact(h, new[] { MicroEffect.Luck, MicroEffect.Speed, MicroEffect.Haste })!;
+        var a = g.BuildMicroArtifact(h, new[] { MicroEffect.Luck, MicroEffect.Speed, MicroEffect.Haste })!;
         Assert.True(a.HalfCost);
         // Luck 5 wood 5 crystal ×1 → 3/3; Speed 5 ore 5 mercury ×2 → 5/5; Haste 5 mercury 5 sulfur ×3 → 8/8.
         // MMH55: Luck 5 ore 5 crystal → 3/3; Speed 5 wood 5 mercury → 5/5; Haste 5 wood 5 gems → 8/8.

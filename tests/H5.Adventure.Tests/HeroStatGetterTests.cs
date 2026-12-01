@@ -106,4 +106,23 @@ public class HeroStatGetterTests(Fixture f)
         h.Perks.Add("HERO_SKILL_PARIAH");
         Assert.Equal(2, g.HeroMoraleStat(h));
     }
+    [Fact]
+    public void TheAiAndTheForgeReadTheGetters()
+    {
+        // 00869770 (0x008698d6) and 004e9f60 call hero vf 0x1c / 0x18 / 0x14 / 0x10; 00c0a8f0 / 00b4f200 vf 0x1c.
+        var g = f.NewGame("A2M1");
+        var h = Bare(g);
+        (h.Attack, h.Defence, h.SpellPower, h.Knowledge) = (5, 2, 3, 4);
+        h.Town = "TOWN_DUNGEON";
+        h.Artifacts.Add("ARTIFACT_EDGE_OF_BALANCE");
+        h.Artifacts.Add("ARTIFACT_BOOK_OF_POWER");
+        int sum = g.HeroAttack(h) + g.HeroDefence(h) + g.HeroSpellPower(h) + g.HeroKnowledge(h);
+        Assert.Equal(sum, H5.Adventure.AI.OriginalAdventureAI.PrimarySum(g, h));
+        var st = H5.Adventure.AI.AdventureAiStats.Load(f.Core);
+        Assert.Equal((long)g.HeroAttack(h) * st.ValueOfAttributeAttack + (long)g.HeroDefence(h) * st.ValueOfAttributeDefence
+                     + (long)g.HeroSpellPower(h) * st.ValueOfAttributeSpellPower + (long)g.HeroKnowledge(h) * st.ValueOfAttributeKnowledge,
+            H5.Adventure.AI.OriginalAdventureAI.HeroAttributeValue(g, st, h));
+        Assert.Equal(g.HeroKnowledge(h), g.ForgeKnowledge(h));
+        Assert.NotEqual(Math.Max(1, h.Knowledge), g.ForgeKnowledge(h));   // the Book of Power counts
+    }
 }

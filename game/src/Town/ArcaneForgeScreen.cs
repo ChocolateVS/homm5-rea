@@ -97,7 +97,7 @@ public sealed partial class ArcaneForgeScreen : TownSubScreen
         {
             var trial = (MicroEffect[])_choice.Clone();
             trial[slot] = (MicroEffect)e;
-            if (H5.Adventure.Engine.Adventure.BuildMicroArtifact(_hero, trial) != null) return (MicroEffect)e;
+            if (Adv.BuildMicroArtifact(_hero, trial) != null) return (MicroEffect)e;
         }
         return MicroEffect.None;
     }
@@ -112,7 +112,7 @@ public sealed partial class ArcaneForgeScreen : TownSubScreen
             if (v == 0 && slot == 0) continue;
             var trial = (MicroEffect[])_choice.Clone();
             trial[slot] = (MicroEffect)v;
-            if (v == 0 || H5.Adventure.Engine.Adventure.BuildMicroArtifact(_hero, trial) != null)
+            if (v == 0 || Adv.BuildMicroArtifact(_hero, trial) != null)
             {
                 _choice[slot] = (MicroEffect)v;
                 break;
@@ -121,7 +121,7 @@ public sealed partial class ArcaneForgeScreen : TownSubScreen
         Refresh();
     }
 
-    MicroArtifact? Preview() => H5.Adventure.Engine.Adventure.BuildMicroArtifact(_hero, _choice);
+    MicroArtifact? Preview() => Adv.BuildMicroArtifact(_hero, _choice);
 
     void Create()
     {
@@ -219,7 +219,7 @@ public sealed partial class ArcaneForgeScreen : TownSubScreen
         }
     }
 
-    int Level(MicroEffect e) => H5.Adventure.Engine.Adventure.MicroEffectLevel(e, H5.Adventure.Engine.Adventure.ForgeKnowledge(_hero));
+    int Level(MicroEffect e) => H5.Adventure.Engine.Adventure.MicroEffectLevel(e, Adv.ForgeKnowledge(_hero));
 
     /// <summary>Name and price of the artifact (create: its cost, red when not affordable; dismantle: the refund).</summary>
     void ShowArtifact(string panel, MicroArtifact? a)

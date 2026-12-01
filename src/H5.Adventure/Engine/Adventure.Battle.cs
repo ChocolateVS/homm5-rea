@@ -14,13 +14,12 @@ public sealed partial class Adventure
 
     // Army power: Adventure.ArmyPower.cs (exe 004e9b90 / 004eaaa0 / 004eabb0).
 
-    int HeroMorale(HeroState h) =>
-        (int)h.MasteryOf("HERO_SKILL_LEADERSHIP") + h.NextBattleMorale + h.ScriptMorale +
-        h.Artifacts.Sum(a => Core.Artifacts.TryGetValue(a, out var d) ? d.Morale : 0);
+    // GetHeroStat morale / luck: vf 0x140 = 00b4cb60 / vf 0x13c = 00b4cb40 clamp vf 0xc / vf 8 (HeroMoraleStat /
+    // HeroLuckStat: Pariah, the grail luck terms) to [-5, 5]. Where the exe keeps the until-next-battle bonuses (Buoy,
+    // Faerie Ring, Fountain of Youth …) is not traced; ours adds them on top as before.
+    int HeroMorale(HeroState h) => HeroMoraleStat(h) + h.NextBattleMorale;
 
-    int HeroLuck(HeroState h) =>
-        (int)h.MasteryOf("HERO_SKILL_LUCK") + h.NextBattleLuck + h.ScriptLuck +
-        h.Artifacts.Sum(a => Core.Artifacts.TryGetValue(a, out var d) ? d.Luck : 0);
+    int HeroLuck(HeroState h) => HeroLuckStat(h) + h.NextBattleLuck;
 
     // ------------------------------------------------------------------ neutral encounters
 

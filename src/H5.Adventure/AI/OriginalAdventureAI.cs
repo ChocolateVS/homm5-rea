@@ -595,15 +595,13 @@ public sealed partial class OriginalAdventureAI
     }
 
     /// <summary>
-    /// Attack + defence + spell power + knowledge as hero vf 0x10 / 0x14 / 0x18 / 0x1c return them (worn artifacts
-    /// included; attack/defence at least 0, spell power/knowledge at least 1 — the same getters GetHeroStat uses).
+    /// Knowledge + spell power + defence + attack as the hero's own virtual getters return them (0x008698d6: vf 0x1c /
+    /// 0x18 / 0x14 / 0x10 = 00b4cd80 / 00b4ccf0 / 00b4ccc0 / 00b4cc50 — worn artifacts with the Edge of Balance swap, Book
+    /// of Power, the Dwarven set, the kingdom's Halls of Intrigue and Stronghold grail; the same getters GetHeroStat and
+    /// the hero screen use).
     /// </summary>
-    public static int PrimarySum(Engine.Adventure g, HeroState h)
-    {
-        int Worn(Func<H5.Core.Data.ArtifactDef, int> f) => h.Artifacts.Sum(a => g.Core.Artifacts.TryGetValue(a, out var d) ? f(d) : 0);
-        return Math.Max(0, h.Attack + Worn(a => a.Attack)) + Math.Max(0, h.Defence + Worn(a => a.Defence))
-             + Math.Max(1, h.SpellPower + Worn(a => a.SpellPower)) + Math.Max(1, h.Knowledge + Worn(a => a.Knowledge));
-    }
+    public static int PrimarySum(Engine.Adventure g, HeroState h) =>
+        g.HeroKnowledge(h) + g.HeroSpellPower(h) + g.HeroDefence(h) + g.HeroAttack(h);
 
     // ---------------------------------------------------------------- destinations
 

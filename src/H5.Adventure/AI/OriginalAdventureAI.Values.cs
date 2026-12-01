@@ -44,15 +44,16 @@ public sealed partial class OriginalAdventureAI
 
     // ------------------------------------------------------------------ heroes
 
-    static int Worn(Engine.Adventure g, HeroState h, Func<ArtifactDef, int> f) =>
-        h.Artifacts.Sum(a => g.Core.Artifacts.TryGetValue(a, out var d) ? f(d) : 0);
-
-    /// <summary>Hero attribute value (exe FUN_004e9f60) over hero vf 0x10..0x1c (with worn artifacts, as <see cref="PrimarySum"/>).</summary>
+    /// <summary>
+    /// Hero attribute value (exe FUN_004e9f60): the hero's virtual getters vf 0x10 / 0x14 / 0x18 / 0x1c (<see
+    /// cref="Engine.Adventure.HeroAttack"/> …, as <see cref="PrimarySum"/>) × ValueOfAttribute*, each 32-bit product
+    /// sign-extended and summed in 64 bits.
+    /// </summary>
     public static long HeroAttributeValue(Engine.Adventure g, AdventureAiStats st, HeroState h) =>
-        (long)unchecked(Math.Max(0, h.Attack + Worn(g, h, a => a.Attack)) * st.ValueOfAttributeAttack)
-        + unchecked(Math.Max(0, h.Defence + Worn(g, h, a => a.Defence)) * st.ValueOfAttributeDefence)
-        + unchecked(Math.Max(1, h.SpellPower + Worn(g, h, a => a.SpellPower)) * st.ValueOfAttributeSpellPower)
-        + unchecked(Math.Max(1, h.Knowledge + Worn(g, h, a => a.Knowledge)) * st.ValueOfAttributeKnowledge);
+        (long)unchecked(g.HeroAttack(h) * st.ValueOfAttributeAttack)
+        + unchecked(g.HeroDefence(h) * st.ValueOfAttributeDefence)
+        + unchecked(g.HeroSpellPower(h) * st.ValueOfAttributeSpellPower)
+        + unchecked(g.HeroKnowledge(h) * st.ValueOfAttributeKnowledge);
 
     /// <summary>Spell part of the hero values: SPELL_SUMMON_CREATURES (0xea) ValueOfSpellSummonCreatures, else level · ValueOfSpellPerLevel.</summary>
     static long SpellsValue(Engine.Adventure g, AdventureAiStats st, HeroState h)

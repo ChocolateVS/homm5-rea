@@ -37,8 +37,11 @@ public sealed partial class Adventure
     public static int ArtificerMastery(HeroState h) =>
         (int)(h.Skills.FirstOrDefault(s => s.SkillId == ArtificerSkill)?.Mastery ?? Mastery.None);
 
-    /// <summary>The hero Knowledge the effects scale with (hero vf 0x1c, FUN_00b4cd80: never below 1).</summary>
-    public static int ForgeKnowledge(HeroState h) => Math.Max(1, h.Knowledge);
+    /// <summary>
+    /// The hero Knowledge the effects scale with: hero vf 0x1c (FUN_00b4cd80, <see cref="HeroKnowledge"/> — worn artifacts,
+    /// Book of Power, the Halls of Intrigue), read by FUN_00c0a8f0 0x00c0a90f and FUN_00b4f200 (the forge upgrade).
+    /// </summary>
+    public int ForgeKnowledge(HeroState h) => HeroKnowledge(h);
 
     /// <summary>A creature that can carry an artifact: an Academy creature (FUN_004ba910 == 5, the record's town).</summary>
     public bool CanCarryMicroArtifact(string creature) => Core.Creatures.TryGetValue(creature, out var c) && c.Town == "TOWN_ACADEMY";
@@ -168,7 +171,7 @@ public sealed partial class Adventure
     /// FUN_00c0a8f0: adds the effect with its value for the hero's Knowledge; an Ultimate Artificier (mastery ≥ 4) marks
     /// the artifact half price (+0x20 stays set once set).
     /// </summary>
-    public static bool AddMicroEffect(MicroArtifact a, MicroEffect e, HeroState h)
+    public bool AddMicroEffect(MicroArtifact a, MicroEffect e, HeroState h)
     {
         if (!CanAddMicroEffect(a, e, ArtificerMastery(h))) return false;
         int level = MicroEffectLevel(e, ForgeKnowledge(h));
@@ -200,7 +203,7 @@ public sealed partial class Adventure
     /// The artifact built from the screen's three selectors (FUN_0063c0b0): the non-empty choices added in order with
     /// FUN_00c0a8f0; null when one of them is refused.
     /// </summary>
-    public static MicroArtifact? BuildMicroArtifact(HeroState h, IEnumerable<MicroEffect> effects)
+    public MicroArtifact? BuildMicroArtifact(HeroState h, IEnumerable<MicroEffect> effects)
     {
         var a = new MicroArtifact();
         foreach (var e in effects)
