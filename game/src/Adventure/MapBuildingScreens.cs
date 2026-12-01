@@ -478,7 +478,8 @@ public sealed partial class SphinxScreen : MapBuildingScreen
         Icon(Ui.Find("ChooseReward/Face"), RootTexture("ID_SPHINX_ICON_TEXTURE"));
         Ui.Find("ChooseReward/Description")?.SetText(UiGameRoot.RelatedTextAt(Related, "ID_CHOOSE_REWARD_DESCRIPTION_TEXT"));
         Ui.Find("ChooseReward/Choice_0/Text")?.SetText((UiGameRoot.RelatedTextAt(Related, "ID_CHOOSE_REWARD_GOLD_TEXT") ?? "").Replace("<value=Amount>", _riddle.Gold.ToString()));
-        Icon(Ui.Find("ChooseReward/Choice_0/Icon"), Game.Instance.LoadTexture("Textures/AdventureScreen/Resources/Gold.dds"));
+        // 006eac6a: the gold row of the resource table (00ad5aa0(6)) + 0x10 — ResourcesInfo's Icon (MessageBox/rGold).
+        Icon(Ui.Find("ChooseReward/Choice_0/Icon"), AdvTexts.ResourceInfoIcon(6));
         Ui.Find("ChooseReward/Choice_0")?.SetTooltip(UiGameRoot.RelatedTextAt(RewardTexts, "T_REWARD_TOOLTIP_GOLD"));
         if (_riddle.Artifact is { } art)
         {

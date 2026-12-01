@@ -102,6 +102,16 @@ public static class AdvTexts
         return Game.Instance.Xdb.ReadText((string?)item?.Element("obj")?.Element("NameFileRef")?.Attribute("href"), info)?.Trim() ?? "";
     }
 
+    /// <summary>The ResourcesInfo.xdb row's Icon (table 01024bd4 row + 0x10, after the NameFileRef at + 4), or null.</summary>
+    public static Godot.Texture2D? ResourceInfoIcon(int index)
+    {
+        const string info = "GameMechanics/RefTables/ResourcesInfo.xdb";
+        if (index < 0 || !Game.Instance.Fs.Exists(info)) return null;
+        var item = Game.Instance.Xdb.Load(info).Root?.Element("objects")?.Elements("Item").ElementAtOrDefault(index);
+        var href = (string?)item?.Element("obj")?.Element("Icon")?.Attribute("href");
+        return string.IsNullOrEmpty(href) ? null : Game.Instance.LoadTexture(XdbRef.Parse(href, info).Path);
+    }
+
     /// <summary>Moon week display name (Text/WeekTexts/&lt;id&gt;-name.txt), e.g. "Week of Air".</summary>
     public static string WeekName(string moonWeek) =>
         string.IsNullOrEmpty(moonWeek) ? "" : Get($"Text/WeekTexts/{moonWeek}-name.txt");
