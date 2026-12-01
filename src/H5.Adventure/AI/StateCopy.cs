@@ -17,7 +17,7 @@ namespace H5.Adventure.AI;
 /// are shared. Determinism: the copy enumerates every collection in the original's order, and the copy's RNG is its own
 /// object, so a simulation never consumes the game's random stream.
 /// </summary>
-public static class StateCopy
+public static partial class StateCopy
 {
     public static AdvState Of(AdvState s) => (AdvState)Copy(s)!;
 
@@ -38,8 +38,19 @@ public static class StateCopy
         return c;
     }
 
-    static Func<object, object>? _withoutObjects;
-    static Func<object, object> WithoutObjects => _withoutObjects ??= BuildObject(typeof(AdvState), nameof(AdvState.Objects));
+    static Func<object, object> WithoutObjects => WithoutObjectsGenerated;
+
+    /// <summary>The generated copiers (StateCopy.Generated.cs, written by tests/H5.Adventure.Tests/StateCopyGeneratedTests.cs):
+    /// plain code for every state type, so the browser build copies with ahead-of-time compiled code (its .NET runs compiled
+    /// expression trees and reflection-made generic methods in the interpreter). Types not in the table (new types until
+    /// the file is regenerated) use the reflection path below; the result is the same.</summary>
+    static readonly Dictionary<Type, Func<object, object>> Generated = GeneratedCopiers();
+
+    public static bool HasGeneratedCopier(Type t) => Generated.ContainsKey(t);
+    /// <summary>For the generator: whether <see cref="Copy"/> shares values of <paramref name="t"/>.</summary>
+    public static bool IsImmutableType(Type t) => IsImmutable(t);
+    /// <summary>For the generator: the instance fields the copy goes through, base types last.</summary>
+    public static IEnumerable<FieldInfo> InstanceFields(Type t) => Fields(t);
 
     static readonly ConcurrentDictionary<Type, Func<object, object>> Copiers = new();
     static readonly ConcurrentDictionary<Type, bool> ImmutableTypes = new();
@@ -113,6 +124,7 @@ public static class StateCopy
 
     static Func<object, object> Build(Type t)
     {
+        if (Generated.TryGetValue(t, out var g)) return g;
         if (t.IsArray) return BuildArray(t);
         if (t.IsGenericType)
         {
