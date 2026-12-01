@@ -129,6 +129,9 @@ public static class MapCatalog
         var all = All(game, install);
         query = PakFileSystem.Normalize(query);
         return all.FirstOrDefault(m => m.Id.Equals(query, StringComparison.OrdinalIgnoreCase) || m.Source.Equals(query, StringComparison.OrdinalIgnoreCase))
-            ?? all.FirstOrDefault(m => m.Id.EndsWith("/" + query, StringComparison.OrdinalIgnoreCase) || m.Id.Equals("user:" + query, StringComparison.OrdinalIgnoreCase));
+            ?? all.FirstOrDefault(m => m.Id.EndsWith("/" + query, StringComparison.OrdinalIgnoreCase) || m.Id.Equals("user:" + query, StringComparison.OrdinalIgnoreCase))
+            // A map folder outside the catalogue's folders, e.g. MMH55's ARMG demo maps under Maps/RMG (listed by the
+            // custom-game screen's map-tag scan, not here).
+            ?? (game.Exists(query.TrimEnd('/') + "/map.xdb") ? new MapRef(query.TrimEnd('/'), query.TrimEnd('/') + "/map.xdb", false) : null);
     }
 }

@@ -1,0 +1,152 @@
+# MMH 5.5 feature coverage (2026-12-02)
+
+What MMH55 RC 19e adds or changes (INVENTORY.md), how it does it, and whether H5Reborn has it. Target = the user's
+`bin/H5_Game_PEST.exe` (stock 3.1 engine + PEST + MMH55 data and Lua, no MMH55 DLL; PLAN.md §0); DLL-only features are
+listed as **out of scope** (optional modes at most).
+
+Status: **OK** = present and working (evidence given); **PART** = present, some branches unverified or a residual gap;
+**GAP** = missing / not working; **N/A** = DLL- or QAI-only, not part of the target (not reproduced unless noted).
+Evidence: **T** test (name), **P** `h5tool mmh55-touch` probe (below), **S** `script-run` / `map-sweep` sweeps
+(SCRIPTS.md §5), **G** off-screen game run (hidden desktop, screenshot checked), **D** doc ledger with exe addresses.
+
+## Summary
+
+| Area | OK | PART | GAP | N/A |
+|---|---|---|---|---|
+| Startup / options | 4 | 0 | 0 | 4 |
+| Data (rules, creatures, spells, artifacts, heroes, towns, RMG, UI) | 9 | 1 | 1 | 0 |
+| Script host and Lua engine | 7 | 1 | 2 | 1 |
+| Scripted adventure objects (H55-AdvMap handlers) | 35 | 5 | 0 | 0 |
+| Script systems (H55-Core / H55-Combat) | 8 | 6 | 1 | 0 |
+| AI | 2 | 1 | 1 | 1 |
+| Multiplayer | 4 | 0 | 2 | 1 |
+| **Total** | **69** | **14** | **7** | **7** |
+
+Fixed in this pass: (1) every object MMH55 takes over and then hands back to the engine (dwellings, Hill Forts,
+markets, Spell Shops, Sacrificial Altars, Astrologers, Memory Mentors, mines, banks' default visits…) opened no window
+and showed no message in the game client — the script-made visit was played as "nobody's"; (2) an optional
+"MMH 5.5 scripts on every map" switch (MMH55_Utility's RemoveMapScriptCheck) for hot-seat and network games;
+(3) `h5tool mmh55-touch` and MMH55's ARMG demo maps (`Maps/RMG/<guid>`) reachable by `--adventure=` / h5tool.
+
+## 1. Startup and options
+
+| Feature | How MMH55 does it | H5Reborn | Evidence |
+|---|---|---|---|
+| Choose TotE 3.1 or MMH 5.5 | separate installs / exes | OK: startup choice, 5.5 default when installed | commit d352072, INVENTORY §8 |
+| 34 player settings (Town Gate, Town Conversion, Governance, Mine Control, Dimension Doors, AICheatMode, mixed stacks, stack size, banks, potions, duel …) | globals in `scripts/H55-Settings.lua`, edited by MMH55_Utility into MMH55-Settings.pak | OK: Options → "MMH 5.5 (1/2), (2/2)", per profile, host's values in network/hot-seat | OPTIONS.md §2/§4, T `Mmh55SettingsTests`, `Mmh55FeatureTests` (8 settings), S sweep 32 settings × 2 maps |
+| PEST simultaneous turns (permanent) | exe byte patch | OK | SIMULTANEOUS.md §7, `PestSimultaneousPolicy` |
+| Scripts on maps without a map script in multiplayer / hot-seat | 55u.dll `RemoveMapScriptCheck` (MMH55_Utility only) | OK (optional, off = PEST): Options → Game → "MMH 5.5 scripts on every map" | T `NetScriptsOnEveryMapTests`; G options screenshot |
+| Lobby options EE_* (Hidden Artifacts, 8 skills, Taxes, Hall of Decision, AI discount, Lookahead, Neutral Champions) | 55.dll (MMH55.exe) | N/A | OPTIONS.md §1 |
+| Casual / aggressive / defensive AI lobby modes | 55.dll | N/A | OPTIONS.md §1 |
+| MMH55Stats.xml feature blocks (55 groups: battlefield 14×12, 8 skills, level 99, mass spells, tower damage …) | 55.dll / 55u.dll | N/A | dll_patches_55u.txt, PLAN W3/W4 |
+| Combat scripts in multiplayer / hot-seat | 55u.dll `MultiplayerCombatScripts` | N/A (stock: single player only; MATCH) | SCRIPTS.md §1 Combat |
+
+## 2. Data
+
+| Feature | How | H5Reborn | Evidence |
+|---|---|---|---|
+| Pak mounting, newest-entry override, UserMODs h5u | stock loader | OK | INVENTORY §4, `PakLoadOrderTests` |
+| Creature rebalance (179 overrides), abilities | MMH55-Index xdbs | OK (data driven) | W1_DATA.md, db-check |
+| 820 placeholder creatures, SANC_* | Frame types.xml beyond the stock 180-slot table | OK: never in pools (stock exe never reaches them) | W1_DATA §2, `StockTablesTests` |
+| 26 new spells, 99 new artifacts, 16 new hero classes | enum/table growth; stock tables stay 353 / 97 / 9 | PART: pools stock-sized (MATCH); direct references load MMH55 data where the exe reads out of bounds | W1_DATA §1 (GAP: no faithful behaviour exists) |
+| Heroes (+85), town specialisations, buildings, DefaultStats (6420 changes) | data | OK | W1_DATA, db-check 0 warnings |
+| 94 RMG templates | MMH55-Templates.pak | OK (stock generator) | PLAN W5: 465 runs, 0 failures |
+| ARMG demo maps (35, UserMODs) | `Maps/RMG/<guid>` with map tags | OK: listed by the custom-game map-tag scan; now also `--adventure=Maps/RMG/<guid>` / h5tool | AUDIT_CAMPAIGN "Listed maps", P (4 maps) |
+| Campaign / single-mission maps, dialogs, cutscenes | Cam/SPMaps h5u | OK | map-sweep: 117 maps, no crash/hang/stuck |
+| UI (805 files), Skillwheel/Creaturepedia docs, HD textures, texts | paks | OK (load and render) | W1 §7 smoke; G dwelling window uses MMH55's HireCreatures layout |
+| Data errors MMH55 ships (Kujin.xdb, AdventureScreen-Heavy) | — | OK (tolerant reader) | INVENTORY §5 |
+| One DDS texture rejected by Godot | — | GAP (not identified) | W1_DATA §6 |
+
+## 3. Script host and Lua engine
+
+| Feature | How | H5Reborn | Evidence |
+|---|---|---|---|
+| advmap-startup → H55-Core/AdvMap on every single-player map | exe adventure controller 006089a0 | OK | SCRIPTS §1, S 115/117 maps |
+| Network/hot-seat: only maps with a MapScript (ARMG demo maps have one) | 00992d00 | OK (MATCH) + optional switch (§1) | SCRIPTS §1, T |
+| Combat scripts (H55-Combat C55_*) on the combat screen, single player | 0054c2f0 | OK | SCRIPTS §1, T `CombatScriptTests` |
+| Lua 4 VM quirks (hash order, nil keys, GC timing, CONCAT) | exe VM | OK | SCRIPTS §2 |
+| Natives MMH55 calls (213), 16 formerly missing AI/hiring natives | stock natives | OK (24 MATCH, 182 FIXED, 11 GAP-only rows) | SCRIPTS §6 |
+| Script time (200 ms segments), AI-turn segments | scheduler | PART (AI turn wall-clock not reproducible) | SCRIPTS §3 |
+| Script dialogs (MessageBox/QuestionBox, flying signs) | natives | OK single player; network: answered "yes" on the host (no player choice) | ScriptUiBridge; AdventureNetSession.StartScripts |
+| Script-made visits (`MakeHeroInteractWithObject`) show the object's windows for the hero's owner | hero vf 0x74 interaction (0x005d2220) | OK — **fixed in this pass** | T `ScriptedDwellingVisitIsPlayedForTheHerosOwner`; G dwelling recruit window on 5.5 (before: none) |
+| `OverrideObjectTooltipNameAndDescription` (Casino, Mana Observatory, Potion Shop, supply-network owner) | native 005e74e0 | GAP: stored, the map tooltip does not show it (command target fields not traced) | SCRIPTS §6 |
+| Town screen script (town-startup.lua) | CTownScreen engine | N/A for MMH55 (its HeroHired/CreatureHired are no-ops) | SCRIPTS §1 |
+| Console commands (`@H55_FixAI()`, `H55_NoFog`, `H55_Log` …) | dev console `~` | GAP: H5Reborn has no in-game console | H55-Core.lua 2507–2650 |
+
+## 4. Scripted adventure objects (H55-AdvMap.lua, OBJECT_TOUCH handlers)
+
+`h5tool mmh55-touch <map>` (H5_GAME_DIR = 5.5) starts the map single player with the scripts, gives the human hero a strong
+army, then for up to 3 objects per handler puts the hero on the object's entrance and visits it like a walk (MoveHeroCmd
+to the hero's tile → disabled object → OBJECT_TOUCH), answers every script question "yes", resolves battles by quick
+combat and reports errors and changed hero / resource / owner fields. Run on A1SM1, A2S1, A1M9, A2M1, user L_I4_RMG_Map_001
+and ARMG demo maps 073B2593, 0894BDC6, 5BBFBEE3, C7E67E4C: **0 script errors of ours in every handler**; every handler had
+its expected kind of effect (or none where it depends on an artifact set the hero lacks, e.g. Black Market / Astrologer /
+Spell Shop / Sacrificial Altar / Memory Mentor offers, which then fall back to the stock visit).
+
+| Handler (object) | Seen on | Effect observed |
+|---|---|---|
+| H55_MineVisit (mines, Mine Control) | all | captured (owner) |
+| H55_T1..T4DwellingVisit (dwelling conversion) | all | captured; recruit window (G) |
+| H55_BankVisit (Crypt, vaults, Dragon Utopia … 15 bank kinds, timers) | all | battle, loot, experience |
+| H55_StockpileVisit / H55_UtopiaVisit | A2M1, RMG | battle, resources, artifacts |
+| H55_WindmillVisit / H55_WaterwheelVisit / H55_MysticalGardenVisit (supply network) | all | resources / supply ownership |
+| H55_SiegeWorkshopVisit | all | gold paid, war machine |
+| H55_WitchVisit | all | skill learned |
+| H55_SanctuaryVisit / H55_FSanctuaryVisit / H55_ArkathVisit | MP, RMG | army / move / battle bonus |
+| H55_FaerieVisit / H55_IdolVisit / H55_FountainFortuneVisit / H55_RegularTempleVisit | all | luck / morale / mana |
+| H55_RObservatoryVisit (Mana Observatories) | RMG | mana refill |
+| H55_SkeletonVisit / H55_WagonVisit (Moon Disc quest) | all | loot |
+| H55_ObeliskVisit / H55_ShantiriVisit (quests, ForcedObelisk/Shantiri) | RMG | battle, experience, skills |
+| H55_SphinxVisit | RMG | experience, attributes |
+| H55_MermaidVisit / H55_SummonTempleVisit | A2S1, RMG | dialogs, army |
+| H55_HillFortVisit / H55_SpellShopVisit / H55_AstrologerVisit / H55_BlackMarketVisit / H55_SacrificialAltarVisit / H55_MemoryMentorVisit / H55_TradingPostVisit | MP, RMG, SP | stock window via the script visit (fixed client side) |
+| Not reached on these maps: H55_MagiHutVisit (Dimension Doors: needs RMG Dimension Door objects, a MMH55_Utility RMG patch), H55_TavernVisit (Casino: RMG map with a tavern), H55_IllegalVisit / H55_WitchVisitDuel / H55_AbandonedMineVisitDuel (ARMG duel template) | — | PART (5 handlers): not observed |
+
+## 5. Script systems (H55-Core.lua, H55-Combat.lua)
+
+| System | H5Reborn | Evidence |
+|---|---|---|
+| Detector threads, day/week/player polling (H55_ContinuesActivator) | OK | S, SCRIPTS §3 |
+| Town Management ability: Town Gate / Conversion / Governance | OK (Governance appointment not exercised by bots: PART) | T TownManagement…, TownGate…, TownConversion…, TransformTown… |
+| Mine Control guards / weekly refill | OK | S (refill = stock-matching truncation, SCRIPTS §5) |
+| Mixed neutral stacks, NeutralStackSize, power rating | OK (start-up mix only via ForceMixedStacks: traced scheduler) | T NeutralStackSizeAndMixedStacks… |
+| LowResGame, NoArtifactMerchantsInTowns, CompetitiveARMGTowns, BuildTowns | OK | T, S |
+| Start army swap (H55_MakeStartArmy) | OK (2 maps exe-equivalent errors) | SCRIPTS §5 |
+| Script-side skills (Wisdom extras, Insights, Secrets, Runelore, Necro leadership, Mentoring …) | PART: Wisdom tested, the rest only sweep-run | T Mmh55Wisdom…, S |
+| Artifact sets (Legion, Dragonish, Sar-Issus, Moon Disc, Tomes, Guardian, Cornucopia) | PART: handlers run (P), set bonuses not tested | P |
+| Governors' weekly / daily bonuses | PART | S (bots appoint none) |
+| AICheatMode / auto teams (Nightmare/Savage) | PART: path runs; on < 8-player maps H55_GameMode stays 0 like the exe | OPTIONS §4 |
+| Duel mode (ARMG duel template) | GAP: no such map in the install; not run | OPTIONS §4 |
+| Prisons / potions / resurrection / mana regeneration | PART (sweep only) | S |
+| H55-Combat first-turn free spells / summons / mines, caster mana | OK for casts (T ScriptCastsNeedNotBeTheCastersTurn), others PART | S combat scripts on battles with a human |
+| Weekly reinforcements, resource payouts per player | OK | S |
+| Campaign / scenario rules (conversion etc. off) | OK | OPTIONS §4 |
+
+## 6. AI
+
+| Feature | H5Reborn | Evidence |
+|---|---|---|
+| Stock adventure AI on MMH55 data (the user's exe) | OK | AI.md, map-sweep |
+| Script AI natives (EnableHeroAI, attractors, flee, hiring filters) | OK | SCRIPTS §6 |
+| `setvar ai_time_limit` | GAP (wall clock; not reproducible in lockstep) | SCRIPTS §3 |
+| AI cheat bonuses via scripts | PART (see §5) | |
+| Quantomas AI (MMH55.exe) | N/A | PLAN W9 |
+
+## 7. Multiplayer
+
+| Feature | H5Reborn | Evidence |
+|---|---|---|
+| Host runs the scripts, peers get state | OK | SCRIPTS §3 Determinism |
+| Host's MMH55 settings used | OK | OPTIONS §2 |
+| Script windows of script-made visits for the visiting player | OK (cause player sent with the event; fixed) | AdventureNetSession.BuildResult |
+| Script questions answered by players in network games | GAP: auto-answered "yes" on the host | AdventureNetSession.StartScripts |
+| Combat scripts in network/hot-seat | N/A (stock: off; DLL option not offered) | SCRIPTS §1 |
+| Tooltip overrides on peers | GAP (as §3) | |
+| PEST simultaneous turns | OK | SIMULTANEOUS.md |
+
+## 8. Remaining gaps, by player impact
+1. Script questions in network games are answered "yes" by the host (players cannot choose; e.g. Town Conversion, bank fights).
+2. Tooltip overrides not shown (Casino / Mana Observatory / Potion Shop names, supply-network owners) — trace 005e74e0's command first.
+3. No in-game console for MMH55's troubleshooting commands.
+4. Duel template, Governance bonuses, artifact-set bonuses and most script skills are run by sweeps only, not checked by tests.
+5. DLL / QAI features (EE_* lobby options, MMH55Stats.xml groups, Quantomas AI) remain out of scope.

@@ -84,7 +84,8 @@ script" — read only the world path and was wrong for single player.) On the ca
 (H55_GetMapType: path contains "Scenario" → Campaign, "SingleMissions" → Scenario) makes H55-Core switch off Town
 Conversion, Governance and Mine Control and force PrisonersAdjustToHeroRace = 1; on multiplayer / RMG maps played single
 player the multiplayer / RMG-only features run. `AdventureScripting.RunWithoutMapScript` / `--no-map-script-check` is the
-DLL behaviour for networked / hotseat games (harness only).
+DLL behaviour for networked / hotseat games; since 2026-12-02 also an optional switch, Options → Game → "MMH 5.5 scripts on
+every map" (off by default; `AdvNetSettings.ScriptsOnEveryMap`, COVERAGE.md).
 
 Evidence: **T** = a test runs the feature's script in our engine and checks its effect (tests/H5.Scripting.Tests/
 Mmh55FeatureTests.cs, 5.5 install); **S** = settings sweep: the setting at a non-default value, 7 days of bot play on
