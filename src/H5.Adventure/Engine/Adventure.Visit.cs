@@ -587,7 +587,9 @@ public sealed partial class Adventure
     /// buildings of the group (building +0x9c, GroupID) of the same type — one-way entrance → one-way exits — less the
     /// entrance itself; one is drawn at random (rng % count). No exit, or the drawn exit's entrance tile not free
     /// (FUN_00ceca20 → 00ce9ed0), shows messagesFileRef[2]; the whirlpool (00c250d0) goes without that check.
-    /// A one-way exit shows its [2].
+    /// A one-way exit shows its [2]. 00ce9ed0 lets a live hero on the exit's entrance cell pass; 00c24a70 then
+    /// has the visitor attack him when he is an enemy (IAdvMapMovable vf 0x74, from the entrance), and shows [3]
+    /// (BlockedExit) for an own or allied hero.
     /// </summary>
     void Teleport(HeroState h, MapObject o)
     {
@@ -608,8 +610,13 @@ public sealed partial class Adventure
         }
         var dest = exits[S.Rng.Next(exits.Count)];
         var to = dest.ActiveTiles.FirstOrDefault(dest.Pos);
-        // TODO(exe): FUN_00ce9ed0's full test is not decoded; a hero standing on the exit blocks it.
-        if (!whirlpool && HeroAt(to, h.Id) != null) { Emit(new ObjectVisited(h.Id, o.Index, "msg:2")); return; }
+        if (!whirlpool && HeroAt(to, h.Id) is { } there)
+        {
+            // 00c24a70: an enemy (00a85030: not of the visitor's team) is attacked, else [3].
+            if (Allied(h.Owner, there.Owner)) Emit(new ObjectVisited(h.Id, o.Index, "msg:3"));
+            else MeetHero(h, there);
+            return;
+        }
         if (whirlpool) ApplyWhirlpoolLoss(h);
         h.Pos = to;
         SyncBoat(h);
