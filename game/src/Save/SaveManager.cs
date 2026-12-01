@@ -183,14 +183,26 @@ public static class SaveManager
             screen.Message(Text("UI/SaveLoad/SaveErrorTitle.txt", "Cannot create a save"), error);
     }
 
+    /// <summary>
+    /// The notice window of 007f84a0 / 007fc990: 00679030 → 00679e00 opens UIGameRoot ID_WAIT_BOX
+    /// (UI/CommonBoxes/wait, a screen over the current one) with the text in its "text" view; without an owner object
+    /// (+0x108 = 0) its "cancel" button is hidden (vf 0x44(0)). It is closed after the delay.
+    /// </summary>
     static void ShowNotice(AdventureScreen screen, string text, float? fixedMs)
     {
         if (!screen.IsInsideTree()) return;
-        var label = new BitmapText
-        {
-            Markup = $"<h3><center>{Ui.Screens.ChatLogView.Escape(text)}", AnchorLeft = 0.25f, AnchorRight = 0.75f,
-            AnchorTop = 0.45f, AnchorBottom = 0.5f, MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
+        var label = new Control { Name = "WaitBox", AnchorRight = 1, AnchorBottom = 1, MouseFilter = Control.MouseFilterEnum.Stop };
+        var box = new Ui.UiScreen("UI/CommonBoxes/wait.(WindowSimple).xdb");
+        var size = new Vector2(box.Root.Rect.W, box.Root.Rect.H);
+        box.AnchorRight = 0;
+        box.AnchorBottom = 0;
+        box.Size = size;
+        box.Find("text")?.SetValue("text", text);
+        box.SetVisible("cancel", false);
+        label.AddChild(box);
+        void Center() => box.Position = ((label.Size - size) * 0.5f).Floor();
+        label.Resized += Center;
+        Callable.From(Center).CallDeferred();
         screen.AddChild(label);
         float ms = fixedMs ?? (float.TryParse(OptionsStore.Get("save_ok_time", "1000"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 1000);
         screen.GetTree().CreateTimer(Math.Max(0.1, ms / 1000.0)).Timeout += () => { if (GodotObject.IsInstanceValid(label)) label.QueueFree(); };
