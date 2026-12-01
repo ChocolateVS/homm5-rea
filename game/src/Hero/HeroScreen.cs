@@ -392,8 +392,16 @@ public partial class HeroScreen : Control
         foreach (var k in new[] { "Attribute", "Attribute_red", "Attribute_green" }) n.SetValue(k, k == key ? value.ToString() : "");
     }
 
+    /// <summary>
+    /// cast_spell = 006c1ee0: nothing with a second hero on the screen (+0x1b4, the meeting has its own
+    /// cast_spell_meet 006c0790) or in mode 6; else 00688f90(hero, cast, ?, 0), which opens the warcry book (0067b950)
+    /// for a hero of class 8 (vf 0x258) and the spell book (00683280) otherwise — the same entry the adventure HUD uses
+    /// (005b3d00). The two flags (stored at +0x1c / +0x1d of the book request, 00687e60) are 1 here and 0 / 1 from the
+    /// HUD; 0 / 0 in the duel modes 3 / 5. Their meaning is not traced: ours opens the book without casting.
+    /// </summary>
     void OpenSpellbook()
     {
+        if (_meet != null) return;
         var book = new Combat.SpellBook3D(_adv.Session.Game.BookSpells(_hero), Array.Empty<H5.Combat.SpellOption>(), _hero.Mana, _adv.Session.Game.MaxMana(_hero),
             warcries: _hero.Class == "HERO_CLASS_BARBARIAN");
         book.Closed += () => book.QueueFree();

@@ -111,8 +111,11 @@ public sealed partial class Adventure
     /// EnterFort's caravan alternative (0061a390): the fort (hire screen) opens when the town has any dwelling built
     /// (building interface vf 0x34 over the dwelling types 7..13), or when a caravan of the town's owner (world vf 0x90
     /// list, caravan vf 0x24 = player vf 0x2c) is heading to the town (caravan vf 0x20 = the town's tile, vf 0xc4), or
-    /// when a caravan source of the town (00ce6110) has creatures to hire (its list 00ce43a0 has a non-empty entry;
-    /// taken as a pool above zero, UNVERIFIED).
+    /// when a caravan source of the town (00ce6110) has a generator entry with creatures: 00ce43a0 → the source's
+    /// IAdvMapGenerator (vbtable +0xc) vf 0 (town 00cd8e20: the entry list at −0x20c, 16 bytes each: count, creature
+    /// vector) and an entry whose creature vector (+4..+8) is not empty — whatever its count. A town source has an
+    /// entry per built dwelling (00cd0710 at the build), a map dwelling one per creature (009a64c0); a pool of 0 still
+    /// counts.
     /// </summary>
     public bool CanEnterFort(TownState t)
     {
@@ -121,8 +124,8 @@ public sealed partial class Adventure
         if (S.Caravans.Any(c => c.Owner == t.Owner && c.Dest == at)) return true;
         foreach (var s in CaravanSources(t))
         {
-            int[] avail = s.IsTown ? S.Towns.First(x => x.Object == s.Object).Available : S.Objects[s.Object].Available;
-            if (avail.Any(n => n > 0)) return true;
+            if (s.IsTown ? S.Towns.First(x => x.Object == s.Object) is var st && Enumerable.Range(1, 7).Any(tier => st.Level($"TB_DWELLING_{tier}") > 0)
+                         : S.Objects[s.Object].Available.Length > 0) return true;
         }
         return false;
     }

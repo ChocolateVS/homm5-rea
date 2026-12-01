@@ -185,6 +185,9 @@ public class CaravanTests(Fixture f)
         foreach (var t in g.S.Towns) Array.Fill(t.Available, 0);
         Assert.True(g.CanEnterFort(town));
         g.S.Caravans.Clear();
+        // 0061a390 / 00ce43a0: an owned dwelling the caravans reach has generator entries even with an empty pool.
+        Assert.True(g.CanEnterFort(town));
+        g.S.Obj(d.Index).Owner = -1;
         Assert.False(g.CanEnterFort(town));
     }
 
