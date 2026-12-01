@@ -24,8 +24,19 @@ public readonly record struct DimensionDoorSettings(bool Enabled, int MoveCost, 
 /// <param name="Portal">w1 bit 0x20: the route starts with Town Portal (set on the portal start node, inherited by every step from it).</param>
 /// <param name="Summon">w1 bit 0x2000000: the step onto water that needs Vessel of Shalassa.</param>
 /// <param name="Late">w1 bit 0x800000: w2 exceeds the hero's movement points (00c09d90: pf +0x50 &lt; w2).</param>
+/// <param name="Ship">w1 bit 0x1000000: a ship is built on a slipway on the way (set on that step, inherited by every later one).</param>
+/// <param name="State">The node's tuple (node +0x20) state: the guards on the way merged by 009d19a0 / 009d1700 (AI mode 1).</param>
+/// <param name="Value">The node's tuple value (node +0x28).</param>
 public readonly record struct FloodNode(Tile Tile, int Cost, int Priority, bool CanStop, bool Action, bool Boat, bool Landing, int Casts,
-                                        bool Portal = false, bool Summon = false, bool Late = false);
+                                        bool Portal = false, bool Summon = false, bool Late = false, bool Ship = false, int State = 0, long Value = 0);
+
+/// <summary>
+/// The AI destination flood's extras (pathfinder mode 1 from 0086c010): the destination evaluator (pf +0x94 = AI +0xc8,
+/// value pool 00bc5740) applied to the guards on the way, and the slipways of the boat provider (pf +0xa4 = AI +0xd8, vf 0).
+/// </summary>
+/// <param name="Guard">(state, value) of fighting a neutral stack, as the destination value gives it.</param>
+/// <param name="Slipways">Water tiles where the player can have a ship built now, with the shipyard / town object (00bcbd80).</param>
+public sealed record AiFloodSettings(Func<MapObject, (int State, long Value)> Guard, IReadOnlyDictionary<Tile, int> Slipways);
 
 /// <summary>Result of <see cref="Adventure.SpellFlood"/>: the best node of every reached tile and its parent tile.</summary>
 public sealed class SpellFloodResult
@@ -63,9 +74,10 @@ public sealed partial class Adventure
     sealed class FNode
     {
         public Tile T, Origin;
-        public bool Layer, CanStop, Action, Landing, Portal, Root, Boat, Summon;
-        public int W2, W3, W4, Casts;
-        public Tile? Parent;
+        public bool Layer, CanStop, Action, Landing, Portal, Root, Boat, Summon, Ship;
+        public int W2, W3, W4, Casts, State;
+        public long Value;
+        public Tile? Parent, G18;
     }
 
     /// <summary>
@@ -99,12 +111,14 @@ public sealed partial class Adventure
     /// +0x10 skips the cost, taken as Snatch). A sea node stepping onto land that may end a move lands: cost w4
     /// (or sea day + w4), w4 = land day, land state.
     /// GAP-details: the blocked test is our <c>Passable</c> (not the exe's cell types 009d1410 / 009d1700);
-    /// step costs are <see cref="StepCost"/> (00ca9a70, left = vf 0xf4 − w2; mode 2 for node flag 8 not modelled); no shipyard edge (provider
-    /// vf 0, 0x1000002 +250); queue ties are taken in insertion order; the town's tile (town vf 0xc4) is taken as its
-    /// entrance (<see cref="EntranceOf"/>); the main-grid replacement compares w3 only (00c09d90 also weighs the
-    /// danger values of pf +0xc).
+    /// step costs are <see cref="StepCost"/> (00ca9a70, left = vf 0xf4 − w2; mode 2 for node flag 8 not modelled); queue ties
+    /// are taken in insertion order; the town's tile (town vf 0xc4) is taken as its entrance (<see cref="EntranceOf"/>).
+    /// AI mode 1 (<paramref name="ai"/> set, the destination search 0086c010): the shipyard edge (provider vf 0,
+    /// 0x1000002, + 250) and the guards on the way (<see cref="GuardsOnTheWay"/>) with the node tuple (node +0x20)
+    /// deciding a tile's node before the priority; without it the main-grid replacement compares w3 only. The danger
+    /// values of pf +0xc (00c09d90) stay out of the tuple (the AI tests its danger tiles at the destination).
     /// </summary>
-    public SpellFloodResult SpellFlood(HeroState h, int limit, DimensionDoorSettings dd)
+    public SpellFloodResult SpellFlood(HeroState h, int limit, DimensionDoorSettings dd, AiFloodSettings? ai = null)
     {
         var res = new SpellFloodResult { Start = h.Pos };
         var main = new Dictionary<Tile, FNode>();
@@ -119,12 +133,34 @@ public sealed partial class Adventure
         bool snatch = h.HasPerk(SnatchPerk);
         bool freeShip = dd.SummonBoat && NearestEmptyBoat(h) != null;
         if (f == null) return Collect(res, main, h.MovePoints);
+        var memo = new TileMemo(this, h, f);
+
+        // The main grid: the dictionary keeps the first-reached order for the result, the array answers the lookups.
+        FNode?[] grid = f == null ? Array.Empty<FNode?>() : new FNode?[f.Width * f.Height];
+        FNode? Main(Tile t) =>
+            f != null && t.Floor == h.Pos.Floor && f.InBounds(t.X, t.Y) ? grid[t.Y * f.Width + t.X] : main.GetValueOrDefault(t);
+        if (f != null && f.InBounds(h.Pos.X, h.Pos.Y)) grid[h.Pos.Y * f.Width + h.Pos.X] = start;
+
+        // Whether a node with these values would enter the main grid (checked before it is built).
+        bool Accepts(Tile t, int w2, int w3, int st, long v)
+        {
+            if (limit > 0 && w2 > limit) return false;
+            if (Main(t) is not { } old) return true;
+            // 00c09d90 (AI mode 1): a better tuple wins whatever the priority (00c070c0 / 009d1210), an equal one needs a
+            // lower priority.
+            if (ai != null)
+            {
+                if (TupleBetter(old.State, old.Value, st, v)) return false;
+                return TupleBetter(st, v, old.State, old.Value) || old.W3 > w3;
+            }
+            return old.W3 > w3;
+        }
 
         void Relax(FNode n)
         {
-            if (limit > 0 && n.W2 > limit) return;
-            if (main.TryGetValue(n.T, out var old) && old.W3 <= n.W3) return;
+            if (!Accepts(n.T, n.W2, n.W3, n.State, n.Value)) return;
             main[n.T] = n;
+            if (f != null && n.T.Floor == h.Pos.Floor && f.InBounds(n.T.X, n.T.Y)) grid[n.T.Y * f.Width + n.T.X] = n;
             pq.Enqueue(n, (n.W3, seq++));
         }
 
@@ -152,19 +188,19 @@ public sealed partial class Adventure
             if (cur.Layer)
             {
                 if (!layer.TryGetValue(cur.T, out var lc) || lc != cur) continue;
-                if (cur.T != cur.Origin && DimensionDoorLandingOk(h, cur.T, cur.Boat) && main.TryGetValue(cur.Origin, out var org))
+                if (cur.T != cur.Origin && DimensionDoorLandingOk(h, cur.T, cur.Boat) && Main(cur.Origin) is { } org)
                     Relax(new FNode { T = cur.T, Origin = cur.T, W2 = org.W2, W3 = cur.W3 + 500, W4 = cur.W4, Casts = cur.Casts, CanStop = true,
-                                      Landing = true, Portal = org.Portal, Boat = cur.Boat, Parent = cur.Origin });
+                                      Landing = true, Portal = org.Portal, Boat = cur.Boat, Parent = cur.Origin, Ship = cur.Ship, State = cur.State, Value = cur.Value, G18 = cur.G18 });
                 foreach (var (dx, dy) in FloodDirs)
                 {
                     var nx = cur.T.Offset(dx, dy);
                     if (!f.InBounds(nx.X, nx.Y) || DistSq(nx, cur.Origin) > DimensionDoorRadiusSq) continue;
                     EnterLayer(new FNode { T = nx, Origin = cur.Origin, Layer = true, W2 = cur.W2, W3 = cur.W3, W4 = cur.W4, Casts = cur.Casts,
-                                           Boat = cur.Boat, Portal = cur.Portal });
+                                           Boat = cur.Boat, Portal = cur.Portal, Ship = cur.Ship, State = cur.State, Value = cur.Value, G18 = cur.G18 });
                 }
                 continue;
             }
-            if (!main.TryGetValue(cur.T, out var mc) || mc != cur) continue;
+            if (Main(cur.T) != cur) continue;
             bool wasBoat = h.InBoat;
             try { Expand(cur); }
             finally { h.InBoat = wasBoat; }
@@ -179,7 +215,9 @@ public sealed partial class Adventure
             bool boat = cur.Boat;
             if (!cur.Root)
             {
-                if (GuardingMonster(cur.T) != null) return;
+                // Mode 1 (AI): guarded tiles do not stop the walk (009d19a0, +0x64 branch) and a neutral stack's tile
+                // floods on (009d22f0 returns +0x63 = 1 for vf 0x1c).
+                if (ai == null && memo.Guarded(cur.T)) return;
                 // 009d22f0: a land node on a free ship boards it and floods on at sea.
                 if (!boat && BoatAt(cur.T) is { HeroId: -1 })
                 {
@@ -189,7 +227,7 @@ public sealed partial class Adventure
                     h.InBoat = true;
                 }
                 // As ReachableCosts: tiles a path may not cross end the walk.
-                else if (!Passable(h, cur.T, new Tile(-1, -1, cur.T.Floor))) return;
+                else if (!memo.Cross(cur.T, boat) && !(ai != null && OnlyMonsterAt(cur.T))) return;
             }
             bool canStart = dd.Enabled && cur.CanStop && cur.Casts < 10 && (dd.StartCostLimit <= 0 || w2 <= dd.StartCostLimit);
             foreach (var (dx, dy) in FloodDirs)
@@ -197,34 +235,51 @@ public sealed partial class Adventure
                 var nx = cur.T.Offset(dx, dy);
                 if (!f.InBounds(nx.X, nx.Y)) continue;
                 bool water = f.IsWater(nx.X, nx.Y);
-                bool action = ObjectsAt(nx).Any() || HeroAt(nx, h.Id) != null || BoatAt(nx) != null;
+                bool action = memo.Action(nx);
                 // 00c07f80: Vessel of Shalassa onto free water from a land node that may end a move.
-                if (!boat && water && freeShip && cur.CanStop && !action && !f.IsBlocked(nx.X, nx.Y) && GuardingMonster(nx) == null)
+                if (!boat && water && freeShip && cur.CanStop && !action && !f.IsBlocked(nx.X, nx.Y) && !memo.Guarded(nx))
                 {
-                    int c = StepCost(h, cur.T, nx, h.MovePoints - w2);
+                    int c = memo.Land.Cost(cur.T, nx, h.MovePoints - w2);
                     c = w4 < c ? landDay + w4 : w4;
                     Relax(new FNode { T = nx, Origin = nx, W2 = w2 + c, W3 = cur.W3 + c + 500, W4 = seaDay, Casts = cur.Casts, Portal = cur.Portal,
-                                      Boat = true, Summon = true, Parent = cur.T });
+                                      Boat = true, Summon = true, Parent = cur.T, Ship = cur.Ship, State = cur.State, Value = cur.Value, G18 = cur.G18 });
                     continue;
                 }
-                if (!Passable(h, nx, nx))
+                // 00c07f80 shipyard edge (provider vf 0 = 00bcbd80): onto a slipway where a ship can be built now, from a
+                // land node that may end a move, once per route (the parent lacks 0x1000000), when the summon edge did not
+                // apply: w1 | 0x1000002 (P cleared), cost w4 (land day + w4 when short), priority + cost + 250, w4 = sea day.
+                if (ai != null && !boat && water && cur.CanStop && !cur.Ship && !action && !f.IsBlocked(nx.X, nx.Y) &&
+                    ai.Slipways.ContainsKey(nx) && !memo.Guarded(nx))
+                {
+                    int c = memo.Land.Cost(cur.T, nx, h.MovePoints - w2);
+                    c = w4 < c ? landDay + w4 : w4;
+                    Relax(new FNode { T = nx, Origin = nx, W2 = w2 + c, W3 = cur.W3 + c + ShipyardPenalty, W4 = seaDay, Casts = cur.Casts,
+                                      Portal = cur.Portal, Boat = true, Ship = true, Parent = cur.T, State = cur.State, Value = cur.Value, G18 = cur.G18 });
+                    continue;
+                }
+                if (!memo.Enter(nx, boat))
                 {
                     if (canStart)
                     {
                         int edge = f.Kind.Length == f.Width * f.Height && f.Kind[nx.Y * f.Width + nx.X] == TileKind.Edge ? 100 : 0;
                         EnterLayer(new FNode { T = nx, Origin = cur.T, Layer = true, W2 = w2 + dd.MoveCost, W3 = cur.W3 + edge + dd.MoveCost, W4 = w4,
-                                               Casts = cur.Casts + 1, Portal = cur.Portal, Boat = boat });
+                                               Casts = cur.Casts + 1, Portal = cur.Portal, Boat = boat, Ship = cur.Ship, State = cur.State, Value = cur.Value, G18 = cur.G18 });
                     }
                     continue;
                 }
-                int step = StepCost(h, cur.T, nx, h.MovePoints - w2);
-                bool canStop = !action && GuardingMonster(nx) == null;
+                int step = (boat ? memo.Sea : memo.Land).Cost(cur.T, nx, h.MovePoints - w2);
+                bool canStop = !action && (ai != null || !memo.Guarded(nx));
+                int ns = cur.State;
+                long nv = cur.Value;
+                var g18 = cur.G18;
+                if (ai != null && !GuardsOnTheWay(ai, memo, nx, ref ns, ref nv, ref g18)) continue;
+                if (!Accepts(nx, w2 + step, cur.W3 + step, ns, nv) && !(boat && !water)) continue;
                 // 00c07f80: from a ship only cell type 1 is a shore; another kind is blocked.
                 if (boat && !water && f.Kind.Length == f.Width * f.Height && f.Kind[nx.Y * f.Width + nx.X] != TileKind.Land)
                 {
                     if (canStart)
                         EnterLayer(new FNode { T = nx, Origin = cur.T, Layer = true, W2 = w2 + dd.MoveCost, W3 = cur.W3 + dd.MoveCost, W4 = w4,
-                                               Casts = cur.Casts + 1, Portal = cur.Portal, Boat = boat });
+                                               Casts = cur.Casts + 1, Portal = cur.Portal, Boat = boat, Ship = cur.Ship, State = cur.State, Value = cur.Value, G18 = cur.G18 });
                     continue;
                 }
                 int n4;
@@ -243,7 +298,7 @@ public sealed partial class Adventure
                     nBoat = false;
                 }
                 Relax(new FNode { T = nx, Origin = nx, W2 = w2 + step, W3 = cur.W3 + step, W4 = n4, Casts = cur.Casts, Portal = cur.Portal,
-                                  CanStop = canStop, Action = action, Boat = nBoat, Parent = cur.T });
+                                  CanStop = canStop, Action = action, Boat = nBoat, Parent = cur.T, Ship = cur.Ship, State = ns, Value = nv, G18 = g18 });
             }
         }
     }
@@ -252,7 +307,8 @@ public sealed partial class Adventure
     {
         foreach (var (t, n) in main)
         {
-            res.Nodes[t] = new FloodNode(t, n.W2, n.W3, n.CanStop, n.Action, n.Boat, n.Landing, n.Casts, n.Portal, n.Summon, n.W2 > movePoints);
+            res.Nodes[t] = new FloodNode(t, n.W2, n.W3, n.CanStop, n.Action, n.Boat, n.Landing, n.Casts, n.Portal, n.Summon, n.W2 > movePoints,
+                                         n.Ship, n.State, n.Value);
             if (n.Parent is { } p) res.Parent[t] = p;
         }
         return res;
@@ -277,6 +333,151 @@ public sealed partial class Adventure
         h.InBoat = sea;
         try { return ComputeMaxMovePoints(h); }
         finally { h.InBoat = was; }
+    }
+
+    /// <summary>Priority penalty of the shipyard edge (00c07f80: w3 + 0xfa).</summary>
+    public const int ShipyardPenalty = 250;
+
+    /// <summary>Tuple order (FUN_009d1210 / 00c070c0): the higher state, then the higher value.</summary>
+    public static bool TupleBetter(int s, long v, int os, long ov) => s > os || (s == os && v > ov);
+
+    /// <summary>Tuple merge (FUN_009d1250): a negative state dominates, else the larger; the values add.</summary>
+    public static (int State, long Value) MergeTuple(int s, long v, int os, long ov)
+    {
+        int m = Math.Min(s, os);
+        return (m < 0 ? m : Math.Max(s, os), v + ov);
+    }
+
+    bool OnlyMonsterAt(Tile t) =>
+        HeroAt(t) == null && BoatAt(t) == null && ObjectsAt(t).Any() && ObjectsAt(t).All(o => o.Kind == ObjectKind.Monster);
+
+    /// <summary>
+    /// Guards on the way in the AI's mode-1 flood (pf +0x64 set; +0x61 = settings +0x41 = !player vf 0x18c, clear for a
+    /// computer player; evaluator pf +0x94 = AI +0xc8, the destination value pool 00bc5740). A neutral stack on the
+    /// step's tile (009d1700, an action tile): unless the node's last guard tile (node +0x18, inherited) is that tile, a
+    /// result with state ≤ −1 closes the step, a bad one (005ff750: state &lt; 0, or 0 with a negative value) is merged
+    /// into the node's tuple (node +0x20, 009d1250) and the tile noted. A tile in a stack's guard zone (009d19a0, the
+    /// tile's guard object): state ≤ −1 closes the step, a bad result is merged (no last-guard test there) and the
+    /// stack's tile noted; a good one passes freely.
+    /// GAP-details: the zone's guard is the first neutral stack around the tile (our guard-zone rule); heroes and the
+    /// vf 0x50 objects on an action tile are not evaluated; player vf 0x18c (DAT_00fd5c9c or player +0x74 ≠ 0) is taken
+    /// as true for the computer players.
+    /// </summary>
+    bool GuardsOnTheWay(AiFloodSettings ai, TileMemo memo, Tile nx, ref int state, ref long value, ref Tile? g18)
+    {
+        if (memo.Monster(nx) is { } mon && g18 != nx)
+        {
+            var (s, v) = ai.Guard(mon);
+            if (s <= -1) return false;
+            if (s < 0 || (s == 0 && v < 0)) { (state, value) = MergeTuple(state, value, s, v); g18 = nx; }
+        }
+        if (memo.Zone(nx) is { } zone)
+        {
+            var (s, v) = ai.Guard(zone);
+            if (s <= -1) return false;
+            if (s < 0 || (s == 0 && v < 0)) { (state, value) = MergeTuple(state, value, s, v); g18 = zone.Pos; }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Per-flood memo of the tile tests (the map does not change during a flood): <see cref="Passable"/> per boat state
+    /// (as an end tile and as a tile to cross), the action test, the guard tests and the neutral stack on a tile.
+    /// </summary>
+    sealed class TileMemo
+    {
+        readonly Adventure _g;
+        readonly HeroState _h;
+        readonly MapFloor _f;
+        readonly int _w;
+        // Per tile, pairs (known, value): bits 0/1 enter on land, 2/3 enter at sea, 4/5 cross on land, 6/7 cross at sea;
+        // in _b2: 0/1 action, 2/3 guarded, 4/5 neutral stack, 6/7 guard zone.
+        readonly byte[] _b1, _b2;
+        readonly MapObject?[] _mon, _zone;
+        public readonly StepCoster Land, Sea;
+
+        public TileMemo(Adventure g, HeroState h, MapFloor f)
+        {
+            _g = g; _h = h; _f = f; _w = f.Width;
+            int n = f.Width * f.Height;
+            _b1 = new byte[n]; _b2 = new byte[n];
+            _mon = new MapObject?[n]; _zone = new MapObject?[n];
+            bool was = h.InBoat;
+            try { h.InBoat = false; Land = new StepCoster(g, h); h.InBoat = true; Sea = new StepCoster(g, h); }
+            finally { h.InBoat = was; }
+        }
+
+        static bool Known(byte b, int pair, out bool v) { v = (b & (2 << (2 * pair))) != 0; return (b & (1 << (2 * pair))) != 0; }
+        static byte Put(byte b, int pair, bool v) => (byte)(b | (1 << (2 * pair)) | (v ? 2 << (2 * pair) : 0));
+
+        bool Pass(Tile t, Tile target, bool boat)
+        {
+            bool was = _h.InBoat;
+            _h.InBoat = boat;
+            try { return _g.Passable(_h, t, target); }
+            finally { _h.InBoat = was; }
+        }
+
+        public bool Enter(Tile t, bool boat)
+        {
+            int i = t.Y * _w + t.X, pair = boat ? 1 : 0;
+            if (Known(_b1[i], pair, out bool v)) return v;
+            v = Pass(t, t, boat);
+            _b1[i] = Put(_b1[i], pair, v);
+            return v;
+        }
+
+        public bool Cross(Tile t, bool boat)
+        {
+            if (!_f.InBounds(t.X, t.Y)) return Pass(t, new Tile(-1, -1, t.Floor), boat);
+            int i = t.Y * _w + t.X, pair = boat ? 3 : 2;
+            if (Known(_b1[i], pair, out bool v)) return v;
+            v = Pass(t, new Tile(-1, -1, t.Floor), boat);
+            _b1[i] = Put(_b1[i], pair, v);
+            return v;
+        }
+
+        public bool Action(Tile t)
+        {
+            int i = t.Y * _w + t.X;
+            if (Known(_b2[i], 0, out bool v)) return v;
+            v = _g.ObjectsAt(t).Any() || _g.HeroAt(t, _h.Id) != null || _g.BoatAt(t) != null;
+            _b2[i] = Put(_b2[i], 0, v);
+            return v;
+        }
+
+        public bool Guarded(Tile t)
+        {
+            if (!_f.InBounds(t.X, t.Y)) return _g.GuardingMonster(t) != null;
+            int i = t.Y * _w + t.X;
+            if (Known(_b2[i], 1, out bool v)) return v;
+            v = _g.GuardingMonster(t) != null;
+            _b2[i] = Put(_b2[i], 1, v);
+            return v;
+        }
+
+        public MapObject? Monster(Tile t)
+        {
+            int i = t.Y * _w + t.X;
+            if (!Known(_b2[i], 2, out _)) { _mon[i] = _g.MonsterAt(t); _b2[i] = Put(_b2[i], 2, _mon[i] != null); }
+            return _mon[i];
+        }
+
+        /// <summary>The first neutral stack around the tile (its own tile excluded), or null.</summary>
+        public MapObject? Zone(Tile t)
+        {
+            int i = t.Y * _w + t.X;
+            if (!Known(_b2[i], 3, out _))
+            {
+                MapObject? z = null;
+                for (int dy = -1; dy <= 1 && z == null; dy++)
+                    for (int dx = -1; dx <= 1 && z == null; dx++)
+                        if (dx != 0 || dy != 0) z = _g.MonsterAt(t.Offset(dx, dy));
+                _zone[i] = z;
+                _b2[i] = Put(_b2[i], 3, z != null);
+            }
+            return _zone[i];
+        }
     }
 
     static int DistSq(Tile a, Tile b) { int dx = a.X - b.X, dy = a.Y - b.Y; return dx * dx + dy * dy; }

@@ -45,21 +45,55 @@ public sealed partial class OriginalAdventureAI
         double myPower = g.ArmyPower(h.Army.Live(), h);
         int? remembered = _lastTarget.ContainsKey(h.Id) && _lastCost.TryGetValue(h.Id, out int lc) ? lc : null;
         var limits = SearchLimits(role, diff, remembered, h.MovePoints, PlayerInDanger(g, h.Owner, EndangeredTowns(g, diff, h.Owner)));
-        // The wave spread (exe FUN_00c08be0 from 0086c010): one flood of the hero's path costs up to the widest limit;
-        // each attempt keeps the destinations within its own limit.
-        // With Instant Travel available the flood has the spell edges (exe 00ceb670 → 00ceb190 flag 1, see SpellFlood).
+        // The wave spread (exe FUN_00c08be0 from 0086c010), once per attempt with that attempt's limit (+0x74): pathfinder
+        // mode 1 with the spell settings (00ceb670 → 00ceb190 flag 1), the destination evaluator on the guards on the way
+        // (pf +0x94 = AI +0xc8) and the boat provider (pf +0xa4 = AI +0xd8): ships are boarded, left and built on the way
+        // (see SpellFlood). The node tuples make a narrower flood differ from a cut of a wider one, so each attempt floods.
         _dd = DimensionDoorSettingsFor(g, h, st);
-        _spellFlood = _dd.Enabled || _dd.TownPortal || _dd.SummonBoat ? g.SpellFlood(h, limits.Max(), _dd) : null;
-        var costs = _spellFlood?.Costs() ?? g.ReachableCosts(h, limits.Max(), attacks: true);
+        var guardValues = new Dictionary<int, (int, long)>();
+        var ai = new AiFloodSettings(m => GuardValue(g, h, m, diff, st, guardValues), Slipways(g, h.Owner));
         var danger = diff.CheckHeroesDanger ? DangerTiles(g, h, st, myPower) : new HashSet<Tile>();
         var cache = new Dictionary<int, (int, long)>();
         _before = null;
         foreach (int limit in limits)
         {
+            _spellFlood = g.SpellFlood(h, limit, _dd, ai);
+            var costs = _spellFlood.Costs();
             var best = ChooseWithin(g, h, role, roles, diff, st, claimed, myPower, limit, costs, danger, cache);
-            if (best != null && (_spellFlood != null ? _spellFlood.Route(best.Value.Tile) != null : g.FindPath(h, best.Value.Tile) != null)) return best;
+            if (best != null && _spellFlood.Route(best.Value.Tile) != null) return best;
         }
-        return SeaTravel(g, h, myPower, diff, st, claimed);
+        return null;
+    }
+
+    /// <summary>
+    /// The destination evaluator (value pool 00bc5740) on a neutral stack met on the way (pf +0x94 from 009d19a0 /
+    /// 009d1700): the stack's destination value with its tile and no cost, cached per search.
+    /// </summary>
+    (int, long) GuardValue(Engine.Adventure g, HeroState h, MapObject m, AdventureDifficulty diff, AdventureAiStats st, Dictionary<int, (int, long)> cache)
+    {
+        if (cache.TryGetValue(m.Index, out var v)) return v;
+        g.S.Objects.TryGetValue(m.Index, out var os);
+        return cache[m.Index] = ValueOf(g, h, m, os, m.Pos, 0, diff, st);
+    }
+
+    /// <summary>
+    /// Slipways where the player can have a ship built now (boat provider vf 0 = 00bcbd80 on the cell's +0x20 object):
+    /// a map shipyard, or a town of the player with TB_SHIPYARD built, whose slipway is free water, and a purse that
+    /// pays a ship (resources / cost ≥ 1.0, 009d0500).
+    /// GAP-details: a town without TB_SHIPYARD (00bcbd80 then adds the building's cost and needs vf 0x9c false;
+    /// 0086b6d0 builds it with CUpgradeTownBuildingCmd first) is left out; the map shipyard's cost is our ship cost.
+    /// </summary>
+    static Dictionary<Tile, int> Slipways(Engine.Adventure g, int me)
+    {
+        var r = new Dictionary<Tile, int>();
+        if (g.Player(me) is not { } p || p.Purse[Purse.Gold] < Engine.Adventure.ShipCostGold || p.Purse[Purse.Wood] < Engine.Adventure.ShipCostWood) return r;
+        foreach (var o in g.Map.Objects)
+        {
+            if (o.Kind == ObjectKind.Town ? g.S.Town(o.Index) is not { } t || t.Owner != me || t.Level("TB_SHIPYARD") <= 0 : o.Kind != ObjectKind.Shipyard) continue;
+            if (g.S.Objects.TryGetValue(o.Index, out var os) && os.Removed) continue;
+            if (g.ShipyardStatus(o.Index) == "ok" && g.SlipwayOf(o.Index) is { } s) r.TryAdd(s, o.Index);
+        }
+        return r;
     }
 
     Destination? ChooseWithin(Engine.Adventure g, HeroState h, HeroRole role, Dictionary<int, HeroRole> roles, AdventureDifficulty diff, AdventureAiStats st,
@@ -84,9 +118,7 @@ public sealed partial class OriginalAdventureAI
             // its heroes" has no test of its own in the exe; a refused fight keeps its negative state.
             if (d.State == 0)
             {
-                // Guards on the way: never walk into a stack we would lose to (reconstructed).
-                if (o.Kind != ObjectKind.Monster && g.GuardingMonster(tile) is { } guard &&
-                    g.S.Objects.TryGetValue(guard.Index, out var gs) && g.ArmyPower(gs.Guards, null) > myPower * (1 - diff.CowardiceVersusComputer)) continue;
+                // Guards on the way are in the flood's node tuple (009d19a0 / 009d1700, merged below as 00a78940 does).
                 // Danger zones of stronger enemy heroes (FUN_00872330 reach flooded over their path costs).
                 if (danger.Contains(tile)) continue;
             }
@@ -115,6 +147,12 @@ public sealed partial class OriginalAdventureAI
             if (Positive(bestState, bestValue) && d.State == 0 && d.Value == 0) continue;   // "discarded neutral for positive previous"
             int s = MergeState(d.State, d.StratState);
             long v = d.Value + d.StratValue;
+            // 00a78940: the destination node's tuple (node +0x20, the guards merged on the way) joins the record.
+            if (_spellFlood != null && _spellFlood.Nodes.TryGetValue(d.Tile, out var fn) && (fn.State != 0 || fn.Value != 0))
+            {
+                s = MergeState(s, fn.State);
+                v += fn.Value;
+            }
             v = hasLast && last == d.Tile
                 ? OldTargetValue(v, (float)st.SearchOldTargetMultiplier)
                 : RandomizedValue(v, rng.Range(1, Math.Max(1, st.SearchBestPositionRandomFactor)), st.SearchBestPositionRandomFactor);

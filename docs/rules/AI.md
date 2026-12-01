@@ -121,9 +121,11 @@ Per-decision ledger with addresses and status: `docs/rules/AUDIT_AI.md`, section
   FUN_00a78400, strategic propagation FUN_00a79700, the town build list FUN_009c33d0 (the simulated builder
   FUN_009c5e20 is dead code), greedy purchase FUN_00cde4c0 and the hire score FUN_0086aa50 are ported. **exact**
   structure, GAP-details per row.
-* Still **reconstructed** or missing: boats (no exe AI logic beyond the flood), map spells (pathfinder edges),
+* Still **reconstructed** or missing: the route re-search of the step decision (008675f0),
   grail search, the market trade 008e70d0, the supplier test, flee / surrender (combat side). Per-area ledger with
   addresses: `docs/rules/AUDIT_AI.md`.
+* Movement: every search floods in pathfinder mode 1 (`SpellFlood` + `AiFloodSettings`): guards on the way are valued and
+  merged into the node tuple, ships are boarded, left and built on the way (shipyard edge); see AUDIT_AI.md.
 
 ## Validation (`h5tool duel-matrix --stride 3`, seed 1, 184 games each)
 
