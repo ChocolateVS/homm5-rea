@@ -151,7 +151,10 @@ public sealed class CombatValue
         + My.WarMachinesMeasure() * c.MyWarMachinesHealth - Enemy.WarMachinesMeasure() * c.EnemyWarMachinesHealth;
 
     /// <summary>Builds the value of the battle's current position from <paramref name="side"/>'s point of view.</summary>
-    public static CombatValue Of(Battle b, int side) => new() { My = Fill(b, side), Enemy = Fill(b, 1 - side) };
+    /// <param name="chance">The think's "chance to action" table (value +0x90, the 4th argument of FUN_00bfc2a0): the think's
+    /// own values pass it (think +0x1c4 / settings +0xb0); the flee decision (FUN_00c971b0 / FUN_00c972d0) passes none (1.0).</param>
+    public static CombatValue Of(Battle b, int side, ChanceToAct? chance = null) =>
+        new() { My = Fill(b, side, null, chance), Enemy = Fill(b, 1 - side, null, chance) };
 
     /// <summary>
     /// One side's half (exe FUN_00bfbe50): the contact matrix for the side (FUN_00bfb350 → FUN_004b23b0(army, 1)), the
@@ -183,21 +186,19 @@ public sealed class CombatValue
     /// applied). Categories: only the catapult (vf 0x7c record +0x1c = 2) is left out, so a First Aid Tent or Ammo Cart is
     /// a walker (was: every war machine that cannot shoot); [8] / a3 take creatures whose unit vf 0x58 (008ae200, the
     /// constructor's copy flag +0xd8) is false — ours: not a war machine and not a Phantom copy.
-    /// GAP-details (not ported): the think-record multiplier FUN_00a314c0 (00a30920's per-stack "chance to act" table: for
-    /// the thinking army's own creatures the share of earlier-listed enemies within reach whose estimated damage d gives
-    /// 0.9·d ≤ hp &lt; 1.5·d, halved for non-shooters, mult = 1 − share); the hypnotize rule of FUN_00bfbe50 (effect 0x14:
-    /// counted for the owner while its remaining time ≤ the unit's time to its next turn vf 0x180, for the other army while
-    /// ≥) and the berserk rule (effect 0x12: skipped when its FUN_00bbbbc0 target belongs to the valued army; an enemy
-    /// berserker without a target too); a unit counts when the valued army owns (vf 0xc) or controls (vf 0x18) it — ours:
-    /// <see cref="Battle.Controller"/>; the copy flag +0xd8 is also set for Conjure Phoenix / Summon Elementals stacks
+    /// Which units count (00bfbf18..00bfbfeb, <see cref="CountsFor"/>; was: the units <see cref="Battle.Controller"/> gives the
+    /// side): the hypnotize timing rule (effect 0x14), the berserk target rule (effect 0x12, FUN_00bbbbc0), then owner (vf 0xc)
+    /// or controller (vf 0x18) is the valued army. Expected damage carries the think's chance-to-act multiplier
+    /// (<see cref="ChanceToAct"/>, FUN_00bfb880 → FUN_00a314c0; was: not applied).
+    /// GAP-details (not ported): the copy flag +0xd8 is also set for Conjure Phoenix / Summon Elementals stacks
     /// (008abad0) and the Guardian Angel summon — ours tests Phantom copies only; X's field damage is the stored damage
     /// (FUN_0097d600's caster bonuses 00976db0 and its resistance step are not re-applied).
     /// </summary>
-    static SideValue Fill(Battle b, int side) => Fill(b, side, null);
+    static SideValue Fill(Battle b, int side) => Fill(b, side, null, null);
 
     /// <summary>FUN_00bfbe50 over the units of a list (FUN_00bfc3c0(list, army), e.g. the placement's strategy flags
     /// 00a2fd40): the same half with only the listed units counted; null = every unit.</summary>
-    internal static SideValue Fill(Battle b, int side, Func<Unit, bool>? inList)
+    internal static SideValue Fill(Battle b, int side, Func<Unit, bool>? inList, ChanceToAct? chance = null)
     {
         var s = b.State;
         var v = new SideValue();
@@ -212,10 +213,10 @@ public sealed class CombatValue
         float share = ShooterShare(b, 1 - side);
         foreach (var u in s.Living)
         {
-            if (u.IsObject || b.Controller(u) != side || inList != null && !inList(u)) continue;
-            int dmg = ExpectedDamage(b, u, m);
+            if (u.IsObject || inList != null && !inList(u) || !CountsFor(b, u, side)) continue;
+            int dmg = ExpectedDamage(b, u, m, chance);
             bool shooter = b.CanShoot(u);
-            if (shooter) dmg = (int)((1.0f - ShooterThreat(b, u, m) + 1.0f) * dmg);
+            if (shooter) dmg = (int)((1.0f - ShooterThreat(b, u, m, chance) + 1.0f) * dmg);
             damage += dmg;
             int atk = b.AttackOf(u);
             a0 += (long)(atk + 1) * dmg;
@@ -404,13 +405,53 @@ public sealed class CombatValue
     }
 
     /// <summary>
-    /// FUN_00bfb880: trunc(F · trunc((max + min) · count · 0.5)), F = <see cref="ContactFactor"/> (FUN_00bfa280).
+    /// FUN_00bfb880: trunc(F · trunc((max + min) · count · 0.5)), F = <see cref="ContactFactor"/> (FUN_00bfa280); with the
+    /// value's chance-to-act table (value +0x90, alive) then trunc((float)dmg · multiplier) (00bfb8ff..00bfb93a, FUN_00a314c0:
+    /// 1.0 for a stack without a record).
     /// </summary>
-    internal static int ExpectedDamage(Battle b, Unit u, Contact m)
+    internal static int ExpectedDamage(Battle b, Unit u, Contact m, ChanceToAct? chance = null)
     {
         var (min, max) = b.DamageRangeOf(u);
         int raw = (int)(((double)(float)max + (float)min) * u.Count * 0.5);
-        return (int)(ContactFactor(b, u, m) * raw);
+        int dmg = (int)(ContactFactor(b, u, m) * raw);
+        if (chance != null) dmg = (int)X87.Mul(dmg, chance.Of(u));
+        return dmg;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="u"/> is accumulated into the half of army <paramref name="side"/> (FUN_00bfbe50,
+    /// 00bfbf18..00bfbfeb). Hypnotize (effect 0x14): rem = the effect's remaining time (+0x1c, game ticks), next = the unit's
+    /// time to its next turn (vf 0x180), compared unsigned; an own stack is left out while rem &gt; next (it would act still
+    /// hypnotized), an enemy stack while rem &lt; next (the spell ends before it acts). Berserk (effect 0x12): t = the berserk
+    /// target (FUN_00bbbbc0(1), <see cref="Battle.BerserkTarget"/>); an own berserker is left out when t belongs to the side,
+    /// an enemy one when it has no target or t belongs to the side. Then the unit counts when the side owns it (vf 0xc) or
+    /// controls it (vf 0x18 = 008a08d0: the opposing army under effect 0x14 or Seduce 0x148, else the owner;
+    /// <see cref="Battle.Controller"/>). Seduce has no timing rule: a seduced stack counts for both armies.
+    /// Tick mapping: the engine's effect Remaining is in turns of an initiative-10 stack, so rem = floor(Remaining ·
+    /// ATBBaseTime / 10) (as <see cref="Battle.TimeToNextTurn"/> scales the expiries), next = <see cref="Battle.TimeToNextTurn"/>.
+    /// </summary>
+    internal static bool CountsFor(Battle b, Unit u, int side)
+    {
+        int owner = u.Side;
+        if (u.GetEffect("SPELL_HYPNOTIZE") is { } h)
+        {
+            uint rem = RemainingTicks(b, h), next = b.TimeToNextTurn(u);
+            if (owner == side ? rem > next : rem < next) return false;
+        }
+        if (u.HasEffect("SPELL_BERSERK"))
+        {
+            var t = b.BerserkTarget(u);
+            if (owner == side ? t != null && t.Side == side : t == null || t.Side == side) return false;
+        }
+        return owner == side || b.Controller(u) == side;
+    }
+
+    /// <summary>An effect's remaining time in exe game ticks (effect +0x1c): Remaining · ATBBaseTime / 10, chopped; unlimited → max.</summary>
+    internal static uint RemainingTicks(Battle b, Effect e)
+    {
+        if (double.IsPositiveInfinity(e.Remaining)) return uint.MaxValue;
+        double t = Math.Floor(Math.Max(0, e.Remaining) * (b.AtbBaseTime() / 10.0));
+        return t >= uint.MaxValue ? uint.MaxValue : (uint)t;
     }
 
     /// <summary>
@@ -439,7 +480,7 @@ public sealed class CombatValue
     /// (<see cref="ExpectedDamage"/>) held by those in contact with the shooter (FUN_004b1660(e, u) = matrix [u][e]);
     /// 1 when that damage is 0.
     /// </summary>
-    internal static double ShooterThreat(Battle b, Unit u, Contact m)
+    internal static double ShooterThreat(Battle b, Unit u, Contact m, ChanceToAct? chance = null)
     {
         if (u.IsWarMachine || m.Count < 2) return 1;
         int ui = m.IndexOf(u);
@@ -448,7 +489,7 @@ public sealed class CombatValue
         {
             var e = m.Units[j];
             if (e.Side == u.Side || b.CanShoot(e)) continue;
-            int w = ExpectedDamage(b, e, m);
+            int w = ExpectedDamage(b, e, m, chance);   // FUN_00bfb950 calls FUN_00bfb880 with the same value
             total += w;
             if (ui >= 0 && m[ui, j]) threat += w;
         }
@@ -572,5 +613,79 @@ public sealed class Contact
         for (int j = 0; j < n; j++)
             if (i != j && Battle.AreAdjacent(c.Units[i], c.Units[j])) c._m[j, i] = true;
         return c;
+    }
+}
+
+/// <summary>
+/// The think's "chance to action" table (exe: the object 00e6e420 that FUN_00a30920 builds at settings +0xb0 when
+/// FUN_00a30e70 starts a think; the think's position values take it as value +0x90). FUN_00a30920 walks the combat unit
+/// list (combat vf 0xfc → +0x20; ours: <see cref="BattleState.Units"/> order) over the living creatures (vf 0 = 1):
+/// a stack of another army is appended to an entry list {stack, shoots (vf 0x1e0), its move flood unless it shoots};
+/// a stack of the thinking army S is checked against the entries appended SO FAR (so only enemies earlier in the list):
+/// a non-shooter E is skipped when its path cost to S's cell (FUN_00b5eb90 on the flood FUN_00b3f120 / FUN_00b5ebd0 from
+/// E's cell; 0xffffff when not reached) is ≥ 2 · speed (vf 0x48; ours: <see cref="Battle.MoveSearch"/> over the stacks and
+/// obstacles, a flyer the empty-board distance); else d = FUN_00a5c870(E, S, ranged = E shoots, roll mode 2 = (min + max) ·
+/// count · 0.5, luck 1.0) — ours <see cref="Battle.ComputeDamage"/> with the mean roll — hp = S's health (vf 0x1dc), and
+/// S's record (FUN_00a314c0) gets n += 1 and k += 1 when 0.9·d ≤ hp &lt; 1.5·d (x87, 00a30ab3..00a30ad6). Last, every record
+/// with n &gt; 0: f = k / n, halved when S cannot shoot, multiplier = 1 − f. Stacks without a record keep 1.0.
+/// A walker's flood never enters S's own cells (the stacks block it), so in practice only shooters and flyers count.
+/// GAP-detail: whether removed (dead) stacks stay in the exe's unit list is not traced (ours: living stacks only).
+/// </summary>
+public sealed class ChanceToAct
+{
+    readonly Dictionary<int, float> _mult = new();
+
+    /// <summary>The multiplier of a stack's expected damage (1.0 without a record).</summary>
+    public float Of(Unit u) => _mult.TryGetValue(u.Id, out var m) ? m : 1f;
+
+    /// <summary>Stacks with a record and their multipliers.</summary>
+    public IReadOnlyDictionary<int, float> Multipliers => _mult;
+
+    /// <summary>FUN_00a30920(army) for the thinking army <paramref name="side"/>.</summary>
+    public static ChanceToAct Build(Battle b, int side)
+    {
+        var entries = new List<(Unit E, bool Shoots, Dictionary<Cell, int>? Flood)>();
+        var recs = new List<(Unit S, int N, int K)>();
+        foreach (var u in b.State.Units)
+        {
+            if (!u.Alive || u.IsObject || u.IsWarMachine) continue;
+            if (u.Side != side)
+            {
+                if (entries.Any(x => x.E.Id == u.Id)) continue;
+                bool sh = b.CanShoot(u);
+                entries.Add((u, sh, sh || u.Flying ? null : b.MoveSearch(u, -1).Dist));
+                continue;
+            }
+            foreach (var (e, shoots, flood) in entries)
+            {
+                if (!shoots && PathCost(b, e, flood, u.Pos) >= 2 * b.SpeedOf(e)) continue;
+                int d = b.ComputeDamage(e, u, new Battle.Hit { Kind = shoots ? AttackKind.Ranged : AttackKind.Melee, FixedRoll = -1 }, ranged: shoots);
+                double hp = (int)Math.Min(int.MaxValue, u.TotalHealth);
+                int i = recs.FindIndex(r => r.S.Id == u.Id);
+                if (i < 0) { recs.Add((u, 0, 0)); i = recs.Count - 1; }
+                var r = recs[i];
+                r.N++;
+                if (!(hp < X87.Mul(d, 0.9f)) && hp < X87.Mul(d, 1.5f)) r.K++;
+                recs[i] = r;
+            }
+        }
+        var t = new ChanceToAct();
+        foreach (var (s, n, k) in recs)
+        {
+            if (n <= 0) continue;
+            float f = X87.Div((float)k, (float)n);
+            if (!b.CanShoot(s)) f = X87.Mul(f, 0.5f);
+            t._mult[s.Id] = X87.Sub(1f, f);
+        }
+        return t;
+    }
+
+    /// <summary>FUN_00b5eb90 on E's flood: the path cost to the anchor <paramref name="p"/>, 0xffffff when not reached.</summary>
+    static int PathCost(Battle b, Unit e, Dictionary<Cell, int>? flood, Cell p)
+    {
+        if (flood != null) return flood.TryGetValue(p, out int c) ? c : 0xffffff;
+        // A flyer's flood (FUN_00b3f120 with the flyer flag) is the empty board: every anchor of its size is reached.
+        if (p.X < 0 || p.Y < 0 || p.X > b.State.Width - e.Size || p.Y > b.State.Height - e.Size) return 0xffffff;
+        return Battle.MoveDistance(e.Pos, p);
     }
 }

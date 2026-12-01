@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Core.Data;
 using H5.Combat.AI;
 
@@ -892,5 +893,72 @@ public class AiCombatGapTests(GameDataFixture f)
         var outCell = Enumerable.Range(0, s.Height).Select(y => new Cell(0, y)).First(c => !b.InsideTown(c) && b.Fits(mine[1], c));
         mine[1].Pos = outCell;                                                     // a defender outside the walls: army vf 0x12c
         Assert.False(OriginalBattleAI.InsideTownOnly(b, 1, CombatValue.Of(b, 1)));
+    }
+
+    [Fact]
+    public void HypnotizedStacksCountByTheirTiming()   // FUN_00bfbe50 00bfbf29..00bfbf70 (effect +0x1c vs vf 0x180, unsigned)
+    {
+        var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
+        var u = b.State.Units[0];
+        u.Atb = 0;
+        // Hypnotized by side 1 for longer than the stack waits for its turn: it would act hypnotized.
+        b.AddEffect(u, new Effect { Id = "SPELL_HYPNOTIZE", Remaining = 100, SourceSide = 1 });
+        Assert.True(CombatValue.RemainingTicks(b, u.GetEffect("SPELL_HYPNOTIZE")!) > b.TimeToNextTurn(u));
+        Assert.False(CombatValue.CountsFor(b, u, 0));   // own stack: left out
+        Assert.True(CombatValue.CountsFor(b, u, 1));    // the hypnotizer's half: counted through the controller (vf 0x18)
+        // The spell ends before the stack's turn: it is ours again.
+        u.Effects.Clear();
+        b.AddEffect(u, new Effect { Id = "SPELL_HYPNOTIZE", Remaining = 0.01, SourceSide = 1 });
+        Assert.True(CombatValue.RemainingTicks(b, u.GetEffect("SPELL_HYPNOTIZE")!) < b.TimeToNextTurn(u));
+        Assert.True(CombatValue.CountsFor(b, u, 0));
+        Assert.False(CombatValue.CountsFor(b, u, 1));
+        Assert.Equal(0, CombatValue.Of(b, 1).My.Health - (int)b.State.Units[1].TotalHealth);
+    }
+
+    [Fact]
+    public void BerserkersCountUnlessTheyGoForTheValuedArmy()   // FUN_00bfbe50 00bfbf72..00bfbfb9, FUN_00bbbbc0(1)
+    {
+        var st = BattleSetup.Create(f.Db,
+            new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 20), new ArmySlot("CREATURE_PEASANT", 10) } },
+            new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 30) } },
+            1, obstacles: Array.Empty<Cell>(), skipTactics: true);
+        var b = new Battle(f.Db, st);
+        var mad = st.Units.First(u => u.Side == 0);
+        var friend = st.Units.First(u => u.Side == 0 && u != mad);
+        var enemy = st.Units.First(u => u.Side == 1);
+        mad.Pos = new Cell(1, 5); friend.Pos = new Cell(2, 5); enemy.Pos = new Cell(12, 9);
+        b.AddEffect(mad, new Effect { Id = "SPELL_BERSERK", Remaining = 3, SourceSide = 1 });
+        Assert.Same(friend, b.BerserkTarget(mad));
+        Assert.False(CombatValue.CountsFor(b, mad, 0));   // it would hit our own stack
+        Assert.False(CombatValue.CountsFor(b, mad, 1));   // not the enemy's: owner 0, controller 0
+        // Next to the enemy instead: it goes for side 1, so it counts for its owner and is left out of side 1's half.
+        friend.Pos = new Cell(1, 0); enemy.Pos = new Cell(2, 5);
+        Assert.Same(enemy, b.BerserkTarget(mad));
+        Assert.True(CombatValue.CountsFor(b, mad, 0));
+        Assert.False(CombatValue.CountsFor(b, mad, 1));
+    }
+
+    [Fact]
+    public void ChanceToActCutsTheDamageOfStacksAboutToBeShot()   // FUN_00a30920, FUN_00a314c0 in FUN_00bfb880
+    {
+        // The enemy archers (side 0) come first in the unit list, so side 1's stacks see them; side 0 sees nothing.
+        var b = f.Duel("CREATURE_ARCHER", 10, "CREATURE_PEASANT", 1, 1, new Cell(1, 5), new Cell(12, 5));
+        var archer = b.State.Units[0];
+        var peasant = b.State.Units[1];
+        int d = b.ComputeDamage(archer, peasant, new Battle.Hit { Kind = AttackKind.Ranged, FixedRoll = -1 }, ranged: true);
+        int per = (int)peasant.TotalHealth;
+        int n = Enumerable.Range(1, 1000).First(c => !((double)(c * per) < X87.Mul(d, 0.9f)) && (double)(c * per) < X87.Mul(d, 1.5f));
+        peasant.Count = n;
+        Assert.Equal(d, b.ComputeDamage(archer, peasant, new Battle.Hit { Kind = AttackKind.Ranged, FixedRoll = -1 }, ranged: true));
+        var t = ChanceToAct.Build(b, 1);
+        Assert.Equal(0.5f, t.Of(peasant));   // k / n = 1, halved for a stack that cannot shoot: 1 − 0.5
+        Assert.Equal(1f, t.Of(archer));
+        Assert.Empty(ChanceToAct.Build(b, 0).Multipliers);
+        var m = Contact.Build(b, 1);
+        Assert.Equal((int)X87.Mul(CombatValue.ExpectedDamage(b, peasant, m), 0.5f), CombatValue.ExpectedDamage(b, peasant, m, t));
+        // Too many peasants to fall to one volley (hp ≥ 1.5·d): a record with n = 1, k = 0 → 1.0.
+        peasant.Count = n * 4;
+        Assert.Equal(1f, ChanceToAct.Build(b, 1).Of(peasant));
+        Assert.Single(ChanceToAct.Build(b, 1).Multipliers);
     }
 }

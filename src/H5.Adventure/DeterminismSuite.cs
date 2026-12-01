@@ -48,8 +48,8 @@ public static class DeterminismSuite
             {
                 ["duel-1v2-s5-original"] = "c9b7cb2e29dd848a",
                 ["duel-0v3-s42-original"] = "7734a9f8413e5f78",
-                ["duel-9v12-s99-original"] = "9172665a1dc4a711",
-                ["duel-4v7-s3-original"] = "0c9c646c9df3248e",
+                ["duel-9v12-s99-original"] = "e8d3b5dd990a9295",
+                ["duel-4v7-s3-original"] = "b8bc088508d90ca0",
                 ["duel-1v2-s5-greedy"] = "33d85e801474d365",
                 ["duel-5v6-s11-greedy"] = "f259ae89ed31003d",
                 ["mapheroes-1v2-s5-original"] = "e300cb6b65a93a89",

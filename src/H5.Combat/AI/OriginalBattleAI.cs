@@ -78,6 +78,8 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
     /// <summary>The last decision's candidates, for logging and tests.</summary>
     public IReadOnlyList<Candidate> LastCandidates { get; private set; } = Array.Empty<Candidate>();
     public CombatMode LastMode { get; private set; }
+    /// <summary>The last think's chance-to-act table (FUN_00a30920).</summary>
+    public ChanceToAct? LastChance { get; private set; }
     /// <summary>The think level and row used by the last decision.</summary>
     public int LastLevel { get; private set; }
     public AiDifficulty LastRow { get; private set; }
@@ -111,7 +113,11 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         LastRetreat = retreat;
         if (LastRetreat != null) { yield return new SurrenderCmd { Side = side, PayRansom = false }; yield break; }
 
-        var start = CombatValue.Of(b, side);
+        // FUN_00a30e70 → FUN_00a30920: the think's chance-to-act table (settings +0xb0 = think +0x1c4), which every position
+        // value of the think takes (FUN_00bfc2a0's 4th argument); the flee decision above passes none.
+        var chance = ChanceToAct.Build(b, side);
+        LastChance = chance;
+        var start = CombatValue.Of(b, side, chance);
         var mode = SelectMode(start);
         LastMode = mode;
         var coefs = _stats.CompareCoefs;
@@ -138,7 +144,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
                 var sim = new Battle(b.Db, s.Clone());
                 bool applied = sim.Apply(c.Command).Ok;
                 yield return null;
-                r = applied ? (CombatValue.Of(sim, side), la.IsHero ? sim.State.Heroes[side].Mana : 0) : (null, 0);
+                r = applied ? (CombatValue.Of(sim, side, chance), la.IsHero ? sim.State.Heroes[side].Mana : 0) : (null, 0);
                 cache[c.Command] = r;
                 yield return null;
             }

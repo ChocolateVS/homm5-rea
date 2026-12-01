@@ -1329,6 +1329,20 @@ public sealed partial class Battle
         FinishTurn(u, 0, allowMorale: false);
     }
 
+    /// <summary>
+    /// The stack a frenzied (SPELL_BERSERK) unit goes for, as <see cref="AutoBerserkAttack"/> with any side chooses it: the
+    /// nearest stack it can attack this turn, else the nearest stack at all; null when there is none. The combat AI's
+    /// value reads it (exe FUN_00bbbbc0(1): FUN_00bbd040 with the attack-path test 00bbb5d0, else with 00bbb070 = any).
+    /// </summary>
+    internal Unit? BerserkTarget(Unit u)
+    {
+        var candidates = S.Living.Where(o => o.Id != u.Id && !o.IsObject && !o.IsWarMachine).ToList();
+        if (candidates.Count == 0) return null;
+        var options = candidates.Select(t => (t, pos: AttackPositions(u, t))).Where(x => x.pos.Count > 0).ToList();
+        if (options.Count > 0) return options.OrderBy(x => x.pos.Min(p => Octile(u.Pos, p))).ThenBy(x => x.t.Id).First().t;
+        return candidates.OrderBy(t => Distance(u, t)).ThenBy(t => t.Id).First();
+    }
+
     /// <summary>Frenzy / Berserker Rage: attack the nearest unit (any side when frenzied) without retaliation for berserker.</summary>
     bool AutoBerserkAttack(Unit u, bool anySide, bool approach = true)
     {
