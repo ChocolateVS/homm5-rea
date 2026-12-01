@@ -225,6 +225,27 @@ public class WitchHutAndTreeTests(Fixture f)
         Assert.Equal(skill, g.WitchHutSkill(hut.Index));
     }
 
+    [StockFact]
+    public void WitchHutMarksThePlayerOnlyWhenItTeaches()
+    {
+        // 00b02740 case 0x37: player vf 0x100 (the visited set) only on the learn path; a refusal leaves it unset.
+        var g = f.NewGame("A2M1");
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        var hut = g.Map.Objects.First(o => o.Shared.Type == "BUILDING_WITCH_HUT");
+        g.S.Obj(hut.Index).SkillId = "HERO_SKILL_LUCK";
+        h.Town = "TOWN_HEAVEN";
+        h.Skills.Clear();
+        h.Skills.Add(new SkillEntry("HERO_SKILL_LUCK", Mastery.Expert));
+        p.VisitedObjects.Remove(hut.Index);
+        g.InteractWithObject(h, hut.Index);
+        Assert.DoesNotContain(hut.Index, p.VisitedObjects);
+        h.Skills.Clear();
+        g.InteractWithObject(h, hut.Index);
+        Assert.Equal(Mastery.Basic, h.MasteryOf("HERO_SKILL_LUCK"));
+        Assert.Contains(hut.Index, p.VisitedObjects);
+    }
+
     [Fact]
     public void TreeOfKnowledgeGrantsOneLevelOncePerHero()
     {

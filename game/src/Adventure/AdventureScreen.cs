@@ -943,8 +943,9 @@ public partial class AdventureScreen : Control
                     _ => Msg(3, "The Skill is already known"),
                 };
                 // 005a5d90 case 0x11 (CWitchHutDialogLogEntry): the text (the skill name put into %s) in the plain box
-                // 00679150 — no picture.
-                await Dialog(done => AdvDialogs.Message(_dialogLayer, ObjectName(wv.Object), text, null, done));
+                // 00679150 — no picture — titled T_WITCH_HUT_TITLE (UI/AdventureScreen-heavy Texts: WitchHutTitle.txt).
+                var hutTitle = AdvTexts.Get("UI/AdventureScreen-heavy/WitchHutTitle.txt") is { Length: > 0 } wt ? wt.Trim() : ObjectName(wv.Object);
+                await Dialog(done => AdvDialogs.Message(_dialogLayer, hutTitle, text, null, done));
                 Hud.Refresh();
                 break;
             }

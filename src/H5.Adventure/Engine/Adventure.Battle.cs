@@ -571,10 +571,13 @@ public sealed partial class Adventure
         }
         if (pb.DefenderCaravan >= 0) ResolveCaravanBattle(pb, attackerWon ? new List<ArmySlot>() : c.DefenderSurvivors);
 
-        // Hero kill counters (hero vtable +0x60, read by the Avenger's Guild list check 009a8be0).
-        // TODO(exe): the counter's writer (slot 1, FUN_00a844d0) is not traced; counted here as the enemy's losses.
-        AddKills(att, Killed(pb.DefenderArmy, c.DefenderSurvivors));
-        if (defHero != null) AddKills(defHero, Killed(attackerBefore, c.AttackerSurvivors));
+        // Hero kill counters (hero vtable +0x60, read by the Avenger's Guild list check 009a8be0 and KILL_CREATURES
+        // quests). The writer is 00af2740, from the winner's rewards 00af5b80 (battle end 00af6680, only when the winning
+        // side (CCombat vf 0xec = 00af27f0: +0x90 when the result +0x9c is 2, else +0x8c) has a hero): for each stack of
+        // the losing side (vf 0xf0 = 00af2810 → vf 0x84, 0x24-byte entries) with start count +8 − end count +0xc > 0,
+        // counter vf 4 (00a844d0)(creature +0x1c, that number). The loser's hero records nothing.
+        if (attackerWon) AddKills(att, Killed(pb.DefenderArmy, c.DefenderSurvivors));
+        else if (defHero != null) AddKills(defHero, Killed(attackerBefore, c.AttackerSurvivors));
         if (attackerWon)
         {
             Emit(new BattleResolved(0, expAtt) { Result = combatResult, Armies = savedArmies });

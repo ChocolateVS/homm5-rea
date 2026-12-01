@@ -708,7 +708,12 @@ public sealed partial class Adventure
         }
     }
 
-    /// <summary>Reward after defeating a bank's guards: money and artifacts/spells between RewardMin and RewardMax.</summary>
+    /// <summary>
+    /// Reward after defeating a bank's guards, FUN_009cd2a0: the 7 resources (variant +0x18 min / +0x50 max, 009d0330) each
+    /// Range(max(min, 0), max(max, that)) and added at once (player vf 0xd8 / 0xdc) when any is non-zero; then the minor,
+    /// major and relic counts (+0x38..+0x40 / +0x70..+0x78) rolled the same way and generated in that order (00afa610 per
+    /// artifact, class 0 / 1 / 2); then the spells (<see cref="BankSpells"/>).
+    /// </summary>
     void LootBank(HeroState h, MapObject o, ObjState os)
     {
         if (AdventureDb.BankFor(o.Shared.Type) is not { } bankId || !Db.Banks.TryGetValue(bankId, out var bank) || os.Variant < 0) return;
@@ -718,11 +723,13 @@ public sealed partial class Adventure
         var max = new Purse(v.Max.Money).R;
         for (int i = 0; i < 7; i++)
         {
-            int a = S.Rng.Range(min[i], Math.Max(min[i], max[i]));
+            int lo = Math.Max(min[i], 0);
+            int a = S.Rng.Range(lo, Math.Max(max[i], lo));
             if (a > 0) GiveOne(p, i, a);
         }
         void Arts(int lo, int hi, string cls)
         {
+            lo = Math.Max(lo, 0);
             int n = S.Rng.Range(lo, Math.Max(lo, hi));
             for (int i = 0; i < n; i++) if (RandomArtifact(cls) is { } a) GiveArtifact(h, a);
         }
