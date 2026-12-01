@@ -23,7 +23,8 @@ public static class AbilityBook
         ["BANSHEE_HOWL"] = "SPELL_DEATH_SCREAM", ["RAIN_OF_ARROWS"] = "SPELL_MULTISHOT", ["IMBUE_ARROW"] = "SPELL_IMBUE_ARROW",
         ["MARK_OF_WIZARD"] = "SPELL_ABILITY_MAGIC_BOND", ["CONSUME_ARTIFACT"] = "SPELL_ABILITY_MELT_ARTIFACT",
         ["COUNTERSPELL"] = "SPELL_ABILITY_COUNTERSPELL", ["BANISH"] = "SPELL_ABILITY_UNSUMMON",
-        // GAP: the perk Powerful Blow adds no entry in 00b54770; its effect record is used for the book.
+        // 00b54770 case 0xaf (00b557ec, a jump-table case the decompiler drops): hero vf 0xec(0x131) — the perk's entry is
+        // SPELL_EFFECT_POWERFULL_BLOW itself.
         ["POWERFUL_BLOW"] = "SPELL_EFFECT_POWERFULL_BLOW",
     };
 

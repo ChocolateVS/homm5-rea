@@ -1770,6 +1770,18 @@ public partial class CombatScreen : Control
         }
 
         var me = s.Unit(la.Actor)!;
+        // The catapult aims at a fortification piece with no arming: in the exe the pieces are combat objects, and the
+        // hover builder 00548270 gives a stack that can shoot (vf 0x1e0) every object of FUN_00af4450 it may hit as an
+        // aimable target (00b3b6c0), whose click is the shot (00b3bfc0 → the catapult's FUN_00b3bb50). Ours armed
+        // CATAPULT_SHOT only through the dev hook, so a player could not aim the catapult (e2e G6).
+        if (s.Siege != null && la.Abilities.Find(a => a.Ability == "CATAPULT_SHOT") is { } cat
+            && b.CatapultTargets().Find(t => t.Blocked.Contains(cell)) is { } piece
+            && new UseAbilityCmd(la.Actor, cat.Ability, null, cell) { Side = side } is var catCmd && CommandAccepted(b, catCmd))
+        {
+            cursor = CombatCursor.Shoot;
+            foreach (var c in piece.Blocked) hl.Add((c, 1, CellMark.Affected));
+            return new PlannedAction(catCmd, "Catapult", null);
+        }
         if (occupant != null && occupant.Side != side && occupant.Alive)
         {
             if (la.Shoot.Contains(occupant.Id))
@@ -1785,8 +1797,9 @@ public partial class CombatScreen : Control
                     CombatPredictions.Attack(b, me.Id, occupant.Id, null, ranged: true));
             }
             // Goblin Thrower is the cyclops' shot (exe 008a4b70 → shot builder 00b3bfc0), no book entry: a hostile stack
-            // it may hit shows the shoot cursor. GAP: whether the exe lets an enemy next to the cyclops be thrown at
-            // instead of struck is not traced; ours strikes it.
+            // it may hit shows the shoot cursor. Not next to an enemy: the cyclops' shots are its adjacent goblins
+            // (008a4b70 → vf 0x1a4) and, like any shooter, it cannot shoot (vf 0x1e0 = 008a1020: false while flag 1 of
+            // field −0x5c is set, vf 0x21c = 008a15b0) when 008a4b70 found an adjacent enemy — it strikes instead (MATCH).
             if (la.Abilities.Find(a => a.Ability == Ab.GoblinThrower) is { } gt && gt.Targets.Contains(occupant.Id)
                 && !Battle.AreAdjacent(me, occupant)
                 && new UseAbilityCmd(me.Id, Ab.GoblinThrower, occupant.Id) { Side = side } is var throwCmd && CommandAccepted(b, throwCmd))

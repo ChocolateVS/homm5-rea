@@ -44,10 +44,12 @@ public partial class CombatE2E : Node
     /// <summary>One check: an ability or spell, its user and the armies around it.</summary>
     sealed class Case
     {
-        public string Kind = "";          // ability | heroability | spell | creaturespell
+        public string Kind = "";          // ability | heroability | spell | creaturespell | siege
         public string Id = "";            // ability / spell id
         public string? Actor;             // creature that acts (null: the hero)
-        public string Name => Kind + ":" + Id + (Actor != null && Kind != "ability" ? "@" + Actor : "");
+        public string Name => Kind + ":" + Id + (Tag != null ? "@" + Tag : Actor != null && Kind is not ("ability" or "siege") ? "@" + Actor : "");
+        public string? Tag;               // name suffix (siege: the town)
+        public SiegeSetup? Siege;         // a siege battle (the case's side 0 attacks this town)
         public List<(string C, int N)> Mine = new(), Theirs = new();
         public string? Corpse;            // a dead friendly stack of this creature
         public string? EnemyCorpse;
@@ -58,6 +60,9 @@ public partial class CombatE2E : Node
         public string? Town;              // hero preset town
         public bool EnemyBallista;
         public bool FriendAdj, EnemyAdj, Tent, EnemySummoned, FavoriteEnemy, EnemyHurt, FriendHurt;
+        /// <summary>Move the first enemy to the nearest cell the actor's ability accepts it on (Leap: its jump range
+        /// depends on the data, Leap_JumpDistanceMin / Max, so a fixed set-up misses with MMH55).</summary>
+        public bool EnemyInAbilityRange;
         public string Prefer = "enemy";
     }
 
@@ -159,6 +164,7 @@ public partial class CombatE2E : Node
                             c.Theirs[0] = (caster.Id, 10);
                         break;
                     case Ab.SummonOther: c.Prefer = "friend"; break;
+                    case Ab.Leap: c.EnemyInAbilityRange = true; break;
                     case Ab.LuckGambler: case Ab.RandomCasterBless: c.Prefer = "enemy"; break;
                 }
                 if (id == Ab.Repair && db.Creatures.Values.Where(d => d.Abilities.Contains(Ab.Mechanical) && !d.Id.StartsWith("WAR_MACHINE")).OrderBy(d => d.Id).FirstOrDefault() is { } mech)
@@ -180,6 +186,22 @@ public partial class CombatE2E : Node
             var gate = Base("ability", Ab.Gating, "CREATURE_FAMILIAR", 20);
             gate.Town = "TOWN_INFERNO"; gate.Skills.Add(new SkillEntry(Sk.Gating, Mastery.Expert)); gate.Prefer = "cell";
             list.Add(gate);
+        }
+        if (all || sets.Contains("siege"))
+        {
+            // Sieges (e2e G6): the catapult aimed at a fortification piece of each town's castle (Catapult perk: the
+            // player aims), and the First Aid Tent on a siege field.
+            foreach (var town in new[] { Towns.Haven, Towns.Sylvan, Towns.Academy, Towns.Fortress, Towns.Dungeon, Towns.Inferno, Towns.Necropolis, Towns.Stronghold })
+            {
+                var cat = Base("siege", "CATAPULT_SHOT", "WAR_MACHINE_CATAPULT");
+                cat.Mine.RemoveAt(0); cat.Perks.Add(Sk.Catapult); cat.Prefer = "cell"; cat.Tag = town;
+                cat.Siege = new SiegeSetup { Town = town, FortLevel = 3 };
+                list.Add(cat);
+            }
+            var stent = Base("siege", "FIRST_AID", "WAR_MACHINE_FIRST_AID_TENT");
+            stent.Mine.RemoveAt(0); stent.Tent = true; stent.Prefer = "friend"; stent.FriendHurt = true; stent.Perks.Add(Sk.FirstAid);
+            stent.Siege = new SiegeSetup { Town = Towns.Haven, FortLevel = 3 }; stent.Tag = Towns.Haven;
+            list.Add(stent);
         }
         if (all || sets.Contains("heroabilities"))
         {
@@ -259,7 +281,7 @@ public partial class CombatE2E : Node
         hb.Army = c.Theirs.Select(m => new ArmySlot(m.C, m.N)).ToList();
         ha.Ballista = ha.AmmoCart = false; ha.FirstAidTent = c.Tent;
         hb.Ballista = c.EnemyBallista; hb.AmmoCart = hb.FirstAidTent = false;
-        var st = BattleSetup.Create(db, ArmySetup.FromHero(ha), ArmySetup.FromHero(hb), seed, skipTactics: true);
+        var st = BattleSetup.Create(db, ArmySetup.FromHero(ha), ArmySetup.FromHero(hb), seed, skipTactics: true, siege: c.Siege);
         var h0 = st.Heroes[0];
         h0.Book = null;
         h0.Spells = c.Spells.ToList();
@@ -281,6 +303,7 @@ public partial class CombatE2E : Node
         var enemy = st.Units.FirstOrDefault(u => u.Side == 1 && u.Alive && u.Kind == UnitKind.Creature);
         if (c.FriendAdj && actor != null && friend != null) MoveNextTo(st, friend, actor);
         if (c.EnemyAdj && actor != null && enemy != null) MoveNextTo(st, enemy, actor);
+        if (c.EnemyInAbilityRange && actor != null && enemy != null) MoveIntoAbilityRange(db, st, enemy, actor, c.Id);
         if (c.FriendHurt && friend != null && friend.Count > 2) { friend.Count = friend.Count * 2 / 3; }
         if (c.EnemyHurt && enemy != null && enemy.Count > 2) { enemy.Count = enemy.Count * 2 / 3; }
         if (c.EnemySummoned && enemy != null) enemy.Summoned = true;
@@ -424,7 +447,9 @@ public partial class CombatE2E : Node
             if (accepted.Count == 0)
             {
                 Shot(tag + "_pre");
-                return ("FAIL", "no target the cursor offers is accepted by the engine" + scanNote);
+                var legalTargets = lact.Abilities.Find(a => a.Ability == c.Id)?.Targets ?? new List<int>();
+                return ("FAIL", "no target the cursor offers is accepted by the engine" + scanNote
+                    + $" (legal targets: {string.Join(",", legalTargets.Select(t => s.Unit(t)?.CreatureId + "@" + s.Unit(t)?.Pos + " " + (DryRun(db, b, new UseAbilityCmd(lact.Actor, c.Id, t) { Side = 0 }).Error ?? "ok")))})");
             }
             var pick = accepted.OrderBy(a => Score(b, c, a.Cmd, a.Cell)).First();
             planned = pick.Cmd;
@@ -435,7 +460,7 @@ public partial class CombatE2E : Node
             Shot(tag + "_pre");
             await Click(pick.Mouse);
             if (pick.Cur is not (CombatCursor.Cast or CombatCursor.Ability or CombatCursor.Interact)
-                && !(c.Id == H5.Combat.Ab.GoblinThrower && pick.Cur == CombatCursor.Shoot))
+                && !(c.Id is H5.Combat.Ab.GoblinThrower or "CATAPULT_SHOT" && pick.Cur == CombatCursor.Shoot))   // shots, no arming
                 scanNote += $"; cursor {pick.Cur}";
         }
         if (predicted == null && planned != null) { }
@@ -525,6 +550,33 @@ public partial class CombatE2E : Node
         for (int i = 0; i < presets.Count; i++)
             if (i != avoid && (town == null || presets[i].Hero.Shared?.Town == town)) return i;
         return avoid == 0 ? 1 : 0;
+    }
+
+    /// <summary>
+    /// The free cell nearest to <paramref name="actor"/> (by cell distance) where the engine accepts <paramref name="ability"/>
+    /// on <paramref name="mover"/>: each candidate is tried on a copy of the battle with the actor to act.
+    /// </summary>
+    static void MoveIntoAbilityRange(GameDatabase db, BattleState s, Unit mover, Unit actor, string ability)
+    {
+        var taken = new HashSet<Cell>(s.Obstacles);
+        foreach (var u in s.Units) if (u.Alive && u != mover) foreach (var cc in u.Cells()) taken.Add(cc);
+        var cells = new List<Cell>();
+        for (int x = 0; x < s.Width; x++)
+        for (int y = 0; y < s.Height; y++) cells.Add(new Cell(x, y));
+        foreach (var p in cells.OrderBy(p => Math.Max(Math.Abs(p.X - actor.Pos.X), Math.Abs(p.Y - actor.Pos.Y))).ThenBy(p => p.X).ThenBy(p => p.Y))
+        {
+            if (!mover.CellsAt(p).All(cc => s.InBounds(cc) && !taken.Contains(cc))) continue;
+            var copy = s.Clone();
+            copy.Unit(mover.Id)!.Pos = copy.Unit(mover.Id)!.StartPos = p;
+            copy.Phase = BattlePhase.Combat;
+            copy.Active = actor.Id;
+            // The legal list is coarse for Leap (every visible enemy); the cast itself checks the range (ExeLeapLanding).
+            if (new Battle(db, copy).Apply(new UseAbilityCmd(actor.Id, ability, mover.Id) { Side = actor.Side }).Ok)
+            {
+                mover.Pos = mover.StartPos = p;
+                return;
+            }
+        }
     }
 
     static void MoveNextTo(BattleState s, Unit mover, Unit anchor)
