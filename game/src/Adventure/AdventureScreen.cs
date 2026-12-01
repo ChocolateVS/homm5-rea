@@ -264,6 +264,8 @@ public partial class AdventureScreen : Control
 
     HeroState? Selected => SelectedHeroId >= 0 ? Session.S.Hero(SelectedHeroId) : null;
 
+    /// <summary>Dev: whether the map refuses input now (`--adventure-click` waits for it).</summary>
+    public bool DevInputLocked => InputLocked;
     bool InputLocked => !IsLoaded || _playing || _modal > 0 || !Session.IsHumanTurn || Session.PendingEvents > 0 || Autoplay || _webComputerTurns > 0;
 
     void Select(HeroState h)
@@ -663,7 +665,7 @@ public partial class AdventureScreen : Control
         // no pick (outside the map) → CURSOR_CANT_CAST.
         if (InputLocked) { AdvCursors.Set(AdvCursor.Wait); return; }
         if (_pendingSpell != null) { AdvCursors.Set(AdvCursor.Cast); return; }
-        if (tile is not { } t || !World.IsExplored(t)) { AdvCursors.Set(AdvCursor.CantGo); return; }
+        if (tile is not { } t || HiddenCell(mouse, t)) { AdvCursors.Set(AdvCursor.CantGo); return; }
         var target = HoverTarget(mouse, t);
         bool lands = target.Path is { Count: > 0 } p && !Session.Game.IsWaterTile(p[^1]);
         AdvCursors.Set(CursorFor(CursorAction(target.Action, Selected?.InBoat == true, lands)), target.Days + 1);

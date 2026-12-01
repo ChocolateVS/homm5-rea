@@ -63,22 +63,31 @@ public sealed partial class Adventure
             Emit(new ObjectVisited(h.Id, o.Index, "sphinx:refuse"));
             return;
         }
-        int correct = S.Rng.Range(0, 2);
-        var rest = Enumerable.Range(1, riddle.Answers.Count - 1).ToList();
-        var order = new int[3];
-        for (int i = 0; i < 3; i++)
-        {
-            if (i == correct) { order[i] = 0; continue; }
-            int k = S.Rng.Range(0, rest.Count - 1);
-            order[i] = rest[k];
-            rest.RemoveAt(k);
-        }
+        // 009cb2ed..009cb3d9: the right answer's slot 008e7840(H(world seed, sphinx +8, 1), 0, 2); slot i's wrong answer
+        // 008e7840(H(world seed, sphinx +8, i + 2), 0, left − 1), taken out of the list in order.
+        var (order, correct) = SphinxAnswerOrder(o, riddle.Answers.Count);
         os.Riddle = new PendingRiddle
         {
             Hero = h.Id, Question = riddle.Question, Answers = order.Select(a => riddle.Answers[a]).ToArray(), Correct = correct,
             Experience = riddle.Experience, Gold = riddle.Gold, Artifact = riddle.Artifact,
         };
         Emit(new SphinxRiddlePosed(h.Id, o.Index, riddle.Question, os.Riddle.Answers));
+    }
+
+    /// <summary>009cb070's answer order: the shown slot of each answer index (0 = the right one) and the right slot.</summary>
+    public (int[] Order, int Correct) SphinxAnswerOrder(MapObject o, int answers)
+    {
+        int correct = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index, 1), 0, 2);
+        var rest = Enumerable.Range(1, answers - 1).ToList();
+        var order = new int[3];
+        for (int i = 0; i < 3; i++)
+        {
+            if (i == correct) { order[i] = 0; continue; }
+            int k = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index, i + 2), 0, rest.Count - 1);
+            order[i] = rest[k];
+            rest.RemoveAt(k);
+        }
+        return (order, correct);
     }
 
     string? DoAnswerSphinx(AnswerSphinxCmd c)

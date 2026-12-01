@@ -94,4 +94,28 @@ public class GuardZoneTests(Fixture f)
         Assert.Null(g.GuardAt(enemy.Pos, me));
         ep.Team = old;
     }
+
+    [Fact]
+    public void TwoStacksOverOneCellTheEarlierOneInTheMapGuardsIt()
+    {
+        // 00ceab70 walks the floor's object list, which the loader fills in map order (0041aad0 → floor vf 0xc → 0099d300).
+        foreach (var id in new[] { "A2M1", "A1M2", "A1M5", "A2M11" })
+        {
+            Engine.Adventure g;
+            try { g = f.NewGame(id); } catch { continue; }
+            var stacks = g.Map.Objects.Where(o => o.Kind == ObjectKind.Monster && !g.S.Obj(o.Index).Removed).ToList();
+            foreach (var a in stacks)
+                foreach (var b in stacks)
+                {
+                    if (a.Index >= b.Index || a.Pos.Floor != b.Pos.Floor) continue;
+                    if (Math.Max(Math.Abs(a.Pos.X - b.Pos.X), Math.Abs(a.Pos.Y - b.Pos.Y)) != 2) continue;
+                    var cell = new Tile((a.Pos.X + b.Pos.X) / 2, (a.Pos.Y + b.Pos.Y) / 2, a.Pos.Floor);
+                    if (g.ObjectAtTile(cell) != null || g.GuardingMonster(cell) is not { } guard) continue;
+                    Assert.Equal(a.Index, guard.Index);
+                    return;
+                }
+        }
+        Assert.Fail("no two stacks sharing a guarded cell on the test maps");
+    }
 }
+

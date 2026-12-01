@@ -141,14 +141,18 @@ public sealed partial class Adventure
 
     /// <summary>
     /// Neutral monsters guard the eight tiles around them: stepping next to one starts a fight (00c27d20: radius 1 for an
-    /// object whose vf 0x1c is set; 00c27e60 / 00c27c80 below).
+    /// object whose vf 0x1c is set; 00c27e60 / 00c27c80 below). When two stacks cover the tile, 00ceab70 takes the first
+    /// in the floor's object list (CAdvMapFloor vf 0x38 = +0x58 +0x1c), which the floor's add (vf 0xc = 009990d0 →
+    /// 0099d300) appends to and its remove (vf 0x10 = 00997160 → 0099d230) erases from in order — filled in map order by
+    /// the loader (0041e570 → 0041aad0 → floor vf 0xc): the stack earliest in the map.
     /// </summary>
     public MapObject? GuardingMonster(Tile t)
     {
+        MapObject? best = null;
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++)
-                if (MonsterAt(t.Offset(dx, dy)) is { } m && InGuardZone(m.Pos, 1, t)) return m;
-        return null;
+                if (MonsterAt(t.Offset(dx, dy)) is { } m && InGuardZone(m.Pos, 1, t) && (best == null || m.Index < best.Index)) best = m;
+        return best;
     }
 
     /// <summary>A guard over a tile: a neutral stack, an enemy hero or an enemy garrison (00ceab70's answer).</summary>

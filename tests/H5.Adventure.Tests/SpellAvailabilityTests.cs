@@ -165,7 +165,10 @@ public class SpellAvailabilityTests(Fixture f)
         var g = Game("SPELL_MAGIC_ARROW", "SPELL_FIREBALL");
         var h = Hero(g);
         g.ScriptLearnPerk(h, "HERO_SKILL_INSIGHTS");
-        Assert.Equal(new[] { "SPELL_MAGIC_ARROW" }, h.Spells);
+        // One drawn among the lowest circle's learnable spells (MMH55's data may put both in one circle).
+        var want = Def("SPELL_MAGIC_ARROW").Level == Def("SPELL_FIREBALL").Level
+            ? new[] { "SPELL_MAGIC_ARROW", "SPELL_FIREBALL" } : new[] { "SPELL_MAGIC_ARROW" };
+        Assert.Contains(Assert.Single(h.Spells), want);
     }
 
     [Fact]

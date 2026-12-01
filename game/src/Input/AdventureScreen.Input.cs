@@ -182,6 +182,8 @@ public partial class AdventureScreen
             if (Selected is { } caster) CastAdventureSpell(caster, aimed, tile);
             return;
         }
+        // 00600e70: an unexplored cell without a visible picked object is action 8 — nothing to do.
+        if (HiddenCell(screen, tile)) return;
         // The same pick as the cursor (005913b0 → 00600e70): an own town picked wins over the hero in its entrance,
         // a picked hero model over the town.
         var (pickedObj, pickedHero) = PickFull(screen, tile);

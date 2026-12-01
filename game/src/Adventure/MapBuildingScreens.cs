@@ -347,6 +347,10 @@ public static class SeerHutBox
             "resources" when int.TryParse(name, out int r) => (ResourceIcon(r), Fmt("RESOURCES_FORMAT", AdvTexts.ResourceName(r), amount)),
             "level" => (Game.Instance.LoadTexture("UI/SeerHut/AdvanceHeroesIcon.(Texture).xdb"), Fmt("ADVANCEHERO_FORMAT", "", amount)),
             "neutrals" => (unknown.Icon, Fmt("NEUTRALS_FORMAT", name ?? "", 0)),
+            // KILL_CREATURES (case 0x11): the condition's info 00b437a0 — the creature's name, the count (+0x34) and the
+            // creature's icon (004bcca0); no creature (0089fbf0 finds none) → an empty text, no count, no icon.
+            "kill" when id != null => (TownUi.CreatureIcon(id), Fmt("KILLARMY_FORMAT", CreatureName(id), amount)),
+            "kill" => (unknown.Icon, Fmt("KILLARMY_FORMAT", "", 0)),
             _ => unknown,
         };
         TownUi.SetPicture(box.Find("QuestItemPanel/Item"), item.Icon);

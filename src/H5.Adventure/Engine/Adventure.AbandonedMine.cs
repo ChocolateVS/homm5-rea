@@ -1,3 +1,4 @@
+using H5.Adventure.State;
 using H5.Adventure.Map;
 
 namespace H5.Adventure.Engine;
@@ -21,6 +22,33 @@ public sealed partial class Adventure
             if (w[i] != 0) cand.Add(i is >= 0 and <= 6 ? i : 0);
         if (cand.Count == 0) cand.Add(6);
         return cand[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 0, cand.Count - 1)];
+    }
+
+    /// <summary>
+    /// The abandoned mine's owner change (vtable 00e50df4 slot 0 = 008b59d0: the flagged owner setter 00b081d0, then
+    /// 008b5840): a fresh guard army from the shared's GuardsVariants — total W of the ChanceOfVariant weights (negative
+    /// ones count 0); none → the army is left as it is; else r = (world RNG, world vf 0x98 → vf 0x20) % W picks the first
+    /// variant whose running sum exceeds r, and 00b08450 puts its Guards into the army's first slots (a slot whose
+    /// creature or count is 0 is emptied; slots past the variant's list are left). So a captured mine is garrisoned by a
+    /// new guard variant for its new owner.
+    /// </summary>
+    void RerollAbandonedMineGuards(MapObject o, ObjState os)
+    {
+        var variants = o.Shared.GuardVariants;
+        int total = variants.Sum(v => Math.Max(0, v.Chance));
+        if (total <= 0) return;
+        int r = S.Rng.Next(total), sum = 0, pick = -1;
+        for (int i = 0; i < variants.Count; i++)
+        {
+            sum += Math.Max(0, variants[i].Chance);
+            if (r < sum) { pick = i; break; }
+        }
+        if (pick < 0) return;
+        var guards = variants[pick].Guards;
+        os.Guards.Clear();
+        for (int i = 0; i < Math.Min(guards.Count, os.Army.Length); i++)
+            os.Army[i] = guards[i].Creature is { Length: > 0 } c && c != "CREATURE_UNKNOWN" && guards[i].Count > 0 ? new Stack(c, guards[i].Count) : null;
+        Emit(new ArmyChanged(-1, o.Index));
     }
 
     /// <summary>008b54a0 (jump table 008b55e4): 2 mercury 1, 3 crystal 1, 4 sulfur 1, 5 gems 1, 6 gold 1000; else none.</summary>

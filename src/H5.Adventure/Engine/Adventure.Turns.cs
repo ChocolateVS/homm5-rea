@@ -174,7 +174,9 @@ public sealed partial class Adventure
                     // [1, 5] while the warren has an owner (7 otherwise).
                     if (display) break;
                     var part = new Purse();
-                    part[Purse.Ore + S.Rng.Next(5)] = 1;
+                    // The drawn resource is kept (+0x60) for the tooltip (00457a30).
+                    os.ResourceKind = Purse.Ore + S.Rng.Next(5);
+                    part[os.ResourceKind] = 1;
                     AddObject(part);
                     break;
                 }

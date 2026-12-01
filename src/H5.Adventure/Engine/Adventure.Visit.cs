@@ -139,6 +139,7 @@ public sealed partial class Adventure
         if (os.Owner == p.Index) return;
         os.Owner = p.Index;
         if (o.Kind == ObjectKind.AbandonedMine && os.ResourceKind < 0) os.ResourceKind = AbandonedMineResource(o);
+        if (o.Kind == ObjectKind.AbandonedMine) RerollAbandonedMineGuards(o, os);
         RumourCaptured(o, p.Index);
         Emit(new ObjectCaptured(o.Index, p.Index));
     }
@@ -151,22 +152,25 @@ public sealed partial class Adventure
 
     /// <summary>
     /// Fortunate Adventurer on a treasure amount (CHero vcall 0x178 = FUN_00b4b540): with skill 0x21 the amount
-    /// grows by max(1, rand(5..25) · amount / 100).
+    /// grows by max(1, 008e7840(state, 5, 25) · amount / 100) — for a treasure the state is the treasure's stream after
+    /// its amount draw (<see cref="TreasureDraw"/>); other callers' states are not traced (the game RNG here).
     /// </summary>
-    int FortunateAdventurer(HeroState h, int amount)
+    int FortunateAdventurer(HeroState h, int amount, int? state = null)
     {
         if (!h.HasPerk(FortunateAdventurerPerk)) return amount;
-        return amount + Math.Max(1, S.Rng.Range(5, 25) * amount / 100);
+        int r = state is { } st ? ExeHashRandom.Range(st, 5, 25) : S.Rng.Range(5, 25);
+        return amount + Math.Max(1, r * amount / 100);
     }
 
     // Treasure visit 00a82c40 with the rewards of FUN_00a82720 (the amount goes through vcall 0x178, see above).
     void VisitTreasure(HeroState h, PlayerState p, MapObject o, ObjState os)
     {
+        int fa = TreasureDraw(o).State;
         switch (o.Shared.Type)
         {
             case "TREASURE_CAMPFIRE":
             {
-                int n = FortunateAdventurer(h, os.Amount);
+                int n = FortunateAdventurer(h, os.Amount, fa);
                 GiveOne(p, os.ResourceKind, n);
                 GiveOne(p, Purse.Gold, 100 * n);
                 RemoveObject(o.Index);
@@ -178,7 +182,7 @@ public sealed partial class Adventure
                 // Gold (amount' + 1) · 500 with amount' after vcall 0x178; experience amount · 500 through the
                 // hero's experience modifiers (vcall 0x19c), added unchanged by CTakeChestCmd (00426c60, +0x198).
                 int a = os.Variant + 1;
-                int gold = (FortunateAdventurer(h, a) + 1) * 500;
+                int gold = (FortunateAdventurer(h, a, fa) + 1) * 500;
                 int exp = (int)ExperienceModifiers(h, a * 500L);
                 S.Choice = new PendingChoice { Kind = "chest", Hero = h.Id, Object = o.Index, Gold = gold, Experience = exp };
                 Emit(new ChoiceOffered("chest", h.Id, o.Index, gold, exp));
@@ -186,7 +190,7 @@ public sealed partial class Adventure
             }
             case "TREASURE_FLOATSAM":
                 // amount' 2: 5 wood; 3: 5 wood + 200 gold; 4: 10 wood + 500 gold; anything else nothing.
-                switch (FortunateAdventurer(h, os.Variant + 1))
+                switch (FortunateAdventurer(h, os.Variant + 1, fa))
                 {
                     case 2: GiveOne(p, Purse.Wood, 5); break;
                     case 3: GiveOne(p, Purse.Wood, 5); GiveOne(p, Purse.Gold, 200); break;
@@ -197,7 +201,7 @@ public sealed partial class Adventure
                 break;
             case "TREASURE_SEA_CHEST":
                 // 1500 gold unless amount' is 1.
-                if (FortunateAdventurer(h, os.Variant + 1) != 1) GiveOne(p, Purse.Gold, 1500);
+                if (FortunateAdventurer(h, os.Variant + 1, fa) != 1) GiveOne(p, Purse.Gold, 1500);
                 else Emit(new ObjectVisited(h.Id, o.Index, "msg:2"));   // 00a82c40: nothing in the purse → [2]
                 RemoveObject(o.Index);
                 break;
@@ -207,7 +211,7 @@ public sealed partial class Adventure
                 RemoveObject(o.Index);
                 break;
             default:
-                if (os.ResourceKind >= 0 && os.Amount > 0) GiveOne(p, os.ResourceKind, FortunateAdventurer(h, os.Amount));
+                if (os.ResourceKind >= 0 && os.Amount > 0) GiveOne(p, os.ResourceKind, FortunateAdventurer(h, os.Amount, fa));
                 RemoveObject(o.Index);
                 break;
         }

@@ -46,4 +46,72 @@ public class ObjectStreamTests(Fixture f)
         }
         Assert.Fail("no witch hut or tree of knowledge on the test maps");
     }
+
+    [Fact]
+    public void TreasuresDrawTheirAmountFromTheirOwnSeed()
+    {
+        var g = f.NewGame("A2M1");
+        int checkedPiles = 0;
+        foreach (var o in g.Map.Objects.Where(o => o.Kind == ObjectKind.Treasure))
+        {
+            var os = g.S.Obj(o.Index);
+            int min = o.Shared.MinResource, max = Math.Max(min, o.Shared.MaxResource);
+            // 00a82720: amount = custom, else 008e77e0(&H(world seed, object +8), Min, Max); the campfire always rolls.
+            int st = ExeHashRandom.Hash(g.S.WorldSeed, o.Index);
+            bool roll = !o.TreasureCustom || o.Shared.Type == "TREASURE_CAMPFIRE";
+            int amount = roll ? ExeHashRandom.Next(ref st, min, max) : o.TreasureAmount;
+            switch (o.Shared.Type)
+            {
+                case "TREASURE_WOOD" or "TREASURE_ORE": Assert.Equal(amount, os.Amount); checkedPiles++; break;
+                case "TREASURE_GOLD": Assert.Equal(amount * 100, os.Amount); checkedPiles++; break;
+                case "TREASURE_CAMPFIRE": Assert.Equal((amount % 6, amount / 6), (os.ResourceKind, os.Amount)); checkedPiles++; break;
+            }
+        }
+        Assert.True(checkedPiles > 0);
+    }
+
+    [Fact]
+    public void FortunateAdventurerDrawsFromTheTreasureStreamAfterItsAmount()
+    {
+        var g = f.NewGame("A2M1");
+        var o = g.Map.Objects.First(x => x.Kind == ObjectKind.Treasure && x.Shared.Type is "TREASURE_WOOD" or "TREASURE_ORE"
+                                         && x.ActiveTiles.Any() && g.S.Obj(x.Index).Guards.Count == 0);
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == g.Current.Index);
+        h.Perks.Add("HERO_SKILL_FORTUNATE_ADVENTURER");
+        h.MovePoints = h.MaxMovePoints = 100000;
+        var os = g.S.Obj(o.Index);
+        os.Amount = 40;
+        int st = ExeHashRandom.Hash(g.S.WorldSeed, o.Index);
+        if (!o.TreasureCustom) ExeHashRandom.Next(ref st, o.Shared.MinResource, Math.Max(o.Shared.MinResource, o.Shared.MaxResource));
+        // 00b4b540: 008e7840(state, 5, 25) with the state the amount draw left (00a82a97).
+        int want = 40 + Math.Max(1, ExeHashRandom.Range(st, 5, 25) * 40 / 100);
+        int kind = os.ResourceKind, before = g.Current.Purse[kind];
+        for (int k = 0; k < 13; k++) g.S.Rng.Next(100);   // the game RNG's state does not matter
+        h.Pos = o.ActiveTiles.First();
+        Assert.True(g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Ok);
+        Assert.Equal(before + want, g.Current.Purse[kind]);
+    }
+
+    [Fact]
+    public void SphinxAnswersAreOrderedFromTheSphinxSeed()
+    {
+        foreach (var id in new[] { "A2M7", "A2M1" })
+        {
+            Engine.Adventure g;
+            try { g = f.NewGame(id); } catch { continue; }
+            var sphinx = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Sphinx);
+            if (sphinx == null) continue;
+            for (int k = 0; k < 7; k++) g.S.Rng.Next(100);   // the game RNG's state does not matter
+            var (order, correct) = g.SphinxAnswerOrder(sphinx, 4);
+            int want = ExeHashRandom.Range(ExeHashRandom.Hash(g.S.WorldSeed, sphinx.Index, 1), 0, 2);
+            Assert.Equal(want, correct);
+            Assert.Equal(0, order[correct]);
+            // The first wrong slot draws over the three wrong answers 1..3 with H(seed, id, slot + 2).
+            int first = correct == 0 ? 1 : 0;
+            Assert.Equal(1 + ExeHashRandom.Range(ExeHashRandom.Hash(g.S.WorldSeed, sphinx.Index, first + 2), 0, 2), order[first]);
+            Assert.Equal(order, g.SphinxAnswerOrder(sphinx, 4).Order);   // the same at every visit
+            return;
+        }
+        Assert.Fail("no sphinx on the test maps");
+    }
 }

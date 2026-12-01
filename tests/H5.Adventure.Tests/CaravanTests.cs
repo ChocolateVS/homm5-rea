@@ -311,6 +311,38 @@ public class CaravanTests(Fixture f)
 public class AbandonedMineTests(Fixture f)
 {
     [Fact]
+    public void CaptureGarrisonsTheMineWithANewGuardVariant()
+    {
+        // 008b59d0 (the owner setter of vtable 00e50df4) → 008b5840: a GuardsVariants entry drawn by weight goes into the army.
+        foreach (var id in new[] { "A1M2", "A1M5", "A2M11", "A1L1", "A2M1" })
+        {
+            Engine.Adventure g;
+            try { g = f.NewGame(id); } catch { continue; }
+            var mine = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.AbandonedMine && o.ActiveTiles.Any());
+            if (mine == null) continue;
+            if (!mine.Shared.GuardVariants.Any(v => v.Chance > 0 && v.Guards.Count > 0))
+            {
+                // MMH55's abandoned mines carry no GuardsVariants: give this one a copy with two.
+                var old = mine.Shared;
+                mine.Shared = new SharedDef { Type = old.Type, Messages = old.Messages, Active = old.Active, Blocked = old.Blocked, Passable = old.Passable, Path = old.Path };
+                mine.Shared.GuardVariants.Add((3, new List<ArmySlot> { new("CREATURE_PEASANT", 20) }));
+                mine.Shared.GuardVariants.Add((1, new List<ArmySlot> { new("CREATURE_ARCHER", 10), new("CREATURE_FOOTMAN", 5) }));
+            }
+            var os = g.S.Obj(mine.Index);
+            os.Guards.Clear();
+            var h = g.S.Heroes.First(x => x.Alive && x.Owner == g.Current.Index);
+            h.Pos = mine.ActiveTiles.First();
+            Assert.True(g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Ok);
+            Assert.Equal(h.Owner, os.Owner);
+            var army = os.Army.Live().Select(s => (s.Creature, s.Count)).ToList();
+            Assert.Contains(mine.Shared.GuardVariants, v => v.Chance > 0
+                && v.Guards.Where(gd => gd.Count > 0).Select(gd => (gd.Creature, gd.Count)).SequenceEqual(army));
+            return;
+        }
+        Assert.Fail("no abandoned mine with guard variants on the test maps");
+    }
+
+    [Fact]
     public void CaptureDrawsAResourceFromTheMapWeightsAndItPaysDaily()
     {
         Assert.Equal((2, 1), Engine.Adventure.AbandonedMineYield(2));

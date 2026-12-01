@@ -50,6 +50,8 @@ public sealed class ObjTooltip
     /// <summary>The owner's dwelling line (009a6210: +0x3c shown, +0x40 count, +0x44 max).</summary>
     public bool DwellingLine;
     public int DwellingCount, DwellingMax;
+    /// <summary>The dwarven warren's resource for the description's &lt;value=resource_type&gt; (count 1), null for none.</summary>
+    public int? DescResource;
 }
 
 public sealed partial class Adventure
@@ -181,9 +183,18 @@ public sealed partial class Adventure
             case ObjectKind.HillFort:
             case ObjectKind.SeerHut:
             case ObjectKind.Shrine:
-            case ObjectKind.DwarvenWarren:
                 // The default (004b5190 through primary slot 0x1c, 004b46e0); seer hut 004f2760 adds quest states, shrine
-                // 00a80a80 has its own SAdvMapShrineTooltip window, dwarven warren 00457a30 a resource line: not built.
+                // 00a80a80 has its own SAdvMapShrineTooltip window: not built.
+                return t;
+            case ObjectKind.DwarvenWarren:
+                // 00457a30: the default record (00ce3700); with an owner (flagged part vf 4) and a resource held (+0x60 ≠ 7)
+                // the description is messagesFileRef[4] (DescriptionCaptured) with resource_type = the resource's name
+                // (009d0920 → 00ad5aa0) and resource_count = 1 (00457b44).
+                if (owner >= 0 && os.ResourceKind is >= Purse.Ore and <= Purse.Gem)
+                {
+                    t.DescRef = sh.Messages.Count > 4 ? sh.Messages[4] : null;
+                    t.DescResource = os.ResourceKind;
+                }
                 return t;
             default:
                 if (owner >= 0)

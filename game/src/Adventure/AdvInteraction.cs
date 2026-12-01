@@ -31,6 +31,19 @@ public partial class AdventureScreen
         return Session.Game.PickAtTile(tile);
     }
 
+    /// <summary>
+    /// 00600e70 on an unexplored cell (the player's explored grid of the floor, player vf 0x19c, byte 0): action 8 —
+    /// CANT_CAST, and a click does nothing — unless the pick found an object one of whose cells (vf 0xb4 / vf 0xb8 lists)
+    /// the player has explored (player vf 0x1a4 = 004fbfe0 false); then the cell is handled as any other.
+    /// </summary>
+    bool HiddenCell(Vector2 screen, Tile tile)
+    {
+        if (World.IsExplored(tile)) return false;
+        var (o, h) = PickFull(screen, tile);
+        if (h != null) return !World.IsExplored(h.Pos);
+        return o == null || !(o.ActiveTiles.Any(World.IsExplored) || o.BlockedTiles.Any(World.IsExplored) || World.IsExplored(o.Pos));
+    }
+
     /// <summary>The object under the mouse (<see cref="PickFull"/>; null when a hero is picked).</summary>
     public MapObject? PickAt(Vector2 screen, Tile tile) => PickFull(screen, tile).Object;
 

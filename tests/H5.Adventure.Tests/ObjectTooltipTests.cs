@@ -45,6 +45,22 @@ public class ObjectTooltipTests(Fixture f)
         Assert.Equal(group, Engine.Adventure.BuildingMarkGroup(type));
 
     [Fact]
+    public void AnOwnedWarrenDescribesItsResourceWithItsFifthMessage()
+    {
+        // 00457a30: owner and a held resource (+0x60 ≠ 7) → messagesFileRef[4] with resource_type / resource_count.
+        var (g, h) = Setup(f);
+        var w = Obj(ObjectKind.DwarvenWarren, "BUILDING_DWARVEN_WARREN", 900003, "n.txt", "d.txt", "f.txt", "a.txt", "c.txt");
+        var os = g.S.Obj(w.Index);
+        Assert.Equal("d.txt", g.ObjectTooltip(h.Owner, h, w)!.DescRef);
+        os.Owner = h.Owner;
+        Assert.Equal("d.txt", g.ObjectTooltip(h.Owner, h, w)!.DescRef);   // no resource drawn yet (7)
+        os.ResourceKind = Purse.Sulfur;
+        var t = g.ObjectTooltip(h.Owner, h, w)!;
+        Assert.Equal("c.txt", t.DescRef);
+        Assert.Equal(Purse.Sulfur, t.DescResource);
+    }
+
+    [Fact]
     public void DefaultTooltipIsNameAndSecondMessageAsDescription()
     {
         var (g, h) = Setup(f);

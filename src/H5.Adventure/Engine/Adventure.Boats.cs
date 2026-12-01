@@ -337,9 +337,8 @@ public sealed partial class Adventure
     /// Footman: r&lt;20 → 2000 gold; 20–49 minor, 50–94 major, 95–99 relic artifact.
     /// Peasant: r&lt;30 → 500 gold; 30–59 → 1000 gold; 60–94 minor, 95–99 relic artifact.
     /// </summary>
-    void RollShipwreck(ObjState os, bool footman)
+    void RollShipwreck(ObjState os, bool footman, int r)
     {
-        int r = S.Rng.Range(0, 99);
         string? cls;
         if (footman)
         {

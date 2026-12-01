@@ -19,14 +19,18 @@ public static class ExeHashRandom
         return unchecked((int)((b << 16 | a) + (uint)(4 * args.Length)));
     }
 
-    /// <summary>008e77e0: a value in [lo, hi] (lo when hi &lt; lo + 1).</summary>
-    public static int Range(int seed, int lo, int hi)
+    /// <summary>008e7840: a value in [lo, hi] from a copy of the seed (lo when hi &lt; lo + 1).</summary>
+    public static int Range(int seed, int lo, int hi) => Next(ref seed, lo, hi);
+
+    /// <summary>008e77e0: a value in [lo, hi] drawn from the state, which advances two LCG steps (left as it is when hi &lt; lo + 1).</summary>
+    public static int Next(ref int state, int lo, int hi)
     {
         if (hi < lo + 1) return lo;
         uint n = unchecked((uint)(hi - lo + 1));
         if (n == 0) return lo;
-        int s1 = unchecked(seed * 0x343fd + 0x269ec3);
+        int s1 = unchecked(state * 0x343fd + 0x269ec3);
         int s2 = unchecked(s1 * 0x343fd + 0x269ec3);
+        state = s2;
         uint r = unchecked((uint)((s2 << 6) ^ (s1 >> 7)));
         return (int)(r % n) + lo;
     }
