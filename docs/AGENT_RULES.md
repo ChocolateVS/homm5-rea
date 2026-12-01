@@ -14,6 +14,10 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
   `OLD=$(git rev-parse main)`; build the tree from `$OLD` + your files (`GIT_INDEX_FILE=… git read-tree $OLD; … git add <paths>; T=$(… git write-tree)`);
   `NEW=$(git commit-tree $T -p $OLD -F msg)`; `git update-ref refs/heads/main $NEW $OLD`. If update-ref fails (main moved),
   redo from the new main. Then `git diff --stat $OLD $NEW` must list only your files — anything else means you reverted someone.
+- Shared files (src/H5.Adventure/DeterminismSuite.cs goldens, ledger summary counts, docs/USER_REPORTS.md): never copy your
+  whole older file over main's. Re-apply only your own lines on top of main's current file (e.g. `git show main:<path>` then edit),
+  and check `git diff $OLD $NEW -- <path>` shows only your lines. Goldens: run the determinism suite on BOTH data sets
+  (stock via `-s tests/stock.runsettings`, MMH55 via `H5_GAME_DIR="G:/HoMM 5 - Tribes of the East (5.5)"`).
 - Explicit paths only; never `git add -A`; never stage in the main index; never rewrite or reset other commits.
 - If HEAD moved since your test run, re-apply your patch on the new HEAD (3-way) and re-check. Verify with
   `git show --stat` that the commit only touches your files. Other helpers' WIP may be in the tree — never commit it.
