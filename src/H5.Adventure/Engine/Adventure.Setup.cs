@@ -708,14 +708,14 @@ public sealed partial class Adventure
     /// the campfire always rolls. Per type: resource piles give the amount (gold × 100); the campfire's roll r gives
     /// r / 6 of resource r % 6 and 100 gold per unit; the chest, sea chest and flotsam keep the amount
     /// (<see cref="ObjState.Variant"/> = amount − 1) and resolve it on the visit (<see cref="VisitTreasure"/>).
-    /// The exe rolls on the visit; the hero's Fortunate Adventurer bonus is applied there.
+    /// The exe rolls on the visit from the treasure's own hashed stream (<see cref="TreasureDraw"/>), so the result is
+    /// the same whenever it is drawn; the hero's Fortunate Adventurer bonus is applied there.
     /// </summary>
     void RollTreasure(MapObject o)
     {
         ResolveTreasure(o);
         var os = S.Obj(o.Index);
-        int min = o.Shared.MinResource, max = Math.Max(o.Shared.MinResource, o.Shared.MaxResource);
-        int Roll() => o.TreasureCustom ? o.TreasureAmount : S.Rng.Range(min, max);
+        int Roll() => TreasureDraw(o).Amount;
         switch (o.Shared.Type)
         {
             case "TREASURE_WOOD": os.ResourceKind = Purse.Wood; os.Amount = Roll(); break;
@@ -732,7 +732,7 @@ public sealed partial class Adventure
             {
                 // 00a82a75: r in MinResource..MaxResource (data 24..36), custom amount ignored (00a8289d);
                 // resource r % 6 (wood, ore, mercury, crystal, sulfur, gems), count r / 6.
-                int r = S.Rng.Range(min, max);
+                int r = TreasureDraw(o).Amount;
                 os.ResourceKind = r % 6;
                 os.Amount = r / 6;
                 break;
@@ -742,16 +742,34 @@ public sealed partial class Adventure
                 // 00a829bd: a minor artifact when a roll of 0..99 is below ChestMinorArtifactChance (RPGStats +0xc0,
                 // 2 without stats); otherwise gold or experience by the amount (data 1..3).
                 int chance = Db.Stats.Root.Element("adventure").Int("ChestMinorArtifactChance", 2);
-                if (S.Rng.Range(0, 99) < chance) os.ArtifactId = RandomArtifact("ARTF_CLASS_MINOR");
+                if (TreasureChanceRoll(o) < chance) os.ArtifactId = RandomArtifact("ARTF_CLASS_MINOR");
                 os.Variant = Roll() - 1;
                 break;
             }
             case "TREASURE_FLOATSAM": os.Variant = Roll() - 1; break;
             case "TREASURE_SEA_CHEST": os.Variant = Roll() - 1; break;
-            case "TREASURE_SHIPWRECK": RollShipwreck(os, footman: min == 1); break;
+            case "TREASURE_SHIPWRECK": RollShipwreck(os, footman: o.Shared.MinResource == 1, TreasureChanceRoll(o)); break;
             default: os.Amount = Roll(); break;
         }
     }
+
+    /// <summary>
+    /// 00a82720: the treasure's amount and the stream state after it. The stream is H(world seed, object +8) (world vf
+    /// 0x124 + 008e7860, 00a82883); the amount is the object's custom Amount (IsCustom, +0xc8 / +0xcc) — except for the
+    /// campfire (type 8), which always rolls — else 008e77e0(&amp;state, MinResource, MaxResource) (00a8298e), which
+    /// advances the state; the state then goes to Fortunate Adventurer (vf 0x178, 00a82a97).
+    /// </summary>
+    (int Amount, int State) TreasureDraw(MapObject o)
+    {
+        int st = ExeHashRandom.Hash(S.WorldSeed, o.Index);
+        if (o.TreasureCustom && o.Shared.Type != "TREASURE_CAMPFIRE") return (o.TreasureAmount, st);
+        int min = o.Shared.MinResource, max = Math.Max(o.Shared.MinResource, o.Shared.MaxResource);
+        return (ExeHashRandom.Next(ref st, min, max), st);
+    }
+
+    /// <summary>00a82720: the chest's minor-artifact roll and the shipwreck's roll, 008e7840(H(world seed, object +8, 1), 0, 99)
+    /// (008e7930 at 00a82851 / 00a82a13).</summary>
+    int TreasureChanceRoll(MapObject o) => ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index, 1), 0, 99);
 
     void RollBank(MapObject o, string bankId)
     {

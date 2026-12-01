@@ -557,9 +557,15 @@ public static partial class AdventureLauncher
         if (_cast is { } cast) After(0.5).Timeout += () => screen.DevSpellbook(cast);
         if (_click is { } click)
         {
-            After(0.3).Timeout += () => screen.SimulateClick(click);
-            // A second click on the plotted destination sends the hero (`--adventure-go`).
-            if (_go) After(1.3).Timeout += () => screen.SimulateClick(click);
+            // The first click waits until the map takes input (opening boxes / camera flight).
+            void Click()
+            {
+                if (screen.DevInputLocked) { After(0.2).Timeout += Click; return; }
+                screen.SimulateClick(click);
+                // A second click on the plotted destination sends the hero (`--adventure-go`).
+                if (_go) After(1.0).Timeout += () => screen.SimulateClick(click);
+            }
+            After(0.3).Timeout += Click;
         }
         if (_shots is { } shots)
         {
