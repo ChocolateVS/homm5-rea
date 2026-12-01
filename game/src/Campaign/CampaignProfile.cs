@@ -30,6 +30,13 @@ public sealed class CampaignProfile
     /// </summary>
     public Dictionary<string, MissionRecord> MissionRecords = new();
 
+    /// <summary>
+    /// The user campaigns taken in with Load Campaign, oldest first (internal names): the exe's progress list DAT_00fe2960,
+    /// kept in the profile's Saves\CustomCampaign.sav (written by 0076f230 after 0076f560 appends a loaded campaign or moves
+    /// it to the end). The User Campaign menu shows the last nine of them (0076f3f0(9)).
+    /// </summary>
+    public List<string> UserCampaignList = new();
+
     public sealed class MissionRecord
     {
         public int Days;

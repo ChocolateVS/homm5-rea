@@ -27,6 +27,34 @@ public static class CampaignFlow
     /// <summary>The user campaigns (009d2ad0: the Campaign resources under UserCampaigns, from the mounted *.h5c).</summary>
     public static IReadOnlyList<CampaignDef> UserCampaigns => _userCampaigns ??= CampaignLoader.LoadUserCampaigns(Game.Instance.Xdb);
 
+    /// <summary>
+    /// The User Campaign menu's list (0069a600 → 0076f3f0(9)): 0076ee60(0) rebuilds the progress list from
+    /// CustomCampaign.sav keeping the entries whose campaign is still among the user campaigns (00cf0e30), then the last
+    /// nine are taken in list order (index count − 9, clamped to 0, to the end).
+    /// </summary>
+    public static List<CampaignDef> UserMenuCampaigns(CampaignProfile p)
+    {
+        var list = LoadedUserCampaigns(p);
+        return list.Skip(Math.Max(0, list.Count - 9)).ToList();
+    }
+
+    static List<CampaignDef> LoadedUserCampaigns(CampaignProfile p) =>
+        p.UserCampaignList.Select(n => UserCampaigns.FirstOrDefault(c => c.InternalName.Equals(n, StringComparison.OrdinalIgnoreCase)))
+            .OfType<CampaignDef>().ToList();
+
+    /// <summary>
+    /// Load Campaign's result (007f8c30, button result 2 → 0076f560): a campaign already in the progress list moves to its
+    /// end, any other is appended; the list is written back (0076f230) — only entries still installed, as the list was
+    /// rebuilt from the file with that filter.
+    /// </summary>
+    public static void TakeInUserCampaign(CampaignProfile p, CampaignDef c)
+    {
+        var names = LoadedUserCampaigns(p).Select(x => x.InternalName).Where(n => !n.Equals(c.InternalName, StringComparison.OrdinalIgnoreCase)).ToList();
+        names.Add(c.InternalName);
+        p.UserCampaignList = names;
+        p.Save();
+    }
+
     public static CampaignDef? Find(string internalName) =>
         Campaigns.Concat(UserCampaigns).FirstOrDefault(c => c.InternalName.Equals(internalName, StringComparison.OrdinalIgnoreCase));
 

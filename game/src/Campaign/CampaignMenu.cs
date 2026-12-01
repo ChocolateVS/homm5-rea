@@ -49,7 +49,7 @@ public static class CampaignMenu
         void ShowCampaigns()
         {
             menu.ShowOnly("SelectCampaign", Panels);
-            var list = user ? CampaignFlow.UserCampaigns : CampaignFlow.Campaigns;
+            IReadOnlyList<H5.Assets.Scenes.CampaignDef> list = user ? CampaignFlow.UserMenuCampaigns(profile) : CampaignFlow.Campaigns;
             var select = menu.Find("SelectCampaign")!;
             // 00699dc0 / 0069a600: the standard campaign set uses the single "MenuPanel" (6 blocks, no
             // Load Campaign); the user campaigns use MenuPanel%02d with the list's count + 1 (MenuPanel01: Back and
@@ -117,6 +117,18 @@ public static class CampaignMenu
         menu.Bus.On("campaign", () => { user = false; ShowCampaigns(); });
         menu.Bus.On("user_campaign", () => { user = true; ShowCampaigns(); });
         menu.Bus.On("select_campaign_back", () => menu.ShowOnly("SinglePlayer", Panels));
+        // Load Campaign (LoadCampaignBtn → select_load_user_campaign, 0069a120 → 00699cc0 → 007f9480 type 6): the
+        // CLoadScreen<SCampaignHeaderInfo> list; a loaded campaign joins the menu's list, which is rebuilt (0069a020).
+        menu.Bus.On("select_load_user_campaign", () =>
+        {
+            Save.SaveLoadScreen? s = null;
+            s = new Save.SaveLoadScreen(Save.SaveLoadScreen.Mode.LoadCampaign, null, null, () =>
+            {
+                UiNavigator.CloseOverlay(s!);
+                if (user) ShowCampaigns();
+            });
+            UiNavigator.ShowOverlay(s);
+        });
         menu.Bus.On("select_mission_back", ShowCampaigns);
         menu.Bus.On("campaign_selected", (_, node) =>
         {

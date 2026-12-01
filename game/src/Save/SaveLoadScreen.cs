@@ -17,7 +17,8 @@ namespace H5Reborn.Save;
 /// </summary>
 public partial class SaveLoadScreen : UiScreen
 {
-    public enum Mode { Save, Load }
+    /// <summary>Save / Load (UI/Save, UI/Load) and LoadCampaign (UI/LoadCampaign, CLoadScreen&lt;SCampaignHeaderInfo&gt;, 007f9480 type 6).</summary>
+    public enum Mode { Save, Load, LoadCampaign }
 
     readonly Mode _mode;
     readonly AdventureScreen? _game;
@@ -41,7 +42,7 @@ public partial class SaveLoadScreen : UiScreen
     readonly Action<SaveEntry>? _onLoad;
 
     public SaveLoadScreen(Mode mode, AdventureScreen? game, byte[]? thumbnail, Action close, bool network = false, Action<SaveEntry>? onLoad = null, bool hotSeat = false)
-        : base(mode == Mode.Save ? "UI/Save.(WindowScreen).xdb" : "UI/Load.(WindowScreen).xdb")
+        : base(mode switch { Mode.Save => "UI/Save.(WindowScreen).xdb", Mode.LoadCampaign => "UI/LoadCampaign.(WindowScreen).xdb", _ => "UI/Load.(WindowScreen).xdb" })
     {
         _network = network || game?.Session.IsRemote == true;
         _hotSeat = hotSeat || game?.Session.IsHotSeat == true;
@@ -52,14 +53,15 @@ public partial class SaveLoadScreen : UiScreen
         _close = close;
         // 007fecd0: the saves are items of the saveslist container (cleared, one row each, scrolled by its bar);
         // our rows are drawn by code in its content with the data's Selection / PreSelection markers.
-        _list = new SavesListView(Find("saveslist") as UiScrollableContainer);
+        // Campaign rows (007f6dd0): only the name text; the row's second text is hidden.
+        _list = new SavesListView(Find("saveslist") as UiScrollableContainer) { NameOnly = mode == Mode.LoadCampaign };
         if (_list.Container is { } box) box.Content.AddChild(_list); else Find("saveslist")?.AddChild(_list);
         Find("screenshoot")?.AddChild(_shot);
         _edit = Find("edit") as UiEditLine;
         if (_edit != null) { _edit.MaxLength = 64; _edit.Submitted += _ => DoSave(); }
 
         _list.Selected += _ => ShowInfo();
-        _list.Activated += _ => { if (_mode == Mode.Load) DoLoad(); else DoSave(); };
+        _list.Activated += _ => { if (_mode != Mode.Save) DoLoad(); else DoSave(); };
         Bus.On("close", () => _close());
         Bus.On("save", DoSave);
         Bus.On("load", DoLoad);
@@ -79,6 +81,7 @@ public partial class SaveLoadScreen : UiScreen
 
     void Refresh(string? select = null)
     {
+        if (_mode == Mode.LoadCampaign) { RefreshCampaigns(); return; }
         // The exe keeps separate save/load screens per header type (SHeaderInfo, SLanSaveHeaderInfo, …).
         _entries = SaveSlots.List(SaveManager.Storage).Where(e => (e.Header.Kind == SaveKind.Multiplayer) == _network &&
             (_network || (e.Header.Kind == SaveKind.HotSeat) == _hotSeat)).ToList();
@@ -89,6 +92,27 @@ public partial class SaveLoadScreen : UiScreen
             _edit.Value = _game.Session.Map.Name;
         ShowInfo();
     }
+
+    /// <summary>
+    /// The Load Campaign list (007f8f20 over 0076f550 = 0076ee60(1)): every user campaign (009d2ad0), one
+    /// SCampaignHeaderInfo each (007e5130: the name, description and full name texts of the Campaign at +0x50 / +0xa4 /
+    /// +0x5c, the mission count), sorted by the name (007fe6a0 → 007fd210: ordinal wcsncmp, the shorter first on a
+    /// tie); the info panel follows the list selection (007fd9c0 → 007fd0b0 / 007f7bb0), the first row selected as on the
+    /// other load lists.
+    /// </summary>
+    void RefreshCampaigns()
+    {
+        _campaigns = Campaign.CampaignFlow.UserCampaigns.OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
+        _entries = _campaigns.Select(c => new SaveEntry(c.InternalName, new SaveHeader
+        {
+            Name = c.Name, Kind = SaveKind.Campaign, MissionsCount = c.Missions.Count, CampaignDescription = c.Description,
+        })).ToList();
+        _list.SetEntries(_entries);
+        _list.Select(_entries.Count > 0 ? 0 : -1);
+        ShowInfo();
+    }
+
+    List<H5.Assets.Scenes.CampaignDef> _campaigns = new();
 
     SaveEntry? Current => _list.SelectedIndex is int i && i >= 0 && i < _entries.Count ? _entries[i] : null;
 
@@ -107,7 +131,19 @@ public partial class SaveLoadScreen : UiScreen
                 Players = _game.Session.S.Players.Count, Difficulty = _game.Session.S.Difficulty,
             };
         }
-        if (Find("mapname") is { } mapname) { mapname.Visible = h != null; mapname.SetValue("mapname", h?.MapName ?? ""); }
+        if (_mode == Mode.LoadCampaign)
+        {
+            // 007f7bb0 → 007f6750: mapname hidden; shortname shown with nametype = UIGameRoot saveload_short_name_types
+            // "campaign_name_type" (007fc350) and namevalue = the entry's name (empty without one).
+            if (Find("mapname") is { } mn) mn.Visible = false;
+            if (Find("shortname") is { } sn)
+            {
+                sn.Visible = true;
+                sn.SetValue("nametype", UiGameRoot.RelatedText("saveload_short_name_types", "campaign_name_type") ?? "");
+                sn.SetValue("namevalue", h?.Name ?? "");
+            }
+        }
+        else if (Find("mapname") is { } mapname) { mapname.Visible = h != null; mapname.SetValue("mapname", h?.MapName ?? ""); }
         _shot.Texture = null;
         if (e != null && e.Header.HasThumbnail)
         {
@@ -120,7 +156,9 @@ public partial class SaveLoadScreen : UiScreen
         }
         else if (e == null && _thumbnail != null) _shot.Texture = Png(_thumbnail);
         ShowDefinition(h);
-        if (Find("delete") is { } del) del.Enabled = e != null;
+        // Load Campaign: Delete stays disabled (its tooltip TTDelete: "User campaigns can't be deleted"; the handler is
+        // not traced).
+        if (Find("delete") is { } del) del.Enabled = e != null && _mode != Mode.LoadCampaign;
         if (Find("load") is { } load) load.Enabled = e != null;
     }
 
@@ -138,7 +176,7 @@ public partial class SaveLoadScreen : UiScreen
         box.ClearItems();
         if (_definitionItem != null) { RemoveInstance(_definitionItem); _definitionItem = null; }
         if (h == null) return;
-        bool campaign = h.Kind == SaveKind.Campaign && h.MissionsCount > 0;
+        bool campaign = h.Kind == SaveKind.Campaign && (h.MissionsCount > 0 || _mode == Mode.LoadCampaign);
         var item = CreateRootWindow(campaign ? "ID_SAVELOAD_CAMPAIGN_DEFINITION_ITEM" : "ID_SAVELOAD_DEFINITION_ITEM", box.Window);
         if (item == null) return;
         _definitionItem = item;
@@ -200,6 +238,15 @@ public partial class SaveLoadScreen : UiScreen
     void DoLoad()
     {
         if (Current is not { } e) return;
+        if (_mode == Mode.LoadCampaign)
+        {
+            // 00805c10: the type-6 screen is opened with +0x298 set (00699cc0 → 007f9480(…, 1, …)), so no load_shure box;
+            // result 2 → 007f8c30: the campaign joins the progress list (0076f560) and the screen closes (00838c10).
+            if (_campaigns.FirstOrDefault(c => c.InternalName == e.FileName) is { } camp)
+                Campaign.CampaignFlow.TakeInUserCampaign(Campaign.CampaignProfile.Current, camp);
+            _close();
+            return;
+        }
         if (_onLoad != null) { _close(); _onLoad(e); return; }
         if (SaveManager.Load(e.FileName) is { } error)
             MessageBoxes.Message(this, SaveManager.Text("UI/SaveLoad/LoadSpecific/load.txt", "Load"), error);
@@ -230,6 +277,9 @@ public partial class SavesListView : Control
     readonly string _dateFormat = UiResources.Instance.Text("UI/SaveLoad/SavesList/Item/description.txt") ?? "<body_bright><value=thour>:<value=tminute> <value=tday>/<value=tmonth>/<value=tyear>";
     List<SaveEntry> _entries = new();
     int _hoverRow = -1;
+
+    /// <summary>Rows with the name only (the campaign list, 007f6dd0 hides the row's second text).</summary>
+    public bool NameOnly { get; init; }
 
     public UiScrollableContainer? Container { get; }
     public int? SelectedIndex { get; private set; }
@@ -278,7 +328,7 @@ public partial class SavesListView : Control
                 ["tday"] = t.Day.ToString("00"), ["tmonth"] = t.Month.ToString("00"), ["tyear"] = t.Year.ToString(),
             };
             BitmapTextLayout.Build(_nameFormat, values, new Rect2(0, y, RowW, 22), UiAlign.LowEnd, wrap: false).Draw(this);
-            BitmapTextLayout.Build(_dateFormat, values, new Rect2(0, y + 20, RowW - 1, 24), UiAlign.LowEnd, wrap: false).Draw(this);
+            if (!NameOnly) BitmapTextLayout.Build(_dateFormat, values, new Rect2(0, y + 20, RowW - 1, 24), UiAlign.LowEnd, wrap: false).Draw(this);
         }
     }
 

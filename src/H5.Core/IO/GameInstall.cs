@@ -181,5 +181,8 @@ public sealed class GameInstall
     /// <summary>Archives in the original engine's mount order (see <see cref="PakLoadOrder"/>).</summary>
     public IEnumerable<string> EnumeratePaks() =>
         PakLoadOrder.Enumerate(DataDir, InstallPath.ResolveDirectory(Root, "UserMODs") ?? Path.Combine(Root, "UserMODs"),
-            InstallPath.ResolveDirectory(Root, "UserCampaigns") ?? Path.Combine(Root, "UserCampaigns"));
+            // Dev / test hook: H5_USER_CAMPAIGNS_DIR replaces the install's UserCampaigns folder (screens with user campaigns
+            // can be checked without touching the install).
+            Environment.GetEnvironmentVariable("H5_USER_CAMPAIGNS_DIR") is { Length: > 0 } devCampaigns ? devCampaigns
+            : InstallPath.ResolveDirectory(Root, "UserCampaigns") ?? Path.Combine(Root, "UserCampaigns"));
 }
