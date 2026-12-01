@@ -147,6 +147,9 @@ public sealed class LobbyServer : IAsyncDisposable
 
     void OnMessage(Player p, Connection from, Message m)
     {
+        // Pings are answered without the server lock, so a long computer turn or battle set-up on the host (which
+        // holds it) never looks like a dead connection to the clients' idle check (NetClient.IdleTimeout).
+        if (m is Ping ping && p.Authenticated) { from.Send(new Pong(ping.Ticks)); return; }
         lock (_lock)
         {
             if (p.Conn != from) return; // stale connection after a resume

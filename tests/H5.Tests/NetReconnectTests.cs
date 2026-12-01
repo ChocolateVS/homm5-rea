@@ -13,7 +13,11 @@ public class NetReconnectTests
         int _n;
         public IReadOnlyList<JsonNode> Start(IReadOnlyList<RoomPlayer> players, JsonObject? settings, ulong seed) =>
             players.Select((_, i) => (JsonNode)new JsonObject { ["side"] = i }).ToList();
-        public SessionResult Apply(int side, JsonNode command) => new SessionResult.Accepted(new JsonObject { ["n"] = ++_n }, _n.ToString());
+        public SessionResult Apply(int side, JsonNode command)
+        {
+            if ((int?)command["sleep"] is { } ms) Thread.Sleep(ms);   // a long host-side step (computer turn) under the server lock
+            return new SessionResult.Accepted(new JsonObject { ["n"] = ++_n }, _n.ToString());
+        }
         public GameEnded? OnSideLeft(int side) => new(1 - side, "opponent left");
     }
 
@@ -174,5 +178,32 @@ public class NetReconnectTests
         Assert.True(lost);
         a.SendCommand(new JsonObject());
         Assert.Equal(1, (await WaitFor<GameUpdate>(a, aLog)).Seq);
+    }
+
+    [Fact]
+    public async Task PingsAreAnsweredWhileTheServerIsBusy()
+    {
+        // Was: pings were answered under the server lock, so a long host-side step (a computer turn) silenced every
+        // connection and the clients' idle check would take a live server for a dead one.
+        await using var server = new LobbyServer(new[] { new TurnFactory() });
+        server.Start(0, IPAddress.Loopback);
+        var (a, aLog, b, bLog) = await Game(server, async ct => await TcpFrameChannel.ConnectAsync("127.0.0.1", server.Port, TimeSpan.FromSeconds(8), ct));
+        await using var _a = a; await using var _b = b;
+        // A third connection that only pings (NetClient keeps pongs to itself).
+        var pongs = new System.Collections.Concurrent.ConcurrentQueue<Message>();
+        await using var probe = await Connection.ConnectAsync("127.0.0.1", server.Port);
+        probe.Received += (_, m) => pongs.Enqueue(m);
+        probe.Start();
+        probe.Send(new Hello(ProtocolInfo.Version, "Probe", "", null, null));
+        for (int i = 0; i < 200 && !pongs.OfType<Welcome>().Any(); i++) await Task.Delay(10);
+        a.SendCommand(new JsonObject { ["sleep"] = 3000 });
+        await Task.Delay(300);
+        var sent = DateTime.UtcNow;
+        probe.Send(new Ping(1));
+        while (!pongs.OfType<Pong>().Any() && DateTime.UtcNow - sent < TimeSpan.FromSeconds(10)) await Task.Delay(5);
+        Assert.True(DateTime.UtcNow - sent < TimeSpan.FromSeconds(2), "the pong waited for the busy server");
+        a.Poll();
+        Assert.Empty(aLog.OfType<GameUpdate>());
+        await WaitFor<GameUpdate>(a, aLog);
     }
 }
