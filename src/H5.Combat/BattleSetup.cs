@@ -15,10 +15,13 @@ public static class BattleSetup
     /// <summary>
     /// Creates a battle between two armies. Side 0 is the attacker (left edge), side 1 the defender.
     /// Obstacles are generated from the DefaultStats obstacle rules unless provided.
+    /// <paramref name="humanSides"/>: which sides belong to a human player; with any, each army's placement is redone with its
+    /// autoplacement strategy flags (<see cref="ExeAutoPlacement.Strategy"/>, side 0 then side 1, each evaluated with both
+    /// armies on the field as placed so far).
     /// </summary>
     public static BattleState Create(GameDatabase db, ArmySetup attacker, ArmySetup defender, ulong seed,
         IEnumerable<Cell>? obstacles = null, bool skipTactics = false, string? arena = null, SiegeSetup? siege = null,
-        string? week = null)
+        string? week = null, bool[]? humanSides = null)
     {
         var s = new BattleState { Rng = new Rng(seed), Week = week ?? MoonWeek.Nothing };
         var sides = new[] { attacker, defender };
@@ -44,10 +47,14 @@ public static class BattleSetup
         // Tactics: a third deployment column, cancelled if both heroes have it (fan manual p.108).
         (s.DeployColumns0, s.DeployColumns1) = TacticsColumns(s.Heroes[0], s.Heroes[1]);
 
+        var placedSlots = new List<ArmySlot>[2];
+        var placedUnits = new List<Unit>[2];
         for (int side = 0; side < 2; side++)
         {
             var h = s.Heroes[side];
             var slots = sides[side].Army.Where(a => a.Count > 0 && db.Creatures.ContainsKey(a.Creature)).Take(7).ToList();
+            placedSlots[side] = slots;
+            placedUnits[side] = new List<Unit>();
             // Auto placement per the exe (FUN_0085a190, ExeAutoPlacement); a stack it removes from the arena stays in reserve.
             var placed = ExeAutoPlacement.Place(db, s, side, slots);
             for (int i = 0; i < slots.Count; i++)
@@ -56,6 +63,7 @@ public static class BattleSetup
                     micro: slots[i].MicroArtifact);
                 u.ArtifactEffects = slots[i].MicroArtifact is { Effects.Count: > 0 } m ? m.Effects.Count : slots[i].ArtifactEffects;
                 if (placed[i] == null) u.Reserve = true;
+                placedUnits[side].Add(u);
             }
             if (h.Present && sides[side].Hero is { } hi)
             {
@@ -66,6 +74,19 @@ public static class BattleSetup
                 if (side == 0 && s.Siege != null) AddWarMachine(db, s, side, "WAR_MACHINE_CATAPULT");
             }
         }
+        if (humanSides is { } hs && hs.Any(x => x))
+            for (int side = 0; side < 2; side++)
+            {
+                var flags = ExeAutoPlacement.Strategy(db, s, side, anyHuman: true);
+                if (!flags.Any) continue;
+                var cells = ExeAutoPlacement.Place(db, s, side, placedSlots[side], flags: flags);
+                for (int i = 0; i < cells.Count; i++)
+                {
+                    var u = placedUnits[side][i];
+                    u.Pos = u.StartPos = cells[i] ?? new Cell(-1, -1);
+                    u.Reserve = cells[i] == null;
+                }
+            }
         if (siege != null) SiegeBuilder.AddGuardPost(db, s, siege, (u, c) => NearestFreeCell(s, u.Size, c));
         if (skipTactics) s.TacticsDone = new[] { true, true };
         return s;
@@ -424,7 +445,9 @@ public static class BattleSetup
     {
         var units = s.Units.Where(u => u.Side == side && u.Count > 0 && !u.Removed && !u.IsWarMachine && !u.IsObject).ToList();
         var machines = s.Units.Where(u => u.Side == side && u.Alive && (u.IsWarMachine || u.IsObject)).SelectMany(u => u.Cells());
-        var cells = ExeAutoPlacement.Place(db, s, side, units.Select(u => new ArmySlot(u.CreatureId, u.Count)).ToList(), machines);
+        // Strategy flags: 00a30730 evaluates them when a side is human (ours: not AI-controlled), with the stacks where they stand.
+        var flags = ExeAutoPlacement.Strategy(db, s, side, anyHuman: !s.AiControlled[0] || !s.AiControlled[1]);
+        var cells = ExeAutoPlacement.Place(db, s, side, units.Select(u => new ArmySlot(u.CreatureId, u.Count)).ToList(), machines, flags);
         return units.Select((u, i) => (u.Id, cells[i])).ToList();
     }
 

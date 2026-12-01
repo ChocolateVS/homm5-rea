@@ -8,7 +8,7 @@ namespace H5.Combat;
 /// height rows; the rewrite cell of grid (col, row) is x = col (left army) or Width − 1 − col (right army), y = row.
 /// A stack stores the exe "max corner": a 2×2 placed at (col, row) covers cols col..col+1 and rows row−1..row.
 /// </summary>
-public static class ExeAutoPlacement
+public static partial class ExeAutoPlacement
 {
     /// <summary>Console variable combat_new_autoplacing (DAT_00f43ea4, default 1, registered by FUN_0085aee0).</summary>
     public static bool CombatNewAutoplacing = true;
@@ -28,6 +28,8 @@ public static class ExeAutoPlacement
     {
         public int W, H, Width, FieldW;
         public bool Left, NoHero, Kind4;
+        /// <summary>The strategy flags (settings +0x98 / +0xa6 / +0xa7 = placer +0xd0 / +0xde / +0xdf).</summary>
+        public bool Defensive, Large, Spread;
         public bool[,] Grid = null!;   // [row, col] true = blocked / occupied
         public int[] Run1 = null!, Run2 = null!;
         public List<Rec> Recs = null!;
@@ -156,6 +158,87 @@ public static class ExeAutoPlacement
         /// <summary>FUN_008585c0: row indices by value, descending (exe merge sort).</summary>
         public List<int> RowOrder(int[] values) => MergeSort(Enumerable.Range(0, H).ToList(), (a, b) => values[a] > values[b]);
 
+        /// <summary>
+        /// The row list of FUN_008585c0(mask, large) or, with the spread flag (+0xdf), FUN_00858700: <paramref name="kind"/> 0 = the
+        /// Run2 order (008585c0(0, 1)), 1 = the shooter mask order (008585c0(1, 0), mask by <see cref="ShooterMask"/> with the large
+        /// flag), 2 = the Run1 order (008585c0(0, 0)).
+        /// </summary>
+        public List<int> Rows(int kind)
+        {
+            var order = RowOrder(kind == 0 ? Run2 : kind == 1 ? ShooterMask(Large) : Run1);
+            return Spread ? SpreadRows(order) : order;
+        }
+
+        /// <summary>
+        /// FUN_00858700: the default order kept only on evenly spaced rows — q = (H − 1) / (n − 1) (integer division, n = the
+        /// placement records), rows trunc(i · (float)(q + 0.001)) for i = 0..n − 2 (0085a7f0) and H − 1 — then (FUN_00857930) only
+        /// rows whose columns 0..W − 2 are all free, unless that leaves none. n ≤ 1: the default order.
+        /// </summary>
+        public List<int> SpreadRows(List<int> order)
+        {
+            int n = Recs.Count;
+            if (n <= 1) return order;
+            int q = (H - 1) / (n - 1);
+            float step = (float)(q + 0.001);
+            var rows = new List<int>();
+            for (int i = 0; i < n - 1; i++) rows.Add((int)(float)(i * step));
+            rows.Add(H - 1);
+            var kept = order.Where(rows.Contains).ToList();
+            var free = kept.Where(r => Enumerable.Range(0, Math.Max(0, W - 1)).All(c => !Grid[r, c])).ToList();
+            return free.Count > 0 ? free : kept;
+        }
+
+        /// <summary>FUN_00857f90: row weights from the shooter mask M: 2·M[i], else 1 next to a masked row, else 0.</summary>
+        public int[] Weights()
+        {
+            var m = ShooterMask(Large);
+            int n = m.Length;
+            var e = new int[n];
+            for (int i = 0; i < n; i++)
+                e[i] = m[i] != 0 ? m[i] * 2 : (i > 0 && m[i - 1] > 0 || i < n - 1 && m[i + 1] > 0) ? 1 : 0;
+            return e;
+        }
+
+        /// <summary>
+        /// FUN_00857cc0: the free in-grid neighbours (table 00f757c8, <see cref="N8"/>) of every blocked or occupied grid cell
+        /// (columns outer, rows inner; obstacles count), each once, merge-sorted by the weight of their row (FUN_0085a9b0 /
+        /// 0085a850: higher first, ties right), then <see cref="PlaceList"/> (the list is not rebuilt between records).
+        /// </summary>
+        public void Around(List<Rec> list, int[] weights)
+        {
+            var cells = new List<(int Col, int Row)>();
+            for (int col = 0; col < W; col++)
+                for (int row = 0; row < H; row++)
+                {
+                    if (!Grid[row, col]) continue;
+                    foreach (var (dc, dr) in N8)
+                    {
+                        var c = (col + dc, row + dr);
+                        if (InGrid(c.Item1, c.Item2) && !Grid[c.Item2, c.Item1] && !cells.Contains(c)) cells.Add(c);
+                    }
+                }
+            PlaceList(list, MergeSort(cells, (a, b) => weights[a.Row] > weights[b.Row]));
+        }
+
+        /// <summary>
+        /// FUN_008593c0, run before the standard pass when the defensive flag is set: shooters (cat 4) to column 0 on the mask
+        /// rows, goblin users / goblins as in the standard pass but value-sorted, then — without the spread flag — big melee (cat 2),
+        /// aura holders (cat 5) and small melee (cat 3), value-sorted, next to what is already placed (<see cref="Around"/>).
+        /// With the spread flag the last step is a ColPlace of a list the exe never fills (no-op). The +0x110 row rotation is
+        /// always 0 (00859cd0 zeroes it after 00859eb0 stores the retry result there); the weights 008593c0 computes before the
+        /// goblins are discarded.
+        /// </summary>
+        public void DefensivePass()
+        {
+            var r = Rows(1);
+            ColPlace(CatList(4, alt: false), r, 0);
+            var g9 = CatList(9, alt: false); var g8 = CatList(8, alt: false);
+            if (g9.Count > 0 && g8.Count > 0) { ColPlace(g8, r, W - 1); Goblins(g9, g8); }
+            if (Spread) return;
+            var e = Weights();
+            foreach (int cat in new[] { 2, 5, 3 }) Around(CatList(cat, alt: false), e);
+        }
+
         /// <summary>FUN_00857e60: the K consecutive rows (cyclic) with the smallest free-run sum.</summary>
         public int[] ShooterMask(bool large)
         {
@@ -235,16 +318,16 @@ public static class ExeAutoPlacement
 
         public void StandardPass()
         {
-            var r = RowOrder(Run2);
+            var r = Rows(0);
             ColPlace(CatList(2, alt: true), r, W - 1);
-            var mask = ShooterMask(false);
-            r = RowOrder(mask);
+            r = Rows(1);
             var S = CatList(4, alt: false);
             ColPlace(S, r, 0);
-            r = RowOrder(Run1);
+            r = Rows(2);
             var g9 = CatList(9, alt: true); var g8 = CatList(8, alt: true);
             if (g9.Count > 0 && g8.Count > 0) { ColPlace(g8, r, W - 1); Goblins(g9, g8); }
-            NearShooters(CatList(5, alt: true), S);
+            if (Spread) ColPlace(CatList(5, alt: true), r, W - 1);
+            else NearShooters(CatList(5, alt: true), S);
             ColPlace(CatList(3, alt: true), r, W - 1);
         }
     }
@@ -297,7 +380,8 @@ public static class ExeAutoPlacement
     /// Cells for the side's stacks in slot order (null: the stack was removed from the arena / not placed).
     /// <paramref name="blocked"/> are extra occupied cells (war machines and other objects of the army).
     /// </summary>
-    public static List<Cell?> Place(GameDatabase db, BattleState s, int side, List<ArmySlot> slots, IEnumerable<Cell>? blocked = null)
+    public static List<Cell?> Place(GameDatabase db, BattleState s, int side, List<ArmySlot> slots, IEnumerable<Cell>? blocked = null,
+        StrategyFlags? flags = null)
     {
         var recs = slots.Select((a, i) => new Rec { Index = i, Def = db.Creature(a.Creature), Count = a.Count }).ToList();
         foreach (var r in recs) { r.Size = Math.Max(1, r.Def.CombatSize); r.V = StackValue(db, r.Def, r.Count); }
@@ -305,6 +389,7 @@ public static class ExeAutoPlacement
         {
             W = side == 0 ? s.DeployColumns0 : s.DeployColumns1, H = s.Height, Width = s.Width, FieldW = s.Width + 4,
             Left = side == 0, NoHero = !s.Heroes[side].Present, Recs = recs, Db = db, Static = new HashSet<Cell>(s.Obstacles),
+            Defensive = flags?.Defensive ?? false, Large = flags?.Large ?? false, Spread = flags?.Spread ?? false,
         };
         var extra = new HashSet<Cell>(blocked ?? Enumerable.Empty<Cell>());
         int ToX(int col) => P.Left ? col : P.Width - 1 - col;
@@ -349,7 +434,8 @@ public static class ExeAutoPlacement
             {
                 Setup();
                 foreach (var r in recs) r.Placed = false;
-                // FUN_008598e0 (the defensive pass FUN_008593c0 needs the AI strategy flag, which stays 0 here)
+                // FUN_008598e0
+                if (P.Defensive) P.DefensivePass();
                 P.StandardPass();
                 for (int col = 0; col < P.W; col++) { P.Fill2(col, false); P.Fill1(col, false); }
                 if (recs.All(r => r.Placed || r.Removed)) break;

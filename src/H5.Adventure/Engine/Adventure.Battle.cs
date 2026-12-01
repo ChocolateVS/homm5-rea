@@ -313,7 +313,7 @@ public sealed partial class Adventure
             if (defenderSetup.Hero is { } dh) { dh.SpellPower += defBonus.HeroSpellPower; dh.Knowledge += defBonus.HeroKnowledge; }
         }
         var state = BattleSetup.Create(Core, attackerSetup, defenderSetup, seed, siege: town != null ? SiegeFor(town) : null,
-            arena: town == null ? SeaBattleArena(att, pb, seed) : null, week: S.MoonWeek);
+            arena: town == null ? SeaBattleArena(att, pb, seed) : null, week: S.MoonWeek, humanSides: QuickCombat.HumanSides(this));
         state.Heroes[0].Morale += att.NextBattleMorale; state.Heroes[0].Luck += att.NextBattleLuck;
         // Runes are paid from the owner's resources (exe FUN_00419f00 / FUN_00419ad0: the combat hero is the adventure hero).
         foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })

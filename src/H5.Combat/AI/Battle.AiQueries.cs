@@ -16,8 +16,10 @@ public sealed partial class Battle
     /// GAP-details: the creature vf 0x220 (FUN_00a6bb10) is read as "mana ≥ cost"; FUN_00982be0's target test is the
     /// engine's spell immunity check on an enemy stack (<see cref="ExeSpellImmune"/>); of FUN_00976db0 only the elemental
     /// artifacts are applied; spell 0x3c (SPELL_SNIPE_DEAD, FUN_00a34260) takes the caster vf 0x78 path (not ported, 0).
+    /// With <paramref name="cap"/> 4 and <paramref name="areaOnly"/> this is FUN_00bfa4e0 = FUN_00bfa360(4, 1), the autoplacement's
+    /// area-attack term (FUN_00a2fd40): only entries whose spell record +0xcd (IsAreaAttack, FUN_00a34670) is set, min(casts, 4) · damage / 4.
     /// </summary>
-    internal int AiSpellPotential(Unit? creature, HeroState? hero)
+    internal int AiSpellPotential(Unit? creature, HeroState? hero, int cap = 10, bool areaOnly = false)
     {
         int best = 0;
         int side = creature?.Side ?? hero!.Side;
@@ -31,10 +33,10 @@ public sealed partial class Battle
             foreach (var (hid, wandEntry) in HeroSpells(hero).Select(x => (x, false)).Concat(DuplicateWandEntries(hero).Select(x => (x, true))))
             {
                 var sp = Db.Spell(hid);
-                if (sp == null || sp.School == "MAGIC_SCHOOL_RUNIC" || !CanCastWarcry(hero, sp)) continue;
+                if (sp == null || sp.School == "MAGIC_SCHOOL_RUNIC" || !CanCastWarcry(hero, sp) || areaOnly && !sp.IsAreaAttack) continue;
                 if (!DamageEntry(sp, out var id)) continue;
                 int cost = HeroManaCost(hero, sp), charges = WandFor(hero, sp.Id, wandEntry)?.Charges ?? -1;
-                best = Math.Max(best, EntryPotential(sp, id, HeroMastery(hero, sp), HeroSpellPower(hero, sp), hero.Mana, cost, charges, side, hero, enemyHero));
+                best = Math.Max(best, EntryPotential(sp, id, HeroMastery(hero, sp), HeroSpellPower(hero, sp), hero.Mana, cost, charges, side, hero, enemyHero, cap));
             }
         }
         else
@@ -43,9 +45,9 @@ public sealed partial class Battle
             foreach (var k in u.Spells)
             {
                 var sp = Db.Spell(k.Spell);
-                if (sp == null || !DamageEntry(sp, out var id)) continue;
+                if (sp == null || areaOnly && !sp.IsAreaAttack || !DamageEntry(sp, out var id)) continue;
                 best = Math.Max(best, EntryPotential(sp, id, MoonWeek.SpellMastery(k.Mastery, sp.School, S.Week), CreatureCasterPower(u, u.Count),
-                    u.Mana, CreatureManaCost(u, sp), -1, side, null, enemyHero));
+                    u.Mana, CreatureManaCost(u, sp), -1, side, null, enemyHero, cap));
             }
         }
         return best;
@@ -60,7 +62,7 @@ public sealed partial class Battle
     }
 
     /// <summary>The value of one <see cref="AiSpellPotential"/> entry that passed <see cref="DamageEntry"/>; 0 when it does not count.</summary>
-    int EntryPotential(SpellDef sp, string id, Mastery m, double power, int mana, int cost, int charges, int side, HeroState? hero, HeroState enemyHero)
+    int EntryPotential(SpellDef sp, string id, Mastery m, double power, int mana, int cost, int charges, int side, HeroState? hero, HeroState enemyHero, int cap = 10)
     {
         if (charges < 0 && cost > mana) return 0;                                   // vf 0x220
         if (Counterable(sp) && enemyHero.Present && enemyHero.Links.ContainsKey(LinkCounterspell) && enemyHero.Mana - 2 * cost >= 0) return 0;
@@ -73,7 +75,7 @@ public sealed partial class Battle
         if (dmg == 0) return 0;
         int casts = charges >= 0 ? charges : cost > 0 ? mana / cost : 100;
         if ((charges >= 0 || cost > 0) && casts < 1) return 0;
-        return Math.Min(casts, 10) * dmg / 10;
+        return Math.Min(casts, cap) * dmg / cap;
     }
 
     /// <summary>
