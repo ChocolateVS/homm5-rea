@@ -102,6 +102,9 @@ public sealed partial class Adventure
         if (townPicked != null)
         {
             var o = O(townPicked.Object);
+            // A town that is not allied reaches 005ff8f0 (00600e70 → 00600060), whose script-disabled test comes before
+            // its town branch (vf 0x3c).
+            if (DisabledTarget(hero, o, tile) is { } disabledTown) return disabledTown;
             bool heroInside = S.Heroes.Any(x => x.Alive && x.InTown == townPicked.Object);
             var act = heroInside || townPicked.Garrison.StackCount() > 0 ? AdvAction.Attack : AdvAction.Use;
             return Approach(hero, act, o, tile);
@@ -116,12 +119,7 @@ public sealed partial class Adventure
                 // object is disabled (enabled byte, getter 004544f0, clear) its disabled mode (getter 004545e0,
                 // setter 004545b0 = SetDisabledObjectMode) decides: 1 DISABLED_ATTACK → 7, 2 DISABLED_INTERACT → 5,
                 // 3 DISABLED_BLOCKED → 4 (no route); 0 DISABLED_DEFAULT falls through to the normal action.
-                switch (ScriptHooks?.DisabledObjectMode(picked))
-                {
-                    case 1: return picked.Kind == ObjectKind.Monster ? Routed(hero, AdvAction.Attack, picked.Pos, picked.Pos, picked.Index, -1) : Approach(hero, AdvAction.Attack, picked, tile);
-                    case 2: return picked.Kind == ObjectKind.Monster ? Routed(hero, AdvAction.Interact, picked.Pos, picked.Pos, picked.Index, -1) : Approach(hero, AdvAction.Interact, picked, tile);
-                    case 3: return new(AdvAction.NoPath, tile, null, 0, picked.Index, -1);
-                }
+                if (DisabledTarget(hero, picked, tile) is { } disabled) return disabled;
                 AdvAction act = ObjectAction(hero, picked, os);
                 if (picked.Kind == ObjectKind.Monster) return Routed(hero, act, picked.Pos, picked.Pos, picked.Index, -1);
                 return Approach(hero, act, picked, tile);
@@ -135,6 +133,15 @@ public sealed partial class Adventure
             : (IsWaterTile(tile) ? AdvAction.ShipMove : AdvAction.UnboardShip);
         return Routed(hero, plain, tile, tile, -1, -1);
     }
+
+    /// <summary>The script-disabled mode's action (005ff8f0's first test), or null for an enabled object or mode 0.</summary>
+    AdvTarget? DisabledTarget(HeroState hero, MapObject picked, Tile tile) => ScriptHooks?.DisabledObjectMode(picked) switch
+    {
+        1 => picked.Kind == ObjectKind.Monster ? Routed(hero, AdvAction.Attack, picked.Pos, picked.Pos, picked.Index, -1) : Approach(hero, AdvAction.Attack, picked, tile),
+        2 => picked.Kind == ObjectKind.Monster ? Routed(hero, AdvAction.Interact, picked.Pos, picked.Pos, picked.Index, -1) : Approach(hero, AdvAction.Interact, picked, tile),
+        3 => new AdvTarget(AdvAction.NoPath, tile, null, 0, picked.Index, -1),
+        _ => null,
+    };
 
     /// <summary>
     /// Object action (005ff8f0): flagged buildings that hold an army (mines, dwellings, garrisons) give the

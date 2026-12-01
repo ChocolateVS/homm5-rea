@@ -292,7 +292,9 @@ public sealed partial class Adventure
     /// CAcceptCartographerCmd (0042ef10): not bought (vf 0x11c), the price spent (vf 0xe0, refused when short), then vf
     /// 0x120 = 004fbaf0 sets the kind's bit and reveals on the fog map of floor 1 for kind 3, else floor 0: kind 1 every tile
     /// whose terrain kind is not water, kind 2 every water tile, kind 3 every tile, over the rectangle inside the player's
-    /// per-floor margin (player +0xe0[floor]; TODO(exe): its value is not traced — the whole floor here).
+    /// per-floor margin player +0xe0[floor] — filled by 004ffd30 from the floor's vf 0x68 = 00c4f070 (+0x38), the
+    /// BorderSize the floor was made with (00999a60 → 00999500, clamped to 1..min(width, height)): x and y run from the
+    /// border to the size minus the border, so the frame stays unrevealed.
     /// </summary>
     string? DoBuyCartographerMap(BuyCartographerMapCmd c)
     {
@@ -314,8 +316,9 @@ public sealed partial class Adventure
         {
             var ex = p.Explored[floor];
             int n = 0;
-            for (int y = 0; y < f.Height; y++)
-                for (int x = 0; x < f.Width; x++)
+            int b = Math.Clamp(Map.BorderSize, 1, Math.Min(f.Width, f.Height));
+            for (int y = b; y < f.Height - b; y++)
+                for (int x = b; x < f.Width - b; x++)
                 {
                     int i = y * f.Width + x;
                     if (!ex[i] && (kind == 3 || f.IsWater(x, y) == (kind == 2))) { ex[i] = true; n++; }

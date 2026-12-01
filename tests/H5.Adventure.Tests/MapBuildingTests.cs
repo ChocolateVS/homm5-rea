@@ -24,14 +24,18 @@ public class MapBuildingTests(Fixture f)
         h.Pos = o.ActiveTiles.First();
         h.InTown = -1;
         Assert.False(g.CartographerBought(p, o.Index));
+        bool corner = p.Explored[kind == 3 ? 1 : 0][0];
         Assert.True(g.Apply(new BuyCartographerMapCmd(h.Id, o.Index) { Player = p.Index }).Ok);
         Assert.Equal(1 << kind, p.CartographerMaps);
         foreach (var other in carts.Where(c => g.CartographerKind(c) == kind)) Assert.True(g.CartographerBought(p, other.Index));
         var fl = g.Map.Floor(kind == 3 ? 1 : 0)!;
         var ex = p.Explored[kind == 3 ? 1 : 0];
-        for (int y = 0; y < fl.Height; y++)
-            for (int x = 0; x < fl.Width; x++)
+        // 004fbaf0 reveals inside the floor's border (player +0xe0[floor] = the floor's BorderSize); the frame is left.
+        int b = g.Map.BorderSize;
+        for (int y = b; y < fl.Height - b; y++)
+            for (int x = b; x < fl.Width - b; x++)
                 if (kind == 3 || fl.IsWater(x, y) == (kind == 2)) Assert.True(ex[y * fl.Width + x]);
+        Assert.Equal(corner, ex[0]);
     }
 
     static Resources Diff(Resources a, Resources b) => new(a.Wood - b.Wood, a.Ore - b.Ore, a.Mercury - b.Mercury,

@@ -78,4 +78,29 @@ public class RouteDisplayTests(Fixture f)
             Assert.Equal(act, g.Target(h.Owner, h, m.Pos, m).Action);
         }
     }
+
+    [Fact]
+    public void DisabledEnemyTownTakesItsModeButAnOwnTownStaysOwnTown()
+    {
+        var g = f.NewGame("A2M1");
+        var h = MyHero(g);
+        var town = g.S.Towns.First(t => t.Owner != h.Owner);
+        var o = g.Map.Objects[town.Object];
+        town.Owner = -1;
+        g.S.Heroes.Where(x => x.InTown == town.Object).ToList().ForEach(x => x.InTown = -1);
+        town.Garrison = Army.Empty();
+        // Next to the entrance, where the town is reached today.
+        var e = o.ActiveTiles.FirstOrDefault(o.Pos);
+        h.Pos = new[] { (0, 1), (1, 1), (-1, 1), (1, 0), (-1, 0), (0, -1), (1, -1), (-1, -1) }.Select(d => e.Offset(d.Item1, d.Item2))
+            .First(t => { h.Pos = t; return g.Target(h.Owner, h, o.Pos, o).Action != AdvAction.NoPath; });
+        // 00600e70: an allied town gives OWN_TOWN before 00600060; any other town reaches 005ff8f0, whose disabled test
+        // (mode 2 → 5) comes before its town branch.
+        g.ScriptHooks = new Hooks(o.Index, 2);
+        Assert.Equal(AdvAction.Interact, g.Target(h.Owner, h, o.Pos, o).Action);
+        g.ScriptHooks = new Hooks(o.Index, 0);
+        Assert.NotEqual(AdvAction.Interact, g.Target(h.Owner, h, o.Pos, o).Action);
+        town.Owner = h.Owner;
+        g.ScriptHooks = new Hooks(o.Index, 2);
+        Assert.Equal(AdvAction.OwnTown, g.Target(h.Owner, h, o.Pos, o).Action);
+    }
 }
