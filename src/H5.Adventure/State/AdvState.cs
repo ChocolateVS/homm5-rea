@@ -89,6 +89,12 @@ public sealed class PlayerState
     public int DaysWithoutTown = -1;
     /// <summary>Objects already visited by any hero of this player (e.g. Eye/Hut of Magi reveals, Keymaster tents).</summary>
     public HashSet<int> VisitedObjects = new();
+    /// <summary>
+    /// CPlayer +0x138: the Cartographer maps bought, bit 1 land, 2 sea, 3 underground (set by vf 0x120 = 004fbaf0, read by
+    /// vf 0x11c = 004fb700); written only once set, so games without a purchase hash as before.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int CartographerMaps;
     public HashSet<int> Keys = new();
     /// <summary>The chosen campaign bonus: CPlayer +0x694 (interface +0x678), set by vf 0x230 = 00500e70 with the 1-based
     /// position among the offered bonuses (006b29d0 → 0042bcb0), read by vf 0x234 = 00500e90

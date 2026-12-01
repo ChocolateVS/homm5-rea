@@ -270,13 +270,29 @@ public sealed partial class Adventure
         return o != null && o.Props.TryGetValue("Cost", out var v) && int.TryParse(v, out int n) ? n : DefaultCartographerCost;
     }
 
-    /// <summary>Whether the player already bought this Cartographer's map (exe vtable slot +0x11c).</summary>
-    public bool CartographerBought(PlayerState p, int cartographer) => p.VisitedObjects.Contains(cartographer);
+    /// <summary>
+    /// The Cartographer's map kind, 004b9140(player): its tile's terrain kind (+8) water (2) → 2 (sea); otherwise 3
+    /// (underground) on a floor other than 0, else 1 (land).
+    /// </summary>
+    public int CartographerKind(MapObject o)
+    {
+        var f = Map.Floor(o.Pos.Floor);
+        if (f != null && f.InBounds(o.Pos.X, o.Pos.Y) && f.IsWater(o.Pos.X, o.Pos.Y)) return 2;
+        return o.Pos.Floor != 0 ? 3 : 1;
+    }
 
     /// <summary>
-    /// Pays the price and reveals the map: a water Cartographer (shared WaterBased) every water tile, a land one
-    /// every land tile, on the Cartographer's floor. TODO(exe): which tiles the reveal covers is not traced
-    /// (the command only marks the purchase, slot +0x120); the HoMM5 manual's land/sea split is used.
+    /// Whether the player already bought this kind of map (player vf 0x11c = 004fb700: bit kind of +0x138) — per kind, not
+    /// per Cartographer: a second land Cartographer counts as bought.
+    /// </summary>
+    public bool CartographerBought(PlayerState p, int cartographer) =>
+        Map.Objects.ElementAtOrDefault(cartographer) is { } o && (p.CartographerMaps & (1 << CartographerKind(o))) != 0;
+
+    /// <summary>
+    /// CAcceptCartographerCmd (0042ef10): not bought (vf 0x11c), the price spent (vf 0xe0, refused when short), then vf
+    /// 0x120 = 004fbaf0 sets the kind's bit and reveals on the fog map of floor 1 for kind 3, else floor 0: kind 1 every tile
+    /// whose terrain kind is not water, kind 2 every water tile, kind 3 every tile, over the rectangle inside the player's
+    /// per-floor margin (player +0xe0[floor]; TODO(exe): its value is not traced — the whole floor here).
     /// </summary>
     string? DoBuyCartographerMap(BuyCartographerMapCmd c)
     {
@@ -289,19 +305,22 @@ public sealed partial class Adventure
         int cost = CartographerCost(c.Cartographer);
         if (p.Purse[Purse.Gold] < cost) return "not enough gold";
         GiveOne(p, Purse.Gold, -cost);
+        int kind = CartographerKind(o);
+        p.CartographerMaps |= 1 << kind;
         p.VisitedObjects.Add(c.Cartographer);
-        var f = Map.Floor(o.Pos.Floor);
-        if (f != null && o.Pos.Floor < p.Explored.Count)
+        int floor = kind == 3 ? 1 : 0;
+        var f = Map.Floor(floor);
+        if (f != null && floor < p.Explored.Count)
         {
-            var ex = p.Explored[o.Pos.Floor];
+            var ex = p.Explored[floor];
             int n = 0;
             for (int y = 0; y < f.Height; y++)
                 for (int x = 0; x < f.Width; x++)
                 {
                     int i = y * f.Width + x;
-                    if (!ex[i] && f.IsWater(x, y) == o.Shared.WaterBased) { ex[i] = true; n++; }
+                    if (!ex[i] && (kind == 3 || f.IsWater(x, y) == (kind == 2))) { ex[i] = true; n++; }
                 }
-            if (n > 0) Emit(new TilesRevealed(p.Index, o.Pos.Floor, n));
+            if (n > 0) Emit(new TilesRevealed(p.Index, floor, n));
         }
         Emit(new ObjectVisited(h.Id, o.Index, "cartographer_bought"));
         return null;

@@ -8,6 +8,32 @@ namespace H5.Adventure.Tests;
 [Collection("adv")]
 public class MapBuildingTests(Fixture f)
 {
+    [Fact]
+    public void CartographerMapsAreBoughtPerKindAndRevealTheirTiles()
+    {
+        // 0042ef10 → player vf 0x11c / 0x120 (004fb700 / 004fbaf0): one bit per kind (1 land, 2 sea, 3 underground, from
+        // 004b9140: the Cartographer's tile water → 2, floor ≠ 0 → 3, else 1); land reveals every non-water tile of floor 0.
+        var g = f.NewGame("A2S1");
+        var carts = g.Map.Objects.Where(o => o.Kind == Map.ObjectKind.Cartographer && o.ActiveTiles.Any()).ToList();
+        Assert.True(carts.Count >= 2);
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        p.Purse[Purse.Gold] = 1000000;
+        var o = carts[0];
+        int kind = g.CartographerKind(o);
+        h.Pos = o.ActiveTiles.First();
+        h.InTown = -1;
+        Assert.False(g.CartographerBought(p, o.Index));
+        Assert.True(g.Apply(new BuyCartographerMapCmd(h.Id, o.Index) { Player = p.Index }).Ok);
+        Assert.Equal(1 << kind, p.CartographerMaps);
+        foreach (var other in carts.Where(c => g.CartographerKind(c) == kind)) Assert.True(g.CartographerBought(p, other.Index));
+        var fl = g.Map.Floor(kind == 3 ? 1 : 0)!;
+        var ex = p.Explored[kind == 3 ? 1 : 0];
+        for (int y = 0; y < fl.Height; y++)
+            for (int x = 0; x < fl.Width; x++)
+                if (kind == 3 || fl.IsWater(x, y) == (kind == 2)) Assert.True(ex[y * fl.Width + x]);
+    }
+
     static Resources Diff(Resources a, Resources b) => new(a.Wood - b.Wood, a.Ore - b.Ore, a.Mercury - b.Mercury,
         a.Crystal - b.Crystal, a.Sulfur - b.Sulfur, a.Gem - b.Gem, a.Gold - b.Gold);
 
@@ -523,6 +549,17 @@ public class SeerHutTests(Fixture f)
 [Collection("adv")]
 public class SphinxTests(Fixture f)
 {
+    [Fact]
+    public void RiddleIndexIsChoppedUnderTheGameControlWord()
+    {
+        // 009cb1e1: f = FILD r · 0.01f (00e15a80) chopped to 24 bits; 00ced7b9: FILD n · f chopped, then truncated.
+        // 50 · 0.01f = 0.49999999… chops to 0.49999997 (round-to-nearest gives 0.5): n = 2 picks 0, not 1.
+        Assert.Equal(0, Engine.Adventure.RiddleIndex(2, 50));
+        Assert.Equal(1, Engine.Adventure.RiddleIndex(4, 50));
+        Assert.Equal(9, Engine.Adventure.RiddleIndex(10, 100));
+        Assert.Equal(0, Engine.Adventure.RiddleIndex(10, 0));
+    }
+
     [Fact]
     public void RiddlePoolHasTheStockRiddles()
     {
