@@ -57,8 +57,11 @@ public static class HeroSkillTooltip
     {
         var db = Game.Instance.Db;
         if (!db.Skills.TryGetValue(id, out var def)) return new();
+        // A skill: 00876150 → 008767a0 walks the skill table in order and keeps every perk (+0x48 ≠ 0) whose basic skill
+        // (+0x5c) is this one and whose type passes 008764a0: SKILLTYPE_STANDART_PERK (1) or SKILLTYPE_CLASS_PERK (3).
         if (!def.IsPerk)
-            return db.Skills.Values.Where(s => s.SkillType == "SKILLTYPE_STANDART_PERK" && s.BasicSkillId == id).Select(s => s.Id).ToList();
+            return db.Skills.Values.Where(s => s.SkillType is "SKILLTYPE_STANDART_PERK" or "SKILLTYPE_CLASS_PERK" && s.BasicSkillId == id)
+                .Select(s => s.Id).ToList();
         var forClass = Item(id)?.Element("SkillPrerequisites")?.Elements("Item")
             .FirstOrDefault(i => (string?)i.Element("Class") == hero.Class)?.Element("dependenciesIDs")?.Elements("Item")
             .Select(i => i.Value.Trim()).Where(v => v.Length > 0).ToList();

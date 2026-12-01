@@ -154,9 +154,19 @@ public static class CampaignMenu
     /// SetupPanel (00698600): profile name, ChangeProfile button, and the DifficultyCombo filled with the
     /// difficulty names; choosing one (difficulty_changed, 006984b0) stores the index in the setvar.
     /// </summary>
+    static bool IsUnder(Node n, string name)
+    {
+        for (var p = n.GetParent(); p != null; p = p.GetParent()) if (p.Name == name) return true;
+        return false;
+    }
+
     static void UpdateSetup(MainMenuScreen menu, CampaignProfile profile)
     {
         foreach (var view in menu.FindAll("ProfileNameView")) view.SetText("<h3><color_title>" + profile.Name);
+        // 00698600's third argument enables ChangeProfileBtn (button vf 0x3c = 00b95010, false → state 3): the
+        // single-player menu (0069f2e0) passes 1, the campaign (00699dc0 … 0069a003) and mission (0069bbb0) submenus 0.
+        foreach (var btn in menu.FindAll("ChangeProfileBtn"))
+            btn.Enabled = !IsUnder(btn, "SelectCampaign") && !IsUnder(btn, "SelectMission");
         var items = DifficultyItems();
         foreach (var node in menu.FindAll("DifficultyCombo"))
         {
