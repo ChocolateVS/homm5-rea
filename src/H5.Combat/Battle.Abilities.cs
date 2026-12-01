@@ -103,8 +103,10 @@ public sealed partial class Battle
                     dmg = Math.Max(dmg * 2, MaxHealthOf(t));
                 // exe 008cf48d-008cf511: a plain strike without Deadeye Shot doubles against a favoured enemy on a
                 // fixed 40% (EDX = 0x28) ability roll.
+                // The flag (008cf50c) picks the favoured texts of the strike's entry: AttackFavored (00c9a590) or
+                // Critical Strike's index 1 (00c9b210).
                 else if (HeroRoll(40))
-                    dmg *= 2;
+                { dmg *= 2; Emit(new AbilityTriggered(actor, "FAVOURED_ENEMY_CRITICAL", t.Id)); }
             }
         }
         // exe 008cf54c..008cf5bf / FUN_0097ea20: with Imbue Arrow the strike damage is queued and dealt by the queue flush,
@@ -423,7 +425,7 @@ public sealed partial class Battle
                 // exe 0098747f: first every beneficial, non-permanent effect is removed (FUN_004e4120), then the target
                 // takes one creature's full health (FUN_00a61530 with n = 1: vf 0x1a8 × 1), not the top creature's rest.
                 foreach (var id in t.Effects.Where(HarmTouchRemoves).Select(e => e.Id).ToList()) RemoveEffect(t, id);
-                DealDamage(t, t.MaxHealthCache, u.Id, AttackKind.Ability, c.Ability);
+                DealDamage(t, t.MaxHealthCache, u.Id, AttackKind.Ability, c.Ability, RageAbsorb.SpendOnly);
                 break;
             case Ab.DeathWail:
             {

@@ -141,6 +141,9 @@ public sealed partial class Battle
             if (!h.Present) continue;
             h.Atb = S.Rng.NextDouble() * 0.25;
             if (h.HasPerk(Sk.SwiftMind)) h.Atb += Stats.Get("combat/HeroSkills/Runemage/QuicknessOfMind_InitiativeBonus", 0.25);
+            // Offender (combat hero ctor 00bc2010: HasSpecialization(0x4a) → flag +0x100, ATB set to 0x3f7ff972 through
+            // FUN_00a2d6a0): the hero acts first; the flag also switches its log entries (CombatScreen).
+            if (h.Specialization == "HERO_SPEC_OFFENDER") h.Atb = BitConverter.Int32BitsToSingle(0x3f7ff972);
         }
         CombatStartEffects();
         SpecCombatStart();

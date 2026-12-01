@@ -65,7 +65,7 @@ public sealed partial class Battle
         if (hero != null && hero.Links.TryGetValue(LinkSummonElementals, out var oldId))
         {
             if (S.Unit(oldId) is { Alive: true } old)
-                DealDamage(old, old.MaxHealthCache * old.Count, -1, AttackKind.Other, by);
+                DealDamage(old, old.MaxHealthCache * old.Count, -1, AttackKind.Other, by, RageAbsorb.SpendOnly);
             hero.Links.Remove(LinkSummonElementals);
         }
         var u = ExeSummonAt(side, kind, count, by, pos);

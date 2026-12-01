@@ -340,6 +340,11 @@ public static class CombatLogText
                 return FillEntry(s, t[0], a.UnitId, a.Target, hammer.Length > 0 ? Escape(s.SpellName(hammer)) : null, 0, 0);
             case "HERO_SKILL_CRITICAL_STRIKE":
                 return null;   // the strike's damage entry uses the text (CombatScreen)
+            case "HERO_SKILL_DEMONIC_RAGE":
+                // 00a5b9d0 → 00c9b210: source the stack's hero, damage = absorbed, dead = rage lost; index 0 from the damage
+                // pipeline, 1 from the kills path (Value 0) — the 3.1 data lists no second text, so that one writes nothing.
+                int ri = a.Value > 0 ? 0 : 1;
+                return ri < t.Count && t[ri].Length > 0 ? FillEntry(s, t[ri], a.UnitId, a.Target, null, a.Value, a.Dead) : null;
             default:
                 return FillEntry(s, t[0], a.UnitId, a.Target, null, a.Value, a.Dead);
         }
@@ -348,6 +353,15 @@ public static class CombatLogText
     /// <summary>Shake Ground (Tremors): one SkillTexts entry for the whole quake (0097d7b0 → 0097e6f3) with the total damage and dead.</summary>
     public static string? Tremors(CombatScreen s, int hero, int damage, int dead) =>
         HeroTexts("HERO_SKILL_SHAKE_GROUND") is { Count: > 0 } t ? FillEntry(s, t[0], hero, null, null, damage, dead) : null;
+
+    /// <summary>
+    /// Offender (combat hero +0x100, set by the ctor 00bc2010 for HERO_SPEC_OFFENDER): every strike's entry is
+    /// SpecializationTexts[HERO_SPEC_OFFENDER][1] (008cf9e7 → 00c9b330, damage and dead) instead of the attack / Critical
+    /// Strike text, and each turn start logs [0] (00bbf400).
+    /// </summary>
+    public static string? Offender(CombatScreen s, int hero, Damaged? d) =>
+        HeroTexts("HERO_SPEC_OFFENDER") is { } t && t.Count > (d != null ? 1 : 0) && t[d != null ? 1 : 0].Length > 0
+            ? FillEntry(s, t[d != null ? 1 : 0], hero, d?.Target, null, d?.Damage ?? 0, d?.Killed ?? 0) : null;
 
     /// <summary>Hero strike with Excruciating Strike: SkillTexts HERO_SKILL_CRITICAL_STRIKE (008cfa47, index 1 against a favoured enemy).</summary>
     public static string? CriticalStrike(CombatScreen s, Damaged d, bool favored) =>

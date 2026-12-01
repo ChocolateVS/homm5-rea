@@ -56,9 +56,12 @@ public sealed partial class Battle
                           && !target.Has("ABILITY_CRYSTAL_SCALES");
             if (vorpal) { lo = Math.Max(1, lo - MaxHealthOf(target)); hi = Math.Max(1, hi - MaxHealthOf(target)); }
             if (factor != 1) { lo = (int)(lo * (float)factor); hi = (int)(hi * (float)factor); }   // share truncated (exe 00a67bf3)
+            lo *= damageShots; hi *= damageShots;
+            // Blood Rage absorption of the target (00a63020 → 00a5b8b0 on the min / max after the shots); the extras'
+            // basis (00a5bbf0) is the absorbed blow too.
+            lo -= BloodRageAbsorbed(target, lo); hi -= BloodRageAbsorbed(target, hi);
             lo += PredictedElementalExtra(a, target, lo);
             hi += PredictedElementalExtra(a, target, hi);
-            lo *= damageShots; hi *= damageShots;
             int klo = KillsFor(lo, target), khi = KillsFor(hi, target);
             if (vorpal) { klo = Math.Min(target.Count, klo + 1); khi = Math.Min(target.Count, khi + 1); }
             dMin += lo; dMax += hi; kMin += klo; kMax += khi;

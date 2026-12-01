@@ -628,6 +628,7 @@ public partial class CombatScreen : Control
                 await FinishAttack();
                 _cine.EventEnded();
                 Hud.OnTurnStarted(t.Actor);
+                if (OffenderHero(t.Actor) && CombatLogText.Offender(this, t.Actor, null) is { } offStart) Hud.Log.AddLine(offStart);
                 _lastAbility = _pendingPurge = null;
                 _favoredHit = _criticalStrike = false;
                 break;
@@ -1121,13 +1122,18 @@ public partial class CombatScreen : Control
             _elementalVision = null;
             if (ElementalVisionLine(ev, d) is { } evLine) Hud.Log.AddLine(evLine);
         }
-        string? line = _criticalStrike && d.Kind == AttackKind.Hero ? CombatLogText.CriticalStrike(this, d, _favoredHit) : null;
+        string? line = d.Kind == AttackKind.Hero && OffenderHero(d.Source) ? CombatLogText.Offender(this, d.Source, d)
+            : _criticalStrike && d.Kind == AttackKind.Hero ? CombatLogText.CriticalStrike(this, d, _favoredHit) : null;
         if ((line ?? CombatLogText.Damage(this, d, Hud.PendingLuck, _lastCast, _favoredHit)) is { } damageLine) Hud.Log.AddLine(damageLine);
         Hud.PendingLuck = 0;
         _favoredHit = _criticalStrike = false;
     }
 
     AbilityTriggered? _elementalVision;
+
+    /// <summary>The combat hero's Offender flag (+0x100, ctor 00bc2010: HasSpecialization 0x4a), kept for the whole battle.</summary>
+    bool OffenderHero(int actor) =>
+        Actor.IsHero(actor) && Session.Battle.State.Heroes[Actor.HeroSide(actor)] is { Present: true, Specialization: "HERO_SPEC_OFFENDER" };
 
     /// <summary>
     /// The Elemental Chains entry (exe 00977e60): the engine reports the spell damage with the bonus folded in, so the

@@ -975,7 +975,7 @@ public sealed partial class Battle
     // ------------------------------------------------------------------ damage & healing
 
     /// <summary>Applies damage to a stack. Returns creatures killed.</summary>
-    public int DealDamage(Unit t, int amount, int source, AttackKind kind, string? by)
+    public int DealDamage(Unit t, int amount, int source, AttackKind kind, string? by, RageAbsorb rage = RageAbsorb.Reduce)
     {
         if (!t.Alive || amount <= 0) return 0;
         // Arcane Armor absorbs a share of damage into its HP pool (p.194).
@@ -985,6 +985,14 @@ public sealed partial class Battle
             armor.Value2 -= absorbed;
             amount -= absorbed;
             if (armor.Value2 <= 0) RemoveEffect(t, "SPELL_CELESTIAL_SHIELD");
+        }
+        // Blood Rage absorption, after Arcane Armor and before Last Stand (exe 00a61600 → 00a5b9d0, prediction flag clear);
+        // the kills path 00a61530 (Harm Touch, a replaced summon) spends the rage but deals the full amount.
+        if (rage != RageAbsorb.None)
+        {
+            int kept = BloodRageAbsorb(t, amount, rage == RageAbsorb.Reduce);
+            if (rage == RageAbsorb.Reduce) amount = kept;
+            if (amount <= 0) return 0;
         }
         int before = t.Count;
         int totalBefore = t.TotalHealth;
@@ -1056,7 +1064,7 @@ public sealed partial class Battle
         }
     }
 
-    internal void Kill(Unit t, int source) => DealDamage(t, t.TotalHealth, source, AttackKind.Other, "KILL");
+    internal void Kill(Unit t, int source) => DealDamage(t, t.TotalHealth, source, AttackKind.Other, "KILL", RageAbsorb.None);
 
     void OnDeath(Unit t, int source)
     {
@@ -1365,7 +1373,50 @@ public sealed partial class Battle
         if (rp != 0) AddRage(u, (int)rp);
     }
 
-    internal void AddRage(Unit u, int rp)
+    /// <summary>
+    /// The part of <paramref name="amount"/> Blood Rage absorbs (exe FUN_00a5b8b0, also used by the prediction 00a63020):
+    /// none while the stack has no rage points (vf 0x2d0 ≤ 0) or no hero; else min(pct · amount / 100,
+    /// health · count · RP / HealthToRageTransferCoef) in 32-bit integers, pct = DamageAbsorbtionPerHeroSkill[the hero's
+    /// Demonic Rage mastery, vf 0x174(0xac)] clamped to 0..100, health = one creature's maximum (vf 0x1a8), count vf 0x1d8.
+    /// </summary>
+    internal int BloodRageAbsorbed(Unit t, int amount)
+    {
+        if (t.RagePoints <= 0 || amount <= 0) return 0;
+        var h = HeroOf(t);
+        if (!h.Present) return 0;
+        int hc = unchecked(MaxHealthOf(t) * t.Count);
+        if (hc <= 0) return 0;
+        int coef = (int)Stats.Get("combat/Creatures/Stronghold/DemonRage/HealthToRageTransferCoef", 2500);
+        int pct = Math.Clamp(BloodRageAbsorbPercent((int)h.SkillLevel(Sk.BloodRage)), 0, 100);
+        int cap = unchecked(hc * t.RagePoints) / Math.Max(1, coef);
+        return Math.Max(0, Math.Min(unchecked(pct * amount) / 100, cap));
+    }
+
+    int BloodRageAbsorbPercent(int mastery)
+    {
+        var list = Stats.Array("combat/Creatures/Stronghold/DemonRage/DamageAbsorbtionPerHeroSkill");
+        return mastery >= 0 && mastery < list.Length ? (int)list[mastery] : 0;
+    }
+
+    /// <summary>
+    /// Blood Rage taking damage (exe FUN_00a5b9d0): absorbed = the part above; when &gt; 0 the stack spends
+    /// HealthToRageTransferCoef · absorbed / (health · count) rage points through the rage gain (vf 0x7c = 008a2c20, so
+    /// with its multipliers) and the hero's skill entry is logged (00c9b210: skill 0xac, damage = absorbed, dead = the rage
+    /// actually lost, index 0 from the damage pipeline, 1 from the kills path — Value 0 here). Returns amount − absorbed.
+    /// </summary>
+    int BloodRageAbsorb(Unit t, int amount, bool reduce)
+    {
+        int absorbed = BloodRageAbsorbed(t, amount);
+        if (absorbed <= 0) return amount;
+        int hc = unchecked(MaxHealthOf(t) * t.Count);
+        int coef = (int)Stats.Get("combat/Creatures/Stronghold/DemonRage/HealthToRageTransferCoef", 2500);
+        int lost = -AddRage(t, -(unchecked(coef * absorbed) / hc));
+        Emit(new AbilityTriggered(Actor.Hero(HeroOf(t).Side), Sk.BloodRage, t.Id, reduce ? absorbed : 0, lost));
+        return amount - absorbed;
+    }
+
+    /// <summary>Returns the rage points actually added (exe 008a2c20's return: the amount after its multipliers).</summary>
+    internal int AddRage(Unit u, int rp)
     {
         var h = HeroOf(u);
         // Rage gain (exe FUN_008a2c20): ×RPCoefUnderBerserk while berserk, ×RPCoefPowerOfBlood (each trunc(chop(rp · coef)):
@@ -1392,5 +1443,9 @@ public sealed partial class Battle
             Emit(new AbilityTriggered(u.Id, "BLOOD_RAGE_" + level));
             RefreshHealth(u);
         }
+        return rp;
     }
 }
+
+/// <summary>How a hit meets Blood Rage: the damage pipeline (00a61600) absorbs, the kills path (00a61530) only spends.</summary>
+public enum RageAbsorb { Reduce, SpendOnly, None }
