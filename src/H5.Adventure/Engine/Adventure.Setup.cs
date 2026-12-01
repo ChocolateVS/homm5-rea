@@ -79,13 +79,28 @@ public sealed partial class Adventure
             var race = ps.Race ?? mp.Race;
             if (!PlayableRaces.Contains(race)) race = PlayableRaces[S.Rng.Next(PlayableRaces.Length)];
             var p = new PlayerState { Index = mp.Index, Team = teams[mp.Index] >= 0 ? teams[mp.Index] : mp.Team, Race = race, Colour = PlayerColour(mp), Human = ps.Human && mp.CanBeHuman };
-            // Starting resources by difficulty (DefaultStats adventure/StartHuman|ComputerResources, fan manual p.325).
-            var list = Db.Stats.Node(p.Human ? "adventure/StartHumanResources" : "adventure/StartComputerResources")?.Elements("Item").ToList();
-            if (list is { Count: > 0 }) p.Purse = new Purse(Resources.Parse(list[Math.Min(S.Difficulty, list.Count - 1)]));
+            p.Purse = StartPurse(p.Human);
             foreach (var f in Map.Floors)
                 p.Explored.Add(f == null ? Array.Empty<bool>() : new bool[f.Width * f.Height]);
             S.Players.Add(p);
         }
+    }
+
+    /// <summary>
+    /// Starting resources (H5_Game.exe 0041ecd0 at 0x0041f2ac..0x0041f3ea, RPGStats +0xa8 StartHumanResources / +0xb4
+    /// StartComputerResources, 0x20-byte items): i = the script difficulty of the engine difficulty (00a33780, our
+    /// <see cref="AdvState.Difficulty"/>); a human player (vf 0x184) takes StartHumanResources[i] when i is inside that
+    /// list, otherwise — a computer, or a human past the end of its list — StartComputerResources[i] when inside; past
+    /// both lists the defaults 20 wood, 20 ore, 10 of each rare, 20000 gold stay; then player vf 0xe4 sets them.
+    /// </summary>
+    Purse StartPurse(bool human)
+    {
+        int i = S.Difficulty;
+        var hl = Db.Stats.Node("adventure/StartHumanResources")?.Elements("Item").ToList();
+        var cl = Db.Stats.Node("adventure/StartComputerResources")?.Elements("Item").ToList();
+        var item = human && hl != null && i >= 0 && i < hl.Count ? hl[i] : cl != null && i >= 0 && i < cl.Count ? cl[i] : null;
+        if (item != null) return new Purse(Resources.Parse(item));
+        return new Purse { R = new[] { 20, 20, 10, 10, 10, 10, 20000 } };
     }
 
     /// <summary>Player colours by player number, PCOLOR_RED = 1 … PCOLOR_BROWN = 8 (UI/MPWait/PlayersList/Item TeamColors order).</summary>
@@ -693,14 +708,14 @@ public sealed partial class Adventure
     /// the campfire always rolls. Per type: resource piles give the amount (gold × 100); the campfire's roll r gives
     /// r / 6 of resource r % 6 and 100 gold per unit; the chest, sea chest and flotsam keep the amount
     /// (<see cref="ObjState.Variant"/> = amount − 1) and resolve it on the visit (<see cref="VisitTreasure"/>).
-    /// The exe rolls on the visit from the treasure's own hashed stream (<see cref="TreasureDraw"/>), so the result is
-    /// the same whenever it is drawn; the hero's Fortunate Adventurer bonus is applied there.
+    /// The exe rolls on the visit; the hero's Fortunate Adventurer bonus is applied there.
     /// </summary>
     void RollTreasure(MapObject o)
     {
         ResolveTreasure(o);
         var os = S.Obj(o.Index);
-        int Roll() => TreasureDraw(o).Amount;
+        int min = o.Shared.MinResource, max = Math.Max(o.Shared.MinResource, o.Shared.MaxResource);
+        int Roll() => o.TreasureCustom ? o.TreasureAmount : S.Rng.Range(min, max);
         switch (o.Shared.Type)
         {
             case "TREASURE_WOOD": os.ResourceKind = Purse.Wood; os.Amount = Roll(); break;
@@ -717,7 +732,7 @@ public sealed partial class Adventure
             {
                 // 00a82a75: r in MinResource..MaxResource (data 24..36), custom amount ignored (00a8289d);
                 // resource r % 6 (wood, ore, mercury, crystal, sulfur, gems), count r / 6.
-                int r = TreasureDraw(o).Amount;
+                int r = S.Rng.Range(min, max);
                 os.ResourceKind = r % 6;
                 os.Amount = r / 6;
                 break;
@@ -727,34 +742,16 @@ public sealed partial class Adventure
                 // 00a829bd: a minor artifact when a roll of 0..99 is below ChestMinorArtifactChance (RPGStats +0xc0,
                 // 2 without stats); otherwise gold or experience by the amount (data 1..3).
                 int chance = Db.Stats.Root.Element("adventure").Int("ChestMinorArtifactChance", 2);
-                if (TreasureChanceRoll(o) < chance) os.ArtifactId = RandomArtifact("ARTF_CLASS_MINOR");
+                if (S.Rng.Range(0, 99) < chance) os.ArtifactId = RandomArtifact("ARTF_CLASS_MINOR");
                 os.Variant = Roll() - 1;
                 break;
             }
             case "TREASURE_FLOATSAM": os.Variant = Roll() - 1; break;
             case "TREASURE_SEA_CHEST": os.Variant = Roll() - 1; break;
-            case "TREASURE_SHIPWRECK": RollShipwreck(os, footman: o.Shared.MinResource == 1, TreasureChanceRoll(o)); break;
+            case "TREASURE_SHIPWRECK": RollShipwreck(os, footman: min == 1); break;
             default: os.Amount = Roll(); break;
         }
     }
-
-    /// <summary>
-    /// 00a82720: the treasure's amount and the stream state after it. The stream is H(world seed, object +8) (world vf
-    /// 0x124 + 008e7860, 00a82883); the amount is the object's custom Amount (IsCustom, +0xc8 / +0xcc) — except for the
-    /// campfire (type 8), which always rolls — else 008e77e0(&amp;state, MinResource, MaxResource) (00a8298e), which
-    /// advances the state; the state then goes to Fortunate Adventurer (vf 0x178, 00a82a97).
-    /// </summary>
-    (int Amount, int State) TreasureDraw(MapObject o)
-    {
-        int st = ExeHashRandom.Hash(S.WorldSeed, o.Index);
-        if (o.TreasureCustom && o.Shared.Type != "TREASURE_CAMPFIRE") return (o.TreasureAmount, st);
-        int min = o.Shared.MinResource, max = Math.Max(o.Shared.MinResource, o.Shared.MaxResource);
-        return (ExeHashRandom.Next(ref st, min, max), st);
-    }
-
-    /// <summary>00a82720: the chest's minor-artifact roll and the shipwreck's roll, 008e7840(H(world seed, object +8, 1), 0, 99)
-    /// (008e7930 at 00a82851 / 00a82a13).</summary>
-    int TreasureChanceRoll(MapObject o) => ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index, 1), 0, 99);
 
     void RollBank(MapObject o, string bankId)
     {

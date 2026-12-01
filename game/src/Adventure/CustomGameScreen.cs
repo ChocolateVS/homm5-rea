@@ -451,6 +451,7 @@ public static partial class AdventureLauncher
         }
         if (arg.StartsWith("--adventure-seed=")) { _seed = ulong.Parse(arg["--adventure-seed=".Length..]); return true; }
         if (arg == "--adventure-autoplay") { AdventureScreen.Autoplay = true; return true; }
+        if (arg.StartsWith("--adventure-ai-slice=")) { AdventureScreen.AiSliceMs = double.Parse(arg["--adventure-ai-slice=".Length..], System.Globalization.CultureInfo.InvariantCulture); return true; }
         if (arg == "--adventure-real-combat") { AdventureScreen.AutoplayRealCombat = true; return true; }
         if (arg == "--adventure-test-attack") { _testAttack = true; return true; }
         if (arg == "--adventure-end-turn") { _endTurn = true; return true; }
@@ -556,15 +557,9 @@ public static partial class AdventureLauncher
         if (_cast is { } cast) After(0.5).Timeout += () => screen.DevSpellbook(cast);
         if (_click is { } click)
         {
-            // The first click waits until the map takes input (opening boxes / camera flight).
-            void Click()
-            {
-                if (screen.DevInputLocked) { After(0.2).Timeout += Click; return; }
-                screen.SimulateClick(click);
-                // A second click on the plotted destination sends the hero (`--adventure-go`).
-                if (_go) After(1.0).Timeout += () => screen.SimulateClick(click);
-            }
-            After(0.3).Timeout += Click;
+            After(0.3).Timeout += () => screen.SimulateClick(click);
+            // A second click on the plotted destination sends the hero (`--adventure-go`).
+            if (_go) After(1.3).Timeout += () => screen.SimulateClick(click);
         }
         if (_shots is { } shots)
         {

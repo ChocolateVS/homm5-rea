@@ -41,6 +41,19 @@ public sealed partial class OriginalAdventureAI
 
     Destination? ChooseDestination(Engine.Adventure g, HeroState h, Dictionary<int, HeroRole> roles, AdventureDifficulty diff, AdventureAiStats st, HashSet<int> claimed)
     {
+        var r = new Box<Destination?>();
+        foreach (var _ in ChooseDestinationSteps(g, h, roles, diff, st, claimed, r)) { }
+        return r.Value;
+    }
+
+    /// <summary>
+    /// <see cref="ChooseDestination"/> in the exe's phases: the preparation is phase 10 (0086c570: the danger check,
+    /// then 0086c010 with attempt −1), each search attempt one phase-11 call (0086c010: one wave spread and its choice;
+    /// a found destination goes on to the step decision in the same call). The result lands in <paramref name="result"/>.
+    /// </summary>
+    IEnumerable<AiPhase> ChooseDestinationSteps(Engine.Adventure g, HeroState h, Dictionary<int, HeroRole> roles, AdventureDifficulty diff,
+                                                AdventureAiStats st, HashSet<int> claimed, Box<Destination?> result)
+    {
         var role = roles.GetValueOrDefault(h.Id, HeroRole.Freelancer);
         double myPower = g.ArmyPower(h.Army.Live(), h);
         int? remembered = _lastTarget.ContainsKey(h.Id) && _lastCost.TryGetValue(h.Id, out int lc) ? lc : null;
@@ -57,12 +70,14 @@ public sealed partial class OriginalAdventureAI
         _before = null;
         foreach (int limit in limits)
         {
+            yield return AiPhase.Search;
             _spellFlood = g.SpellFlood(h, limit, _dd, ai);
             var costs = _spellFlood.Costs();
-            var best = ChooseWithin(g, h, role, roles, diff, st, claimed, myPower, limit, costs, danger, cache);
-            if (best != null && _spellFlood.Route(best.Value.Tile) != null) return best;
+            var within = new Box<Destination?>();
+            foreach (var p in ChooseWithin(g, h, role, roles, diff, st, claimed, myPower, limit, costs, danger, cache, within)) yield return p;
+            var best = within.Value;
+            if (best != null && _spellFlood.Route(best.Value.Tile) != null) { result.Value = best; yield break; }
         }
-        return null;
     }
 
     /// <summary>
@@ -96,9 +111,14 @@ public sealed partial class OriginalAdventureAI
         return r;
     }
 
-    Destination? ChooseWithin(Engine.Adventure g, HeroState h, HeroRole role, Dictionary<int, HeroRole> roles, AdventureDifficulty diff, AdventureAiStats st,
+    /// <summary>
+    /// One attempt's destinations and choice (00a7af80 per destination, 00a7b630); the result lands in
+    /// <paramref name="result"/>. After every destination valued afresh (a visit simulation can take tens of
+    /// milliseconds) it pauses (<see cref="AiPhase.Within"/>: the same phase call goes on in the next pump call).
+    /// </summary>
+    IEnumerable<AiPhase> ChooseWithin(Engine.Adventure g, HeroState h, HeroRole role, Dictionary<int, HeroRole> roles, AdventureDifficulty diff, AdventureAiStats st,
                               HashSet<int> claimed, double myPower, int maxCost, Dictionary<Tile, int> costs, HashSet<Tile> danger,
-                              Dictionary<int, (int, long)> cache)
+                              Dictionary<int, (int, long)> cache, Box<Destination?> result)
     {
         var rng = new Rng(Mix(g.S.Rng.S0, (ulong)g.S.Day, (ulong)h.Owner, (ulong)h.Id));
         bool hasLast = _lastTarget.TryGetValue(h.Id, out var last);
@@ -112,7 +132,11 @@ public sealed partial class OriginalAdventureAI
             // Move cost = the flood's path cost to the destination tile (record +0x18); unreached tiles are not found.
             if (tile == h.Pos || !costs.TryGetValue(tile, out int cost) || cost > maxCost) continue;
             if (IsTeleport(o) || !FreeScan(g, h, role, o, tile, cost, targetOk)) continue;
-            if (!cache.TryGetValue(o.Index, out var sv)) cache[o.Index] = sv = ValueOf(g, h, o, os, tile, cost, diff, st);
+            if (!cache.TryGetValue(o.Index, out var sv))
+            {
+                cache[o.Index] = sv = ValueOf(g, h, o, os, tile, cost, diff, st);
+                yield return AiPhase.Within;
+            }
             var d = new Candidate { O = o, Tile = tile, Cost = cost, State = sv.Item1, Value = sv.Item2 };
             // Priority 1 only adds SearchPositiveAttractorValue (00bc5740): the script reference's "the AI will not risk
             // its heroes" has no test of its own in the exe; a refused fight keeps its negative state.
@@ -165,10 +189,10 @@ public sealed partial class OriginalAdventureAI
                 if (d.Critical) break;
             }
         }
-        if (chosen == null || !(Positive(bestState, bestValue) || chosen.Critical)) return null;
+        if (chosen == null || !(Positive(bestState, bestValue) || chosen.Critical)) yield break;
         _lastBest[h.Id] = (bestState, bestValue);
         if (chosen.Threat is { } tr) tr.Defender = h.Id;
-        return new Destination(chosen.O.Index, chosen.Tile, bestValue, chosen.Cost);
+        result.Value = new Destination(chosen.O.Index, chosen.Tile, bestValue, chosen.Cost);
     }
 
     /// <summary>

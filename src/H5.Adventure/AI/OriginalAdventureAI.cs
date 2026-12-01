@@ -34,83 +34,203 @@ public sealed partial class OriginalAdventureAI
     AdventureAiStats? _stats;
     readonly Dictionary<int, Tile> _lastTarget = new();
 
+    /// <summary>
+    /// Plays the current player's whole turn at once (tools, tests, the network host's worker): the phases of
+    /// <see cref="BeginTurn"/> run back to back with the counted clock, so the result never depends on the machine.
+    /// </summary>
     public void PlayTurn(Engine.Adventure g, ulong battleSeedBase)
     {
-        _stats ??= AdventureAiStats.Load(g.Core);
-        var st = _stats;
-        var me = g.Current.Index;
-        var diff = st.Difficulty[Math.Clamp(g.S.Difficulty, 0, 3)];
-        int actions = 0;
+        var turn = BeginTurn(g, battleSeedBase);
+        while (!turn.Pump(double.PositiveInfinity)) { }
+    }
 
-        ResolvePending(g, battleSeedBase);
-        var towns = g.S.Towns.Where(t => t.Owner == me).ToList();
+    /// <summary>
+    /// Starts the current player's turn as a resumable pump (exe CPlayerAI state machine, see
+    /// <see cref="AdventureAiTurn"/>). <paramref name="wallClock"/> null: the time limit counts phase calls
+    /// (<see cref="AdventureAiTurn.SliceMs"/> each); otherwise it reads that clock (milliseconds), as the exe reads
+    /// GetTickCount. <paramref name="timeLimitMs"/>: the console variable ai_time_limit (DAT_00f440d0, default 180000).
+    /// </summary>
+    public AdventureAiTurn BeginTurn(Engine.Adventure g, ulong battleSeedBase, Func<long>? wallClock = null,
+                                     uint timeLimitMs = AdventureAiTurn.DefaultTimeLimitMs)
+    {
+        var c = new TurnContext(g, battleSeedBase);
+        return new AdventureAiTurn(TurnPhases(c), () => EndTurnNow(c), wallClock, timeLimitMs);
+    }
+
+    /// <summary>The state one turn's phases share (the exe keeps it in CPlayerAI).</summary>
+    sealed class TurnContext(Engine.Adventure g, ulong battleSeedBase)
+    {
+        public readonly Engine.Adventure G = g;
+        public readonly ulong Seed = battleSeedBase;
+        public readonly int Me = g.Current.Index;
+        public AdventureAiStats St = null!;
+        public AdventureDifficulty Diff = null!;
+        public List<TownState> Towns = null!;
+        public Dictionary<int, HeroRole> Roles = null!;
+        public readonly HashSet<int> Claimed = new();
+        public readonly HashSet<int> Done = new();
+        public int Actions;
+        public bool Ended;
+    }
+
+    /// <summary>
+    /// The turn's phases in the order the exe's dispatcher (0086dd40, switch on CPlayerAI +0x128) reaches them; every
+    /// <c>yield</c> hands back the phase the next dispatcher call runs. Reachable chain (no writer of states 2..5 exists:
+    /// 00867520 / 0086c760 / 008667d0 / 0086c6b0 are dead in 3.1): 0 day start (SFLB_InitDay 00867440 + 0086d750) →
+    /// 12 roles (00869ad0) → 1 hero step (0086b400) ⇄ 10 search start (0086c570) → 11 one search attempt each (0086c010)
+    /// → … no hero left → 7 hire (0086b0a0; a hire → 12 again with +0x5c = 6, so the hero loop ends in 7 once more,
+    /// which then hires nobody: +0x60) → 6 towns (0086d4e0) → 13 town heroes (00868ca0) → 14 caravans (0086a350) → 8
+    /// (00866700: twice, no work) → 9 end of turn (00868eb0).
+    /// </summary>
+    IEnumerable<AiPhase> TurnPhases(TurnContext c)
+    {
+        var g = c.G;
+        _stats ??= AdventureAiStats.Load(g.Core);
+        c.St = _stats;
+        c.Diff = c.St.Difficulty[Math.Clamp(g.S.Difficulty, 0, 3)];
+        var st = c.St;
+        var diff = c.Diff;
+        int me = c.Me;
+
+        foreach (var p in ResolvePendingSteps(g, c.Seed)) yield return p;
+        c.Towns = g.S.Towns.Where(t => t.Owner == me).ToList();
         // Phase 0 (FUN_0086d750): the AI money values (00868bb0, before the puzzle map and threats), then the threat table.
         SetMoneyValues(g, st, me);
+        yield return AiPhase.Within;
         SolvePuzzleMap(g, st, diff, me);
+        yield return AiPhase.Within;
         CheckThreats(g, st, diff, me);
+        yield return AiPhase.Within;
         RevisitTowns(g, st, diff, me);
+        yield return AiPhase.Roles;
 
-        // Phase order of the exe's state machine (CPlayerAI +0x128, dispatcher at 0x0086dea0): day start and
-        // threats (0, FUN_0086d750) → roles (12, FUN_00869ad0) → heroes one by one (1..5, FUN_0086b400 …) →
-        // hiring (7, FUN_0086b0a0; after a hire back to 12, so the new hero acts the same day) → towns (6,
-        // FUN_0086d4e0; UNVERIFIED: build/recruit are taken to live there, FUN_009c5c60) → 13 → 14 → 8 → end
-        // turn (9, FUN_00868eb0).
-        //
         // Hero order (exe FUN_00869770, called from the move phase FUN_0086b400): the next hero to act is the
         // not-yet-finished one with the LOWEST attack + defence + spell power + knowledge (hero vf 0x10..0x1c;
         // strict <, so the earlier hero in the player's list wins ties). A finished hero is never picked again.
         var all = g.S.Heroes.Where(h => h.Alive && h.Owner == me).ToList();
-        var roles = AssignRoles(g, all, st, diff);
-        var claimed = new HashSet<int>();
-        var done = new HashSet<int>();
-        MoveHeroes(g, battleSeedBase, me, diff, st, roles, claimed, done, ref actions);
-        if (HireHeroes(g, towns, st, diff))
+        c.Roles = AssignRoles(g, all, st, diff);
+        yield return AiPhase.HeroStep;
+        foreach (var p in MoveHeroes(c)) yield return p;
+        yield return AiPhase.Hire;
+        if (HireHeroes(g, c.Towns, st, diff))
         {
             // After a hire the exe goes back to the role phase 12 (0x0086b39a), so the new hero gets a role too.
-            roles = AssignRoles(g, g.S.Heroes.Where(h => h.Alive && h.Owner == me).ToList(), st, diff);
-            MoveHeroes(g, battleSeedBase, me, diff, st, roles, claimed, done, ref actions);
+            yield return AiPhase.Roles;
+            c.Roles = AssignRoles(g, g.S.Heroes.Where(h => h.Alive && h.Owner == me).ToList(), st, diff);
+            yield return AiPhase.HeroStep;
+            foreach (var p in MoveHeroes(c)) yield return p;
+            yield return AiPhase.Hire;   // +0x60 is set: nobody is hired, on to phase 6
         }
+        yield return AiPhase.Towns;
         // Phase 6 (FUN_0086d4e0): threatened own towns without a garrison hero buy into the garrison, money ignored
         // (CAIPurchaseCreaturesInTown, queued before the build commands); then the building pass.
-        foreach (var t in towns)
+        foreach (var t in c.Towns)
             if (Threats(me).T.ContainsKey(t.Object) && TownHeroes(g, t).Garrison == null) Purchase(g, st, t.Object, null, ignoreMoney: true);
         BuildInTowns(g, me, diff, ThreatenedTownsOf(Threats(me)));
+        yield return AiPhase.ArrangeTownHeroes;
+        if (!g.S.Finished) ArrangeTownHeroes(g, st, diff, me);
+        yield return AiPhase.Caravans;
         // Phase 14 (FUN_0086a350): caravan purchases from the own map dwellings.
         if (!g.S.Finished) CaravanPurchases(g, me);
-        ResolvePending(g, battleSeedBase + 999);
-        foreach (var h in g.S.Heroes.Where(h => h.Alive && h.Owner == me)) LevelUps(g, h, st);
-        if (!g.S.Finished) Send(g, new EndTurnCmd { Player = me });
+        yield return AiPhase.Wait;
+        yield return AiPhase.EndTurn;
+        EndTurnNow(c);
     }
 
-    void MoveHeroes(Engine.Adventure g, ulong battleSeedBase, int me, AdventureDifficulty diff, AdventureAiStats st,
-                    Dictionary<int, HeroRole> roles, HashSet<int> claimed, HashSet<int> done, ref int actions)
+    /// <summary>
+    /// Phase 13 (FUN_00868ca0): for each of the player's towns (player vf 0xc4) holding both a garrison hero (town
+    /// vf 0x18(1)) and a visiting hero (vf 0x18(0)) a CAIArrangeTownHeroesCmd (0086e770, vtable 00e1988c, execute
+    /// 004f50e0): nothing when the scripts blocked the town for the AI (town vf 0x114); else the army exchange
+    /// FUN_00c5ad90(garrison, visitor) (<see cref="HeroesMeet"/>), then both armies' fight sums FUN_004ea5c0 in mode 2
+    /// (shooters × SiegeShootersCoef, no war machines); when the garrison's is lower the heroes swap ("swap town heroes
+    /// for better defender", the town hero command 00435cc0: the visitor goes into the garrison, the garrison hero
+    /// comes out).
+    /// </summary>
+    public void ArrangeTownHeroes(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, int me)
     {
-        while (actions < MaxActionsPerTurn && !g.S.Finished)
+        foreach (var t in g.S.Towns.Where(t => t.Owner == me).ToList())
         {
-            var h = NextHero(g, me, done) ?? HeroOutOfGarrison(g, me, done);
+            if (t.Owner != me || t.AiGarrisonBlocked) continue;
+            var (gh, vh) = TownHeroes(g, t);
+            // GAP-detail: an allied visitor (not ours) is left alone here; the exe hands it to 00c5ad90 as well.
+            if (gh == null || vh == null || gh.Owner != me || vh.Owner != me) continue;
+            HeroesMeet(g, st, gh, vh);
+            if (!gh.Alive || !vh.Alive || !gh.Garrisoned || vh.Garrisoned || vh.InTown != t.Object) continue;
+            long pg = AiArmyPower(g, st, diff, gh.Army.Live(), gh, 2), pv = AiArmyPower(g, st, diff, vh.Army.Live(), vh, 2);
+            if (pg < pv) Send(g, new GarrisonHeroCmd(t.Object, vh.Id, true) { Player = me });
+        }
+    }
+
+    /// <summary>
+    /// Phase 9 (FUN_00868eb0, also where the time limit jumps): the end of turn. Ours first answers what the engine
+    /// would refuse the end of turn for (a pending battle or choice, level-ups).
+    /// </summary>
+    void EndTurnNow(TurnContext c)
+    {
+        if (c.Ended) return;
+        c.Ended = true;
+        var g = c.G;
+        _stats ??= AdventureAiStats.Load(g.Core);
+        ResolvePending(g, c.Seed + 999);
+        foreach (var h in g.S.Heroes.Where(h => h.Alive && h.Owner == c.Me)) LevelUps(g, h, _stats);
+        if (!g.S.Finished) Send(g, new EndTurnCmd { Player = c.Me });
+    }
+
+    /// <summary>
+    /// The hero loop (phase 1, FUN_0086b400 → 00869770; the search phases 10 / 11 in <see cref="ChooseDestinationSteps"/>):
+    /// one hero step per phase-1 call. GAP-details: our bounds <see cref="MaxActionsPerTurn"/> and 8 steps per hero.
+    /// </summary>
+    IEnumerable<AiPhase> MoveHeroes(TurnContext c)
+    {
+        var g = c.G;
+        var st = c.St;
+        var diff = c.Diff;
+        int me = c.Me;
+        var roles = c.Roles;
+        while (c.Actions < MaxActionsPerTurn && !g.S.Finished)
+        {
+            var h = NextHero(g, me, c.Done, x =>
+                    {
+                        if (!roles.ContainsKey(x.Id)) roles[x.Id] = _role.GetValueOrDefault(x.Id, HeroRole.Freelancer);
+                        UpdateLinkTown(g, x, roles[x.Id]);
+                        FinishHero(g, x, roles[x.Id]);
+                    }) ?? HeroOutOfGarrison(g, me, c.Done);
             if (h == null) break;
-            done.Add(h.Id);
+            c.Done.Add(h.Id);
             if (!roles.ContainsKey(h.Id)) roles[h.Id] = _role.GetValueOrDefault(h.Id, HeroRole.Freelancer);
-            for (int step = 0; step < 8 && actions < MaxActionsPerTurn && h.Alive && !g.S.Finished; step++)
+            for (int step = 0; step < 8 && c.Actions < MaxActionsPerTurn && h.Alive && !g.S.Finished; step++)
             {
-                ResolvePending(g, battleSeedBase + (ulong)actions);
+                foreach (var p in ResolvePendingSteps(g, c.Seed + (ulong)c.Actions)) yield return p;
                 LevelUps(g, h, st);
                 TakeScriptTarget(h);
                 ForgetReachedTarget(h);
                 // 0086b400 → 00868f70: a valid remembered target not yet reached is walked to without a search; the
                 // search runs only when no route to it is found.
                 var walk = RememberedRoute(g, h);
-                if (walk != null) _spellFlood = null;
-                var target = walk?.Target ?? ChooseDestination(g, h, roles, diff, st, claimed);
+                Destination? target;
+                if (walk != null) { _spellFlood = null; target = walk.Value.Target; }
+                // 0x0086b580: without a walk, a hero whose AI record byte +0 (EnableHeroAI, vf 0x2ac) is clear is
+                // finished (FUN_00868640(hero, 0, 1)) instead of searching; a MoveHero target is still walked above.
+                else if (!h.AiEnabled) break;
+                else
+                {
+                    yield return AiPhase.SearchStart;
+                    var found = new Box<Destination?>();
+                    foreach (var p in ChooseDestinationSteps(g, h, roles, diff, st, c.Claimed, found)) yield return p;
+                    target = found.Value;
+                }
                 if (target == null) break;
                 var mate = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Owner == me && x.Id != h.Id && !x.Garrisoned && x.Pos == target.Value.Tile);
                 // 0086c760: a one-cell route to a destination without an object (the grail guess) digs.
                 var (r, whole) = target.Value.Object == GrailSpot.Index && target.Value.Tile == h.Pos
                     ? (Send(g, new DigCmd(h.Id) { Player = me }), true)
                     : StepTowards(g, h, target.Value, me);
-                actions++;
+                c.Actions++;
+                // The exe's pump returns once a command is queued (+0x130); the command (a battle, a visit) executes
+                // before the next call. Ours executed it in Send: a pause point (Within) here and after the battles.
+                yield return AiPhase.Within;
                 if (r is not { Ok: true }) break;
-                if (whole) claimed.Add(target.Value.Object);
+                if (whole) c.Claimed.Add(target.Value.Object);
                 if (walk == null)
                 {
                     _lastTarget[h.Id] = target.Value.Tile;
@@ -120,13 +240,15 @@ public sealed partial class OriginalAdventureAI
                 // 00868f70 tail: the route ends on the target and the hero walks all of it today (hero vf 0x118 =
                 // 00b4d030 ≥ nodes − 1) → the target is forgotten (0086e810 → 0042bc00) with the move.
                 else if (walk.Value.Today) _lastTarget.Remove(h.Id);
-                ResolvePending(g, battleSeedBase + (ulong)actions);
+                foreach (var p in ResolvePendingSteps(g, c.Seed + (ulong)c.Actions)) yield return p;
+                yield return AiPhase.Within;
                 LevelUps(g, h, st);
                 // Visiting an own hero (004e6d30 → FUN_00c5ad90): the army exchange by roles and the role update.
                 if (mate is { Alive: true } && h.Alive && Math.Max(Math.Abs(mate.Pos.X - h.Pos.X), Math.Abs(mate.Pos.Y - h.Pos.Y)) <= 1)
                 {
                     HeroesMeet(g, st, h, mate);
                     foreach (var x in new[] { h, mate }) if (_role.TryGetValue(x.Id, out var nr)) roles[x.Id] = nr;
+                    yield return AiPhase.Within;
                 }
                 // A hero in an own town buys creatures (009c4710 step 6), at an own external dwelling too (004e6d30 case 5).
                 if (h.Alive && h.InTown >= 0 && g.S.Town(h.InTown) is { } shop && shop.Owner == me)
@@ -136,9 +258,14 @@ public sealed partial class OriginalAdventureAI
                 }
                 else if (h.Alive && DwellingAt(g, h.Pos) is { } dw
                          && g.S.Objects.TryGetValue(dw.Index, out var dws) && dws.Owner == me) Purchase(g, st, dw.Index, h, false);
-                if (h.MovePoints < 100) break;
+                // 00869770 keeps the current hero while its map object's vf 0x48 (008dad60) holds: with no route left
+                // that is vf 0x44 (CanStep). GAP-detail: with a route left 008dad60 counts its nodes (vf 0x38) — ours
+                // re-checks CanStep.
+                if (!CanStep(g, h)) break;
+                yield return AiPhase.HeroStep;
             }
             if (h.Alive && !g.S.Finished) { UpdateLinkTown(g, h, roles[h.Id]); FinishHero(g, h, roles[h.Id]); }
+            yield return AiPhase.HeroStep;
         }
     }
 
@@ -427,9 +554,11 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>
     /// The next hero to act (exe FUN_00869770): among the player's heroes not finished this turn, the one with the
-    /// lowest <see cref="PrimarySum"/> (strict &lt;: the earlier hero wins ties).
+    /// lowest <see cref="PrimarySum"/> (strict &lt;: the earlier hero wins ties). A hero that cannot make a step
+    /// (<see cref="CanStep"/>, the map object's vf 0x44 at 0x008698ba) is finished instead (FUN_00868640(hero, 0, 1):
+    /// <paramref name="finish"/>, then it is done).
     /// </summary>
-    public static HeroState? NextHero(Engine.Adventure g, int me, HashSet<int> done)
+    public static HeroState? NextHero(Engine.Adventure g, int me, HashSet<int> done, Action<HeroState>? finish = null)
     {
         HeroState? h = null;
         int bestSum = 0;
@@ -437,15 +566,32 @@ public sealed partial class OriginalAdventureAI
         {
             // Heroes in a garrison have no map object (world vf 0x100 → null at 0x008698c2) and are not candidates.
             if (!x.Alive || x.Owner != me || done.Contains(x.Id) || x.Garrisoned) continue;
-            // EnableHeroAI(hero, false): the AI leaves the hero to the map scripts. GAP-detail: the exe's gate here
-            // is world vf 0x100(hero) → vf 0x44 (0x008698ba); a hero failing it is finished at once
-            // (FUN_00868640(hero, 0, 1)). That this gate is the AI-enabled flag is not traced; the flag itself
-            // (hero vf 0x2ac) is read by the garrison moves at 0x00868768 / 0x008699f8.
-            if (!x.AiEnabled) { done.Add(x.Id); continue; }
+            if (!CanStep(g, x)) { finish?.Invoke(x); done.Add(x.Id); continue; }
             int sum = PrimarySum(g, x);
             if (h == null || sum < bestSum) { h = x; bestSum = sum; }
         }
         return h;
+    }
+
+    static readonly (int Dx, int Dy)[] Neighbours = { (0, -1), (0, 1), (-1, 0), (1, 0), (1, -1), (1, 1), (-1, -1), (-1, 1) };
+
+    /// <summary>
+    /// The hero's map object can still make a step (CAdvMapHero interface vf 0x44 = 008e5150 → 008db210): the cheapest
+    /// step from its cell to one of the eight neighbours (00b5f990 over the offsets at 00f757c8; each the step cost of
+    /// hero vf 0x110 with the hero's movement type and today's points left, passability not asked; a cell off the map
+    /// costs 0, 00b500f0's invalid-cell exit) starting from 1000, is at most the hero's move points (vf 0xf4, ≥).
+    /// </summary>
+    public static bool CanStep(Engine.Adventure g, HeroState h)
+    {
+        int min = 1000;
+        var f = g.Map.Floor(h.Pos.Floor);
+        foreach (var (dx, dy) in Neighbours)
+        {
+            var n = new Tile(h.Pos.X + dx, h.Pos.Y + dy, h.Pos.Floor);
+            int c = f == null || !f.InBounds(n.X, n.Y) ? 0 : g.StepCost(h, h.Pos, n, h.MovePoints);
+            if (c < min) min = c;
+        }
+        return h.MovePoints >= min;
     }
 
     /// <summary>
@@ -660,9 +806,23 @@ public sealed partial class OriginalAdventureAI
 
     void ResolvePending(Engine.Adventure g, ulong seed)
     {
+        foreach (var _ in ResolvePendingSteps(g, seed)) { }
+    }
+
+    /// <summary>
+    /// <see cref="ResolvePending"/> with pauses (<see cref="AiPhase.Within"/>) inside a quick combat: the battle runs
+    /// through <see cref="QuickCombat.ResolveSteps"/>, the same commands in the same order.
+    /// </summary>
+    IEnumerable<AiPhase> ResolvePendingSteps(Engine.Adventure g, ulong seed)
+    {
         for (int guard = 0; guard < 8 && (g.S.Battle != null || g.S.Choice != null); guard++)
         {
-            if (g.S.Battle != null) Send(g, QuickCombat.Resolve(g, seed + (ulong)guard, BattleAI));
+            if (g.S.Battle != null)
+            {
+                ResolveBattleCmd? cmd = null;
+                foreach (var _ in QuickCombat.ResolveSteps(g, seed + (ulong)guard, BattleAI, x => cmd = x)) yield return AiPhase.Within;
+                Send(g, cmd!);
+            }
             else if (g.S.Choice is { } c)
                 Send(g, new AnswerChoiceCmd(Accept: c.Kind != "join_paid" || g.Current.Purse[Purse.Gold] >= c.Gold * 2) { Player = g.Current.Index });
         }

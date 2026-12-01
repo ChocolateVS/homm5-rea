@@ -264,9 +264,7 @@ public partial class AdventureScreen : Control
 
     HeroState? Selected => SelectedHeroId >= 0 ? Session.S.Hero(SelectedHeroId) : null;
 
-    /// <summary>Dev: whether the map refuses input now (`--adventure-click` waits for it).</summary>
-    public bool DevInputLocked => InputLocked;
-    bool InputLocked => !IsLoaded || _playing || _modal > 0 || !Session.IsHumanTurn || Session.PendingEvents > 0 || Autoplay || _webComputerTurns > 0;
+    bool InputLocked => !IsLoaded || _playing || _modal > 0 || !Session.IsHumanTurn || Session.PendingEvents > 0 || Autoplay || Session.ComputerTurnsRunning;
 
     void Select(HeroState h)
     {
@@ -355,28 +353,37 @@ public partial class AdventureScreen : Control
 
     void RunComputerTurns()
     {
-        if (Session.S.Finished || Session.IsHumanTurn) return;
+        if (Session.S.Finished || Session.IsHumanTurn || Session.ComputerTurnsRunning) return;
         Hud.ShowEnemyTurn(Session.Game.Current.Index);
-        // Browser (single-threaded wasm): the same computer turns in the same order, one per frame (_Process), so the
-        // page keeps drawing between them. Nothing else runs in between (no event playback, no map input), as on
-        // the desktop, where they are all computed at once here.
-        if (OperatingSystem.IsBrowser()) { _webComputerTurns = MaxComputerTurnsAtOnce; return; }
-        // Computer turns are computed at once; their events then play back in order.
-        Session.RunComputerTurns(MaxComputerTurnsAtOnce);
+        // The computer turns are pumped from _Process, AiSliceMs per frame (the exe's AI pump, 0086dd40), on the desktop
+        // and in the browser alike, so the picture keeps moving. Nothing else runs in between (no event playback, no
+        // map input); their events then play back in order.
+        Session.StartComputerTurns(MaxComputerTurnsAtOnce);
+        _aiPlayer = Session.S.CurrentPlayer;
     }
 
     const int MaxComputerTurnsAtOnce = 16;
-    /// <summary>Browser only: computer turns still to compute in the current batch (<see cref="RunComputerTurns"/>).</summary>
-    int _webComputerTurns;
+    /// <summary>
+    /// The AI's work per frame (ms): DAT_00f440d4, the exe's pump slice. Dev (`--adventure-ai-slice=MS`) for
+    /// measurements: 0 = every computer turn of the batch in one frame (the desktop before the pump), −1 = one whole
+    /// computer turn per frame (the browser before the pump).
+    /// </summary>
+    public static double AiSliceMs = H5.Adventure.AI.AdventureAiTurn.SliceMs;
+    int _aiPlayer = -1;
 
-    /// <summary>Browser only: computes the next computer turn of the batch; true while the batch is running.</summary>
-    bool StepWebComputerTurns()
+    /// <summary>Pumps the running computer turns for one frame; true while they run.</summary>
+    bool StepComputerTurns()
     {
-        if (_webComputerTurns <= 0) return false;
-        if (Session.S.Finished || Session.IsHumanTurn) { _webComputerTurns = 0; return false; }
-        _webComputerTurns--;
-        Session.RunComputerTurns(1);
-        if (!Session.S.Finished && !Session.IsHumanTurn && _webComputerTurns > 0) Hud.ShowEnemyTurn(Session.Game.Current.Index);
+        if (!Session.ComputerTurnsRunning) return false;
+        ulong t0 = Time.GetTicksUsec();
+        bool running = Session.PumpComputerTurns(AiSliceMs > 0 ? AiSliceMs : double.PositiveInfinity, stopAfterTurn: AiSliceMs < 0);
+        AiFrameStats.Pumped((Time.GetTicksUsec() - t0) / 1000.0);
+        if (running && Session.S.CurrentPlayer != _aiPlayer)
+        {
+            _aiPlayer = Session.S.CurrentPlayer;
+            Hud.ShowEnemyTurn(_aiPlayer);
+        }
+        if (!running) AiFrameStats.Report();
         return true;
     }
 
@@ -665,7 +672,7 @@ public partial class AdventureScreen : Control
         // no pick (outside the map) → CURSOR_CANT_CAST.
         if (InputLocked) { AdvCursors.Set(AdvCursor.Wait); return; }
         if (_pendingSpell != null) { AdvCursors.Set(AdvCursor.Cast); return; }
-        if (tile is not { } t || HiddenCell(mouse, t)) { AdvCursors.Set(AdvCursor.CantGo); return; }
+        if (tile is not { } t || !World.IsExplored(t)) { AdvCursors.Set(AdvCursor.CantGo); return; }
         var target = HoverTarget(mouse, t);
         bool lands = target.Path is { Count: > 0 } p && !Session.Game.IsWaterTile(p[^1]);
         AdvCursors.Set(CursorFor(CursorAction(target.Action, Selected?.InBoat == true, lands)), target.Days + 1);
@@ -709,7 +716,8 @@ public partial class AdventureScreen : Control
         UpdateHover();
         DrawFakeCursor();
         _turnTimer?.Update(Session.IsHumanTurn);
-        if (StepWebComputerTurns()) return;
+        AiFrameStats.Frame();
+        if (StepComputerTurns()) return;
         if (_playing || _modal > 0) return;
         if (Session.TryDequeue(out var ev, out var player))
         {

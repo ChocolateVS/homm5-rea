@@ -145,13 +145,14 @@ sealed class AdvFootprintCheckCommand : ICommand
 sealed class AdvSimCommand : ICommand
 {
     public string Name => "adv-sim";
-    public string Help => "adv-sim <map> [days=14] [seed=1] [--trace] [--ai=simple|original|mixed] [--difficulty=Normal]  - play a map with AI for every player (quick combat); mixed = odd players original, even simple";
+    public string Help => "adv-sim <map> [days=14] [seed=1] [--trace] [--ai=simple|original|mixed] [--difficulty=Normal] [--phase-stats]  - play a map with AI for every player (quick combat); mixed = odd players original, even simple";
 
     public int Run(ToolContext ctx, string[] args)
     {
         if (args.Length < 1) { Console.WriteLine(Help); return 1; }
         var mapRef = MapCatalog.Find(ctx.Fs, ctx.Install, args[0]);
         if (mapRef == null) { Console.WriteLine($"no map matches '{args[0]}'"); return 1; }
+        var args0 = args;
         bool trace = args.Contains("--trace");
         string aiName = args.FirstOrDefault(a => a.StartsWith("--ai="))?[5..] ?? "simple";
         string? diffName = args.FirstOrDefault(a => a.StartsWith("--difficulty="))?[13..];
@@ -171,6 +172,16 @@ sealed class AdvSimCommand : ICommand
             Console.WriteLine($"[d{g.S.Day} p{cmd.Player + 1}] {cmd.GetType().Name} {(res.Ok ? "" : "REJECTED: " + res.Error)}");
             foreach (var e in res.Events) Console.WriteLine($"      {e}");
         };
+        // --phase-stats: the duration of the original AI's phase calls (the longest is the longest frame a pumped turn can take).
+        var phaseStats = new Dictionary<H5.Adventure.AI.AiPhase, (int N, double Total, double Max)>();
+        int over30 = 0, over100 = 0;
+        if (args0.Contains("--phase-stats")) H5.Adventure.AI.AdventureAiTurn.PhaseTimer = (ph, ms) =>
+        {
+            var (n, t, m) = phaseStats.GetValueOrDefault(ph);
+            phaseStats[ph] = (n + 1, t + ms, Math.Max(m, ms));
+            if (ms > 30) over30++;
+            if (ms > 100) over100++;
+        };
         var sw = Stopwatch.StartNew();
         int turns = 0;
         while (!g.S.Finished && g.S.Day <= days && turns < days * 16)
@@ -180,6 +191,10 @@ sealed class AdvSimCommand : ICommand
             turns++;
         }
         Console.WriteLine($"{map.Id}: day {g.S.Day} ({g.S.MoonWeek}), {turns} turns in {sw.ElapsedMilliseconds} ms, hash {g.S.ComputeHash()}");
+        foreach (var (ph, (n, t, m)) in phaseStats.OrderByDescending(x => x.Value.Max))
+            Console.WriteLine($"  phase {ph,-18} slices {n,6}  total {t,9:F0} ms  longest {m,7:F1} ms");
+        if (phaseStats.Count > 0) Console.WriteLine($"  phase slices over 30 ms: {over30}, over 100 ms: {over100}; GC: {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, pause {GC.GetTotalPauseDuration().TotalMilliseconds:F0} ms");
+        H5.Adventure.AI.AdventureAiTurn.PhaseTimer = null;
         foreach (var p in g.S.Players)
         {
             var heroes = g.S.Heroes.Where(h => h.Alive && h.Owner == p.Index).ToList();

@@ -246,9 +246,65 @@ public sealed class AdventureSession
     /// </summary>
     public void RunComputerTurns(int maxTurns = 16)
     {
+        StartComputerTurns(maxTurns);
+        while (PumpComputerTurns(double.PositiveInfinity)) { }
+    }
+
+    H5.Adventure.AI.AdventureAiTurn? _aiTurn;
+    int _computerTurnsLeft;
+    static readonly System.Diagnostics.Stopwatch AiClock = System.Diagnostics.Stopwatch.StartNew();
+
+    /// <summary>True while a batch of computer turns started by <see cref="StartComputerTurns"/> is still being played.</summary>
+    public bool ComputerTurnsRunning => _aiTurn != null || (_computerTurnsLeft > 0 && !S.Finished && !Game.Current.Human && Remote == null);
+
+    /// <summary>The current computer turn's phase (null when none is running).</summary>
+    public H5.Adventure.AI.AiPhase? ComputerPhase => _aiTurn?.Phase;
+
+    /// <summary>
+    /// Starts playing up to <paramref name="maxTurns"/> consecutive computer turns through <see cref="PumpComputerTurns"/>
+    /// (stops earlier when a human player is to move or the game ends).
+    /// </summary>
+    public void StartComputerTurns(int maxTurns = 16)
+    {
         if (Remote != null) return; // the host plays computer turns
-        for (int i = 0; i < maxTurns && !S.Finished && !Game.Current.Human; i++)
-            _bot.PlayTurn(Game, Seed ^ (ulong)(S.Day * 977 + S.CurrentPlayer * 31) ^ ++_battleSeq);
+        _computerTurnsLeft = maxTurns;
+    }
+
+    /// <summary>
+    /// One frame's share of the computer turns (the exe's AI pump, CPlayerAI 0086dd40: the turn's phases run for about
+    /// <paramref name="budgetMs"/>, then the next call resumes where this one stopped). The turns' results do not depend
+    /// on the budget. The time limit is the console variable ai_time_limit on the real clock, as in the exe. Returns
+    /// <see cref="ComputerTurnsRunning"/>.
+    /// </summary>
+    public bool PumpComputerTurns(double budgetMs, bool stopAfterTurn = false)
+    {
+        long until = double.IsPositiveInfinity(budgetMs) ? long.MaxValue : AiClock.ElapsedTicks + (long)(budgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+        while (true)
+        {
+            if (_aiTurn == null)
+            {
+                if (Remote != null || _computerTurnsLeft <= 0 || S.Finished || Game.Current.Human) { _computerTurnsLeft = 0; return false; }
+                _computerTurnsLeft--;
+                _aiTurn = _bot.BeginTurn(Game, Seed ^ (ulong)(S.Day * 977 + S.CurrentPlayer * 31) ^ ++_battleSeq,
+                                         () => AiClock.ElapsedMilliseconds, AiTimeLimitMs());
+            }
+            double left = until == long.MaxValue ? double.PositiveInfinity : (until - AiClock.ElapsedTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            if (_aiTurn.Pump(Math.Max(0, left)))
+            {
+                if (_aiTurn.TimedOut) GD.Print($"[H5] computer turn: time limit ({AiTimeLimitMs() / 1000} seconds)");
+                _aiTurn = null;
+                if (stopAfterTurn) return ComputerTurnsRunning;
+            }
+            if (AiClock.ElapsedTicks >= until) return ComputerTurnsRunning;
+        }
+    }
+
+    /// <summary>ai_time_limit (DAT_00f440d0, ms; `setvar ai_time_limit` from a script or the console).</summary>
+    static uint AiTimeLimitMs()
+    {
+        string? v;
+        lock (H5.Scripting.Runtime.BaseLibrary.ConsoleVars) H5.Scripting.Runtime.BaseLibrary.ConsoleVars.TryGetValue("ai_time_limit", out v);
+        return uint.TryParse(v, out uint ms) ? ms : H5.Adventure.AI.AdventureAiTurn.DefaultTimeLimitMs;
     }
 
     // ---------------------------------------------------------------- battles

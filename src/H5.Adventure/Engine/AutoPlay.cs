@@ -11,6 +11,17 @@ public static class QuickCombat
 {
     public static ResolveBattleCmd Resolve(Adventure game, ulong seed, IBattleAI? ai = null)
     {
+        ResolveBattleCmd? cmd = null;
+        foreach (var _ in ResolveSteps(game, seed, ai, c => cmd = c)) { }
+        return cmd!;
+    }
+
+    /// <summary>
+    /// <see cref="Resolve"/> in steps (<see cref="BattleRunner.RunToEndSteps"/>): the same battle, spread over as many
+    /// calls as the caller wants; the command goes to <paramref name="done"/> at the end.
+    /// </summary>
+    public static IEnumerable<bool> ResolveSteps(Adventure game, ulong seed, IBattleAI? ai, Action<ResolveBattleCmd> done)
+    {
         ai ??= new GreedyBattleAI { MaxCandidates = 12 };
         // The original combat AI picks its Difficulty* row from the game difficulty and whether the side is human.
         if (ai is H5.Combat.AI.OriginalBattleAI o) ai = o.For(game.S.Difficulty, HumanSides(game), RuneMoneyValues(game));
@@ -18,13 +29,13 @@ public static class QuickCombat
         var battle = new Battle(game.Core, state);
         var scripts = game.BattleScripts?.Invoke(battle);
         if (scripts == null) battle.Begin();
-        BattleRunner.RunToEnd(battle, ai, ai, scripts: scripts);
+        foreach (var step in BattleRunner.RunToEndSteps(battle, ai, ai, new List<BattleEvent>(), scripts: scripts)) yield return step;
         List<ArmySlot> Survivors(int side) => state.Units
             .Where(u => u.Side == side && (u.Alive || u.Reserve) && !u.Summoned && !u.IsWarMachine)
             .GroupBy(u => u.CreatureId).Select(g => new ArmySlot(g.Key, g.Sum(u => u.Count))).ToList();
         int winner = state.Winner ?? 1;
-        return new ResolveBattleCmd(winner, Survivors(0), Survivors(1), AttackerFled: winner == 1 && state.EndReason is "fled" or "surrender")
-        { Player = game.Current.Index, HeroMana = state.Heroes.Select(h => h.Mana).ToArray(), ResourcesSpent = state.Heroes.SelectMany(h => h.ResourcesSpent).ToArray(), WandCharges = state.Heroes.Select(h => h.Wands.Select(w => w.Charges).ToArray()).ToArray(), EndReason = state.EndReason ?? "" };
+        done(new ResolveBattleCmd(winner, Survivors(0), Survivors(1), AttackerFled: winner == 1 && state.EndReason is "fled" or "surrender")
+        { Player = game.Current.Index, HeroMana = state.Heroes.Select(h => h.Mana).ToArray(), ResourcesSpent = state.Heroes.SelectMany(h => h.ResourcesSpent).ToArray(), WandCharges = state.Heroes.Select(h => h.Wands.Select(w => w.Charges).ToArray()).ToArray(), EndReason = state.EndReason ?? "" });
     }
 
     /// <summary>

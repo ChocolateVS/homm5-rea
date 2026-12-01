@@ -38,6 +38,8 @@ public static class SaveManager
     /// </remarks>
     public static string? CannotSave(AdventureScreen screen, bool beforeCombat = false) =>
         screen.Session.Remote != null ? null
+        // A computer turn being pumped (AdventureSession.PumpComputerTurns) is not saved half-way: its phase is not in the save.
+        : screen.Session.ComputerTurnsRunning ? "a computer player is moving"
         : beforeCombat && screen.Session.S.Battle != null && !screen.Session.S.Finished ? null
         : AdventureSave.CannotSaveReason(screen.Session.Game);
 

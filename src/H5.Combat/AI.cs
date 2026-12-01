@@ -234,14 +234,37 @@ public static class BattleRunner
 {
     public static List<BattleEvent> RunToEnd(Battle b, IBattleAI ai0, IBattleAI ai1, int maxCommands = 5000, IBattleScriptSession? scripts = null)
     {
-        var log = new List<BattleEvent>(b.Begin());
+        var log = new List<BattleEvent>();
+        foreach (var _ in RunToEndSteps(b, ai0, ai1, log, maxCommands, scripts)) { }
+        return log;
+    }
+
+    /// <summary>
+    /// <see cref="RunToEnd"/> in steps (the same commands, so the same battle): it pauses after every command and, for
+    /// an <see cref="ISteppedBattleAI"/>, between the steps of a decision, so a caller without threads can spread a
+    /// battle over frames. The events go to <paramref name="log"/>.
+    /// </summary>
+    public static IEnumerable<bool> RunToEndSteps(Battle b, IBattleAI ai0, IBattleAI ai1, List<BattleEvent> log, int maxCommands = 5000, IBattleScriptSession? scripts = null)
+    {
+        log.AddRange(b.Begin());
         scripts?.Begun(log);
         for (int i = 0; i < maxCommands && b.State.Phase != BattlePhase.Finished; i++)
         {
             int side;
             if (b.State.Phase == BattlePhase.Tactics) side = b.State.TacticsDone[0] ? 1 : 0;
             else side = b.SideToAct ?? 0;
-            var cmd = (side == 0 ? ai0 : ai1).Decide(b, side);
+            var ai = side == 0 ? ai0 : ai1;
+            BattleCommand? cmd = null;
+            if (ai is ISteppedBattleAI stepped)
+            {
+                foreach (var step in stepped.DecideSteps(b, side))
+                {
+                    if (step != null) { cmd = step; break; }
+                    yield return false;
+                }
+                if (cmd == null) throw new InvalidOperationException("the AI decision ended without a command");
+            }
+            else cmd = ai.Decide(b, side);
             var r = scripts != null ? scripts.Apply(cmd) : b.Apply(cmd);
             if (!r.Ok)
             {
@@ -251,7 +274,7 @@ public static class BattleRunner
                 if (!r.Ok) r = b.Apply(new SurrenderCmd { Side = side });
             }
             log.AddRange(r.Events);
+            yield return true;
         }
-        return log;
     }
 }

@@ -60,7 +60,11 @@ public class AiAuditTests(Fixture f)
         var strong = new HeroState { Id = 9001, Owner = me, Attack = 5, Defence = 5, SpellPower = 5, Knowledge = 5 };
         var weak = new HeroState { Id = 9002, Owner = me, Attack = 1, Defence = 1, SpellPower = 1, Knowledge = 1 };
         var weakToo = new HeroState { Id = 9003, Owner = me, Attack = 0, Defence = 2, SpellPower = 1, Knowledge = 1 };
-        var off = new HeroState { Id = 9004, Owner = me, AiEnabled = false };
+        var off = new HeroState { Id = 9004, Owner = me, MovePoints = 0 };
+        // Away from the map's edge (a cell off the map counts as a free step in 008db210); move points for a step.
+        var at = new Map.Tile(10, 10, 0);
+        foreach (var x in new[] { strong, weak, weakToo, off }) x.Pos = at;
+        foreach (var x in new[] { strong, weak, weakToo }) x.MovePoints = 1500;
         g.S.Heroes.AddRange(new[] { strong, weak, weakToo, off });
         var done = new HashSet<int>();
         Assert.Same(weak, OriginalAdventureAI.NextHero(g, me, done));
@@ -70,7 +74,7 @@ public class AiAuditTests(Fixture f)
         Assert.Same(strong, OriginalAdventureAI.NextHero(g, me, done));
         done.Add(strong.Id);
         Assert.Null(OriginalAdventureAI.NextHero(g, me, done));
-        Assert.Contains(off.Id, done);   // an AI-disabled hero is finished without acting
+        Assert.Contains(off.Id, done);   // a hero that cannot make a step (vf 0x44, 008db210) is finished without acting
     }
 
     [Fact]
