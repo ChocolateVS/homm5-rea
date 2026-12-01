@@ -97,10 +97,13 @@ public sealed partial class Adventure
         var p = PlayerByIndex(viewer);
         var sh = o.Shared;
         int owner = os.Owner >= 0 ? os.Owner : o.Owner;
+        // 00ce1730 / 00ce1820: a script override (OverrideObjectTooltipNameAndDescription, +0x94 / +0xa0) wins while
+        // its path is non-empty; the producers that build their own description (abandoned mine, garrison, captured
+        // warren) replace it below as they replace messagesFileRef[1].
         var t = new ObjTooltip
         {
-            NameRef = sh.Messages.Count > 0 ? sh.Messages[0] : "",
-            DescRef = sh.Messages.Count >= 2 ? sh.Messages[1] : null,
+            NameRef = os.TooltipName is { Length: > 0 } on ? on : sh.Messages.Count > 0 ? sh.Messages[0] : "",
+            DescRef = os.TooltipDesc is { Length: > 0 } od ? od : sh.Messages.Count >= 2 ? sh.Messages[1] : null,
         };
         bool playerVisited = p != null && (p.VisitedObjects.Contains(o.Index) || os.VisitedBy.Contains(viewer));
         bool ally = owner >= 0 && Allied(owner, viewer);

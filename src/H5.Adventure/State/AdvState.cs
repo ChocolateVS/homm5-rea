@@ -513,6 +513,15 @@ public sealed class ObjState
     public string? SpellId;
     public string? Creature;
     /// <summary>
+    /// Script OverrideObjectTooltipNameAndDescription (CAdvMapObjectBase +0x94 / +0xa0, set by the command's execute
+    /// 0042a710 through object vf 0x138 / 0x13c): text file paths that replace the tooltip's name (00ce1730, the shared
+    /// vf 0x94) and description (00ce1820) while non-empty. Null = never overridden.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TooltipName;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TooltipDesc;
+    /// <summary>
     /// Players whose Seer Hut quest is over (the hut's per-player offer objective left state 2 at the terminate 004f26b0:
     /// completed or failed); the hut shows them no box.
     /// </summary>

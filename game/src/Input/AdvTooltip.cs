@@ -493,9 +493,11 @@ public partial class AdvTooltip : Control
     }
 
     /// <summary>Objects with an ITooltiped producer handled by <see cref="ObjectContent"/> (towns, heroes and monsters have their own).</summary>
-    static bool Tooltiped(MapObject o) =>
+    bool Tooltiped(MapObject o) =>
         o.Kind is not (ObjectKind.Static or ObjectKind.Monster or ObjectKind.Town or ObjectKind.Hero or ObjectKind.Unknown)
-        && (o.Shared.Messages.Count > 0 || o.Kind == ObjectKind.Artifact);
+        && (o.Shared.Messages.Count > 0 || o.Kind == ObjectKind.Artifact
+            // a script's OverrideObjectTooltipNameAndDescription name (00ce1730 reads +0x94 first)
+            || _adv.Session.S.Objects.TryGetValue(o.Index, out var os) && os.TooltipName is { Length: > 0 });
 
     /// <summary>
     /// The ADV_OBJ_TOOLTIP_WND_ID window for <see cref="H5.Adventure.Engine.Adventure.ObjectTooltip"/>'s record, filled the

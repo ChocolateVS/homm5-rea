@@ -450,6 +450,17 @@ public sealed partial class Adventure
     }
 
     /// <summary>SetObjectRotation: changes the footprint orientation (quarter turns).</summary>
+    /// <summary>
+    /// COverrideObjectTooltipNameAndDescriptionCmd execute (0042a710): the object's tooltip name / description text paths
+    /// (object vf 0x138 / 0x13c = 00454700 / 00454730 copy them into +0x94 / +0xa0); an empty path restores the default.
+    /// </summary>
+    public void ScriptOverrideTooltip(int index, string name, string description)
+    {
+        var os = S.Obj(index);
+        os.TooltipName = name;
+        os.TooltipDesc = description;
+    }
+
     public void ScriptRotateObject(int index, float rot)
     {
         var o = Map.Objects[index];

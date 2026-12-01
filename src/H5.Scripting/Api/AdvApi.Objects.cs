@@ -280,14 +280,18 @@ public sealed partial class AdventureScripting
             if (enable < -1 || enable > 1) throw c.Error($"Invalid region auto action enable type ({enable}), must be -1, or 0, or 1!");
             World.Settings[$"region_auto:{reg.Name}:{mode}"] = $"{townType}|{player}|{c.Str(4)}|{c.Str(5)}|{enable}";
         });
-        // 0x005e74e0: an empty name passes a null object to the command (no error, no effect).
+        // 0x005e74e0: an empty name passes a null object to the command (no error, no effect). The command
+        // (COverrideObjectTooltipNameAndDescriptionCmd, ctor 005e9ea0: +0xc object, +0x10 name, +0x1c description,
+        // serialised by 00442ed0) is posted to the world and runs on every peer (execute 0042a710); the paths are kept in
+        // the game state, so the tooltip of every player and of saves shows them.
         Reg("OverrideObjectTooltipNameAndDescription", c =>
         {
             var name = c.Str(0);
             if (name.Length == 0) return;
             var o = Game.ObjectByName(name) ?? throw c.Error($"Object \"{name}\" does not exist!");
-            World.Settings[$"tooltip:{o.Index}"] = c.Str(1) + "|" + c.Str(2);
-            Emit("tooltip_override", ("object", o.Name), ("name", c.Str(1)), ("description", c.Str(2)));
+            string tn = c.Str(1), td = c.Str(2);
+            Change(() => Game.ScriptOverrideTooltip(o.Index, tn, td));
+            Emit("tooltip_override", ("object", o.Name), ("name", tn), ("description", td));
         });
 
         // Monsters
