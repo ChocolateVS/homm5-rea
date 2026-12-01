@@ -65,8 +65,7 @@ public sealed partial class Adventure
         if (fleeCase)
         {
             // 008e1a80: CFleeFightDialogLogEntry — Pursue (fight) or Leave them (CMonsterFleeCmd).
-            S.Choice = new PendingChoice { Kind = "monster_flee", Hero = h.Id, Object = mon.Index, Creatures = guards };
-            Emit(new ChoiceOffered(S.Choice.Kind, h.Id, mon.Index, 0, 0));
+            OfferFleeFight(h, mon.Index, guards);
         }
         else StartBattle(h, -1, mon.Index, mon.Pos, guards, siege: false);
     }
@@ -215,6 +214,18 @@ public sealed partial class Adventure
             grade = i >= 0 ? i + 1 : 0;
         }
         return grade <= 2 ? HeraldUndead[c.Tier - 1, grade] : creature;
+    }
+
+    /// <summary>
+    /// The Pursue! / Leave them box (005a5d90 case 5 and the join box's refusal: CFleeFightNotify 005aa2f0 on the box
+    /// 006aeec0 → 006ae0d0, ID_MONSTER_FLEE_BOX): slot 0 (Pursue!, JOIN_PURSUE_TEXTURE) → CAttackHeroCmd (the fight),
+    /// slot 1 (Leave them, JOIN_LEAVE_TEXTURE) → CMonsterFleeCmd, slot 2 → CMonsterCancelInteractionCmd (00429650: the
+    /// monster's vf 0x18; ours has no cancel).
+    /// </summary>
+    void OfferFleeFight(HeroState h, int monster, List<Stack> guards)
+    {
+        S.Choice = new PendingChoice { Kind = "monster_flee", Hero = h.Id, Object = monster, Creatures = guards };
+        Emit(new ChoiceOffered(S.Choice.Kind, h.Id, monster, 0, 0));
     }
 
     void OfferJoin(HeroState h, MapObject mon, List<Stack> guards, bool paid, int priceMul = 3)

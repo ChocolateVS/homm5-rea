@@ -213,6 +213,7 @@ public sealed partial class Adventure
     {
         var from = h.Pos;
         h.Pos = to;
+        LeaveSanctuaryIfMoved(h);
         if (h.InTown >= 0 && TownAt(to)?.Object != h.InTown) h.InTown = -1;
         RevealAround(h);
         Emit(new HeroMoved(h.Id, new[] { from, to }, h.MovePoints));

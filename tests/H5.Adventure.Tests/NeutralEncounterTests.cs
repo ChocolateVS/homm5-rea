@@ -147,4 +147,35 @@ public class NeutralEncounterTests(Fixture f)
         Assert.True(r.Ok, r.Error);
         Assert.Contains(r.Events, e => e is BattleRequested);
     }
+
+    [Fact]
+    public void AttackingAMonsterPaysTheStepOntoIt()
+    {
+        // 008dffd0 / 008dbb40: the walk stops next to the monster (stop count 1) and the finish pays the step onto its
+        // tile (008da460) before the arrival 008dce20 starts the fight.
+        var (g, h, m) = Setup(f, "CREATURE_PEASANT", 200, "MONSTER_MOOD_HOSTILE");
+        m.Courage = "MONSTER_COURAGE_ALWAYS_FIGHT";
+        var ev = Attack(g, h, m);
+        Assert.Contains(ev, e => e is BattleRequested);
+        Assert.Equal(5000 - g.StepCost(h, h.Pos, m.Pos), h.MovePoints);
+        Assert.NotEqual(m.Pos, h.Pos);
+    }
+
+    [Fact]
+    public void RefusingAJoinOpensThePursueOrLeaveBox()
+    {
+        // 005aabf0: CRefuseJoinMonsterCmd with +0x34 = 0 (no effect), then the CFleeFightNotify box over the same monster.
+        var (g, h, m) = Setup(f, "CREATURE_PEASANT", 5, "MONSTER_MOOD_FRIENDLY");
+        m.Courage = "MONSTER_COURAGE_ALWAYS_JOIN";
+        Assert.Contains(Attack(g, h, m), e => e is ChoiceOffered { Kind: "join_free" });
+        var r = g.Apply(new AnswerChoiceCmd(false) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.Contains(r.Events, e => e is ChoiceOffered { Kind: "monster_flee" });
+        Assert.False(g.S.Obj(m.Index).Removed);
+        Assert.Equal(5, g.S.Choice!.Creatures.Sum(c => c.Count));
+        // Leave them: CMonsterFleeCmd.
+        r = g.Apply(new AnswerChoiceCmd(false) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.True(g.S.Obj(m.Index).Removed);
+    }
 }

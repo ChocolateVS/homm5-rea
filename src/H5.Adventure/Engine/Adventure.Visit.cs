@@ -320,8 +320,7 @@ public sealed partial class Adventure
                 OncePerHero(h, o, () => { h.NextBattleLuck += 2; h.MovePoints = 0; }, untilBattle: true);
                 break;
             case "BUILDING_SANCTUARY":
-                h.MovePoints = 0;
-                Emit(new ObjectVisited(h.Id, o.Index, type));
+                VisitSanctuary(h, o);
                 break;
 
             // Mana.
@@ -535,6 +534,54 @@ public sealed partial class Adventure
         return false;
     }
 
+    // ------------------------------------------------------------------ sanctuary
+
+    /// <summary>The live hero a Sanctuary holds (CAdvMapSanctuary +0xd8; "null or dead" counts as empty).</summary>
+    public HeroState? SanctuaryHolds(int obj) => S.Heroes.Find(x => x.Alive && x.InSanctuary == obj);
+
+    /// <summary>
+    /// Sanctuary visit (00b4a150): empty (no live hero held) → CEnterSanctuaryDialogLogEntry (00b4a480; 005a5d90 shows
+    /// the related text T_ENTER_SANCTUARY_CONFIMRATION in a yes / no box 00679150(1, 0, …) with id 0xb928cb02); another
+    /// hero inside → messagesFileRef[3] (occupied.txt) as a flyoff (00ce14d0(…, 3) → 009c90e0); the held hero himself →
+    /// nothing. Yes (0xb928cb02 → 005a5b72 → 006055b0) sends CHeroEnterHeroHolderCmd (vtable 00e0e2dc, execute 0042ba10:
+    /// a hero in no holder yet → the object's holder (IAdvMapObject vf 0x54, the garrison's and the sanctuary's only) vf 4
+    /// = 00b49ee0, see <see cref="EnterSanctuary"/>); No does nothing.
+    /// </summary>
+    void VisitSanctuary(HeroState h, MapObject o)
+    {
+        var held = SanctuaryHolds(o.Index);
+        if (held == null) { Offer(h, o, "sanctuary"); return; }
+        if (held.Id != h.Id) Emit(new ObjectVisited(h.Id, o.Index, "fly:3"));
+    }
+
+    /// <summary>
+    /// 00b49ee0 (holder vf 4): refused while a live hero is inside; the hero is placed on the sanctuary's spot (vf 0x18 =
+    /// 00b49d90: its position plus the first active cell), hidden (vf 0x8c(the player's vf 0x9c(0))), held (+0xd8, hero
+    /// vf 0x21c(sanctuary)) and his movement set to 0 (vf 0x100(0)).
+    /// </summary>
+    void EnterSanctuary(HeroState h, int obj)
+    {
+        if (h.InSanctuary != null || SanctuaryHolds(obj) != null) return;
+        if (h.InTown >= 0 && h.Garrisoned) return; // 0042ba10: a hero already held (vf 0x218) is refused
+        var spot = O(obj).FirstActiveTile;
+        if (spot != h.Pos) { var from = h.Pos; h.Pos = spot; Emit(new HeroMoved(h.Id, new[] { from, spot }, h.MovePoints)); }
+        h.InSanctuary = obj;
+        h.MovePoints = 0;
+        Emit(new ObjectVisited(h.Id, obj, "sanctuary:enter"));
+    }
+
+    /// <summary>
+    /// 00b4a070 (holder vf 8): shows the hero again (vf 0x8c(vf 0x9c(1))) and clears hero vf 0x21c and +0xd8. Called by
+    /// the hero's position handler (CAdvMapHero vf 0x30 = 008dde10, from the walker's step and every placement) when the
+    /// new position is not the sanctuary's spot.
+    /// </summary>
+    void LeaveSanctuaryIfMoved(HeroState h)
+    {
+        if (h.InSanctuary is not { } obj || O(obj).FirstActiveTile == h.Pos) return;
+        h.InSanctuary = null;
+        Emit(new ObjectVisited(h.Id, obj, "sanctuary:leave"));
+    }
+
     void Offer(HeroState h, MapObject o, string kind)
     {
         S.Choice = new PendingChoice { Kind = kind, Hero = h.Id, Object = o.Index };
@@ -619,6 +666,7 @@ public sealed partial class Adventure
         }
         if (whirlpool) ApplyWhirlpoolLoss(h);
         h.Pos = to;
+        LeaveSanctuaryIfMoved(h);
         SyncBoat(h);
         Emit(new HeroMoved(h.Id, new[] { o.ActiveTiles.FirstOrDefault(o.Pos), to }, h.MovePoints));
         RevealAround(h);
@@ -934,6 +982,9 @@ public sealed partial class Adventure
                 if (c.Accept && S.Obj(ch.Object).Guards.Count > 0 && !Refused(h, -1, ch.Object))
                     StartBattle(h, -1, ch.Object, h.Pos, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList(), siege: false);
                 break;
+            case "sanctuary":
+                if (c.Accept) EnterSanctuary(h, ch.Object);
+                break;
             case "border_guard":
                 if (c.Accept) { RemoveObject(ch.Object); Emit(new ObjectVisited(h.Id, ch.Object, "border_guard_open")); }
                 break;
@@ -942,9 +993,13 @@ public sealed partial class Adventure
                 if (c.Accept) { if (!Refused(h, -1, ch.Object)) StartBattle(h, -1, ch.Object, O(ch.Object).Pos, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList(), siege: false); }
                 else LetMonstersFlee(h, ch.Object);
                 break;
+            // The join box (005a5d90 case 7, CFleeJoinNotify vtable 00e23684), free or for money: accept (slot 0, 005aaae0 →
+            // 00607640) joins (CRemoveJoinMonsterCmd: pay, give the stacks, remove the monster); refuse (slot 1, 005aabf0)
+            // sends CRefuseJoinMonsterCmd with +0x34 = 0 (0042c030: nothing happens) and opens the Pursue! / Leave them box
+            // over the same monster (CFleeFightNotify, 005aa2f0 → 006aeec0) — see OfferFleeFight.
             case "join_free":
-                if (c.Accept) JoinArmy(h, ch.Creatures);
-                RemoveObject(ch.Object);
+                if (c.Accept) { JoinArmy(h, ch.Creatures); RemoveObject(ch.Object); }
+                else OfferFleeFight(h, ch.Object, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList());
                 break;
             case "join_paid":
                 if (c.Accept && p.Purse[Purse.Gold] >= ch.Gold)
@@ -953,8 +1008,7 @@ public sealed partial class Adventure
                     JoinArmy(h, ch.Creatures);
                     RemoveObject(ch.Object);
                 }
-                else if (!Refused(h, -1, ch.Object))
-                    StartBattle(h, -1, ch.Object, O(ch.Object).Pos, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList(), siege: false);
+                else OfferFleeFight(h, ch.Object, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList());
                 break;
         }
         return null;

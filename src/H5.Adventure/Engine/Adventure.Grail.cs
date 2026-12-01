@@ -69,13 +69,9 @@ public sealed partial class Adventure
     /// footprint) and +0xc = 0 (no water layer covering the tile centre, <see cref="TerrainPassability.WaterCovered"/>),
     /// and no object of the tile's list covering it (0098eb30's list taken as the objects on the tile).
     /// </summary>
-    string? DoDig(DigCmd c)
+    /// <summary>The clear-tile and movement parts of 0098ec30 (bytes 2 and 3 of its result) as the dig's refusal text.</summary>
+    string? DigRefusal(HeroState h)
     {
-        var p = Current;
-        var h = S.Hero(c.HeroId);
-        if (h == null || !h.Alive || h.Owner != p.Index) return "not your hero";
-        if (h.InBoat) return "GRAAL_TRY_ON_CLEAR";
-        if (S.Holes.Contains(h.Pos)) { Emit(new ObjectVisited(h.Id, -1, "dig:GRAAL_HAS_HOLE")); return null; }
         var f = Map.Floor(h.Pos.Floor);
         if (f == null || f.IsWater(h.Pos.X, h.Pos.Y) || f.IsBlocked(h.Pos.X, h.Pos.Y)
             || (f.Kind.Length == f.Width * f.Height && f.Kind[h.Pos.Y * f.Width + h.Pos.X] != TileKind.Land)
@@ -83,6 +79,26 @@ public sealed partial class Adventure
             || ObjectsAt(h.Pos).Any(o => o.Kind != ObjectKind.Hero) || TownAt(h.Pos) != null)
             return "GRAAL_TRY_ON_CLEAR";
         if (h.MovePoints < h.MaxMovePoints || h.MaxMovePoints <= 0) return "GRAAL_NOT_ENOUGH_MOVEMENT";
+        return null;
+    }
+
+    /// <summary>
+    /// The dig check as the adv_dig button reads it (005a4860 → world vf 0x110 = 0098ec30, result byte 0): false for a
+    /// dead hero, sailing (ours; the exe's early outs — the movable's vf 0xc and vf 0 → vf 0x44 — are not decoded and
+    /// DoDig refuses a sailing hero), on a dug tile (0098db40: a hole object on the tile), on a tile that is not clear, or with less than
+    /// the whole day's movement. The button asks DIG_CONFIRMATION only when this holds and does nothing otherwise.
+    /// </summary>
+    public bool CanDig(HeroState h) =>
+        h.Alive && !h.InBoat && !S.Holes.Contains(h.Pos) && DigRefusal(h) == null;
+
+    string? DoDig(DigCmd c)
+    {
+        var p = Current;
+        var h = S.Hero(c.HeroId);
+        if (h == null || !h.Alive || h.Owner != p.Index) return "not your hero";
+        if (h.InBoat) return "GRAAL_TRY_ON_CLEAR";
+        if (S.Holes.Contains(h.Pos)) { Emit(new ObjectVisited(h.Id, -1, "dig:GRAAL_HAS_HOLE")); return null; }
+        if (DigRefusal(h) is { } why) return why;
         h.MovePoints = 0;
         S.Holes.Add(h.Pos);
         int reach = h.Perks.Contains("HERO_SKILL_GRAIL_VISION") ? GrailVisionReach : 0;

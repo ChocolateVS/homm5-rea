@@ -1001,7 +1001,7 @@ public partial class AdvWorld : Node3D
     /// <summary>Creates/moves/removes a hero's node to match the state.</summary>
     public void SyncHero(H5.Adventure.State.HeroState h)
     {
-        if (!h.Alive || h.Garrisoned)
+        if (!h.Alive || h.Garrisoned || h.InSanctuary != null)
         {
             if (_heroes.Remove(h.Id, out var gone)) gone.QueueFree();
             return;

@@ -164,6 +164,7 @@ public sealed partial class Adventure
                 h.Mana -= mana;
                 h.MovePoints -= move;
                 h.Pos = to;
+                LeaveSanctuaryIfMoved(h);
                 SyncBoat(h);
                 Emit(new AdventureSpellCast(h.Id, c.Spell, from, to));
                 Emit(new HeroMoved(h.Id, new[] { from, to }, h.MovePoints));
@@ -182,6 +183,7 @@ public sealed partial class Adventure
                 h.Mana -= mana;
                 h.MovePoints = 0;
                 h.Pos = to;
+                LeaveSanctuaryIfMoved(h);
                 Emit(new AdventureSpellCast(h.Id, c.Spell, from, to));
                 Emit(new HeroMoved(h.Id, new[] { from, to }, h.MovePoints));
                 RevealAround(h);

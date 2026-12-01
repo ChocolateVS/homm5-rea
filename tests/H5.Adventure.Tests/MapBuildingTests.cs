@@ -347,14 +347,19 @@ public class GrailTests(Fixture f)
         try { Assert.Equal("GRAAL_TRY_ON_CLEAR", g.Apply(new DigCmd(h.Id) { Player = p.Index }).Error); }
         finally { fl.Kind[ti] = kind; }
         h.MovePoints = h.MaxMovePoints - 1;
+        // 005a4860: the button asks only when 0098ec30's byte 0 holds.
+        Assert.False(g.CanDig(h));
         var refused = g.Apply(new DigCmd(h.Id) { Player = p.Index });
         Assert.False(refused.Ok);
         Assert.Equal("GRAAL_NOT_ENOUGH_MOVEMENT", refused.Error);
         h.MovePoints = h.MaxMovePoints;
+        Assert.True(g.CanDig(h));
         var r = g.Apply(new DigCmd(h.Id) { Player = p.Index });
         Assert.True(r.Ok, r.Error);
         Assert.Contains(r.Events, e => e is ObjectVisited { What: "dig:GRAAL_HINT_WEST" });
         Assert.Equal(0, h.MovePoints);
+        h.MovePoints = h.MaxMovePoints;
+        Assert.False(g.CanDig(h)); // a hole (0098db40)
         Assert.False(g.S.GrailFound);
         // Digging the same hole again only says so.
         var again = g.Apply(new DigCmd(h.Id) { Player = p.Index });

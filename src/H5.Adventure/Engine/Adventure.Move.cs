@@ -124,8 +124,10 @@ public sealed partial class Adventure
 
     public Tile EntranceOf(TownState t) => O(t.Object).ActiveTiles.FirstOrDefault(t.Pos);
 
+    /// <summary>The hero standing on <paramref name="t"/> (not garrisoned, not held by a sanctuary: 00cea350 skips a hero
+    /// whose holder answers vf 0xc false, and the cell then resolves to the sanctuary itself).</summary>
     HeroState? HeroAt(Tile t, int exceptId = -1) =>
-        S.Heroes.Find(h => h.Alive && h.Id != exceptId && h.Pos == t && !(h.InTown >= 0 && h.Garrisoned));
+        S.Heroes.Find(h => h.Alive && h.Id != exceptId && h.Pos == t && !(h.InTown >= 0 && h.Garrisoned) && h.InSanctuary == null);
 
     MapObject? MonsterAt(Tile t)
     {
@@ -189,6 +191,7 @@ public sealed partial class Adventure
     int HeroGuardRadius(HeroState g, int viewer)
     {
         if (viewer >= 0 && Allied(g.Owner, viewer)) return -1;
+        if (g.InSanctuary != null) return -1; // the sanctuary's holder vf 0xc = 00412b40 (false): −1
         return g.InBoat ? 0 : 1;
     }
 
@@ -485,6 +488,7 @@ public sealed partial class Adventure
             if (isTarget && (HeroAt(next, h.Id) is { } other))
             {
                 MoveStep(h, walked);
+                if (StopsShortOf(h, other)) h.MovePoints -= cost;
                 return MeetHero(h, other);
             }
             if (isTarget && CaravanAt(next) is { } caravan)
@@ -497,12 +501,14 @@ public sealed partial class Adventure
             if (isTarget && MonsterAt(next) is { } mon)
             {
                 MoveStep(h, walked);
+                h.MovePoints -= cost; // a monster: stop count 1 (00c27d20, IAdvMapObject vf 0x1c), see StopsShortOf
                 StartNeutralEncounter(h, mon);
                 return null;
             }
 
             h.MovePoints -= cost;
             h.Pos = next;
+            LeaveSanctuaryIfMoved(h);
             SyncBoat(h);
             walked.Add(next);
             if (h.InTown >= 0 && TownAt(next)?.Object != h.InTown) h.InTown = -1;
@@ -533,6 +539,19 @@ public sealed partial class Adventure
         MoveStep(h, walked);
         return null;
     }
+
+    /// <summary>
+    /// The end of a move onto a hero or a monster (H5_Game.exe 008db430 / 008dffd0 / 008dc9b0 / 008dbb40). When the
+    /// route's target holds something to meet (008db430 → +0xe4), the walk is cut short by the stop count +0xe0: 1 for
+    /// a hero of the same team, else 00c27d20 (≥ 0): 1 for a monster (IAdvMapObject vf 0x1c) and for a hero standing
+    /// free on land (no holder — town, sanctuary — via vf 0x218, not sailing: IAdvMapHero vf 0x24), 0 otherwise. The
+    /// walker stops on the node next to the target and the finish (008dbb40) then takes the step onto the target with
+    /// 008da460 — the cost is paid (free by Snatch, 00b4ec00) and the move is refused when the points do not cover
+    /// it — before the arrival 008dce20 meets / attacks; the hero stays where he stopped. With a stop count of 0 the
+    /// route's last node is walked (not modelled: ours stops next to the target without that charge).
+    /// </summary>
+    bool StopsShortOf(HeroState h, HeroState other) =>
+        Allied(h.Owner, other.Owner) || (!other.InBoat && other.InTown < 0);
 
     /// <summary>
     /// H5_Game.exe 00b4ec00, tested by the step 008da460 (CAdvMapHero vf 0x20) before the cost when the route has one

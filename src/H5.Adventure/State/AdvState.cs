@@ -307,6 +307,10 @@ public sealed class HeroState
     /// <summary>Town (map object index) the hero is currently visiting or garrisoned in, -1 if none.</summary>
     public int InTown = -1;
     public bool Garrisoned;
+    /// <summary>The Sanctuary (map object index) holding the hero (CAdvMapSanctuary +0xd8, hero vf 0x21c), null outside:
+    /// placed on its spot, hidden, not to be met or attacked, released when he moves on (00b49ee0 / 00b4a070).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? InSanctuary;
     /// <summary>Morale/luck bonuses that last until the next battle (fan manual p.261-264).</summary>
     public int NextBattleMorale, NextBattleLuck;
     /// <summary>The rest of the exe's next-battle bonus struct (hero vfunc 0x200 adds, 0x330 reads in combat): creature

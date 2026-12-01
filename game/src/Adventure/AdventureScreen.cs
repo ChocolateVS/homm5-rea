@@ -435,10 +435,11 @@ public partial class AdventureScreen : Control
         ShowPuzzleMap();
     }
 
-    /// <summary>adv_dig: asks (stock dig_graal texts), then digs with the selected hero.</summary>
+    /// <summary>adv_dig (005a4860): only when the dig check (0098ec30 byte 0) passes, asks (stock dig_graal texts) and digs
+    /// with the selected hero; otherwise nothing happens.</summary>
     public void DigWithSelected()
     {
-        if (_modal > 0 || Selected is not { } hero || !Session.IsHumanTurn) return;
+        if (_modal > 0 || Selected is not { } hero || !Session.IsHumanTurn || !Session.Game.CanDig(hero)) return;
         string T(string file, string fallback) => AdvTexts.Get($"UI/AdventureScreen-heavy/{file}") is { Length: > 0 } t ? t : fallback;
         AdvDialogs.YesNo(_dialogLayer, T("dig_graal_header.txt", "Dig for the Tear of Asha"), T("dig_graal_confirmation.txt", "Do you want to dig?"), null, yes =>
         {
@@ -612,7 +613,7 @@ public partial class AdventureScreen : Control
     bool IsFight(HeroState hero, Tile dest)
     {
         var s = Session.S;
-        if (s.Heroes.Any(h => h.Alive && !h.Garrisoned && h.Pos == dest && h.Owner != hero.Owner)) return true;
+        if (s.Heroes.Any(h => h.Alive && !h.Garrisoned && h.InSanctuary == null && h.Pos == dest && h.Owner != hero.Owner)) return true;
         if (Session.Game.GuardAt(dest, hero) != null) return true;
         if (Session.Game.TownAt(dest) is { } t && t.Owner != hero.Owner && t.Garrison.StackCount() > 0) return true;
         return false;
@@ -794,6 +795,12 @@ public partial class AdventureScreen : Control
                 // (covers objects the script created or moved without a dedicated event).
                 foreach (var h in s.Heroes) World.SyncHero(h);
                 foreach (var o in Session.Map.Objects) World.SyncObject(o.Index);
+                Hud.Refresh();
+                Hud.UpdateMinimap();
+                break;
+            case ObjectVisited { What: "sanctuary:enter" or "sanctuary:leave" } sv:
+                // 00b49ee0 / 00b4a070: the held hero is hidden (vf 0x8c(…(0))) and shown again on leaving.
+                if (s.Heroes.Find(h => h.Id == sv.HeroId) is { } heldHero) World.SyncHero(heldHero);
                 Hud.Refresh();
                 Hud.UpdateMinimap();
                 break;
@@ -1445,6 +1452,11 @@ public partial class AdventureScreen : Control
                     await Dialog(done => AdvDialogs.YesNo(_dialogLayer, AdvTexts.Get("Text/Interface/JoinFlee/Flee_Title_Text.txt"),
                         AdvTexts.Get("Text/Interface/JoinFlee/Flee_Desc_Text.txt", ("count", fleeing.Sum(f => f.Count)), ("name", CreatureName(fleeing[0].Creature))),
                         null, y => { accept = y; done(); }));
+                    break;
+                case "sanctuary":
+                    // CEnterSanctuaryDialogLogEntry (005a5d90): the adventure screen's related text T_ENTER_SANCTUARY_CONFIMRATION
+                    // (UI/AdventureScreen-heavy/EnterSanctuary.txt) in a yes / no box with no header (00679150(1, 0, …)).
+                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, "", AdvTexts.Get("UI/AdventureScreen-heavy/EnterSanctuary.txt"), null, y => { accept = y; done(); }));
                     break;
                 case "join_free":
                     await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), AdvTexts.Get(AdvTexts.CreaturesJoin), null, y => { accept = y; done(); }));
