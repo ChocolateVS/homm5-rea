@@ -304,13 +304,31 @@ public partial class AdvWorld : Node3D
         if (_lastPick is { } last && last.Frame == frame && last.Origin == origin && last.Dir == dir) return last.Result;
         int best = -1, bestHero = -1;
         float bestDist = float.MaxValue;
+        // Objects never move once placed: their mesh bounds in world space (taken when the list was made) rule out most of
+        // them without asking the engine anything. The rest are tested nearest bounds first, and once a hit is nearer than
+        // the next bounds' entry point no farther mesh can win (its triangles lie inside its bounds): same object, far
+        // fewer exact ray tests (each one an engine call; the hover pick runs every frame).
+        var end = origin + dir * 100000f;
+        _pickCandidates.Clear();
         foreach (var (index, node) in _objects)
         {
             if (Map.Objects[index].Pos.Floor != Floor) continue;
-            // Objects never move once placed: their mesh bounds in world space (taken when the list was made) rule out
-            // most of them without asking the engine anything; the exact test below decides for the rest.
-            if (_pickLists.TryGetValue(node, out var known) && !known.Any(e => e.World.IntersectsSegment(origin, origin + dir * 100000f) != null)) continue;
+            bool known = _pickLists.TryGetValue(node, out var list);
+            float entry = float.MaxValue;
+            if (known)
+            {
+                foreach (var e in list!)
+                    if (SegmentEntry(e.World, origin, end) is { } at) entry = Math.Min(entry, at);
+                if (entry == float.MaxValue) continue;
+            }
             if (!node.IsInsideTree() || !node.IsVisibleInTree()) continue;
+            // A list made just now: no bounds yet, so tested first (as before: exactly).
+            _pickCandidates.Add((known ? entry : -1f, index, node));
+        }
+        _pickCandidates.Sort((a, b) => a.Entry.CompareTo(b.Entry));
+        foreach (var (entry, index, node) in _pickCandidates)
+        {
+            if (entry > bestDist + PickSlack) break;
             foreach (var (mi, mesh, aabb, _) in PickMeshInstances(node))
             {
                 if (mesh == null) continue;
@@ -347,6 +365,27 @@ public partial class AdvWorld : Node3D
     }
 
     (ulong Frame, Vector3 Origin, Vector3 Dir, (int Object, int Hero) Result)? _lastPick;
+    readonly List<(float Entry, int Index, Node3D Node)> _pickCandidates = new();
+
+    /// <summary>Distance from <paramref name="a"/> to where the segment a→b enters the box (0 inside), or null when it misses
+    /// (slab test; a degenerate box axis counts as a slab of zero width).</summary>
+    static float? SegmentEntry(Aabb box, Vector3 a, Vector3 b)
+    {
+        var d = b - a;
+        float t0 = 0f, t1 = 1f;
+        for (int i = 0; i < 3; i++)
+        {
+            float lo = box.Position[i], hi = lo + box.Size[i], o = a[i], v = d[i];
+            if (MathF.Abs(v) < 1e-12f) { if (o < lo || o > hi) return null; continue; }
+            float ta = (lo - o) / v, tb = (hi - o) / v;
+            if (ta > tb) (ta, tb) = (tb, ta);
+            t0 = MathF.Max(t0, ta); t1 = MathF.Min(t1, tb);
+            if (t0 > t1) return null;
+        }
+        return t0 * d.Length();
+    }
+    /// <summary>Rounding allowance between a mesh's bounds entry point and a hit on it (world units).</summary>
+    const float PickSlack = 0.01f;
     /// <summary>
     /// The mesh instances under each object node with their mesh and its bounds (searched once; any mesh instance entering
     /// or leaving the tree clears the lists; the adventure map never swaps the mesh of an existing instance).

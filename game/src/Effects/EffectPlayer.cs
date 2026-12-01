@@ -133,7 +133,10 @@ internal partial class ParticleInstanceNode : MeshInstance3D, EffectPlayer.IEffe
     readonly ParticleInstanceDef _def;
     readonly ParticleBake _bake;
     readonly EffectAssets.Atlas? _atlas;
-    readonly ImmediateMesh _mesh = new();
+    // Rebuilt every frame from arrays in one call (an ImmediateMesh took three engine calls per vertex: thousands per
+    // frame for a big effect, the browser build's costliest particle work). Same vertices, colours and UVs.
+    readonly ArrayMesh _mesh = new();
+    readonly Godot.Collections.Array _arrays = new();
     readonly ShaderMaterial _material;
     readonly List<ParticleQuad> _quads = new();
     float _stopFrame = -1f;
@@ -192,17 +195,26 @@ internal partial class ParticleInstanceNode : MeshInstance3D, EffectPlayer.IEffe
         // Back to front.
         _quads.Sort((a, b) => b.Depth.CompareTo(a.Depth));
 
-        _mesh.SurfaceBegin(Mesh.PrimitiveType.Triangles, _material);
+        int n = _quads.Count * 6;
+        var verts = new Vector3[n];
+        var cols = new Color[n];
+        var uvs = new Vector2[n];
+        int k = 0;
         foreach (var q in _quads)
         {
             var uv = _atlas.Slots[q.TextureSlot]!.Value;
             var col = new Color(((q.Color >> 16) & 0xff) / 255f, ((q.Color >> 8) & 0xff) / 255f, (q.Color & 0xff) / 255f, (q.Color >> 24) / 255f);
-            void Vtx(SN.Vector3 p, float u, float v) { _mesh.SurfaceSetColor(col); _mesh.SurfaceSetUV(new Vector2(u, v)); _mesh.SurfaceAddVertex(new Vector3(p.X, p.Y, p.Z)); }
+            void Vtx(SN.Vector3 p, float u, float v) { cols[k] = col; uvs[k] = new Vector2(u, v); verts[k++] = new Vector3(p.X, p.Y, p.Z); }
             // Corners: 0 bottom-left, 1 bottom-right, 2 top-right, 3 top-left.
             Vtx(q.C0, uv.U0, uv.VBottom); Vtx(q.C1, uv.U1, uv.VBottom); Vtx(q.C2, uv.U1, uv.VTop);
             Vtx(q.C0, uv.U0, uv.VBottom); Vtx(q.C2, uv.U1, uv.VTop); Vtx(q.C3, uv.U0, uv.VTop);
         }
-        _mesh.SurfaceEnd();
+        if (_arrays.Count == 0) _arrays.Resize((int)Mesh.ArrayType.Max);
+        _arrays[(int)Mesh.ArrayType.Vertex] = verts;
+        _arrays[(int)Mesh.ArrayType.Color] = cols;
+        _arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        _mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, _arrays);
+        _mesh.SurfaceSetMaterial(0, _material);
         return finished;
     }
 }
