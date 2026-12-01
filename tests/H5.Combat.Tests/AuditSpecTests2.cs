@@ -97,6 +97,8 @@ public class AuditRageTests(GameDataFixture f)
         if (!gob.Abilities.Contains("ABILITY_DEMON_RAGED")) gob.Abilities.Add("ABILITY_DEMON_RAGED");
         var h = b.State.Heroes[0];
         h.Present = true; h.Level = 6; h.Specialization = "HERO_SPEC_DEMON_HUNTER";
+        h.Skills = new() { new H5.Core.Data.SkillEntry(Sk.BloodRage, H5.Core.Data.Mastery.Basic) };
+        b.Begin();   // the mark is set by the combat hero set-up when the enemy army holds a demon (exe 00c55450)
         int before = gob.RagePoints;
         b.AddRage(gob, 20);
         Assert.Equal(before + 20 + (6 - 1) * 2 + 10, gob.RagePoints);

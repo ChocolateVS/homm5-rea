@@ -17,7 +17,7 @@ public sealed partial class Battle
         Emit(new AbilityTriggered(t.Id, Ab.Cowardice, attacker.Id));
         MoveUnit(t, dest);
         // Running costs Cowardice stacks UseCowardiceRP blood rage (exe FUN_00a629b0: only when the run succeeded).
-        RageEvent(t, "UseCowardiceRP");
+        RageEvent(t, "UseCowardiceRP", action: true);
         return true;
     }
 

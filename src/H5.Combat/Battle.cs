@@ -420,7 +420,7 @@ public sealed partial class Battle
         }
         if (CheckActive(c, c.ActorId, out var u) is { } err) return err;
         Emit(new Waited(u.Id));
-        RageEvent(u, "WaitRP");
+        RageEvent(u, "WaitRP", action: true);
         // Take Roots also triggers on Wait (p.181).
         if (u.Has(Ab.TakeRoots)) AddEffect(u, new Effect { Id = H5.Combat.Fx.TakeRoots, Positive = true, Dispellable = false });
         EndAction(u.Id, 0.5, allowMorale: false);
@@ -433,7 +433,7 @@ public sealed partial class Battle
         u.Defending = true;
         if (HeroOf(u).HasPerk(Sk.Preparation)) AddEffect(u, new Effect { Id = PreparationEffect, Positive = true, Dispellable = false });   // exe 008a65e0
         Emit(new Defended(u.Id));
-        RageEvent(u, "DefendRP");
+        RageEvent(u, "DefendRP", action: true);
         if (u.Has(Ab.TakeRoots)) AddEffect(u, new Effect { Id = H5.Combat.Fx.TakeRoots, Positive = true, Dispellable = false });
     }
 

@@ -634,7 +634,8 @@ public sealed partial class Battle
                 // exe 009869e0: one goblin is removed; Sacrifice restores trunc(one goblin's full health (vf 0x1a8) ×
                 // SacrificeGoblin_ManaRestorePerHP) mana (00986b2e).
                 int goblinHp = t.MaxHealthCache;
-                DealDamage(t, t.TopHealth, u.Id, AttackKind.Ability, c.Ability);
+                RageEvent(u, "UseGoblinRP", action: true);   // 00986a17..00986a39, before the goblin goes
+                DealDamage(t, t.TopHealth, u.Id, AttackKind.Ability, c.Ability, RageAbsorb.None);   // removed, not damaged
                 if (c.Ability == Ab.SwallowGoblin) Heal(u, u.MaxHealthCache, resurrect: false, c.Ability);
                 else
                 {

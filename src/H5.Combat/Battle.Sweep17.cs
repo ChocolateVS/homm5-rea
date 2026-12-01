@@ -77,7 +77,7 @@ public sealed partial class Battle
         if (!u.Alive || u.HasEffect(FxDiving)) return;
         int morale = MoraleOf(u);
         if (morale >= 0 || !MoraleRoll(morale)) return;
-        RageEvent(u, "BadMoraleRP");                                                // 004d9239..004d9271: vf 0x6c → vf 0x7c(DemonRage +0x54)
+        RageEvent(u, "BadMoraleRP", action: true);                                                // 004d9239..004d9271: vf 0x6c → vf 0x7c(DemonRage +0x54)
         if (u.Kind == UnitKind.Creature && Specials.Pieces(Enemy(u.Side), Specials.Necromancers) > 3)   // 008a8140
             AddEffect(u, new Effect { Id = NecromancersDebuff, SourceSide = 1 - u.Side, Dispellable = false });
         Emit(new MoraleProc(u.Id, false));

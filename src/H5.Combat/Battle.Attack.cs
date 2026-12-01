@@ -44,7 +44,6 @@ public sealed partial class Battle
         }
         if (!AdjacentAt(u, from, t)) return "target not adjacent to attack position";
         t = TauntRedirect(u, t, from);
-        RageEvent(u, "MeleeAtackRP");
         PerformMeleeAttack(u, t, from);
         EndAction(u.Id, 0);
         return null;
@@ -58,7 +57,6 @@ public sealed partial class Battle
         if (t.HasEffect(H5.Combat.Fx.Invisible)) return "target is invisible";
         if (!CanShoot(u)) return "unit cannot shoot";
         if (EldritchProtected(u, t, ranged: true)) return "target is protected by an eldritch aura";   // exe FUN_00b3b330
-        RageEvent(u, "RangedAttackRP");
         PerformRangedAttack(u, t);
         // Archer's Dream set: shooters lose 30% less ATB when shooting.
         double reset = !u.IsWarMachine && Specials.Pieces(HeroOf(u), Specials.Hunters) >= 2 ? Stats.Get("ArtifactsSetsEffectsConsts/Hunters_2_ShootersATBLessPercents", 30) / 100.0 : 0;
@@ -274,6 +272,7 @@ public sealed partial class Battle
             {
                 Emit(new AbilityTriggered(u.Id, Ab.WardingArrows, t.Id));
                 SetAtb(t.Id, Math.Max(0, GetAtb(t.Id) - Math.Clamp(Stats.Get("combat/Creatures/Sylvan/WardingArrowsATBAffect", 0.2), 0, 1)));
+                RageEvent(t, "ReceiveBashRP");   // 00a5b0d1..00a5b0e2
             }
             if (u.IsWarMachine && u.Alive && t.Alive) SpecBallistaShot(u, t);
             if (u.IsWarMachine && u.Alive && t.Alive && HeroOf(u).HasPerk("HERO_SKILL_IMBUE_BALLISTA")) ImbuedCast(HeroOf(u), t);
@@ -316,6 +315,9 @@ public sealed partial class Battle
             targets = ChainShotTargets(a, t).Select(u => (u, 1.0)).ToList();
             chainRolls = ChainShotRolls(a, t, hit, targets.Select(x => x.U).ToList());
         }
+        // The striker's rage (exe 00a67700..00a6773a): MeleeAtackRP / RangedAttackRP as its own action, on every strike that is
+        // not a retaliation — after the Chain Shot branch (00a6748a), which returns without it.
+        else if (hit.Kind != AttackKind.Retaliation) RageEvent(a, ranged ? "RangedAttackRP" : "MeleeAtackRP", action: true);
         // Lightning Breath (exe 00a67b2c–00a67ba5): outside retaliations ONE base roll is divided by the number of
         // targets (the main target included) and every target is struck with that share.
         double? sharedRoll = null;
@@ -353,21 +355,31 @@ public sealed partial class Battle
             if (factor != 1) dmg = (int)X87.Mul(dmg, (float)factor);
             int hpBefore = target.TotalHealth;
             int killed;
+            // The perk extras' basis (exe FUN_00a5bbf0 and its inline copies): the blow after the target's Arcane Armor share,
+            // Blood Rage absorption, Last Stand and its health — taken before the blow lands (00a67c62 / 00a67c77).
+            int basis = PerkBasis(target, dmg);
             // Deadly Strike (exe FUN_00a5bf60, from the strike loop 00a67c26): on any strike against a target without
             // Crystal Scales whose blow would kill fewer than half its creatures, a 25 % roll (attacker's second roll
             // applies) replaces the blow with exactly half the stack (pre-hit count / 2); incorporeal targets count as
             // fully killed for the check, so they're never struck down this way.
-            if (DeadlyStrikeKills(a, target, dmg) is > 0 and var half)
+            int deadly = DeadlyStrikeKills(a, target, basis);
+            // Deadly Strike drops the blow (00a67c33: the damage becomes 0, so the extras below get 0 too).
+            if (deadly > 0) basis = 0;
+            // The struck stack's rage (00a67e51..00a67e88): RecevieMeleeAttackRP / ReceiveRangedAttackRP, not an action.
+            RageEvent(target, ranged ? "ReceiveRangedAttackRP" : "RecevieMeleeAttackRP");
+            if (deadly > 0)
             {
+                // The half-stack goes through the damage queue as a kill count (00a67fb0 → flush 008d7f40 → kills path
+                // 00a61530): n · one creature's health, dealt whole; the shield pool and the rage are spent on it.
                 Emit(new AbilityTriggered(a.Id, Ab.DeadlyStrike, target.Id));
-                killed = DealDamage(target, (half - 1) * target.MaxHealthCache + target.TopHealth, a.Id, AttackKind.Ability, Ab.DeadlyStrike);
+                killed = DealDamage(target, deadly * target.MaxHealthCache, a.Id, AttackKind.Ability, Ab.DeadlyStrike, RageAbsorb.SpendOnly);
                 dmg = hpBefore - target.TotalHealth;
             }
             else
                 killed = DealDamage(target, dmg, a.Id, ranged ? AttackKind.Ranged : hit.Kind, null);
             a.Frags += killed * target.Tier;
             if (primary) { primaryDamage = dmg; primaryKilled = killed; }
-            AfterHitOnTarget(a, target, hit, ranged, dmg, killed, primary, hpBefore, targetHpBefore, ref stunned);
+            AfterHitOnTarget(a, target, hit, ranged, dmg, basis, killed, primary, hpBefore, targetHpBefore, ref stunned);
             if (primary) OnHitExtras(a, target, !ranged, hit.Kind == AttackKind.Retaliation, dmg);
             if (!a.Alive) break;
         }
@@ -729,16 +741,17 @@ public sealed partial class Battle
                   new Cell(p.X + dx - (dy != 0 ? 1 : 0), p.Y + dy - (dx != 0 ? 1 : 0)) };
 
     /// <summary>On-hit ability effects of the attacker on a struck target, and the target's reactive abilities.</summary>
-    void AfterHitOnTarget(Unit a, Unit t, Hit hit, bool ranged, int dmg, int killed, bool primary, int hpBefore, int primaryHpBefore, ref bool stunned)
+    void AfterHitOnTarget(Unit a, Unit t, Hit hit, bool ranged, int dmg, int basis, int killed, bool primary, int hpBefore, int primaryHpBefore, ref bool stunned)
     {
         bool retaliation = hit.Kind == AttackKind.Retaliation;
         var ah = HeroOf(a);
         if (dmg > 0 && a.Alive)
         {
             // Extra elemental damage from hero perks.
-            if (t.Alive && !a.IsWarMachine) FieryWrathAndHellfire(a, t, ah, dmg, retaliation);   // exe FUN_00a5ed90 → 0097d740, ECX=5
-            if (t.Alive && ah.HasPerk(Sk.ColdSteel) && !a.IsWarMachine)
-                DealPerkElementalDamage(t, X87.Mul(dmg, 0.1f), "SPELL_ICE_BOLT", a.Id, "COLD_STEEL");   // exe FUN_00a5c000 → 0097d740, ECX=4 (00a5c088: FILD · 0.1f)
+            // Both on the absorbed blow (basis, FUN_00a5bbf0 / its copy in 00a5c000).
+            if (t.Alive && !a.IsWarMachine) FieryWrathAndHellfire(a, t, ah, basis, retaliation);   // exe FUN_00a5ed90 → 0097d740, ECX=5
+            if (t.Alive && ah.HasPerk(Sk.ColdSteel) && !a.IsWarMachine && basis > 0)
+                DealPerkElementalDamage(t, X87.Mul(basis, 0.1f), "SPELL_ICE_BOLT", a.Id, "COLD_STEEL");   // exe FUN_00a5c000 → 0097d740, ECX=4 (00a5c088: FILD · 0.1f)
             // Life Drain / Vampirism (exe FUN_00a59c60): heal = trunc(frac·damage + 0.5), resurrecting; frac = max(0,
             // chop(Vampirism percent · 0.01f (00a59d31) + LifeDrainIntensity (+0x270) for the ability)); Undead, Mechanical
             // and Elemental targets give nothing.
@@ -747,7 +760,12 @@ public sealed partial class Battle
                 float intensity = HasAbilityNow(a, Ab.LifeDrain) ? (float)Stats.Get("combat/Creatures/Necropolis/LifeDrainIntensity", 0.5) : 0f;
                 float frac = DrainFraction(a.GetEffect("SPELL_VAMPIRISM")?.Value, intensity);
                 if (CanBeDrained(t))
-                    Heal(a, DrainHeal(Math.Min(dmg, hpBefore), frac), resurrect: true, "LIFE_DRAIN");
+                {
+                    int heal = DrainHeal(Math.Min(dmg, hpBefore), frac);
+                    // The drained stack's rage (00a59da3..00a59dd2): LifeDrainedRP when something is drained.
+                    if (heal > 0) RageEvent(t, "LifeDrainedRP");
+                    Heal(a, heal, resurrect: true, "LIFE_DRAIN");
+                }
             }
             // Fire/Magma Shield on melee (p.174, p.177).
             if (!ranged && a.Alive)
@@ -756,11 +774,11 @@ public sealed partial class Battle
                 // at the shield holder's hit points before the blow (overkill doesn't count); x ≥ 0.5 goes through the perk
                 // elemental path FUN_0097d740 with the stand-in spell 0xcd SPELL_EFFECT_FIRE_SHIELD / 0xf8
                 // SPELL_EFFECT_MAGMA_SHIELD (00a5bd8e..00a5bdbf, 00a5be6e..00a5be9f): resistance, protections, rounding.
-                int taken = Math.Min(dmg, hpBefore);
+                int taken = basis;   // 00a5bd35..00a5bd6a: the absorbed blow, capped at the holder's health
                 if (t.Has(Ab.FireShield)) ShieldBurn(a, X87.Mul(Math.Clamp((float)Stats.Get("combat/Creatures/Abilities/FireShield_Damage_Multiplier", 0.2), 0f, 10f), taken), "SPELL_EFFECT_FIRE_SHIELD", t.Id, Ab.FireShield);
                 if (t.Has(Ab.MagmaShield) && a.Alive) ShieldBurn(a, X87.Mul(Math.Clamp((float)Stats.Get("combat/Creatures/Abilities/MagmaShield_Damage_Multiplier", 0.4), 0f, 10f), taken), "SPELL_EFFECT_MAGMA_SHIELD", t.Id, Ab.MagmaShield);
                 var th = HeroOf(t);
-                if (th.HasPerk(Sk.ChillingBones) && IsUndeadLike(t) && a.Alive) ShieldBurn(a, X87.Mul(dmg, 0.05f), "SPELL_SKILL_CHILLING_BONES", t.Id, "CHILLING_BONES");   // exe FUN_00a5bc50 → 0097d740, ECX=0xcf (00a5bca9: FILD · 0.05f, ≥ 0.5)
+                if (th.HasPerk(Sk.ChillingBones) && IsUndeadLike(t) && a.Alive) ShieldBurn(a, X87.Mul(basis, 0.05f), "SPELL_SKILL_CHILLING_BONES", t.Id, "CHILLING_BONES");   // exe FUN_00a5bc50 → 0097d740, ECX=0xcf (00a5bca9: FILD · 0.05f, ≥ 0.5)
                 if (HasAbilityNow(t, Ab.AcidBlood) && t.Alive && a.Alive) AcidBloodSplash(t, a, hit);
             }
         }
@@ -784,7 +802,7 @@ public sealed partial class Battle
             SetAtb(t.Id, 0);
             stunned = true;
             if (thunderclap) RemoveEffect(a, H5.Combat.Fx.RuneThunderclap);
-            else RageEvent(t, "ReceiveBashRP");
+            RageEvent(t, "ReceiveBashRP");   // the stun FUN_00a59f80 (log 0x1d Bash or 0xfe the rune): both cost ReceiveBashRP
         }
         // Crushing Blow (exe FUN_00a5af70): besides its 2x2 area, a Bash-like chance (CrushingBlow_ProcFactor, never on a
         // retaliation, no Soldier's Luck second roll) to zero the target's ATB and cancel its retaliation.
@@ -804,6 +822,7 @@ public sealed partial class Battle
         {
             Emit(new AbilityTriggered(a.Id, Ab.PiercingArrow, t.Id));
             SetAtb(t.Id, 0);
+            RageEvent(t, "ReceiveBashRP");   // exe FUN_00a5eba0 (00a5ecc2..00a5ecd7)
             stunned = true;
             if (back != t.Pos) Teleport(t, back);
         }
@@ -842,6 +861,7 @@ public sealed partial class Battle
             var e = t.GetEffect(H5.Combat.Fx.WeakeningStrike);
             double v = (e?.Value ?? 0) + Stats.Get("combat/Creatures/Necropolis/ZombieWeakeningStrike", 2);
             AddEffect(t, new Effect { Id = H5.Combat.Fx.WeakeningStrike, Value = v, SourceSide = a.Side });
+            RageEvent(t, "WeakenedRP");   // exe FUN_00a5deb0 (00a5df0b..00a5df1f) once the effect is on
         }
         // Cursing Attack (exe FUN_00a5df30): SPELL_CURSE at BASIC mastery with the creature spell power.
         if (HasAbilityNow(a, Ab.CursingAttack) && !t.Has(Ab.ImmuneCurse))
@@ -974,20 +994,26 @@ public sealed partial class Battle
 
     // ------------------------------------------------------------------ damage & healing
 
-    /// <summary>Applies damage to a stack. Returns creatures killed.</summary>
+    /// <summary>
+    /// Applies damage to a stack. Returns creatures killed. <paramref name="rage"/> picks the exe path: the damage pipeline
+    /// FUN_00a61600 (Reduce: Arcane Armor, Blood Rage absorption and Last Stand reduce the blow), the kills path FUN_00a61530
+    /// (SpendOnly: the shield pool and the rage are spent on the full amount, which is dealt whole, no Last Stand) or a
+    /// plain removal (None: nothing in between).
+    /// </summary>
     public int DealDamage(Unit t, int amount, int source, AttackKind kind, string? by, RageAbsorb rage = RageAbsorb.Reduce)
     {
         if (!t.Alive || amount <= 0) return 0;
-        // Arcane Armor absorbs a share of damage into its HP pool (p.194).
-        if (t.GetEffect("SPELL_CELESTIAL_SHIELD") is { } armor && armor.Value2 > 0)
+        // Arcane Armor absorbs a share of damage into its HP pool (p.194; exe FUN_00a59660). The kills path calls it too but
+        // deals the amount it was given (00a615ab: the result is dropped).
+        if (rage != RageAbsorb.None && t.GetEffect("SPELL_CELESTIAL_SHIELD") is { } armor && armor.Value2 > 0)
         {
             int absorbed = (int)Math.Min(armor.Value2, amount * armor.Value);
             armor.Value2 -= absorbed;
-            amount -= absorbed;
+            if (rage == RageAbsorb.Reduce) amount -= absorbed;
             if (armor.Value2 <= 0) RemoveEffect(t, "SPELL_CELESTIAL_SHIELD");
         }
         // Blood Rage absorption, after Arcane Armor and before Last Stand (exe 00a61600 → 00a5b9d0, prediction flag clear);
-        // the kills path 00a61530 (Harm Touch, a replaced summon) spends the rage but deals the full amount.
+        // the kills path 00a61530 spends the rage on the full amount but deals it whole.
         if (rage != RageAbsorb.None)
         {
             int kept = BloodRageAbsorb(t, amount, rage == RageAbsorb.Reduce);
@@ -1000,7 +1026,7 @@ public sealed partial class Battle
         // Last Stand (exe FUN_00a59490, applied by the damage pipeline FUN_00a61600 → FUN_00a594f0): a stack of
         // 2+ creatures hit for at least its total HP keeps 1 HP. There is no once-per-combat flag — it triggers
         // again whenever the stack is back to 2+ creatures (fan manual p.111 "for each stack ... before the last blow").
-        if (total <= 0 && before >= 2 && HeroOf(t).HasPerk(Sk.LastStand) && t.Kind == UnitKind.Creature)
+        if (rage == RageAbsorb.Reduce && total <= 0 && before >= 2 && HeroOf(t).HasPerk(Sk.LastStand) && t.Kind == UnitKind.Creature)
         {
             total = 1;
             Emit(new AbilityTriggered(t.Id, "LAST_STAND"));
@@ -1021,7 +1047,6 @@ public sealed partial class Battle
         }
         CheckTreachery(t);
         SpiritLinkFeed(t, totalBefore - Math.Max(0, total));   // exe FUN_008a6e20 @ 008a6f61
-        if (kind is AttackKind.Melee) RageEvent(t, "RecevieMeleeAttackRP");
         if (t.Count <= 0 && !TryRebirth(t)) OnDeath(t, source);
         return killed;
     }
@@ -1331,6 +1356,7 @@ public sealed partial class Battle
 
     void CombatStartEffects()
     {
+        MarkDemonHunters();
         foreach (var u in S.Units.Where(u => u.Alive).ToList())
         {
             var mine = S.Heroes[u.Side]; var enemy = S.Heroes[1 - u.Side];
@@ -1365,12 +1391,16 @@ public sealed partial class Battle
 
     // ------------------------------------------------------------------ Blood Rage (p.139, DefaultStats DemonRage)
 
-    void RageEvent(Unit u, string key)
+    /// <summary>
+    /// A rage event (DefaultStats DemonRage/<paramref name="key"/>) through the rage gain. <paramref name="action"/> is the gain's
+    /// third argument: 1 for the stack's own actions (attack 00a67734, cast 00983934, defend 008a6bf0, wait 008a19a0, bad morale
+    /// 004d925e, Battle Elation 008a0e00, Cowardice 00a62dc8, goblin use 00986a29), 0 for what happens to it.
+    /// </summary>
+    void RageEvent(Unit u, string key, bool action = false)
     {
         if (!u.Alive || !u.Has(Ab.DemonRaged)) return;
-        if (key == "BattleElation") { if (HeroOf(u).HasPerk(Sk.BattleElation)) AddRage(u, (int)Stats.Get("combat/Creatures/Stronghold/DemonRage/BattleElation_RPOnGoodMorale", 50)); return; }
-        double rp = Stats.Get("combat/Creatures/Stronghold/DemonRage/" + key, 0);
-        if (rp != 0) AddRage(u, (int)rp);
+        if (key == "BattleElation") { if (HeroOf(u).HasPerk(Sk.BattleElation)) AddRage(u, (int)Stats.Get("combat/Creatures/Stronghold/DemonRage/BattleElation_RPOnGoodMorale", 50), action: true); return; }
+        AddRage(u, (int)Stats.Get("combat/Creatures/Stronghold/DemonRage/" + key, 0), action);
     }
 
     /// <summary>
@@ -1415,37 +1445,81 @@ public sealed partial class Battle
         return amount - absorbed;
     }
 
-    /// <summary>Returns the rage points actually added (exe 008a2c20's return: the amount after its multipliers).</summary>
-    internal int AddRage(Unit u, int rp)
+    /// <summary>
+    /// The rage gain (exe FUN_008a2c20, rage interface vf 0x7c) — returns the points actually added. Nothing for a stack
+    /// without Blood Rage (008a16b0) or for 0 points. A hypnotized or seduced stack (effects 0x14 / 0x148) gets
+    /// ActionRPUnderHypnotize instead for its own actions and nothing from positive events (losses still apply); then
+    /// RPCoefUnderBerserk while berserk (0x12) and RPCoefPowerOfBlood with Power of Blood (0xb8), each trunc(chop(rp · coef))
+    /// (008a2d1e..008a2d9b), then + ((level − 1) / LevelDivisor) · PerDividedLevel + Base when the army hero carries the
+    /// Demon Hunter mark 0xcc (008a2df9). The points are added without a floor (+0x84 may go below 0, 008a2e57).
+    /// GAP: Forgetfulness (0x11) adds PerTrained · effect +0x20 + Base (008a2ce7..008a2cfa); which number the spell stores
+    /// at +0x20 was not traced, so the term is not applied.
+    /// </summary>
+    internal int AddRage(Unit u, int rp, bool action = false)
+    {
+        if (!u.Alive || !u.Has(Ab.DemonRaged) || rp == 0) return 0;
+        var h = HeroOf(u);
+        const string k = "combat/Creatures/Stronghold/DemonRage/";
+        if (u.HasEffect("SPELL_HYPNOTIZE") || u.HasEffect(H5.Combat.Fx.Seduced))
+            rp = action ? (int)Stats.Get(k + "ActionRPUnderHypnotize", -50) : rp >= 0 ? 0 : rp;
+        if (u.HasEffect("SPELL_BERSERK")) rp = (int)X87.Mul(rp, (float)Stats.Get(k + "RPCoefUnderBerserk", 1));
+        if (h.HasPerk(Sk.Bloodfire)) rp = (int)X87.Mul(rp, (float)Stats.Get(k + "RPCoefPowerOfBlood", 1.5));
+        if (h.Present && h.AbilityUses.ContainsKey(DemonHunterMark))
+        {
+            const string d = k + "DemonHunter_RPBonusPerHeroLevel/";
+            rp += (h.Level - 1) / Math.Max(1, (int)Stats.Get(d + "LevelDivisor", 1)) * (int)Stats.Get(d + "PerDividedLevel", 2) + (int)Stats.Get(d + "Base", 10);
+        }
+        u.RagePoints += rp;
+        UpdateRageLevel(u);
+        return rp;
+    }
+
+    /// <summary>
+    /// The rage level (exe FUN_008a84e0 with FUN_008a1640 / FUN_008a2b20): the highest level whose threshold the points
+    /// reach, capped at the hero's Blood Rage mastery (vf 0x174(0xac)); with Ultimate mastery (&gt; 3) each threshold is
+    /// trunc(chop((1 − UltimateBloodRage_RageForLevelDecrease) · RPForLevel)).
+    /// </summary>
+    void UpdateRageLevel(Unit u)
     {
         var h = HeroOf(u);
-        // Rage gain (exe FUN_008a2c20): ×RPCoefUnderBerserk while berserk, ×RPCoefPowerOfBlood (each trunc(chop(rp · coef)):
-        // FILD, FMUL, plain FISTP under the chop control word, 008a2d1e..008a2d9b), then
-        // + DemonHunter_RPBonusPerHeroLevel for the Demon Hunter specialisation when demons are in the battle.
-        if (u.HasEffect("SPELL_BERSERK")) rp = (int)X87.Mul(rp, (float)Stats.Get("combat/Creatures/Stronghold/DemonRage/RPCoefUnderBerserk", 1));
-        if (h.HasPerk(Sk.Bloodfire)) rp = (int)X87.Mul(rp, (float)Stats.Get("combat/Creatures/Stronghold/DemonRage/RPCoefPowerOfBlood", 1.5));
-        if (h.Present && h.Specialization == "HERO_SPEC_DEMON_HUNTER" && S.Living.Any(d => d.Kind == UnitKind.Creature && d.Town == Towns.Inferno))
-        {
-            const string k = "combat/Creatures/Stronghold/DemonRage/DemonHunter_RPBonusPerHeroLevel/";
-            rp += (h.Level - 1) / Math.Max(1, (int)Stats.Get(k + "LevelDivisor", 1)) * (int)Stats.Get(k + "PerDividedLevel", 2) + (int)Stats.Get(k + "Base", 10);
-        }
-        u.RagePoints = Math.Max(0, u.RagePoints + rp);
-        int maxLevel = (int)h.SkillLevel(Sk.BloodRage);
-        if (maxLevel >= 4) maxLevel = 3;
-        double coef = h.SkillLevel(Sk.BloodRage) == Mastery.Ultimate ? 1 - Stats.Get("combat/Creatures/Stronghold/DemonRage/UltimateBloodRage_RageForLevelDecrease", 0.25) : 1;
+        const string k = "combat/Creatures/Stronghold/DemonRage/";
+        int mastery = (int)h.SkillLevel(Sk.BloodRage);
         int level = 0;
         for (int l = 1; l <= 3; l++)
-            if (u.RagePoints >= Stats.Get($"combat/Creatures/Stronghold/DemonRage/RPForLevel{l}", l * 300) * coef) level = l;
-        level = Math.Min(level, maxLevel);
+        {
+            int thr = (int)Stats.Get($"{k}RPForLevel{l}", l * 300);
+            if (mastery > 3) thr = (int)X87.Mul(X87.Sub(1f, (float)Stats.Get(k + "UltimateBloodRage_RageForLevelDecrease", 0.25)), thr);
+            if (thr <= u.RagePoints) level = l;
+        }
+        level = Math.Min(level, mastery);
         if (level != u.RageLevel)
         {
             u.RageLevel = level;
             Emit(new AbilityTriggered(u.Id, "BLOOD_RAGE_" + level));
             RefreshHealth(u);
         }
-        return rp;
+    }
+
+    /// <summary>Key in the hero's AbilityUses for the Demon Hunter mark (exe effect 0xcc on the combat hero).</summary>
+    internal const string DemonHunterMark = "SPELL_SPEC_DEMON_HUNTER";
+
+    /// <summary>
+    /// The Demon Hunter mark (exe combat hero set-up FUN_00c55450, 00c556c9..00c55729): a hero with the specialisation
+    /// (HasSpecialization 0x50) whose enemy army (vf 0x10) holds a creature of town 8 (Inferno) at the set-up gets effect
+    /// 0xcc for the whole battle; the rage gain then adds its bonus.
+    /// </summary>
+    void MarkDemonHunters()
+    {
+        for (int side = 0; side < 2; side++)
+        {
+            var h = S.Heroes[side];
+            if (h.Present && h.Specialization == "HERO_SPEC_DEMON_HUNTER"
+                && S.Units.Any(d => d.Side == 1 - side && d.Alive && d.Kind == UnitKind.Creature && d.Town == Towns.Inferno))
+                h.AbilityUses[DemonHunterMark] = 1;
+        }
     }
 }
 
-/// <summary>How a hit meets Blood Rage: the damage pipeline (00a61600) absorbs, the kills path (00a61530) only spends.</summary>
+/// <summary>How damage reaches a stack: the damage pipeline (00a61600) reduces it, the kills path (00a61530) only spends the
+/// shield pool and the rage, None removes the health directly.</summary>
 public enum RageAbsorb { Reduce, SpendOnly, None }

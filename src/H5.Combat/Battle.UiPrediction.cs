@@ -56,12 +56,8 @@ public sealed partial class Battle
                           && !target.Has("ABILITY_CRYSTAL_SCALES");
             if (vorpal) { lo = Math.Max(1, lo - MaxHealthOf(target)); hi = Math.Max(1, hi - MaxHealthOf(target)); }
             if (factor != 1) { lo = (int)(lo * (float)factor); hi = (int)(hi * (float)factor); }   // share truncated (exe 00a67bf3)
-            lo *= damageShots; hi *= damageShots;
-            // Blood Rage absorption of the target (00a63020 → 00a5b8b0 on the min / max after the shots); the extras'
-            // basis (00a5bbf0) is the absorbed blow too.
-            lo -= BloodRageAbsorbed(target, lo); hi -= BloodRageAbsorbed(target, hi);
-            lo += PredictedElementalExtra(a, target, lo);
-            hi += PredictedElementalExtra(a, target, hi);
+            // Cold Steel / Fiery Wrath, the Ballista's shots, then Arcane Armor and Blood Rage on the total (00a634a1..00a6361a).
+            lo = PredictedTargetDamage(a, target, lo, damageShots); hi = PredictedTargetDamage(a, target, hi, damageShots);
             int klo = KillsFor(lo, target), khi = KillsFor(hi, target);
             if (vorpal) { klo = Math.Min(target.Count, klo + 1); khi = Math.Min(target.Count, khi + 1); }
             dMin += lo; dMax += hi; kMin += klo; kMax += khi;
@@ -101,28 +97,6 @@ public sealed partial class Battle
             rng.S0 = s0; rng.S1 = s1; rng.S2 = s2; rng.S3 = s3;
         }
         return list;
-    }
-
-    /// <summary>
-    /// Elemental extra damage the hero's perks add to one struck target, as the engine deals it in
-    /// AfterHitOnTarget: Fiery Wrath / Cold Steel = 10% of the blow (exe FUN_00a5ed90 / FUN_00a5c000, which clamp the
-    /// blow to the target's remaining HP), none against immune targets, doubled fire on Mark of Fire.
-    /// Demonic Fire's random proc is not part of the prediction.
-    /// </summary>
-    int PredictedElementalExtra(Unit a, Unit target, int blow)
-    {
-        if (blow <= 0 || a.IsWarMachine || target.IsObject) return 0;
-        var ah = HeroOf(a);
-        int basis = Math.Min(blow, target.TotalHealth), extra = 0;
-        if ((ah.HasPerk(Sk.FieryWrath) || ah.HasPerk(Sk.BarbFieryWrath)) && !ElementImmune(target, Elements.Fire))
-        {
-            int fire = SpellLikeAmount(basis * (double)0.1f);
-            if (target.HasEffect(H5.Combat.Fx.MarkOfFire)) fire = (int)(fire * Stats.Get("combat/Creatures/Fortress/MarkOfFire_FireDamageMultiplier", 2));
-            extra += fire;
-        }
-        if (ah.HasPerk(Sk.ColdSteel) && !ElementImmune(target, Elements.Water))
-            extra += SpellLikeAmount(basis * (double)0.1f);
-        return extra;
     }
 
     /// <summary>Creatures killed by <paramref name="damage"/> (exe 00a6bd90).</summary>

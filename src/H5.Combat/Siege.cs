@@ -425,12 +425,14 @@ public sealed partial class Battle
             if (fresh.Count == 0) return;
             sg.SpentMines.Add(fresh[0]);
             Emit(new AbilityTriggered(u.Id, "MOAT_MINE", null));
+            RageEvent(u, "ReceiveMoatDamageRP");   // exe 00c51021
             DealDamage(u, sg.MoatDamage, -1, AttackKind.Other, "MOAT");
             if (u.Alive) MoatSpell(u, moat.Mines[0].SpellToCast);
             return;
         }
 
         Emit(new AbilityTriggered(u.Id, "MOAT", null));
+        RageEvent(u, "ReceiveMoatDamageRP");   // exe FUN_00c51120 (00c5116b..00c5117f)
         DealDamage(u, sg.MoatDamage, -1, AttackKind.Other, "MOAT");
         if (!u.Alive || moat == null) return;
         foreach (var sp in moat.Spells) MoatSpell(u, sp);

@@ -178,7 +178,7 @@ public sealed partial class Battle
         if (steps > 0) u.AgilityCells = steps;   // exe FUN_00a66050: SPELL_ABILITY_AGILITY = path cells walked
         u.HasMovedFromStart = true;
         Emit(new Moved(u.Id, path, u.Flying));
-        RageEvent(u, "MoveRP");
+        // No rage for moving: nothing in the exe reads DemonRage MoveRP (+0x48).
         var eh = Enemy(u.Side);
         // Corrupted Soil: damage each time an enemy stack moves (p.109); flyers are exempt (exe FUN_00a61a60).
         if (SoilBurnDamage(u) is > 0 and var soil)

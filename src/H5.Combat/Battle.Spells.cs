@@ -484,7 +484,7 @@ public sealed partial class Battle
             u.Mana = Math.Max(0, (int)((float)(u.Mana - ucost) - ((float)Stats.Get("combat/Creatures/Stronghold/DefileMagicManaCoef", 2) - 1f) * ucost));
         else u.Mana -= ucost;
         Emit(new ManaChanged(u.Id, u.Mana));
-        RageEvent(u, "CastSpellRP");
+        RageEvent(u, "CastSpellRP", action: true);
         if (defile == 1) { Emit(new SpellResisted(castTarget?.Id ?? u.Id, sp.Id)); EndAction(u.Id, 0); return null; }
         // Counterspell stops creature casts too (exe FUN_00983790 → FUN_00978670 for every caster).
         if (Counterspelled(Controller(u), sp, CreatureManaCost(u, sp))) { Emit(new SpellResisted(castTarget?.Id ?? u.Id, sp.Id)); EndAction(u.Id, 0); return null; }
@@ -1152,7 +1152,9 @@ public sealed partial class Battle
         var eff = MakeSpellEffect(id, sp, m, power, side, casterLevel, value, duration, positive);
         if (id == "SPELL_CURSE" && hero != null && Spec(hero, "HERO_SPEC_MALEDICTOR") is var ml && ml >= 0) eff.Value2 = (ml + 2) / 3;
         AddEffect(t, eff);
-        if (!positive) RageEvent(t, "ReceiveCurseRP");
+        // The effect add FUN_00bbe150 (00bbe1f0..00bbe21d): Blind (0x13) costs BlindedRPPerTurn once, other harmful spells
+        // give ReceiveCurseRP.
+        if (!positive) RageEvent(t, id == "SPELL_BLIND" ? "BlindedRPPerTurn" : "ReceiveCurseRP");
         return true;
     }
 
