@@ -13,6 +13,12 @@ namespace H5.Adventure.Engine;
 /// Spellpower / Knowledge from vf 0x10..0x1c, skills with mastery (vf 0x17c / vf 0x174), perks (vf 0x188),
 /// spellIDs (vf 0xd8 = hero +0x2f4), TalismanLevel (vf 0x300 = +0x230). The army is not stored (vf 0x250 is
 /// the hero's AdvMapHeroShared, the key of the record), nor the name, war machines or favoured enemies.
+/// Besides the Editable: +0x70..+0x84 the hero's on-learn block (vf 0x358 = interface +0x28c = object +0x2a8, the
+/// interface being at object +0x1c), which only the on-learn handler 00b54770 fills: the one-time flags of Graduate
+/// (+0x2a8, case 0x4f), Academy Award (+0x2a9, 0x7f), Forest Guard Emblem (+0x2aa, 0x73), Dark Revelation (+0x2ab,
+/// 0x8c), Defend Us All (+0x2ac, 0xb5), Caster Certificate (+0x2bc, 0x51) and the Enlightenment stat list (+0x2b0,
+/// case 3: stats owed = 00b4bea0(level) − list size); and +0x88 the hero's learned-spell list (vf 0xd4 = object +0x204,
+/// every spell taught without a source by 00b545a0, against +0x310 = spellIDs, the ones taught with flag 1).
 /// At the next mission the map hero with the same shared hero is made with it (0041c4b0 → 009aaed0 →
 /// 009aacb0): its Editable is combined with the record's under mask 0xec by SFLB_CombineEditablesStep
 /// 009a9c40 / 009a9cf0 (bit 0x20 attributes, 0x08 skills and perks, 0x40 spells and talisman level taken from
@@ -29,6 +35,12 @@ public sealed class CampaignHeroRecord
     public List<SkillEntry> Skills = new();
     public List<string> Perks = new(), Spells = new();
     public int TalismanLevel;
+    /// <summary>Record +0x88: the learned spells (hero +0x204), taught again with flag 0 after the Editable's (009a95c0).</summary>
+    public List<string> LearnedSpells = new();
+    /// <summary>Record +0x70..+0x84 (hero +0x2a8 block): the one-time perk rewards already given.</summary>
+    public List<string> PerkRewardsClaimed = new();
+    /// <summary>Record +0x78 (hero +0x2b0): the stats Enlightenment has given, in order.</summary>
+    public List<string> LearningStats = new();
 
     public static CampaignHeroRecord From(HeroState h) => new()
     {
@@ -37,8 +49,13 @@ public sealed class CampaignHeroRecord
         Attack = h.Attack, Defence = h.Defence, SpellPower = h.SpellPower, Knowledge = h.Knowledge,
         Skills = h.Skills.ToList(),
         Perks = h.Perks.ToList(),
-        Spells = h.Spells.ToList(),
+        // Only spells learned without a source: 00b545a0 puts a perk / artifact spell (a source) in the book (+0x1e0)
+        // alone. +0x310 (taught with flag 1) is not kept apart here; it is a subset of +0x204 and both are taught again.
+        Spells = h.Spells.Where(s => Adventure.KnowsSpell(h, s)).ToList(),
         TalismanLevel = h.TalismanLevel,
+        LearnedSpells = h.Spells.Where(s => Adventure.KnowsSpell(h, s)).ToList(),
+        PerkRewardsClaimed = h.PerkRewardsClaimed.OrderBy(x => x, StringComparer.Ordinal).ToList(),
+        LearningStats = h.LearningStats.ToList(),
     };
 
     /// <summary>
@@ -139,9 +156,15 @@ public sealed partial class Adventure
         h.Knowledge = Math.Max(1, r.Knowledge);
         h.Skills = r.Skills.ToList();
         h.Perks = r.Perks.ToList();
-        h.Spells = r.Spells.ToList();
+        // 009a95c0: the Editable's spellIDs (flag 1), then the record's learned list (+0x88, flag 0); both end in the
+        // learned list. Records written before the list was kept have it empty.
+        h.Spells = r.Spells.Concat(r.LearnedSpells).Distinct().ToList();
         foreach (var s in h.SpellSources.Keys.Where(s => !h.Spells.Contains(s)).ToList()) h.SpellSources.Remove(s);
         h.TalismanLevel = r.TalismanLevel;
+        // vf 0x35c (00b5ae20 → 00420a70) after the creation: the block replaces the hero's, so a perk or Enlightenment
+        // the hero already had pays nothing again when its on-learn handler runs on the new map.
+        h.PerkRewardsClaimed = new HashSet<string>(r.PerkRewardsClaimed);
+        h.LearningStats = r.LearningStats.ToList();
         SetUpHeroBook(h);
         GrantTalismanSpells(h);
         h.Mana = MaxMana(h);

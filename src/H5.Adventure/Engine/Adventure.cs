@@ -101,6 +101,7 @@ public sealed partial class Adventure
         Db = db;
         Map = map;
         S = state;
+        KeepPlacedShareds();
         if (state.RandomObjects.Count > 0) ApplyRandomObjects();
         RestoreSpawnedMonsters();
     }

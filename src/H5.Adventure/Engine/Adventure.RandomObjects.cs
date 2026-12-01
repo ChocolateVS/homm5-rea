@@ -29,9 +29,13 @@ public sealed partial class Adventure
     }
 
 
-    /// <summary>Resolves every random town and dwelling in map order (as 0041d360 creates them) into <see cref="AdvState.RandomObjects"/>.</summary>
-    void ResolveRandomObjects()
+    /// <summary>
+    /// Remembers the shared every town, dwelling and treasure was placed with, before random objects swap theirs: at a
+    /// new game and on the fresh map a save is restored over, so both maps read alike.
+    /// </summary>
+    void KeepPlacedShareds()
     {
+        if (Map?.Objects is null) return;   // engines over a bare state (tests, tools) have no map
         foreach (var o in Map.Objects)
             if (o.Kind is ObjectKind.Town or ObjectKind.Dwelling or ObjectKind.Treasure)
             {
@@ -39,6 +43,12 @@ public sealed partial class Adventure
                 o.PlacedSharedPath ??= o.SharedPath;
                 if (o.Kind == ObjectKind.Town) o.PlacedTownType ??= o.TownType;
             }
+    }
+
+    /// <summary>Resolves every random town and dwelling in map order (as 0041d360 creates them) into <see cref="AdvState.RandomObjects"/>.</summary>
+    void ResolveRandomObjects()
+    {
+        KeepPlacedShareds();
         foreach (var o in Map.Objects)
         {
             if (o.Kind == ObjectKind.Town && o.PlacedTownType == RandomTownType) DrawTownSpecialization(o, TownRace(o, 0));

@@ -65,4 +65,28 @@ public class CampaignCarryTests(Fixture f)
         Assert.Equal(new[] { "b", "d", "a", "c" }, CampaignHeroRecord.ExtraHeroes(heroes, 9, 1, 0).Select(x => x.DefId));
         Assert.Empty(CampaignHeroRecord.ExtraHeroes(heroes, 2, 2, 0));
     }
+
+    /// <summary>
+    /// 0045edc0 stores the hero's on-learn block (vf 0x358: the one-time perk flags and the Enlightenment stat list)
+    /// and the learned-spell list (vf 0xd4, spells without a source); vf 0x35c puts the block back on the new hero.
+    /// </summary>
+    [Fact]
+    public void RecordCarriesOnLearnBlockAndLearnedSpellsOnly()
+    {
+        var (g, h) = Game();
+        h.PerkRewardsClaimed = new() { "HERO_SKILL_STUDENT_AWARD", "HERO_SKILL_DEFEND_US_ALL" };
+        h.LearningStats = new() { "Attack", "Knowledge" };
+        h.Spells = new() { "SPELL_MAGIC_ARROW", "SPELL_BLESS" };
+        h.SpellSources = new() { ["SPELL_BLESS"] = new() { "HERO_SKILL_MASTER_OF_BLESSING" } };
+        var r = CampaignHeroRecord.From(h);
+        Assert.Equal(new[] { "SPELL_MAGIC_ARROW" }, r.LearnedSpells);
+        Assert.Equal(new[] { "SPELL_MAGIC_ARROW" }, r.Spells);
+
+        var (g2, h2) = Game();
+        g2.ApplyCampaignRecord(h2, r);
+        Assert.Equal(new[] { "HERO_SKILL_DEFEND_US_ALL", "HERO_SKILL_STUDENT_AWARD" }, h2.PerkRewardsClaimed.Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "Attack", "Knowledge" }, h2.LearningStats);
+        Assert.Contains("SPELL_MAGIC_ARROW", h2.Spells);
+        Assert.DoesNotContain("SPELL_BLESS", h2.Spells);
+    }
 }
