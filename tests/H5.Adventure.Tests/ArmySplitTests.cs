@@ -58,6 +58,20 @@ public class ArmySplitTests(Fixture f)
         Assert.Null(ArmySplit.Drop(HeroSide(h, 0), HeroSide(h, 0)));      // same slot
     }
 
+    /// <summary>006bd5b0 (hero screen controller 006bd660 / 006bd680): another player's hero keeps its whole stack.</summary>
+    [Fact]
+    public void AForeignHerosStackCannotBeSplitOff()
+    {
+        var (_, h, _) = HeroAtTown(f);
+        h.Army[0] = new Stack("CREATURE_PEASANT", 9);
+        h.Army[1] = new Stack("CREATURE_ARCHER", 4);
+        var foreign = new ArmySplit.Side(h.Id, -1, -1, 0, h.Army, Foreign: true);
+        var other = new ArmySplit.Side(h.Id + 1000, -1, -1, 3, new Stack?[7]);
+        Assert.Equal(9, ArmySplit.Min(foreign, other));
+        Assert.False(ArmySplit.CanSplit(foreign, other));
+        Assert.Equal(0, ArmySplit.Min(HeroSide(h, 0), other));   // own hero with two stacks: no minimum
+    }
+
     [Fact]
     public void SplitIntoAnEmptySlotStartsAtHalfRoundedUpForTheTarget()
     {

@@ -148,7 +148,12 @@ public partial class HeroScreen : Control
 
         // One ArmySlots for both panels so stacks drag between the two heroes (TransferStackCmd /
         // SwapStacksCmd accept a neighbouring own hero as the target).
-        _army = new ArmySlots(this, () => cmd => Apply(cmd)) { ReadOnly = _preview };
+        _army = new ArmySlots(this, () => cmd => Apply(cmd))
+        {
+            ReadOnly = _preview,
+            // 006bd5b0: the screen's player (+0x2c) against the hero's owner.
+            IsForeignHero = id => _adv.Session.S.Hero(id) is { } fh && fh.Owner != _adv.Session.Human.Index,
+        };
         _army.Changed += Refresh;
         foreach (var p in _panels)
             for (int i = 1; i <= 7; i++)

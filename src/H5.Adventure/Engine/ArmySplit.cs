@@ -8,8 +8,11 @@ namespace H5.Adventure.Engine;
 /// </summary>
 public static class ArmySplit
 {
-    /// <summary>One army slot: a hero, a town garrison / flagged building (Town), or a caravan, with that army's stacks.</summary>
-    public readonly record struct Side(int Hero, int Town, int Caravan, int Slot, Stack?[]? Army)
+    /// <summary>
+    /// One army slot: a hero, a town garrison / flagged building (Town), or a caravan, with that army's stacks.
+    /// <paramref name="Foreign"/>: the hero screen shows this army for a viewer who does not own it (006bd5b0).
+    /// </summary>
+    public readonly record struct Side(int Hero, int Town, int Caravan, int Slot, Stack?[]? Army, bool Foreign = false)
     {
         public Stack? Stack => Army != null && Slot >= 0 && Slot < Army.Length && Army[Slot] is { Count: > 0 } s ? s : null;
         public bool SameArmy(Side o) => ReferenceEquals(Army, o.Army);
@@ -34,9 +37,15 @@ public static class ArmySplit
     /// <summary>
     /// The split controller's minimum for one side (vf 0x2c, 007868d0): 1 when that side belongs to a hero, the other
     /// side is another holder and the hero's army holds at most one stack (a hero keeps a creature); otherwise 0.
+    /// The hero screen's controller (vtable 00e35028, slots 0x18 / 0x1c = 006bd660 / 006bd680) takes the larger of that
+    /// and 006bd5b0: with a viewing player set (+0x2c) and the side's holder owned by another player (holder vf 0), the
+    /// side's whole stack (+0x20) — nothing can be taken out of an ally's army.
     /// </summary>
-    public static int Min(Side side, Side other) =>
-        side.Hero >= 0 && side.Hero != other.Hero && side.Army != null && side.Army.Count(s => s is { Count: > 0 }) <= 1 ? 1 : 0;
+    public static int Min(Side side, Side other)
+    {
+        int min = side.Hero >= 0 && side.Hero != other.Hero && side.Army != null && side.Army.Count(s => s is { Count: > 0 }) <= 1 ? 1 : 0;
+        return side.Foreign && side.Stack is { } s ? Math.Max(min, s.Count) : min;
+    }
 
     /// <summary>
     /// Whether the split window opens (controller vf 0xc, 00786800; 00587cf0 opens nothing otherwise): the dragged slot

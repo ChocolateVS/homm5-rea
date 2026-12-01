@@ -101,6 +101,10 @@ public sealed class ArmySlots
     /// <summary>No moves or splits (a hero shown as a snapshot); a double click still opens the creature info.</summary>
     public bool ReadOnly;
 
+    /// <summary>The hero screen's viewing player (controller +0x2c, 006bd5b0): a hero of another owner keeps its stacks
+    /// in a split. Null on the other screens (the base controller has no such minimum).</summary>
+    public Func<int, bool>? IsForeignHero;
+
     public ArmySlots(Control overlay, Func<AdvCommandSink> sink)
     {
         _overlay = overlay;
@@ -191,7 +195,7 @@ public sealed class ArmySlots
         else Changed?.Invoke();
     }
 
-    Side SideOf(ArmySlotView v) => new(v.Hero, v.Town, -1, v.Slot, ArmyOf(v));
+    Side SideOf(ArmySlotView v) => new(v.Hero, v.Town, -1, v.Slot, ArmyOf(v), v.Hero >= 0 && IsForeignHero?.Invoke(v.Hero) == true);
 
     void Drop(ArmySlotView from, ArmySlotView to, bool split)
     {
