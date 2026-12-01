@@ -1,6 +1,6 @@
 // Headless smoke test of the web build: serves <dist>, opens it in a headless Chromium (never a visible window),
 // feeds it the local game install through the page's folder picker, and screenshots each scenario.
-//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss] [--server H5.Server.dll] [--timeout s]
+//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,perf-menu,perf-map,perf-endturn,perf-combat] [--server H5.Server.dll] [--timeout s]
 //                         [--map-arg --adventure=<map>] [--duel-arg --combat-vs-ai=1,2] [--det-arg --determinism-check=trace] [--gpu] [--coi] [--init extra-init-script.js]
 //                         [--record-shaders web/game/H5Reborn.web/wwwroot/h5shaders.json]
 // --pick-delay <s>: seconds between the page being ready and the folder being picked.
@@ -41,6 +41,87 @@ const SCENARIOS = {
       return { result: done && done[2] !== '0' && done[1] === done[2] ? 'ok' : 'mismatch', determinism: log.filter((l) => /determinism: /.test(l)).map((l) => l.replace(/^\[[^\]]*\] /, '')) };
     } },
 };
+// Performance scenarios (perf-menu, perf-map, perf-endturn, perf-combat): the same pages, plus numbers in results.json
+// `perf`: start-up times (s after the page was opened), frame-time windows (`frames`: count, fps, p50/p95/p99/max ms,
+// frames over 50 / 100 ms; measured on the page's requestAnimationFrame, i.e. what the player sees), the map's load stages
+// (`load`, ms) and memory (wasm heap peak, the game's GC heap and video memory). perf-map: 5 s idle, a hero walk (two
+// clicks on one map point, --walk-at: plot, go), a camera pan (arrow keys). perf-endturn: the computer players' turns
+// (`--frame-stats`: the game's own line too). perf-combat: an AI-vs-AI duel (--autoplay --frame-stats) from arena to end.
+const frameRound = (x) => (x == null ? null : Math.round(x * 10) / 10);
+async function frameStats(page, from, to) {
+  const [flat, busyFlat] = await page.evaluate(() => [globalThis.h5FrameLog || [], globalThis.h5BusyLog || []]);
+  const cut = (f) => { const d = []; for (let i = 0; i < f.length; i += 2) if (f[i] > from && f[i] <= to) d.push(f[i + 1]); return d; };
+  const d = cut(flat), busy = cut(busyFlat);
+  const total = d.reduce((a, b) => a + b, 0), busyTotal = busy.reduce((a, b) => a + b, 0);
+  d.sort((a, b) => a - b); busy.sort((a, b) => a - b);
+  const q = (a, f) => (a.length ? a[Math.min(a.length - 1, Math.floor(f * a.length))] : null);
+  return { seconds: +((to - from) / 1000).toFixed(1), frames: d.length, fps: total ? frameRound((1000 * d.length) / total) : 0,
+    p50: frameRound(q(d, 0.5)), p95: frameRound(q(d, 0.95)), p99: frameRound(q(d, 0.99)), max: frameRound(d[d.length - 1]),
+    over50: d.filter((x) => x > 50).length, over100: d.filter((x) => x > 100).length,
+    // The page's own work per frame (ms): mean, median, 95th percentile.
+    busyMean: busy.length ? frameRound(busyTotal / busy.length) : null, busyP50: frameRound(q(busy, 0.5)), busyP95: frameRound(q(busy, 0.95)) };
+}
+const wallAt = (wall, re, from = 0) => wall.find(([t, l]) => t >= from && re.test(l))?.[0];
+const sinceOpen = (t, t0) => (t == null ? null : +((t - t0) / 1000).toFixed(1));
+// Start-up marks, memory and load stages from the page's log.
+function perfCommon(wall, t0) {
+  const lines = wall.map(([, l]) => l);
+  const startup = {};
+  for (const [k, re] of [['picked', /^picked /], ['engineStarted', /\[H5\] web: engine started/], ['firstFrame', /2dog: first frame/],
+    ['mainMenu', /\[H5\] web: main menu on screen/], ['adventure', /\[H5\] web: adventure on screen/], ['combat', /\[H5\] combat arena:/],
+    ['shadersWarmed', /\[H5\] web: shaders warmed/]]) { const t = sinceOpen(wallAt(wall, re), t0); if (t != null) startup[k] = t; }
+  const load = {};
+  for (const l of lines) { const m = /\[H5\] load: ([a-z][\w +-]*?) (\d+) ms/.exec(l); if (m && !/^frame \d/.test(m[1])) load[m[1]] = (load[m[1]] || 0) + Number(m[2]); }
+  const stats = lines.filter((l) => /\[H5\] web: stats /.test(l)).pop();
+  const num = (k) => { const m = stats && new RegExp(`${k}=([\\d.]+)`).exec(stats); return m ? Number(m[1]) : null; };
+  const decoded = lines.map((l) => /decoded cache: (\d+) of (\d+) entries/.exec(l)).find(Boolean);
+  return { startup, load, memory: { gcMB: num('gcMB'), vramMB: num('vramMB'), fileReads: num('reads'), fileReadMB: num('readMB') },
+    ...(decoded ? { decodedHits: `${decoded[1]}/${decoded[2]}` } : {}) };
+}
+// --walk-at x,y: the page point clicked twice for the hero walk (default: grass north-east of the A2M1 start town).
+const WALK_AT = opt('--walk-at', '1150,230').split(',').map(Number);
+const PERF_MAP = opt('--map-arg', '--adventure=A2M1') + ' --adventure-close-boxes';
+const PERF_SCENARIOS = {
+  'perf-menu': { query: '?args=--skip-intro', marker: /\[H5\] web: main menu on screen/, settle: 1,
+    after: async (page, log, stamp, { t0, wall }) => {
+      const a = Date.now(); await page.waitForTimeout(5000);
+      return { perf: { ...perfCommon(wall, t0), menuIdle: await frameStats(page, a, Date.now()) } };
+    } },
+  'perf-map': { query: '?args=' + encodeURIComponent(PERF_MAP), marker: /\[H5\] web: adventure on screen/, settle: 3,
+    after: async (page, log, stamp, { t0, wall }) => {
+      let a = Date.now(); await page.waitForTimeout(5000);
+      const idle = await frameStats(page, a, Date.now());
+      // Hero walk: the start camera looks at the human's hero; a click plots a route, a second click on it sends him.
+      await page.mouse.click(WALK_AT[0], WALK_AT[1]); await page.waitForTimeout(600);
+      await page.mouse.click(WALK_AT[0], WALK_AT[1]); log.push(`[${stamp()}] perf: walk clicks`);
+      a = Date.now(); await page.waitForTimeout(5000);
+      const walk = await frameStats(page, a, Date.now());
+      await page.screenshot({ path: path.join(outDir, 'perf-map-walk.png') });
+      // Camera pan: arrow keys (camera_forward / strafe), 2.5 s each way.
+      a = Date.now();
+      for (const k of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) { await page.keyboard.down(k); await page.waitForTimeout(2500); await page.keyboard.up(k); }
+      const pan = await frameStats(page, a, Date.now());
+      log.push(`[${stamp()}] perf: pan done`);
+      return { perf: { ...perfCommon(wall, t0), idle, walk, pan } };
+    } },
+  'perf-endturn': { query: '?args=' + encodeURIComponent(PERF_MAP + ' --frame-stats --save-dev=endturn,endturn,endturn'),
+    marker: /\[H5\] web: adventure on screen/, then: [/computer turn/, /adventure day [2-9]\d* player \d+ human turn/], settle: 2,
+    after: async (page, log, stamp, { t0, wall }) => {
+      const a = wallAt(wall, /web: adventure day \d+ player \d+ computer turn/), b = wallAt(wall, /adventure day [2-9]\d* player \d+ human turn/, a);
+      const game = wall.map(([, l]) => l).filter((l) => /computer turns frame stats/.test(l)).pop();
+      return { perf: { ...perfCommon(wall, t0), computerTurns: await frameStats(page, a, b), gameFrameStats: game?.replace(/^.*frame stats: /, '') } };
+    } },
+  'perf-combat': { query: '?args=' + encodeURIComponent(opt('--duel-arg', '--combat-vs-ai=1,2') + ' --combat-seed=5 --autoplay --frame-stats'),
+    marker: /\[H5\] combat arena:/, then: [/\[H5\] combat finished/], settle: 1,
+    after: async (page, log, stamp, { t0, wall }) => {
+      const a = wallAt(wall, /\[H5\] combat arena:/), b = wallAt(wall, /\[H5\] combat finished/, a);
+      const lines = wall.map(([, l]) => l);
+      return { perf: { ...perfCommon(wall, t0), battle: await frameStats(page, a, b),
+        gameFrameStats: lines.filter((l) => /\[H5\] frame stats/.test(l)).pop()?.replace(/^.*frame stats /, ''),
+        finished: lines.find((l) => /combat finished/.test(l))?.replace(/^.*combat finished: /, '') } };
+    } },
+};
+Object.assign(SCENARIOS, PERF_SCENARIOS);
 const only = opt('--only', 'menu,duel,adventure').split(',');
 
 // Browser: Chromium (default) or --browser firefox (Playwright's Firefox build). Default renderer: SwiftShader (software
@@ -101,14 +182,14 @@ const results = {};
 
 async function run(name, page, { pick = true, query, marker, then = [], settle, after, base: pageBase = base }) {
   const t0 = Date.now();
-  const log = [];
+  const log = [], wall = [];   // wall: [Date.now(), text] of every console line (perf scenarios)
   const stamp = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6);
   // marker, then each `then` pattern in order (a log line after the previous one).
   const seq = [marker, ...then];
   let step = 0, hit; const reached = new Promise((r) => (hit = r));
   const errors = [];
   page.on('console', (m) => {
-    const t = m.text(); log.push(`[${stamp()}] ${t}`);
+    const t = m.text(); log.push(`[${stamp()}] ${t}`); wall.push([Date.now(), t]);
     if (step < seq.length && seq[step].test(t)) { log.push(`[${stamp()}] -- step ${step + 1}/${seq.length} reached`); if (step === 0 && seq.length > 1) page.evaluate(() => globalThis.h5ResetFrameGap?.()).catch(() => {}); if (++step === seq.length) hit(t); }
     // A headless page's pointer sits at (0,0) - the screen corner, where the adventure map edge-scrolls. Park it in
     // the middle of the canvas as soon as the engine runs (a real player's mouse is wherever they put it).
@@ -120,8 +201,17 @@ async function run(name, page, { pick = true, query, marker, then = [], settle, 
   page.on('console', (m) => { if (WEBGL2_MISSING.test(m.text())) envHit('env:webgl2-missing'); });
   // Longest gap between two animation frames: how long the page was frozen by one synchronous piece of work.
   // Every gap over 400 ms is kept (page time it ended, length) for results.json `longFrames`.
-  await page.addInitScript(() => { let last = 0; globalThis.h5MaxFrameGapMs = 0; globalThis.h5LongFrames = [];
-    const f = (t) => { if (last) { globalThis.h5MaxFrameGapMs = Math.max(globalThis.h5MaxFrameGapMs, t - last); if (t - last > 400) globalThis.h5LongFrames.push([Math.round(t / 100) / 10, Math.round(t - last)]); } last = t; requestAnimationFrame(f); };
+  // Every frame's length is also kept with its end time on the wall clock (Date.now(): the same clock as this script's,
+  // so perf scenarios can cut windows by log lines; frameStats below).
+  // h5BusyLog: how long each frame's requestAnimationFrame callbacks ran (Godot's whole main-loop iteration runs in one):
+  // the page's own work per frame, less disturbed by other programs on the machine than the frame-to-frame time.
+  // Callbacks of one frame share its timestamp: their times are added up and logged when the next frame starts.
+  await page.addInitScript(() => { const raf = globalThis.requestAnimationFrame; globalThis.h5BusyLog = []; let frameT = null, sum = 0;
+    globalThis.requestAnimationFrame = (cb) => raf((t) => {
+      if (t !== frameT) { if (frameT !== null) globalThis.h5BusyLog.push(Date.now(), sum); frameT = t; sum = 0; }
+      const a = performance.now(); try { cb(t); } finally { sum += performance.now() - a; } }); });
+  await page.addInitScript(() => { let last = 0; globalThis.h5MaxFrameGapMs = 0; globalThis.h5LongFrames = []; globalThis.h5FrameLog = [];
+    const f = (t) => { if (last) { globalThis.h5FrameLog.push(Date.now(), t - last); globalThis.h5MaxFrameGapMs = Math.max(globalThis.h5MaxFrameGapMs, t - last); if (t - last > 400) globalThis.h5LongFrames.push([Math.round(t / 100) / 10, Math.round(t - last)]); } last = t; requestAnimationFrame(f); };
     requestAnimationFrame(f); globalThis.h5ResetFrameGap = () => { globalThis.h5MaxFrameGapMs = 0; }; });
   // --init <file.js>: an extra script that runs before the page's own (instrumentation for experiments).
   if (opt('--init')) await page.addInitScript({ path: path.resolve(opt('--init')) });
@@ -140,11 +230,11 @@ async function run(name, page, { pick = true, query, marker, then = [], settle, 
     // --pick-delay <s>: wait like a player choosing the folder (the page warms shaders meanwhile, h5shaders.js).
     if (opt('--pick-delay')) await page.waitForTimeout(Number(opt('--pick-delay')) * 1000);
     await page.setInputFiles('#h5-dir', install);
-    log.push(`[${stamp()}] picked ${install}`);
+    log.push(`[${stamp()}] picked ${install}`); wall.push([Date.now(), `picked ${install}`]);
   }
   const res = await Promise.race([reached.then(() => 'ok'), envMissing, new Promise((r) => setTimeout(() => r('timeout'), timeoutS * 1000))]);
   if (res === 'ok') await page.waitForTimeout(settle * 1000);
-  const extra = res === 'ok' && after ? await after(page, log, stamp) : undefined;
+  const extra = res === 'ok' && after ? await after(page, log, stamp, { t0, wall }) : undefined;
   if (opt('--record-shaders')) recordShaders(await page.evaluate(() => globalThis.h5shaders?.recorded()).catch(() => null), name);
   clearInterval(memTimer);
   const shot = path.join(outDir, `${name}.png`);
@@ -154,7 +244,8 @@ async function run(name, page, { pick = true, query, marker, then = [], settle, 
     requestAnimationFrame(f); }));
   const mem = await page.evaluate(() => ({ js: performance.memory?.usedJSHeapSize, wasm: globalThis.h5WasmHeapBytes?.(), gap: globalThis.h5MaxFrameGapMs, long: globalThis.h5LongFrames }));
   const shaderWarm = await page.evaluate(() => globalThis.h5shaders?.status()).catch(() => null);
-  results[name] = { result: res, seconds: +((Date.now() - t0) / 1000).toFixed(1), screenshot: shot, pageErrors: errors.length,
+  const glMemo = await page.evaluate(() => globalThis.h5gl?.stats()).catch(() => null);
+  results[name] = { ...(glMemo ? { glMemo } : {}), result: res, seconds: +((Date.now() - t0) / 1000).toFixed(1), screenshot: shot, pageErrors: errors.length, wasmPeakMB: peakMB || undefined,
     rafFps: Math.round(fps * 10) / 10, maxFrameGapMs: Math.round(mem.gap), longFrames: (mem.long || []).slice(0, 40), ...(extra || {}), wasmHeapMB: mem.wasm && Math.round(mem.wasm / 2 ** 20), jsHeapMB: mem.js && Math.round(mem.js / 2 ** 20), ...(shaderWarm ? { shaderWarm } : {}) };
   fs.writeFileSync(path.join(outDir, `${name}.log`), log.join('\n') + '\n');
   if (extra?.result && extra.result !== 'ok') results[name].result = extra.result;
@@ -352,6 +443,13 @@ server.close();
 fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ ...results, environment }, null, 2));
 if (opt('--record-shaders')) await writeShaderList(path.resolve(opt('--record-shaders')));
 console.log(JSON.stringify({ ...results, environment }, null, 2));
+// One line per perf window (also in results.json): fps, p50 / p95 / max frame ms, frames over 100 ms.
+for (const [name, r] of Object.entries(results)) {
+  if (!r.perf) continue;
+  console.log(`PERF ${name}: start-up ${JSON.stringify(r.perf.startup)} wasm peak ${r.wasmPeakMB} MB gc ${r.perf.memory.gcMB} MB vram ${r.perf.memory.vramMB} MB`);
+  for (const [w, f] of Object.entries(r.perf)) if (f && typeof f === 'object' && 'frames' in f)
+    console.log(`PERF ${name} ${w}: ${f.frames} frames / ${f.seconds}s, ${f.fps} fps, p50 ${f.p50} p95 ${f.p95} p99 ${f.p99} max ${f.max} ms, >100 ms: ${f.over100}; work/frame mean ${f.busyMean} p50 ${f.busyP50} p95 ${f.busyP95} ms`);
+}
 // 0 = all ok; 3 = only environment failures (no WebGL 2 in this browser); 1 = a real failure.
 const all = Object.values(results);
 const real = all.filter((r) => !(r.result === 'ok' && !r.pageErrors) && !String(r.result).startsWith('env:'));
