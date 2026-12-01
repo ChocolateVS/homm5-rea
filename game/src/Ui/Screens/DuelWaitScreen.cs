@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Godot;
 using H5.Net;
+using H5.Core.Ui;
 using H5Reborn.Ui.Net;
 
 namespace H5Reborn.Ui.Screens;
@@ -9,12 +10,20 @@ namespace H5Reborn.Ui.Screens;
 /// UI/MPDMWait, "Duel options": both players' portraits and names, the presets
 /// table, room chat, and Start Game (host) / Ready (guest) / Cancel. Backed by the
 /// lobby server's room state; preset picks travel as per-player options.
+/// The presets grid ends with the random entry when there is more than one preset, as on the hot-seat screen
+/// (<see cref="Combat.HotseatDuelScreen"/>): the network screen's own page runs the same pick (00736320, from the
+/// screen's frame update 00739e00 — the copy of the hot-seat 00730ba0 on the screen's +0x184 side): a page not yet
+/// random is marked random and rolls FUN_00b25910() % presets once (00746480(0, 0, 1), 007465d0); a random page keeps
+/// its roll. Both players' pages are drawn by 00745ca0, which shows random_big for a random page. Ours sends the
+/// rolled preset with a "random" flag in the player's options, so the peer shows random_big too and the battle uses
+/// the roll. UNVERIFIED: the page state's network form (CSetPresets&lt;CHeroInfoView::SState&gt;) is not traced field by field.
 /// </summary>
 public partial class DuelWaitScreen : UiScreen
 {
     readonly ChatLogView _log = new();
     readonly PresetGridView? _grid;
     readonly TextureRect _hostFace = Face(), _clientFace = Face();
+    readonly UiWindow? _heroView;
     bool _autoStartPending = DevArgs.AutoStart;
 
     public DuelWaitScreen() : base("UI/MPDMWait.(WindowScreen).xdb")
@@ -26,7 +35,8 @@ public partial class DuelWaitScreen : UiScreen
 
         if (Find("presets_grid") is { } gridNode && Root.Find("line_template") is { } template && Root.Find("presets_table_back") is { } back)
         {
-            _grid = new PresetGridView(template, back.Rect.H, Find("table_slider") as UiScrollBar);
+            _heroView = Root.Find("tripleView_host");
+            _grid = new PresetGridView(template, back.Rect.H, Find("table_slider") as UiScrollBar, _heroView);
             _grid.Position = new Vector2(template.Rect.X - gridNode.Window.Rect.X, template.Rect.Y - gridNode.Window.Rect.Y);
             gridNode.AddChild(_grid);
             _grid.Picked += Pick;
@@ -79,6 +89,10 @@ public partial class DuelWaitScreen : UiScreen
     bool IsHost => Me?.IsHost ?? false;
 
     static int? PresetOf(RoomPlayer? p) => p?.Options?["preset"] is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+    static bool RandomOf(RoomPlayer? p) => p?.Options?["random"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+
+    /// <summary>The grid's cell for a player's pick: the random cell for a random page.</summary>
+    static int? CellOf(RoomPlayer? p) => RandomOf(p) ? PresetGridView.RandomIndex : PresetOf(p);
 
     void OnMessage(Message m)
     {
@@ -109,15 +123,15 @@ public partial class DuelWaitScreen : UiScreen
         var client = room.Players.FirstOrDefault(p => !p.IsHost);
         Find("host_info/info")?.SetValue("name", ChatLogView.Escape(host?.Name ?? ""));
         Find("client_info/info")?.SetValue("name", ChatLogView.Escape(client?.Name ?? UiResources.Instance.Text("UI/MPDMWait/waiting.txt") ?? ""));
-        _hostFace.Texture = PresetFace(host, left: true);
-        _clientFace.Texture = PresetFace(client, left: false);
+        _hostFace.Texture = RandomOf(host) ? RandomBig() : PresetFace(host, left: true);
+        _clientFace.Texture = RandomOf(client) ? RandomBig() : PresetFace(client, left: false);
         SetVisible("host_highlight", PresetOf(host) != null);
         SetVisible("client_highlight", client?.Ready ?? false);
 
         if (_grid != null)
         {
-            _grid.Mine = PresetOf(Me);
-            _grid.Theirs = PresetOf(room.Players.FirstOrDefault(p => p.PlayerId != LobbyService.Instance.PlayerId));
+            _grid.Mine = CellOf(Me);
+            _grid.Theirs = CellOf(room.Players.FirstOrDefault(p => p.PlayerId != LobbyService.Instance.PlayerId));
             _grid.Refresh();
         }
         if (Find("creategamebutton") is { } btn)
@@ -142,8 +156,20 @@ public partial class DuelWaitScreen : UiScreen
         return UiResources.Instance.Texture(left ? preset.LeftFace : preset.RightFace);
     }
 
+    /// <summary>00745ca0: a random page's big portrait is the hero view's related texture "random_big".</summary>
+    Texture2D? RandomBig() =>
+        _heroView != null && _heroView.RelatedTextures.TryGetValue("random_big", out var t) ? UiResources.Instance.Texture(t) : null;
+
     void Pick(int index)
     {
+        if (_grid is { RandomCell: true } && index == PresetGridView.RandomIndex)
+        {
+            // 00736320: an already random page keeps its roll; FUN_00b25910 is the shared UI generator (ours: Godot's).
+            if (RandomOf(Me)) return;
+            int roll = (int)(GD.Randi() % (uint)DuelPresetList.All.Count);
+            LobbyService.Instance.Send(new SetPlayerOptions(new JsonObject { ["preset"] = roll, ["random"] = true }));
+            return;
+        }
         LobbyService.Instance.Send(new SetPlayerOptions(new JsonObject { ["preset"] = index }));
         if (index < DuelPresetList.All.Count)
         {
