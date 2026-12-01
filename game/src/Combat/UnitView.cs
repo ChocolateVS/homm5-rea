@@ -96,6 +96,7 @@ public partial class UnitView : Node3D
     const string HighlightShader = @"
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, CULL;
+STENCIL
 uniform vec3 color;          // gamma-space highlight colour
 uniform float alpha = 1.0;
 uniform float offset = 0.0;  // world units along the normal
@@ -108,7 +109,7 @@ void fragment() {
 	ALPHA = alpha;
 }
 ";
-    static Shader? _tintShader, _shellShader;
+    static Shader? _tintShader, _shellShader, _stencilShader, _behindShader;
     static readonly Dictionary<Color, Material> HighlightMaterials = new();
     Color? _highlight;
 
@@ -121,8 +122,13 @@ void fragment() {
     /// stencilled off the model (009ae9f0 {9,1,−1} / {5,0,−1}). Blend state 8 (009ad560) is ONE / INVSRCALPHA with the
     /// colour premultiplied by the pass alpha and alpha = w · pass alpha = 0 (009b1210), i.e. additive. Here: an
     /// additive tint and eight back-face shells pushed out along the normals by k · 0.03 world units (the back faces
-    /// stand in for the stencil). The first loop (glow behind occluders, ZFUNC GREATER) is not reproduced; that the
-    /// vertex shader offsets along the normal is inferred (the shader itself is not decoded).
+    /// stand in for the stencil). Before that the exe's first loop (008f71b0) marks the model in the stencil (colour
+    /// writes off, stencil states {0,0,−1} / {9,1,−1}) and draws the glow behind occluders: passes k = 2, 4, 6, 8 with
+    /// the same colour × 0.08 and offset, blend 8, depth mode 5 (ZFUNC GREATER, no writes) when render params +0x2f is
+    /// clear (mode 0 otherwise), stencilled off the model ({5,0,−1}). Here: a stencil-write pass of the model (depth test
+    /// off, adds nothing) and four back-face shells with the depth test inverted that skip the marked pixels. That the
+    /// vertex shader offsets along the normal is inferred (the shader itself is not decoded); +0x2f's source is not traced
+    /// (taken as clear).
     /// </summary>
     public void SetHighlight(Color? color)
     {
@@ -138,8 +144,10 @@ void fragment() {
     static Material HighlightMaterial(Color c)
     {
         if (HighlightMaterials.TryGetValue(c, out var m)) return m;
-        _tintShader ??= new Shader { Code = HighlightShader.Replace("CULL", "cull_back") };
-        _shellShader ??= new Shader { Code = HighlightShader.Replace("CULL", "cull_front") };
+        _tintShader ??= new Shader { Code = HighlightShader.Replace("CULL", "cull_back").Replace("STENCIL", "") };
+        _shellShader ??= new Shader { Code = HighlightShader.Replace("CULL", "cull_front").Replace("STENCIL", "") };
+        _stencilShader ??= new Shader { Code = HighlightShader.Replace("CULL", "cull_back, depth_test_disabled").Replace("STENCIL", "stencil_mode write, compare_always, 1;") };
+        _behindShader ??= new Shader { Code = HighlightShader.Replace("CULL", "cull_front, depth_test_inverted").Replace("STENCIL", "stencil_mode read, compare_not_equal, 1;") };
         ShaderMaterial Pass(Shader sh, float alpha, float offset)
         {
             var p = new ShaderMaterial { Shader = sh };
@@ -149,16 +157,27 @@ void fragment() {
             return p;
         }
         const float Radius = 0.03f;   // ui_combat_hilight_radius default (0054ed50)
+        // First loop: the stencil mark (adds black) and the glow behind occluders, k = 2, 4, 6, 8.
+        var first = Pass(_stencilShader, 0f, 0f);
+        var last = first;
+        for (int k = 2; k < 10; k += 2)
+        {
+            var behind = Pass(_behindShader, 0.08f, k * Radius);
+            last.NextPass = behind;
+            last = behind;
+        }
+        // Second loop: the visible surface with the colour, then k = 2..9 in front.
         var tint = Pass(_tintShader, 1f, 0f);
-        var last = tint;
+        last.NextPass = tint;
+        last = tint;
         for (int k = 2; k < 10; k++)
         {
             var shell = Pass(_shellShader, 0.08f, k * Radius);
             last.NextPass = shell;
             last = shell;
         }
-        HighlightMaterials[c] = tint;
-        return tint;
+        HighlightMaterials[c] = first;
+        return first;
     }
 
     Node3D BuildModel(ArenaScene arena)
