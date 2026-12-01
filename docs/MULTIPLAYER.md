@@ -222,6 +222,13 @@ seed; `H5_TARGET=stock|mmh55` the data set. `H5_SOAK_SERVER=host:port` plays on 
 per-update view comparison and the save / reload step need the in-process server. The report lists each client's update count and the commands its bot sent,
 battles and the most that ran at once.
 
+Known gaps (not covered by the soak's checks):
+* Map changes made by map scripts (objects created, moved or removed, dwellings replaced: `AdventureScripting.World`)
+  are not sent to the clients, so on scripted maps (scenario maps, MMH55 `ScriptsOnEveryMap`) a client's map objects
+  and blocked tiles can differ from the host's; the game state and the views still match.
+* A replica that does desync has no in-place resync: only a reconnect that lost its state (LastSeq -1) rebuilds it
+  from the setup and the per-side log.
+
 ## Tests
 `tests/H5.Net.Tests` (plus `tests/H5.Tests`):
 reliable UDP under 20 % loss with a 400 KB frame, thread-free manual pump, LAN discovery,
