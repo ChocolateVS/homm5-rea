@@ -1631,7 +1631,7 @@ public partial class CombatScreen : Control
     /// </summary>
     static Unit? CorpseAt(BattleState s, Cell cell) => s.Units
         .Where(u => !u.Alive && !u.Removed && !u.OffField && !u.IsWarMachine && u.Kind == UnitKind.Creature && u.Occupies(cell))
-        .OrderByDescending(u => (double)u.InitialCount * u.Power).FirstOrDefault();
+        .OrderByDescending(u => u.DiedOrder).FirstOrDefault();   // 00b3db60: the largest vf 0x20 (Unit.DiedOrder), first on ties
 
     PlannedAction? Resolve(Vector2I? hoverCell, Vector2 mouse, out CombatCursor cursor, out List<(Cell Low, int Size, CellMark Kind)> hl)
     {

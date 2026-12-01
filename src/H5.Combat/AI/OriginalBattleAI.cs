@@ -326,6 +326,8 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         }
         foreach (var ab in la.Abilities)
         {
+            // 008d6670 skips the Imbue Arrow entry (0x3e): the AI never imbues.
+            if (ab.Ability.StartsWith("IMBUE_ARROW:")) continue;
             if (tooWeak && !AllowedWhenTooWeak(b, ab.Ability, hero)) continue;
             switch (ab.Targeting)
             {

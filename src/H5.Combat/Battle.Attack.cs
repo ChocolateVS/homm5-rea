@@ -1050,6 +1050,7 @@ public sealed partial class Battle
     {
         t.Count = 0;
         t.TopHealth = 0;
+        t.DiedOrder = ++S.Deaths;
         Emit(new UnitDied(t.Id));
         AvatarOfDeathDied(t);   // exe 008a6e20 @ 008a7492 (Battle.Sweep18.cs)
         EndSeductionOf(t);
@@ -1076,12 +1077,14 @@ public sealed partial class Battle
             SpecOnEnemyStackKilled(1 - t.Side);
             foreach (var f in S.LivingOf(1 - t.Side)) RageEvent(f, "EnemyStackKilledRP");
         }
-        // Guardian Angel: when all the knight's troops die, resurrect the strongest stack (p.120).
+        // Guardian Angel: when all the knight's troops die, FUN_00988860's caller resurrects the accepted stack with the
+        // largest vf 0x20 (first on ties) — the time its last action ended, i.e. the stack that died last (Unit.DiedOrder;
+        // the engine took the strongest).
         var h2 = S.Heroes[t.Side];
         if (h2.HasPerk(Sk.GuardianAngel) && !h2.AbilityUses.ContainsKey("GUARDIAN_ANGEL") && !SideHasArmy(t.Side))
         {
             var best = S.Units.Where(u => u.Side == t.Side && u.Kind == UnitKind.Creature && !u.Summoned && !u.Has(Ab.Elemental) && !u.IsClone)
-                .OrderByDescending(u => (double)u.InitialCount * u.Power).FirstOrDefault();
+                .OrderByDescending(u => u.DiedOrder).FirstOrDefault();
             if (best != null)
             {
                 h2.AbilityUses["GUARDIAN_ANGEL"] = 1;

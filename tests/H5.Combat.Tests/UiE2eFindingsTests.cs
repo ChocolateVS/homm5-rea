@@ -1,3 +1,5 @@
+using H5.Core.Data;
+
 namespace H5.Combat.Tests;
 
 /// <summary>Engine findings of the combat UI end-to-end check (docs/rules/audit/ui_e2e_check.md).</summary>
@@ -42,5 +44,79 @@ public class UiE2eFindingsTests(GameDataFixture f)
         Assert.False(I("SPELL_LAND_MINE"));        // 0x26
         Assert.False(I("SPELL_ARCANE_CRYSTAL"));   // 0x11a
         Assert.False(I("SPELL_ARMAGEDDON"));       // not aimed
+    }
+
+    (Battle b, Unit a, Unit t) HeroDuel(string mine, string theirs, Cell posA, Cell posB)
+    {
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new() { new ArmySlot(mine, 10) } },
+            new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot(theirs, 10) } },
+            7, skipTactics: true, arena: "Grass_Big_01");
+        foreach (var h in s.Heroes) { h.Specialization = ""; h.Artifacts.Clear(); h.Perks.Clear(); }
+        foreach (var u in s.Units.Where(u => u.IsWarMachine).ToList()) s.Units.Remove(u);
+        var a = s.Units.First(u => u.Side == 0 && u.CreatureId == mine);
+        var t = s.Units.First(u => u.Side == 1 && u.CreatureId == theirs);
+        a.Pos = a.StartPos = posA;
+        t.Pos = t.StartPos = posB;
+        return (new Battle(f.Db, s), a, t);
+    }
+
+    // 0097c320 case 0x3e: Imbue Arrow is offered while an entry is castable now (vf 0x220) and imbuable (FUN_00a34a50);
+    // no once-per-turn limit and the spell already imbued stays in the list (the engine had both).
+    [Fact]
+    public void ImbueArrowOffersEveryCastableImbuableEntry()
+    {
+        var (b, _, _) = HeroDuel("CREATURE_PEASANT", "CREATURE_PEASANT", new Cell(1, 1), new Cell(14, 10));
+        var h = b.State.Heroes[0];
+        h.Perks.Add(Sk.ImbueArrow);
+        h.Spells = new() { "SPELL_MAGIC_ARROW", "SPELL_FIREBALL", "SPELL_BLESS" };
+        h.Mana = h.MaxMana = 100;
+        b.Begin();
+        b.State.Active = Actor.Hero(0);
+        Assert.True(b.Apply(new UseAbilityCmd(Actor.Hero(0), "IMBUE_ARROW:SPELL_MAGIC_ARROW") { Side = 0 }).Ok);
+        b.State.Active = Actor.Hero(0);
+        var offered = b.HeroAbilities(h).Select(a => a.Id).Where(id => id.StartsWith("IMBUE_ARROW:")).ToList();
+        Assert.Equal(new[] { "IMBUE_ARROW:SPELL_MAGIC_ARROW", "IMBUE_ARROW:SPELL_FIREBALL" }, offered);
+        Assert.True(b.Apply(new UseAbilityCmd(Actor.Hero(0), "IMBUE_ARROW:SPELL_FIREBALL") { Side = 0 }).Ok);
+        // No entry castable (no mana): nothing offered.
+        h.Mana = 0;
+        Assert.DoesNotContain(b.HeroAbilities(h), a => a.Id.StartsWith("IMBUE_ARROW:"));
+    }
+
+    // FUN_0097ea20: the imbued cast is aimed at the struck stack's vf 0x40 cell (FUN_00a6a040), its footprint's maximum
+    // corner — for a 2×2 stack Pos + (1, 1).
+    [Fact]
+    public void ImbuedCastAimsAtTheBigStacksStoredCell()
+    {
+        var (b, _, t) = HeroDuel("CREATURE_PEASANT", "CREATURE_GRIFFIN", new Cell(1, 1), new Cell(10, 4));
+        Assert.Equal(2, t.Size);
+        var h = b.State.Heroes[0];
+        h.Perks.Add(Sk.ImbueArrow);
+        h.Spells = new() { "SPELL_FIREBALL" };
+        h.Mana = h.MaxMana = 100;
+        h.ImbuedSpell = "SPELL_FIREBALL";
+        b.Begin();
+        b.State.Active = Actor.Hero(0);
+        var r = b.Apply(new HeroAttackCmd(t.Id) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        var cast = r.Events.OfType<SpellCast>().Single(c => c.Spell == "SPELL_FIREBALL");
+        Assert.Equal(new Cell(11, 5), cast.Cell);
+    }
+
+    // Unit vf 0x20 (FUN_00a69f00, field −0x7c) is the time the stack's last action ends: for corpses, the one that died
+    // last. Guardian Angel (FUN_00988860's caller) takes the largest — the last stack to die, not the strongest.
+    [Fact]
+    public void GuardianAngelRaisesTheStackThatDiedLast()
+    {
+        var (b, peasants, _) = HeroDuel("CREATURE_PEASANT", "CREATURE_PEASANT", new Cell(1, 1), new Cell(14, 10));
+        var angels = BattleSetup.AddCreature(f.Db, b.State, 0, "CREATURE_ANGEL", 5, new Cell(1, 5), summoned: false);
+        b.State.Heroes[0].Perks.Add(Sk.GuardianAngel);
+        b.Begin();
+        b.Kill(angels, Actor.Hero(1));
+        Assert.False(angels.Alive);
+        b.Kill(peasants, Actor.Hero(1));
+        Assert.True(angels.DiedOrder < peasants.DiedOrder);
+        Assert.True(peasants.Alive);
+        Assert.False(angels.Alive);
     }
 }

@@ -70,6 +70,13 @@ public sealed class Unit
     public Cell StartPos;
     public int Count;
     public int InitialCount;
+    /// <summary>
+    /// When the stack last died, as an order (the battle's <see cref="BattleState.Deaths"/> then). Stands in for the exe's
+    /// unit vf 0x20 (creature vtable 00e4fba4 +0x20 = 008ae170 → FUN_00a69f00, field −0x7c): the time the stack's last
+    /// action ends, only ever raised (FUN_00a6a370 / FUN_00a6c010; 00988860 takes it as a cast's end time) — for a dead
+    /// stack the end of its death, so the largest is the stack that died last.
+    /// </summary>
+    public int DiedOrder;
     /// <summary>Hit points of the top creature of the stack.</summary>
     public int TopHealth;
     public double Atb;
@@ -283,6 +290,8 @@ public sealed class BattleState
     public int NextId;
     public int NextFieldId;
     public int TurnCounter;
+    /// <summary>Deaths so far (each stack's <see cref="Unit.DiedOrder"/>).</summary>
+    public int Deaths;
     /// <summary>Global hit/miss streak against incorporeal stacks (fan manual p.176): +n hits, -n misses.</summary>
     public int IncorporealStreak;
     /// <summary>Which sides are controlled by the built-in AI (server sets this for vs-AI games).</summary>

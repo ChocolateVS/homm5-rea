@@ -23,10 +23,13 @@ public sealed partial class Battle
             yield return new("BANISH", AbilityTargeting.None);
         if (h.HasPerk("HERO_SKILL_MELT_ARTIFACT") && S.Units.Any(u => u.Side == h.Side && u.Kind == UnitKind.Creature && u.ArtifactEffects >= 0 && !u.Removed))
             yield return new("CONSUME_ARTIFACT", AbilityTargeting.Friend);
-        // Imbuing takes no turn, so it may be changed at most once per hero turn.
-        if (h.HasPerk(Sk.ImbueArrow) && h.AbilityUses.GetValueOrDefault("IMBUE_TURN", -1) != S.TurnCounter)
-            foreach (var s in HeroSpells(h).Where(s => s != h.ImbuedSpell))
-                if (Db.Spell(s) is { } sp && Imbuable(sp))
+        // 0097c320 case 0x3e: Imbue Arrow is offered while an entry of the hero's list (vf 0x248) is castable now (vf 0x220
+        // = 00bc0030: a charged wand or cost â‰¤ mana) and imbuable (FUN_00a34a50); the book then enables those entries
+        // (0053ded0 adds FUN_00a34a50 to the usual test). No limit per turn and the imbued spell itself is not left out
+        // (the engine allowed one change per hero turn and hid the current spell).
+        if (h.HasPerk(Sk.ImbueArrow))
+            foreach (var s in HeroSpells(h))
+                if (Db.Spell(s) is { } sp && Imbuable(sp) && (WandFor(h, s) != null || HeroManaCost(h, sp) <= h.Mana))
                     yield return new("IMBUE_ARROW:" + s, AbilityTargeting.None);
     }
 
@@ -76,7 +79,6 @@ public sealed partial class Battle
         if (c.Ability.StartsWith("IMBUE_ARROW:"))
         {
             h.ImbuedSpell = c.Ability["IMBUE_ARROW:".Length..];
-            h.AbilityUses["IMBUE_TURN"] = S.TurnCounter;
             // exe 00984a00 case 0x3e (00984e72..00984ebb): the selection sets the hero's ATB to 1 − ImbueArrow_ATBDropOnCast
             // (vf 0x18c; RPGStats +0x6ac, read nowhere else in combat) — the hero acts again at once (stock drop 0).
             reset = 1 - Stats.Get("combat/HeroSkills/Ranger/ImbueArrow_ATBDropOnCast", 0);
@@ -95,9 +97,10 @@ public sealed partial class Battle
         if (h.Mana < cost) return;
         h.Mana -= cost;
         Emit(new ManaChanged(Actor.Hero(h.Side), h.Mana));
-        // FUN_0097ea20 aims the cast at the struck stack and its position (target vf 0x40 → FUN_004e6570), so an area
-        // spell (Fireball …) is centred on it. GAP: which cell of a 2×2 stack vf 0x40 gives; its Pos stands in.
-        ResolveSpell(Actor.Hero(h.Side), h.Side, sp, HeroMastery(h, sp), HeroSpellPower(h, sp), target, target.Pos, fromHero: true);
+        // FUN_0097ea20 aims the cast at the struck stack and its cell (target vf 0x40 → FUN_004e6570 +0x1c / +0x20), so an
+        // area spell (Fireball …) is centred on it. vf 0x40 (creature vtable 00e4fba4 +0x40 = 008ae1e0 → FUN_00a6a040) is
+        // the stack's stored cell, its footprint's maximum corner (ExePos = Pos + size − 1), not its Pos.
+        ResolveSpell(Actor.Hero(h.Side), h.Side, sp, HeroMastery(h, sp), HeroSpellPower(h, sp), target, ExePos(target), fromHero: true);
     }
 
     /// <summary>

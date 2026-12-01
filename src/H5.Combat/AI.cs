@@ -110,6 +110,7 @@ public sealed class GreedyBattleAI : IBattleAI
             }
             foreach (var ab in la.Abilities)
             {
+                if (ab.Ability.StartsWith("IMBUE_ARROW:")) continue;   // as the exe AI (008d6670 skips entry 0x3e)
                 if (ab.Targeting == Battle.AbilityTargeting.None)
                     list.Add((new UseAbilityCmd(la.Actor, ab.Ability) { Side = side }, 500));
                 else
