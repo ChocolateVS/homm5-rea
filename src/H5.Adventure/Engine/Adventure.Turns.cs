@@ -77,8 +77,7 @@ public sealed partial class Adventure
             WeeklyGrowthAll();
             CreatureWeekSpawns();
             RefillTavernsWeekly();
-            RestockTownArtifactMerchants();
-            if (S.WeekOfMonth == 1) StockSpellShops();
+            if (S.WeekOfMonth == 1) { RestockArtifactMerchantsMonthly(); StockSpellShops(); }
             // 00993cd0 after the growth: IAdvMapWeeklyUpdate vf 0 = FUN_00cd2b90 per town (extras, the Trade Guild's
             // next resource, training points).
             foreach (var t in S.Towns) TownWeeklyUpdate(t);
@@ -174,8 +173,10 @@ public sealed partial class Adventure
                     // [1, 5] while the warren has an owner (7 otherwise).
                     if (display) break;
                     var part = new Purse();
-                    // The drawn resource is kept (+0x60) for the tooltip (00457a30).
-                    os.ResourceKind = Purse.Ore + S.Rng.Next(5);
+                    // The drawn resource is kept (+0x60) for the tooltip (00457a30). 0045785f..0045788c: 008e7840(1, 5)
+                    // on H(world seed, day counter (world vf 0xa8), warren +8) (008e7930; +8 = IAdvMapDailyUpdate −0x110),
+                    // the warren's world id taken as its map object index.
+                    os.ResourceKind = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, S.Day - 1, o.Index), 1, 5);
                     part[os.ResourceKind] = 1;
                     AddObject(part);
                     break;
@@ -215,7 +216,7 @@ public sealed partial class Adventure
     /// ENDLESS_SACK_OF_GOLD (artifact 0x1c, 00ca6680) 1000 gold and per ENDLESS_BAG_OF_GOLD (0x1d) 250 gold; with
     /// ARTIFACT_HORN_OF_PLENTY (0x5c) worn, by the day counter (world vf 0xa8) % 7 (jump table 00b4e434) wood 2..4, ore
     /// 2..4, sulfur 1..2, gems 1..2, mercury 1..2, crystal 1..2 or gold 500..750: (rand[min·1000, max·1000] + 382) / 1000,
-    /// gold rounded down to 25, no moon factor; gold per creature with ABILITY_TAXPAYER (0x46, 00b61ba0) in the hero's
+    /// gold rounded down to 25, no moon factor, drawn on the hero's stream; gold per creature with ABILITY_TAXPAYER (0x46, 00b61ba0) in the hero's
     /// army, ×2 for HERO_SPEC_PEASANTS (spec 4). Gold parts go through 00bcda40; heroes are not halved by festivals.
     /// </summary>
     public Purse HeroIncome(HeroState h, bool display = true)
@@ -239,7 +240,10 @@ public sealed partial class Adventure
                 5 => (1, 2, Purse.Crystal, 1),
                 _ => (500, 750, Purse.Gold, 25),
             };
-            int v = (lo * 1000 + S.Rng.Next((hi - lo) * 1000 + 1) + 0x17e) / 1000;
+            // 00b4e2db..00b4e332: 008e7840(H(world seed, hero +8, moon week (the income's 4th argument, also 00bcda40's),
+            // day % 7 + 1) via 008e7a40, min·1000, max·1000); the hero's world id +8 is taken as our hero id.
+            int seed = ExeHashRandom.Hash(S.WorldSeed, h.Id, Db.MoonWeekIndex(S.MoonWeek), (S.Day - 1) % 7 + 1);
+            int v = (ExeHashRandom.Range(seed, lo * 1000, hi * 1000) + 0x17e) / 1000;
             if (step > 1) v -= v % step;
             inc[res] += v;
         }

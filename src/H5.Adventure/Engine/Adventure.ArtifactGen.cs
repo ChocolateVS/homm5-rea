@@ -19,7 +19,7 @@ public sealed partial class Adventure
     /// artifactIDs in their order, or every artifact of the table when the list is empty; only classes 0..2 are
     /// kept (the grail class is not).
     /// </summary>
-    List<string>[] ArtifactPools()
+    public List<string>[] ArtifactPools()
     {
         if (_artifactPools != null) return _artifactPools;
         var pools = new[] { new List<string>(), new List<string>(), new List<string>() };
@@ -43,7 +43,11 @@ public sealed partial class Adventure
     /// 009cf360 with its last two arguments: <paramref name="firstPassOnly"/> (param 5) drops the second pass, so
     /// only artifacts not generated yet qualify; artifacts in <paramref name="exclude"/> (param 6) never do.
     /// </summary>
-    public string? GenerateArtifact(int lo, int hi, bool firstPassOnly, IReadOnlyCollection<string>? exclude)
+    public string? GenerateArtifact(int lo, int hi, bool firstPassOnly, IReadOnlyCollection<string>? exclude) =>
+        GenerateArtifact(lo, hi, firstPassOnly, exclude, null);
+
+    /// <summary>009cf360 with a caller's seed: the pick is 008e7840(seed, 0, n − 1) (009cf593) instead of the game RNG.</summary>
+    string? GenerateArtifact(int lo, int hi, bool firstPassOnly, IReadOnlyCollection<string>? exclude, int? seed)
     {
         lo = Math.Max(lo, 0);
         hi = Math.Min(hi, 2);
@@ -57,7 +61,7 @@ public sealed partial class Adventure
                         && (pass != 0 || S.ArtifactsGenerated.GetValueOrDefault(id) < 1))
                         cand.Add(id);
             if (cand.Count == 0) continue;
-            var pick = cand[S.Rng.Range(0, cand.Count - 1)];
+            var pick = cand[seed is { } sd ? ExeHashRandom.Range(sd, 0, cand.Count - 1) : S.Rng.Range(0, cand.Count - 1)];
             S.ArtifactsGenerated[pick] = S.ArtifactsGenerated.GetValueOrDefault(pick) + 1;
             return pick;
         }

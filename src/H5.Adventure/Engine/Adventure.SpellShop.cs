@@ -46,10 +46,15 @@ public sealed partial class Adventure
     public void StockSpellShops()
     {
         foreach (var o in Map.Objects.Where(o => o.Shared.Type == SpellShop))
-            S.Obj(o.Index).ShopSpells = RollSpellShop();
+            S.Obj(o.Index).ShopSpells = RollSpellShop(o.Index);
     }
 
-    string?[] RollSpellShop()
+    /// <summary>
+    /// 00a35520's picks: 008e7840(H(world seed, the shop's world id, day counter (world vf 0xa8), entries so far), 0, n − 1)
+    /// (00a35ad4..00a35b14, 008e7a40). The id is the second argument the shop's init 00ce26b0 / monthly update 00ce2690 pass
+    /// (CAdvMapSpellShop +0x8, [this − 0xe8] / [this − 0xf0]), taken as its map object index.
+    /// </summary>
+    string?[] RollSpellShop(int shop)
     {
         var count = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var t in S.Towns.Where(t => t.Owner >= 0))
@@ -68,7 +73,7 @@ public sealed partial class Adventure
                 if (level.Count == 0) { stock.Add(null); continue; }
                 int min = level.Min(kv => kv.Value);
                 var pool = level.Where(kv => kv.Value == min).Select(kv => kv.Key).OrderBy(id => id, StringComparer.Ordinal).ToList();
-                var pick = pool[S.Rng.Next(pool.Count)];
+                var pick = pool[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, shop, S.Day - 1, stock.Count), 0, pool.Count - 1)];
                 count.Remove(pick);
                 stock.Add(pick);
             }

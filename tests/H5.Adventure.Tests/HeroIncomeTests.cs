@@ -72,6 +72,11 @@ public class HeroIncomeTests(Fixture f)
             var (lo, hi) = r switch { Purse.Wood or Purse.Ore => (2, 4), Purse.Gold => (500, 750), _ => (1, 2) };
             Assert.InRange(inc[r], lo, hi);
             if (r == Purse.Gold) Assert.Equal(0, inc[r] % 25);
+            // 00b4e329 / 00b4e332: H(world seed, hero +8 (our hero id), moon week, day % 7 + 1), drawn in min·1000..max·1000.
+            int seed = Engine.ExeHashRandom.Hash(g.S.WorldSeed, h.Id, g.Db.MoonWeekIndex(g.S.MoonWeek), (day - 1) % 7 + 1);
+            int v = (Engine.ExeHashRandom.Range(seed, lo * 1000, hi * 1000) + 0x17e) / 1000;
+            Assert.Equal(r == Purse.Gold ? v - v % 25 : v, inc[r]);
+            Assert.Equal(inc[r], g.HeroIncome(h, display: false)[r]);   // the same roll every time that day
         }
     }
 

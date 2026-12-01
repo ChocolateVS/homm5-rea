@@ -45,8 +45,11 @@ public sealed partial class Adventure
         for (int i = 0; i < MerchantSlots; i++)
         {
             int c = MerchantSlotClass(i);
-            // TODO(exe): the exe seeds the draw per slot (world vfunc 0x124(i, seed) → 008e7a40); one game RNG here.
-            var art = GenerateArtifact(c, c, firstPassOnly: c == 2, exclude: drawn);
+            // 00ced0a7..00ced0cb: slot i's seed H(world seed, day counter / 28 + 1, i, the caller's id) (008e7a40); the
+            // caller passes its world id +8 (map merchant 00a32b10 / 00a32af0: object +8; town 00cd4a40 / 00ccf770:
+            // town +8), taken as the map object index (as the town's for the Trade Guild).
+            int seed = ExeHashRandom.Hash(S.WorldSeed, (S.Day - 1) / 28 + 1, i, market);
+            var art = GenerateArtifact(c, c, firstPassOnly: c == 2, exclude: drawn, seed);
             if (old != null && i < old.Length && old[i] is { } was) ReleaseArtifact(was);
             stock[i] = art;
             if (art != null) drawn.Add(art);
@@ -71,13 +74,16 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// Town merchants restock at the start of each week. TODO(exe): the weekly restock call is not traced;
-    /// map merchants keep their stock.
+    /// The monthly restock (IAdvMapMonthlyUpdate): the map merchant's 00a32af0 (CAdvMapBlackMarket +0xf8) and the town's
+    /// 00ccf770 (CAdvMapTown +0x110, its CBlackMarket at town +0x2c0) call CBlackMarket vf 8 = 00ced030 with their world
+    /// id. Map merchants first, then towns, here (the exe's monthly listener order is not traced).
     /// </summary>
-    void RestockTownArtifactMerchants()
+    void RestockArtifactMerchantsMonthly()
     {
+        foreach (var o in Map.Objects.Where(o => o.Shared.Type == "BUILDING_BLACK_MARKET"))
+            if (IsArtifactMerchant(o.Index)) Restock(o.Index);
         foreach (var t in S.Towns)
-            if (IsArtifactMerchant(t.Object)) Restock(t.Object);
+            if (IsArtifactMerchant(t.Object) && S.ArtifactMarkets.ContainsKey(t.Object)) Restock(t.Object);
     }
 
     /// <summary>Gold price (FUN_00ca6410 → FUN_00bce000): the artifact's CostOfGold, halved in the Week of Trade.</summary>
