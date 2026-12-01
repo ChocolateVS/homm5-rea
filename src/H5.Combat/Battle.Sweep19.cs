@@ -121,17 +121,63 @@ public sealed partial class Battle
     /// w = cell − caster, each scaled by 1 / sqrt(y² + z² + x²) (FUN_0046ed30); a = π/2 − asin(w.y·v.y + w.z·v.z + w.x·v.x)
     /// (FUN_0046eb30, <see cref="ExeAsin"/>), wrapped by fmod(a + π, 2π) ∓ π, absolute value.
     /// </summary>
+    internal static float ExeTableSqrt(float x) => ExeSqrtTable.Sqrt(x);
+
     internal static float ExeSummonOtherAngle((float X, float Y, float Z) caster, (float X, float Y, float Z) moved, (float X, float Y, float Z) cell)
     {
         float vx = moved.X - caster.X, vy = moved.Y - caster.Y, vz = moved.Z - caster.Z;
-        float lv = 1f / (float)Math.Sqrt(vy * vy + vz * vz + vx * vx);
+        float lv = 1f / ExeTableSqrt(vy * vy + vz * vz + vx * vx);
         vx *= lv; vy *= lv; vz *= lv;
         float wx = cell.X - caster.X, wy = cell.Y - caster.Y, wz = cell.Z - caster.Z;
-        float lw = 1f / (float)Math.Sqrt(wy * wy + wz * wz + wx * wx);
+        float lw = 1f / ExeTableSqrt(wy * wy + wz * wz + wx * wx);
         wx *= lw; wy *= lw; wz *= lw;
         float dot = wy * vy + wz * vz + wx * vx;
         float ang = 1.5707964f - ExeAsin(dot);
         double w = (ang + Math.PI) % (2 * Math.PI) + (ang < -Math.PI ? Math.PI : -Math.PI);
         return (float)Math.Abs(w);
+    }
+}
+
+/// <summary>The exe's table square root (FUN_0046ed30, table 00f92810 built by FUN_0046ee40).</summary>
+internal static class ExeSqrtTable
+{
+    static uint[]? _table;
+
+    /// <summary>
+    /// FUN_0046ee40 (static initialiser, called from 00da5155): for i in 0..0x7fff, entry 0x8000 + i (00fb2810) = the
+    /// mantissa of sqrt(float((i | 0x3f8000) &lt;&lt; 8)) (1.m) and entry i (00f92810) that of sqrt(float((i | 0x400000) &lt;&lt; 8))
+    /// (2.m), each by FUN_0046ebb0: a bisection in doubles, lo = 0, hi = x + 1, 128 steps (16 × 8 unrolled) of
+    /// mid = (lo + hi) · 0.5, mid² &lt; x → lo = mid, else hi = mid; lo is returned and stored as a float (FSTP).
+    /// </summary>
+    static uint[] Table()
+    {
+        if (_table != null) return _table;
+        var t = new uint[0x10000];
+        for (uint i = 0; i < 0x8000; i++)
+        {
+            t[0x8000 + i] = Mantissa(BitConverter.UInt32BitsToSingle((i | 0x3f8000) << 8));
+            t[i] = Mantissa(BitConverter.UInt32BitsToSingle((i | 0x400000) << 8));
+        }
+        return _table = t;
+    }
+
+    static uint Mantissa(float x)
+    {
+        double v = x, lo = 0.0, hi = v + 1.0;
+        for (int k = 0; k < 128; k++)
+        {
+            double mid = (lo + hi) * 0.5;
+            if (mid * mid < v) lo = mid; else hi = mid;
+        }
+        return BitConverter.SingleToUInt32Bits((float)lo) & 0x7fffff;
+    }
+
+    /// <summary>FUN_0046ed30(x): 0 for 0; else exponent (((bits − 0x3f800000) &gt;&gt; 1) + 0x3f800000) &amp; 0x7f800000 (unsigned)
+    /// with the table mantissa of index (bits &gt;&gt; 8) &amp; 0xffff.</summary>
+    public static float Sqrt(float x)
+    {
+        uint bits = BitConverter.SingleToUInt32Bits(x);
+        if (bits == 0) return 0f;
+        return BitConverter.UInt32BitsToSingle((((bits + 0xc0800000u) >> 1) + 0x3f800000u) & 0x7f800000u | Table()[(bits >> 8) & 0xffff]);
     }
 }

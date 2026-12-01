@@ -1692,14 +1692,14 @@ public partial class CombatScreen : Control
                         // spell gets (list +0x37c, kind 5, one double quad for size 2 — 0055c480 / 0055bf10). The
                         // affected-cell list (kind 4, action +0x54) is filled only for area spells (00548270 →
                         // 0097a530 when 00a34670 / 00a33f60).
-                        var castU = new CastSpellCmd(la.Actor, sp.Spell, occupant.Id, sp.Targeting == Battle.SpellTargeting.UnitAndCell ? occupant.Pos : null) { Side = side };
+                        var castU = new CastSpellCmd(la.Actor, sp.Spell, occupant.Id, sp.Targeting == Battle.SpellTargeting.UnitAndCell ? occupant.Pos : null) { Side = side, Wand = sp.Wand };
                         return new PlannedAction(castU, SpellName(sp.Spell), occupant.Id,
                             CombatPredictions.Spell(b, castU, CombatLogText.Escape(SpellName(sp.Spell)), CombatLogText.Escape(CombatLogText.UnitName(this, occupant.Id))));
                     }
                     cursor = CombatCursor.CantCast;
                     return null;
                 case Battle.SpellTargeting.Cell:
-                    var castC = new CastSpellCmd(la.Actor, sp.Spell, null, cell) { Side = side };
+                    var castC = new CastSpellCmd(la.Actor, sp.Spell, null, cell) { Side = side, Wand = sp.Wand };
                     // The cast test (FUN_00548270 → FUN_00982010) refuses a cell the spell cannot take (an occupied cell
                     // for Arcane Crystal / Summon Hive …): can't-cast cursor, as for a refused stack.
                     if (!s.InBounds(cell) || !CommandAccepted(b, castC)) { cursor = CombatCursor.CantCast; return null; }
@@ -2175,7 +2175,7 @@ public partial class CombatScreen : Control
     internal void ChooseSpell(SpellOption sp)
     {
         if (MySideToAct() is not int side || Session.Battle.GetLegalActions() is not { } la) return;
-        if (sp.Targeting == Battle.SpellTargeting.None) { Submit(new CastSpellCmd(la.Actor, sp.Spell) { Side = side }); return; }
+        if (sp.Targeting == Battle.SpellTargeting.None) { Submit(new CastSpellCmd(la.Actor, sp.Spell) { Side = side, Wand = sp.Wand }); return; }
         _mode = InputMode.Spell;
         _pendingSpell = sp;
         _lastHover = null;

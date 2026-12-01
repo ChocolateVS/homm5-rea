@@ -55,6 +55,8 @@ public partial class SpellBook3D : Control
         /// <summary>The ability this entry uses (an ability entry usable now), else null.</summary>
         public AbilityOption? Ability;
         public int Cost;
+        /// <summary>A worn wand's entry (artifact reference set, 00b541f0 â†’ FUN_00ca6550).</summary>
+        public bool Wand;
         public bool Usable => Option != null || Ability != null;
     }
 
@@ -85,7 +87,7 @@ public partial class SpellBook3D : Control
     /// <summary>+0x246: the reversed level order, toggled by clicking the current bookmark again (00685f60).</summary>
     bool _reverse;
 
-    public SpellBook3D(IReadOnlyCollection<string> knownSpells, IReadOnlyList<SpellOption> castable, int mana, int maxMana, bool warcries, bool adventure = false, string? casterKey = null, bool heroCaster = true, IReadOnlyList<AbilityOption>? abilities = null)
+    public SpellBook3D(IReadOnlyCollection<string> knownSpells, IReadOnlyList<SpellOption> castable, int mana, int maxMana, bool warcries, bool adventure = false, string? casterKey = null, bool heroCaster = true, IReadOnlyList<AbilityOption>? abilities = null, IReadOnlyList<string>? wandSpells = null)
     {
         _casterKey = casterKey;
         Name = "SpellBook3D";
@@ -97,7 +99,8 @@ public partial class SpellBook3D : Control
         _asset = new ModelLoader(Game.Instance.Xdb).Load(_d.Model);
         _mana = mana;
         _maxMana = maxMana;
-        var byId = castable.ToDictionary(o => o.Spell);
+        var byId = castable.Where(o => !o.Wand).ToDictionary(o => o.Spell);
+        var wandById = castable.Where(o => o.Wand).GroupBy(o => o.Spell).ToDictionary(g => g.Key, g => g.First());
         // The caster's whole spell list (hero vfunc 0xcc / creature vfunc 0x248); each bookmark filters it (00684830,
         // orc book 0067cd10) and sorts it (00689140).
         _all = knownSpells.Distinct()
@@ -105,6 +108,11 @@ public partial class SpellBook3D : Control
             .Where(x => x.def != null)
             .Select(x => new Entry { Spell = x.id, Option = byId.GetValueOrDefault(x.id), Cost = byId.GetValueOrDefault(x.id)?.ManaCost ?? x.def!.ManaCost })
             .ToList();
+        // The worn wands' entries follow (00b56cd0: 00b541f0 per artifact after the rebuild); a wand of a spell also
+        // known is a second entry of that spell, cast with a charge (Battle.WandFor). Wand order, one per wand.
+        foreach (var w in wandSpells ?? Array.Empty<string>())
+            if (Game.Instance.Db.Spell(w) is { } wd)
+                _all.Add(new Entry { Spell = w, Wand = true, Option = wandById.GetValueOrDefault(w), Cost = wd.ManaCost });
         // The abilities usable now, each on its entry (AbilityBook.EntryFor; Imbue Arrow's per-spell options share
         // SPELL_IMBUE_ARROW and the opener asks for the spell).
         foreach (var ab in abilities ?? Array.Empty<AbilityOption>())
@@ -233,9 +241,9 @@ public partial class SpellBook3D : Control
             return (db.Spell(xa)?.Index ?? -1) < (db.Spell(xb)?.Index ?? -1);
         }
         if (BaseOf(a.Spell) != null) return false;
-        // The last test reads the list entry's first field (a reference, 00688df1); it is only reached for a spell listed
-        // twice, which our distinct list never holds.
-        return true;
+        // The last test reads the list entry's first field (its artifact reference, 00688df1: a before b when it is 0):
+        // a spell listed twice â€” a mana entry and a wand's â€” shows the mana entry first.
+        return !a.Wand;
     }
 
     /// <summary>

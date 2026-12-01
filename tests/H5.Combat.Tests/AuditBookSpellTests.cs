@@ -75,4 +75,40 @@ public class AuditBookSpellTests(GameDataFixture f)
         Assert.Equal(0, h.Wands[0].Charges);
         Assert.DoesNotContain("SPELL_MAGIC_ARROW", b.HeroSpells(h));
     }
+
+    /// <summary>
+    /// A wand of a spell the hero also knows is a second book entry (00b56cd0: 00b541f0 â†’ FUN_00ca6550 after the rebuild),
+    /// tested (vf 0x220 = 00bc0030) and paid (vf 0x224 = 00bbf610) on its own: the mana entry needs the mana, the wand
+    /// entry a charge â€” so with no mana the wand entry is still castable, and either entry can be picked.
+    /// </summary>
+    [StockFact]
+    public void WandOfAKnownSpellIsASecondEntry()
+    {
+        var b = Started(f, 4);
+        var h = b.State.Heroes[0];
+        h.Spells = new() { "SPELL_MAGIC_ARROW" };
+        h.Wands = new() { new SpellCharge { Spell = "SPELL_MAGIC_ARROW", Charges = 2 } };
+        var enemy = b.State.Units.First(u => u.Alive && b.Controller(u) == 1);
+        b.State.Active = Actor.Hero(0);
+        h.Mana = 100;
+        var opts = b.GetLegalActions()!.Spells.Where(o => o.Spell == "SPELL_MAGIC_ARROW").ToList();
+        Assert.Equal(new[] { false, true }, opts.Select(o => o.Wand));
+        Assert.Equal(0, opts[1].ManaCost);
+        // The mana entry: mana spent, the charges kept.
+        var r = b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_MAGIC_ARROW", enemy.Id) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.True(h.Mana < 100);
+        Assert.Equal(2, h.Wands[0].Charges);
+        // The wand entry with no mana left.
+        b.State.Active = Actor.Hero(0);
+        h.Mana = 0;
+        opts = b.GetLegalActions()!.Spells.Where(o => o.Spell == "SPELL_MAGIC_ARROW").ToList();
+        Assert.Single(opts);
+        Assert.True(opts[0].Wand);
+        Assert.False(b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_MAGIC_ARROW", enemy.Id) { Side = 0 }).Ok);
+        r = b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_MAGIC_ARROW", enemy.Id) { Side = 0, Wand = true });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(0, h.Mana);
+        Assert.Equal(1, h.Wands[0].Charges);
+    }
 }

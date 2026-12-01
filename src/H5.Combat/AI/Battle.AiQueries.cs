@@ -27,12 +27,13 @@ public sealed partial class Battle
         // mastery, power, cost and wand are only worked out when it can count: the same result as the exe order of tests.
         if (hero != null)
         {
-            foreach (var hid in HeroSpells(hero))
+            // Each entry: the mana entries, then the wand entries of spells also known (DuplicateWandEntries).
+            foreach (var (hid, wandEntry) in HeroSpells(hero).Select(x => (x, false)).Concat(DuplicateWandEntries(hero).Select(x => (x, true))))
             {
                 var sp = Db.Spell(hid);
                 if (sp == null || sp.School == "MAGIC_SCHOOL_RUNIC" || !CanCastWarcry(hero, sp)) continue;
                 if (!DamageEntry(sp, out var id)) continue;
-                int cost = HeroManaCost(hero, sp), charges = WandFor(hero, sp.Id)?.Charges ?? -1;
+                int cost = HeroManaCost(hero, sp), charges = WandFor(hero, sp.Id, wandEntry)?.Charges ?? -1;
                 best = Math.Max(best, EntryPotential(sp, id, HeroMastery(hero, sp), HeroSpellPower(hero, sp), hero.Mana, cost, charges, side, hero, enemyHero));
             }
         }

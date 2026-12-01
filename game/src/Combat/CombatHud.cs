@@ -585,9 +585,11 @@ public partial class CombatHud : Control
         int mana, maxMana;
         bool warcries;
         string? casterKey = null;
+        IReadOnlyList<string>? wands = null;
         if (la.IsHero)
         {
             var h = b.State.Heroes[Actor.HeroSide(la.Actor)];
+            wands = h.Wands.Select(w => w.Spell).ToList();
             // The book state is kept per hero (SpellBook3D.SavedState).
             casterKey = h.HeroId is { Length: > 0 } hid ? "hero:" + hid : null;
             known = h.Spells;
@@ -602,8 +604,8 @@ public partial class CombatHud : Control
         }
         else return;
         var abilities = la.Abilities.Where(a => AbilityBook.IsBookAbility(a.Ability) && AbilityBook.EntryFor(a.Ability) != null).ToList();
-        if (known.Count == 0 && abilities.Count == 0) { Log.AddLine("<body>No spells can be cast now."); return; }
-        var book = new SpellBook3D(known, la.Spells, mana, maxMana, warcries, casterKey: casterKey, heroCaster: la.IsHero, abilities: abilities);
+        if (known.Count == 0 && abilities.Count == 0 && (wands?.Count ?? 0) == 0) { Log.AddLine("<body>No spells can be cast now."); return; }
+        var book = new SpellBook3D(known, la.Spells, mana, maxMana, warcries, casterKey: casterKey, heroCaster: la.IsHero, abilities: abilities, wandSpells: wands);
         book.Chosen += _screen.ChooseSpell;
         // Imbue Arrow: the book itself asks for the spell (SpellBook3D.ImbueChoice) and reports the chosen option.
         book.AbilityChosen += _screen.ChooseAbility;

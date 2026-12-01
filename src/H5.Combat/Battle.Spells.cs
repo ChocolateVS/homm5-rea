@@ -114,15 +114,34 @@ public sealed partial class Battle
     const string WandArtifact = "WAND_OF_X";
 
     /// <summary>
-    /// The wand entry a cast of <paramref name="spell"/> uses: none when the spell is in the hero's book otherwise (a
-    /// mana entry — the engine's cast names a spell, not a book entry, and prefers that one); else the first worn wand
-    /// of that spell with a charge (00bc0030: FUN_00a34490 artifact +0x1c set → FUN_00ca62e0).
+    /// The wand entry a cast of <paramref name="spell"/> uses. The exe casts a book entry (hero +0x1c4): the mana entries
+    /// of the rebuild, then one entry per worn wand (00b56cd0 → 00b541f0 → FUN_00ca6550), so a hero with a wand of a spell
+    /// it also knows has two entries, each tested on its own (vf 0x220 = 00bc0030: an entry with a charge object
+    /// (FUN_00a34490, artifact +0x1c) needs a charge, FUN_00ca62e0; any other the mana cost) and paid on its own (vf 0x224
+    /// = 00bbf610: FUN_00ca62f0 or mana). <paramref name="wandEntry"/>: the wand entry (null when no worn wand of the
+    /// spell has a charge); otherwise the mana entry when the hero has one (null), else the wand's.
     /// </summary>
-    internal H5.Core.Data.SpellCharge? WandFor(HeroState h, string spell)
+    internal H5.Core.Data.SpellCharge? WandFor(HeroState h, string spell, bool wandEntry = false)
     {
         if (h.Wands.Count == 0) return null;
-        if (HeroSpells(h, new()).Contains(spell)) return null;
+        if (!wandEntry && HasManaEntry(h, spell)) return null;
         return h.Wands.FirstOrDefault(w => w.Spell == spell && w.Charges > 0);
+    }
+
+    /// <summary>Whether the spell is one of the hero's entries without a wand (learned, artifact or perk entries).</summary>
+    internal bool HasManaEntry(HeroState h, string spell) => HeroSpells(h, new()).Contains(spell);
+
+    /// <summary>
+    /// The second (wand) entry of a spell the hero also has as a mana entry, when a worn wand of it has a charge:
+    /// the spells of <paramref name="h"/>'s duplicate wand entries in entry order (wand order, 00b541f0 per artifact).
+    /// </summary>
+    internal IEnumerable<string> DuplicateWandEntries(HeroState h)
+    {
+        if (h.Wands.Count == 0) yield break;
+        var mana = HeroSpells(h, new()).ToHashSet();
+        var seen = new HashSet<string>();
+        foreach (var w in h.Wands)
+            if (w.Charges > 0 && mana.Contains(w.Spell) && seen.Add(w.Spell)) yield return w.Spell;
     }
 
     /// <summary>
@@ -389,7 +408,8 @@ public sealed partial class Battle
             if ((_scriptCast ? CheckHeroPresent(c, out var h) : CheckHeroActive(c, out h)) is { } e) return e;
             if (!HeroSpells(h).Contains(sp.Id)) return "spell not known";
             if (!CanCastWarcry(h, sp)) return "hero level too low for this warcry";
-            var wand = WandFor(h, sp.Id);
+            var wand = WandFor(h, sp.Id, c.Wand);
+            if (c.Wand && wand == null) return "no wand charge";
             int cost = wand != null ? 0 : HeroManaCost(h, sp);
             if (h.Mana < cost) return "not enough mana";
             if (sp.Id == AvatarOfDeathSpell)

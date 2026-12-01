@@ -489,9 +489,9 @@ public partial class CombatE2E : Node
         if (sp != null)
             return sp.Targeting switch
             {
-                Battle.SpellTargeting.Cell => s.InBounds(cell) ? new CastSpellCmd(la.Actor, sp.Spell, null, cell) { Side = 0 } : null,
-                Battle.SpellTargeting.UnitAndCell => occ != null ? new CastSpellCmd(la.Actor, sp.Spell, occ.Id, occ.Pos) { Side = 0 } : null,
-                _ => occ != null ? new CastSpellCmd(la.Actor, sp.Spell, occ.Id) { Side = 0 } : null,
+                Battle.SpellTargeting.Cell => s.InBounds(cell) ? new CastSpellCmd(la.Actor, sp.Spell, null, cell) { Side = 0, Wand = sp.Wand } : null,
+                Battle.SpellTargeting.UnitAndCell => occ != null ? new CastSpellCmd(la.Actor, sp.Spell, occ.Id, occ.Pos) { Side = 0, Wand = sp.Wand } : null,
+                _ => occ != null ? new CastSpellCmd(la.Actor, sp.Spell, occ.Id) { Side = 0, Wand = sp.Wand } : null,
             };
         return null;
     }

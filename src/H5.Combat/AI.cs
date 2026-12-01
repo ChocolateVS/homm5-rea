@@ -96,15 +96,15 @@ public sealed class GreedyBattleAI : IBattleAI
                 switch (sp.Targeting)
                 {
                     case Battle.SpellTargeting.None:
-                        list.Add((new CastSpellCmd(la.Actor, sp.Spell) { Side = side }, manaPenalty + BuffHeuristic(b, def, null, side)));
+                        list.Add((new CastSpellCmd(la.Actor, sp.Spell) { Side = side, Wand = sp.Wand }, manaPenalty + BuffHeuristic(b, def, null, side)));
                         break;
                     case Battle.SpellTargeting.Cell:
                         foreach (var t in s.Living.Where(u => b.Controller(u) != side && !u.IsObject).OrderByDescending(StackValue).Take(4))
-                            list.Add((new CastSpellCmd(la.Actor, sp.Spell, null, t.Pos) { Side = side }, manaPenalty + BuffHeuristic(b, def, t, side)));
+                            list.Add((new CastSpellCmd(la.Actor, sp.Spell, null, t.Pos) { Side = side, Wand = sp.Wand }, manaPenalty + BuffHeuristic(b, def, t, side)));
                         break;
                     case Battle.SpellTargeting.Unit:
                         foreach (var t in sp.Targets.Select(s.Unit).Where(u => u!.Alive).OrderByDescending(u => StackValue(u!)).Take(4))
-                            list.Add((new CastSpellCmd(la.Actor, sp.Spell, t!.Id) { Side = side }, manaPenalty + BuffHeuristic(b, def, t, side)));
+                            list.Add((new CastSpellCmd(la.Actor, sp.Spell, t!.Id) { Side = side, Wand = sp.Wand }, manaPenalty + BuffHeuristic(b, def, t, side)));
                         break;
                 }
             }

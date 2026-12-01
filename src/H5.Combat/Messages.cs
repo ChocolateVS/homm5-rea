@@ -47,7 +47,16 @@ public sealed record ShootCmd(int UnitId, int TargetId) : BattleCommand;
 public sealed record WaitCmd(int ActorId) : BattleCommand;
 public sealed record DefendCmd(int ActorId) : BattleCommand;
 /// <summary>Spell cast by the active hero (ActorId = Actor.Hero(side)) or an active caster creature.</summary>
-public sealed record CastSpellCmd(int ActorId, string Spell, int? TargetId = null, Cell? Cell = null) : BattleCommand;
+public sealed record CastSpellCmd(int ActorId, string Spell, int? TargetId = null, Cell? Cell = null) : BattleCommand
+{
+    /// <summary>
+    /// The hero casts the spell's wand entry (the exe casts a book entry: a worn wand of a spell the hero also knows is a
+    /// second entry, 00b541f0 → FUN_00ca6550, paid by a charge in vf 0x224 = FUN_00bbf610). False: the mana entry when
+    /// the hero has one, else the wand's.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Wand { get; init; }
+}
 public sealed record UseAbilityCmd(int ActorId, string Ability, int? TargetId = null, Cell? Cell = null) : BattleCommand;
 public sealed record HeroAttackCmd(int TargetId) : BattleCommand;
 /// <summary>

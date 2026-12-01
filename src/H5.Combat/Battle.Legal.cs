@@ -8,6 +8,8 @@ public sealed class SpellOption
     public int ManaCost;
     public Mastery Mastery;
     public Battle.SpellTargeting Targeting;
+    /// <summary>A hero's wand entry (paid by a charge, <see cref="CastSpellCmd.Wand"/>).</summary>
+    public bool Wand;
     /// <summary>Valid unit targets (for unit-targeted spells).</summary>
     public List<int> Targets = new();
 }
@@ -48,15 +50,18 @@ public sealed partial class Battle
             var h = S.Heroes[side];
             la.Side = side;
             la.HeroAttack = S.Living.Where(u => !u.OffField && Controller(u) != side && !u.HasEffect(H5.Combat.Fx.Invisible) && u.CreatureId != "BLADE_BARRIER").Select(u => u.Id).ToList();
-            foreach (var id in HeroSpells(h))
+            // One option per book entry (vf 0xcc list): the mana entries, then the wand entries of spells the hero also
+            // has as a mana entry (the other wands are the spell's only entry) — 00bc0030 tests each on its own.
+            foreach (var (id, wandEntry) in HeroSpells(h).Select(x => (x, false)).Concat(DuplicateWandEntries(h).Select(x => (x, true))))
             {
                 var sp = Db.Spell(id);
                 if (sp == null || !CanCastWarcry(h, sp)) continue;
                 if (id == AvatarOfDeathSpell && AvatarOfDeathRefusal(h) != null) continue;
-                int cost = WandFor(h, id) != null ? 0 : HeroManaCost(h, sp);
+                bool wand = WandFor(h, id, wandEntry) != null;
+                int cost = wand ? 0 : HeroManaCost(h, sp);
                 if (h.Mana < cost) continue;
                 var m = HeroMastery(h, sp);
-                var opt = new SpellOption { Spell = id, ManaCost = cost, Mastery = m, Targeting = TargetingOf(sp) };
+                var opt = new SpellOption { Spell = id, ManaCost = cost, Mastery = m, Targeting = TargetingOf(sp), Wand = wand };
                 if (opt.Targeting is SpellTargeting.Unit or SpellTargeting.UnitAndCell)
                 {
                     foreach (var u in S.Units)

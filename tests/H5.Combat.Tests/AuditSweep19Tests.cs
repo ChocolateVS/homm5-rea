@@ -26,6 +26,25 @@ public class AuditSweep19Tests(GameDataFixture f)
         Assert.Equal((4f, 8f, 0f), Battle.ExeArenaPoint(new Cell(4, 4), 2));
     }
 
+    // exe FUN_0046ed30 / FUN_0046ee40: the angle's lengths come from a table square root indexed by the exponent's low bit
+    // and the top 15 mantissa bits (the low 8 bits of the argument are dropped), each entry a 128-step double bisection.
+    [Fact]
+    public void SummonOtherAngleUsesTheTableSquareRoot()
+    {
+        Assert.Equal(0f, Battle.ExeTableSqrt(0f));
+        Assert.Equal(2f, Battle.ExeTableSqrt(4f));
+        Assert.Equal(3f, Battle.ExeTableSqrt(9f));
+        Assert.Equal(0.5f, Battle.ExeTableSqrt(0.25f));
+        Assert.Equal((float)Math.Sqrt(2.0), Battle.ExeTableSqrt(2f));
+        // 2 + 255 ulp: the dropped low byte gives sqrt(2)'s entry, below the exact root.
+        float x = BitConverter.UInt32BitsToSingle(0x400000ffu);
+        Assert.Equal(Battle.ExeTableSqrt(2f), Battle.ExeTableSqrt(x));
+        Assert.True(Battle.ExeTableSqrt(x) < (float)Math.Sqrt(x));
+        // An argument with a clear low byte (52 = 4 Â· 13, a knight's-move vector at 2 world units per cell) gets the
+        // rounded root.
+        Assert.Equal((float)Math.Sqrt(52.0), Battle.ExeTableSqrt(52f));
+    }
+
     // exe FUN_00979d50: the ring around the caster (FUN_00b3d010) walked towards the moved stack (FUN_00b5ff90); the
     // nearest by footprint gap, then the smallest angle to the moved stack. The engine took the nearest free cell.
     [Fact]

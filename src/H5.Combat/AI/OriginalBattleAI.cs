@@ -309,18 +309,18 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
             {
                 case Battle.SpellTargeting.None:
                     if (rune && !RunePurchase(b, hero!, def, null, side, start)) break;
-                    list.Add(Spell(b, new CastSpellCmd(la.Actor, sp.Spell) { Side = side }, sp.Spell, Array.Empty<Unit>(), sp.Spell));
+                    list.Add(Spell(b, new CastSpellCmd(la.Actor, sp.Spell) { Side = side, Wand = sp.Wand }, sp.Spell, Array.Empty<Unit>(), sp.Spell));
                     break;
                 case Battle.SpellTargeting.Unit:
                     foreach (var t in sp.Targets)
                     {
                         if (rune && !RunePurchase(b, hero!, def, t, side, start)) continue;
-                        list.Add(Spell(b, new CastSpellCmd(la.Actor, sp.Spell, t) { Side = side }, sp.Spell, Hit(s, t), $"{sp.Spell}->{t}"));
+                        list.Add(Spell(b, new CastSpellCmd(la.Actor, sp.Spell, t) { Side = side, Wand = sp.Wand }, sp.Spell, Hit(s, t), $"{sp.Spell}->{t}"));
                     }
                     break;
                 case Battle.SpellTargeting.Cell:
                     foreach (var (cell, hit) in SpellCells(b, sp.Spell, side, enemies, diff))
-                        list.Add(Spell(b, new CastSpellCmd(la.Actor, sp.Spell, null, cell) { Side = side }, sp.Spell, hit, $"{sp.Spell}@{cell.X},{cell.Y}"));
+                        list.Add(Spell(b, new CastSpellCmd(la.Actor, sp.Spell, null, cell) { Side = side, Wand = sp.Wand }, sp.Spell, hit, $"{sp.Spell}@{cell.X},{cell.Y}"));
                     break;
             }
         }
