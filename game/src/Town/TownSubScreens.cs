@@ -262,10 +262,13 @@ public sealed partial class TownBuildScreen : TownSubScreen
 
     readonly record struct CellDraw(BuildingDef Def, Color Tint, bool Shown);
 
-    // Colour table 00f37cd8 (12 bytes per state): 0 (255,255,255), 1 (255,90,90), 2 (128,255,128), 4 (0,128,255);
-    // state 3 and the 00f37cfc colour (255,255,255) go with the factor 00f37cd0 = 0.5, read here as brightness.
-    static readonly Color Built = Colors.White, Red = new(1, 90 / 255f, 90 / 255f), New = new(128 / 255f, 1, 128 / 255f),
-        Upgrade = new(0, 128 / 255f, 1), Dim = new(0.5f, 0.5f, 0.5f);
+    // 0065b190: colour table 00f37cd8 (12 bytes per state, button vf 0x11c → 00b91a70 on every background of the
+    // button): 0 (255,255,255), 1 (255,90,90), 2 (128,255,128), 3 (255,255,255), 4 (0,128,255); then button vf 0xfc =
+    // 00a4e510(factor clamped to 0..1) stores the window's opacity factor, which the draw 00a4e9d0 multiplies into the
+    // alpha it hands to the backgrounds (vf 0x34), the text and the children (vf 0x30): state 0 → 1.0, states 1, 2, 4 →
+    // 00f37ccc = 0.5, state 3 → 00f37cd0 = 0.5.
+    static readonly Color Built = Colors.White, Red = new(1, 90 / 255f, 90 / 255f, 0.5f), New = new(128 / 255f, 1, 128 / 255f, 0.5f),
+        Upgrade = new(0, 128 / 255f, 1, 0.5f), Dim = new(1, 1, 1, 0.5f);
 
     /// <summary>What 0065bab0 draws into a cell (<see cref="H5.Adventure.Engine.Adventure.BuildScreenCell"/>).</summary>
     CellDraw? CellView((int X, int Y) cell)
