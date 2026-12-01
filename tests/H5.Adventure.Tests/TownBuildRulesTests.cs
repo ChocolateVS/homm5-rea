@@ -44,7 +44,7 @@ public class TownBuildRulesTests(Fixture f)
         for (int i = 0; i < 20 && g.S.Day == day; i++) Assert.True(g.Apply(new EndTurnCmd { Player = g.Current.Index }).Ok);
     }
 
-    [Fact]
+    [StockFact]   // MMH55's TownBuildPeriodInDays is 1 on every difficulty: no computer town ever waits
     public void ComputerTownsWaitTheirBuildPeriodAfterAPaidBuild()
     {
         // 00cd6460: counter (CAdvMapTown +0x178) = vf 0x80 (00ccedf0) at placement; 00cd4a40 at 00cd4e0f clears it on a
@@ -319,12 +319,12 @@ public class TownBuildRulesTests(Fixture f)
         h.InTown = t.Object;
         h.StablesThisWeek = false;
         t.Type = "TOWN_HEAVEN";
-        int mp = h.MovePoints;
+        int mp = h.MovePoints, bonus = DataFixture.Pick(600, 400);   // VisitStablesMovementBonus
         g.ScriptUpgradeBuilding(t, "TB_SPECIAL_4");
         Assert.True(h.StablesThisWeek);
-        Assert.Equal(mp + 600, h.MovePoints);
+        Assert.Equal(mp + bonus, h.MovePoints);
         g.ScriptUpgradeBuilding(t, "TB_SPECIAL_4");
-        Assert.Equal(mp + 600, h.MovePoints);                // once per week
+        Assert.Equal(mp + bonus, h.MovePoints);                // once per week
         g.S.Day = 7;
         while (g.S.Day == 7) Assert.True(g.Apply(new EndTurnCmd { Player = g.Current.Index }).Ok);
         Assert.True(h.StablesThisWeek);                       // still in the Stables town at the new week

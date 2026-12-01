@@ -347,7 +347,6 @@ public sealed partial class AdventureDb
         // was loaded, so a game's hero pool depended on which maps the process had opened before.
         foreach (var path in db.SharedGroup("HEROES_ANY")) core.EnsureHero(path, x);
         return db;
-
     }
 
     /// <summary>The common rumours (exe path string 00e0d0f0: GameMechanics/Rumours/CommonGameRumours, SGameRumoursSet).</summary>

@@ -93,7 +93,7 @@ public class VisitRulesTests(Fixture f)
         h.Pos = st[0].ActiveTiles.First();
         var ev = g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Events.ToList();
         Assert.True(Says(ev, "msg:2"));
-        Assert.Equal(1000 + 600, h.MovePoints);   // stock VisitStablesMovementBonus
+        Assert.Equal(1000 + DataFixture.Pick(600, 400), h.MovePoints);   // VisitStablesMovementBonus: stock 600, MMH55 400
         Assert.True(Says(Visit(g, h, st[0]), "msg:3"));
     }
 

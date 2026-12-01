@@ -46,17 +46,20 @@ public class AdventureX87Tests(Fixture f)
         h.Skills.Clear(); h.Perks.Clear(); h.Artifacts.Clear();
         g.S.MoonWeek = "WEEK_OF_NOTHING";
         h.Specialization = ""; h.Level = 1;
+        // MMH55 has no empowered spell at 20 mana: one at 64 with r 0.2 — chop(0.8) − 0.05 = 0.74999994, · 64 = 47.999996
+        // → 47 (the double 0.75 · 64 gave 48).
+        var (cost, reduce, want) = DataFixture.Pick((20, "0.1", 16), (64, "0.2", 47));
         var spell = g.Core.Spells.Keys.Where(k => k.StartsWith("SPELL_EMPOWERED_", StringComparison.Ordinal))
-            .FirstOrDefault(k => g.AdventureSpellCost(h, k) == 20);
+            .FirstOrDefault(k => g.AdventureSpellCost(h, k) == cost);
         Assert.NotNull(spell);
         var r = g.Core.Stats.Node("combat/HeroSpecializations/Warlock/PowerBargain_CostReduce")!;
         var per = g.Core.Stats.Node("combat/HeroSpecializations/Warlock/PowerBargain_CostReducePerLevel")!;
         string oldR = r.Value, oldP = per.Value;
         try
         {
-            r.Value = "0.1"; per.Value = "0.05";
+            r.Value = reduce; per.Value = "0.05";
             h.Specialization = "HERO_SPEC_POWER_BARGAIN";
-            Assert.Equal(16, g.AdventureSpellCost(h, spell!));
+            Assert.Equal(want, g.AdventureSpellCost(h, spell!));
         }
         finally { r.Value = oldR; per.Value = oldP; }
     }
@@ -70,9 +73,19 @@ public class AdventureX87Tests(Fixture f)
         string old = coef.Value;
         try
         {
-            coef.Value = "0.5";
-            var art = g.Core.Artifacts.First(a => a.Value.CostOfGold % 4 == 3);
-            Assert.Equal(art.Value.CostOfGold / 2, g.ArtifactSellPrice(art.Key));   // 4m + 3 → 2m + 1 (half to even gave 2m + 2)
+            if (!DataFixture.Mmh55)
+            {
+                coef.Value = "0.5";
+                var art = g.Core.Artifacts.First(a => a.Value.CostOfGold % 4 == 3);
+                Assert.Equal(art.Value.CostOfGold / 2, g.ArtifactSellPrice(art.Key));   // 4m + 3 → 2m + 1 (half to even gave 2m + 2)
+            }
+            else
+            {
+                // Every MMH55 artifact costs a multiple of 4000: 8000 · 0.0001f = 0.79999998 → 0 (rounding gave 1).
+                coef.Value = "0.0001";
+                var art = g.Core.Artifacts.First(a => a.Value.CostOfGold == 8000);
+                Assert.Equal(0, g.ArtifactSellPrice(art.Key));
+            }
         }
         finally { coef.Value = old; }
     }

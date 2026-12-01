@@ -74,9 +74,7 @@ public class AuditSweep9Tests(GameDataFixture f)
     public void TurnTimeTiesGoToTheLargerCurrentAtb()
     {
         // Initiative 8 against 7: the MMH55 Zombie has 8 like the Peasant, its Walking Dead 7.
-
         var (b, fast, slow) = Make("CREATURE_PEASANT", 10, DataFixture.Pick("CREATURE_ZOMBIE", "CREATURE_WALKING_DEAD"), 10, new Cell(1, 1), new Cell(14, 10));
-
         b.Begin();
         double rf = b.InitiativeOf(fast) / 10, rs = b.InitiativeOf(slow) / 10;
         if (rf < rs) (fast, slow, rf, rs) = (slow, fast, rs, rf);

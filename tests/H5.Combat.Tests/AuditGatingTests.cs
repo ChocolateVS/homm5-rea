@@ -68,7 +68,6 @@ public class AuditGatingTests(GameDataFixture f)
         Assert.Null(b.State.At(cell));                           // it occupies nothing yet
         Assert.False(b.CanGateAt(imp.Id, cell));                  // but a second gate there is refused
         Assert.Equal(DataFixture.Pick(12, 6), g.Count);           // 40 · PortionOfSummonedByGatingLevel[0] (stock 0.3, MMH55 0.15)
-
         // A second gating by the same stack, or by the gated stack, is not offered (charge spent / 0).
         b.State.Active = imp.Id;
         Assert.False(Offers(b));

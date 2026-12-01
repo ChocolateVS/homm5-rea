@@ -77,11 +77,15 @@ public class MageGuildTests(Fixture f)
     [Fact]
     public void TheMapSpellListLimitsTheGuild()
     {
-        // FUN_00a35080: a non-empty map spellIDs list registers only those spells.
-        var map = f.Map("A2M1");
+        // FUN_00a35080: a non-empty map spellIDs list registers only those spells. MMH55's A2M1 has no list; its
+        // scenario maps keep theirs (A1C1M2: 51 spells, 4 towns).
+        string id = DataFixture.Pick("A2M1", "Maps/Scenario/A1C1M2");
+        var map = f.Map(id);
         Assert.NotEmpty(map.SpellIds);
-        var g = f.NewGame("A2M1");
-        foreach (var t in g.S.Towns)
+        var g = f.NewGame(id);
+        Assert.NotEmpty(g.S.Towns);
+        foreach
+ (var t in g.S.Towns)
             foreach (var circle in t.MageGuild) Assert.All(circle, id => Assert.Contains(id, map.SpellIds));
     }
 

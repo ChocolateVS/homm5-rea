@@ -22,11 +22,12 @@ public class SpellLearnTests(Fixture f)
     {
         var g = f.NewGame();
         var h = Mage(g);
-        Assert.True(g.CanLearnSpell(h, "SPELL_MAGIC_ARROW"));          // circle 1
-        Assert.False(g.CanLearnSpell(h, "SPELL_FIREBALL"));            // circle 3, no Destructive
+        // Spells of the same circle in stock and MMH55 (MMH55 moves Magic Arrow and Fireball to circle 2).
+        Assert.True(g.CanLearnSpell(h, "SPELL_STONE_SPIKES"));         // circle 1
+        Assert.False(g.CanLearnSpell(h, "SPELL_FROST_RING"));          // circle 3, no Destructive
         h.Skills.Add(new SkillEntry("HERO_SKILL_DESTRUCTIVE_MAGIC", Mastery.Basic));
-        Assert.True(g.CanLearnSpell(h, "SPELL_FIREBALL"));
-        Assert.False(g.CanLearnSpell(h, "SPELL_CHAIN_LIGHTNING"));     // circle 4 needs Advanced
+        Assert.True(g.CanLearnSpell(h, "SPELL_FROST_RING"));
+        Assert.False(g.CanLearnSpell(h, "SPELL_METEOR_SHOWER"));       // circle 4 needs Advanced
         h.Skills[0] = new SkillEntry("HERO_SKILL_DESTRUCTIVE_MAGIC", Mastery.Expert);
         Assert.True(g.CanLearnSpell(h, "SPELL_ARMAGEDDON"));
     }
@@ -37,8 +38,8 @@ public class SpellLearnTests(Fixture f)
         var g = f.NewGame();
         var h = Mage(g);
         h.Perks.Add("HERO_SKILL_WISDOM");
-        Assert.True(g.CanLearnSpell(h, "SPELL_FIREBALL"));
-        Assert.False(g.CanLearnSpell(h, "SPELL_CHAIN_LIGHTNING"));
+        Assert.True(g.CanLearnSpell(h, "SPELL_FROST_RING"));           // circle 3 (stock and MMH55)
+        Assert.False(g.CanLearnSpell(h, "SPELL_METEOR_SHOWER"));       // circle 4
     }
 
     [Fact]

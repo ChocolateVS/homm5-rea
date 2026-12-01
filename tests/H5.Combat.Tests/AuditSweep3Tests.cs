@@ -143,5 +143,4 @@ public class AuditSweep3Tests(GameDataFixture f)
         var r = Use(b2, b2.State.Units[0], Ab.DefileMagic, b2.State.Units[1]);
         Assert.True(r.Ok, r.Error);
     }
-
 }

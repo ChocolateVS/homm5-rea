@@ -102,7 +102,6 @@ public class AuditSweep13Tests(GameDataFixture f)
         Assert.Equal(12, (int)b.HiveCastPower(hive, wasp));
         enemy.Skills.Add(new SkillEntry(Sk.ShatterSummoning, Mastery.Expert));
         Assert.True(b.HiveCastMastery(hive, wasp) < listed);
-
     }
 
     // exe FUN_0041a1a0 → FUN_00989120(1) after a rune cast by the cast event (flag 1); FUN_008a6c40 → FUN_00a6e400 →

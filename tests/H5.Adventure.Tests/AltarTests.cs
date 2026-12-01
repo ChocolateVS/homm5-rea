@@ -37,10 +37,10 @@ public class AltarTests(Fixture f)
         Assert.True(g.Apply(new SacrificeCreatureOnAltarCmd(h.Id, altar.Index, 1, 4) { Player = g.Current.Index }).Ok);
         Assert.True(g.Apply(new SacrificeCreatureOnAltarCmd(h.Id, altar.Index, 0, 4) { Player = g.Current.Index }).Ok);
         Assert.Equal(0, h.Army.StackCount());
-        // Artifact: trunc(gold cost × 0.5).
+        // Artifact: trunc(gold cost × SacrificialAltar_ArtifactCostOfGoldToExpCoef): stock 0.5, MMH55 0.250001 (a float).
         var art = f.Core.Artifacts.Values.First(a => a.CostOfGold > 1000);
         h.Backpack.Add(art.Id);
-        Assert.Equal((int)(art.CostOfGold * 0.5), g.AltarArtifactExperience(art.Id));
+        Assert.Equal((int)(art.CostOfGold * (double)DataFixture.Pick(0.5f, 0.250001f)), g.AltarArtifactExperience(art.Id));
         Assert.True(g.Apply(new SacrificeArtifactOnAltarCmd(h.Id, altar.Index, art.Id, true) { Player = g.Current.Index }).Ok);
         Assert.Empty(h.Backpack);
         // Only at an altar.

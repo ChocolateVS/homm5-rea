@@ -44,8 +44,12 @@ public class AiPart4Tests(Fixture f)
         t.Built["TB_DWELLING_1"] = Math.Max(1, t.Level("TB_DWELLING_1"));
         t.Available[0] = 50;
         var m = OriginalAdventureAI.MoneyValues(g, Stats(g), me.Index);
-        var c = g.Core.Creatures[g.DwellingCreature(t, 1, 0)!];
-        double v = (long)(Math.Max((double)c.Power, 1.0) * 100.0) / (double)c.Cost.Gold;
+        // The best creature of the dwelling's offers (FUN_00a31960 value, strict >, first on ties): the MMH55 A2M1 town
+        // also offers an upgraded variant, which out-values the base creature.
+        static double Value(H5.Core.Data.CreatureDef d) => (long)(Math.Max((double)d.Power, 1.0) * 100.0);
+        var c = Enumerable.Range(0, 3).Select(v => g.DwellingCreature(t, 1, v)).OfType<string>().Distinct()
+            .Select(id => g.Core.Creatures[id]).Aggregate((a, b) => Value(b) > Value(a) ? b : a);
+        double v = H5.Core.Numerics.X87.Div(Value(c), c.Cost.Gold);   // 00a31a69: FIDIV, chopped
         Assert.True(m.Demand[Purse.Gold] >= c.Cost.Gold * 50);
         Assert.True(m.Values[Purse.Gold] >= v - 1e-9, $"gold {m.Values[Purse.Gold]} vs {v}");
         Assert.True(m.Values[Purse.Gold] > 1.0);
@@ -244,6 +248,15 @@ public class AiPart4Tests(Fixture f)
         Assert.True(st.Difficulty[2].ConsiderGarrisoningHeroToImportantTown);
         ai.GarrisonHeroInTown(g, st, st.Difficulty[2], h, t);
         Assert.False(h.Garrisoned);
+        if (DataFixture.Mmh55)
+        {
+            // MMH55 sets ConsiderGarrisoningHeroToImportantTown on every row: this routine never garrisons.
+            Assert.All(st.Difficulty, d => Assert.True(d.ConsiderGarrisoningHeroToImportantTown));
+            ai.SetRole(h.Id, HeroRole.Commander);
+            ai.GarrisonHeroInTown(g, st, st.Difficulty[1], h, t);
+            Assert.False(h.Garrisoned);
+            return;
+        }
         ai.SetRole(h.Id, HeroRole.Collector, other.Id);
         ai.GarrisonHeroInTown(g, st, st.Difficulty[1], h, t);
         Assert.False(h.Garrisoned);

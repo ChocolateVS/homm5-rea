@@ -336,11 +336,9 @@ public sealed class GameDatabase
         try { root = x.Load(path).Root; } catch (Exception e) { Warnings.Add($"{path}: {e.Message}"); return null; }
         if (root == null || root.Name.LocalName != "AdvMapHeroShared") return null;
         var h = ReadHero(x, root, path);
-
         RegisterHero(h);
         return h;
     }
-
 
     /// <summary>Adds a shared hero to the lookups (also used for map-embedded/campaign variants).</summary>
     public void RegisterHero(HeroDef h)

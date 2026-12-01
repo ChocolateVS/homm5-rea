@@ -163,12 +163,13 @@ public class SiegeHandOffTests(Fixture f)
         t.Built["TB_FORT"] = 2;
         t.Built["TB_SPECIAL_3"] = 1;
         t.Built["TB_DWELLING_1"] = 2;          // town level 5
+        int per = DataFixture.Pick(5, 4);      // CreaturesPerTownLevelPerMonth: stock 5, MMH55 4
         g.S.Day = 28;
-        Assert.Equal(5 * 5 * 1, g.GuardPostCount(t));
+        Assert.Equal(5 * per * 1, g.GuardPostCount(t));
         g.S.Day = 29;
-        Assert.Equal(5 * 5 * 2, g.GuardPostCount(t));
+        Assert.Equal(5 * per * 2, g.GuardPostCount(t));
         g.S.Day = 85;
-        Assert.Equal(5 * 5 * 4, g.GuardPostCount(t));
+        Assert.Equal(5 * per * 4, g.GuardPostCount(t));
         Assert.Equal(0, g.GuardPostCount(new TownState { Type = "TOWN_HEAVEN", Owner = 0, Built = { ["TB_SPECIAL_3"] = 1 } }));
     }
 

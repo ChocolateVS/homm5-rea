@@ -514,7 +514,6 @@ public class AiCombatGapTests(GameDataFixture f)
             1, obstacles: Array.Empty<Cell>(), skipTactics: true);
         var b = new Battle(f.Db, s);
         var u = s.Units.First(x => x.CreatureId == walker);
-
         var own = s.Units.First(x => x.Side == 0 && x.Id != u.Id);
         var enemy = s.Units.First(x => x.Side == 1);
         u.Pos = new Cell(0, 5); own.Pos = new Cell(3, 5); enemy.Pos = new Cell(s.Width - 1, 0);
@@ -589,7 +588,6 @@ public class AiCombatGapTests(GameDataFixture f)
         var v = CombatValue.Of(even, 0);
         Assert.Equal((15, DataFixture.Pick(63, 168)), (v.My.DamageMeasure(v.Enemy), OriginalBattleAI.HealthMeasure(v.My)));
         Assert.Equal((true, DataFixture.Pick(5, 12)), OriginalBattleAI.CombatLength(even, 0, v));
-
         var far = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(0, 0), new Cell(11, 9));
         Assert.False(OriginalBattleAI.ShortCombat(far, 0, CombatValue.Of(far, 0)));
     }

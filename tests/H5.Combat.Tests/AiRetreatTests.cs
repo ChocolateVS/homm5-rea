@@ -16,7 +16,6 @@ public class AiRetreatTests(GameDataFixture f)
         s.AiControlled = new[] { true, true };
         s.Units.RemoveAll(u => u.IsWarMachine);   // the MMH55 presets bring war machines; the cases are about the creatures
         return s;
-
     }
 
     static AiRetreatInfo Valuable => new() { ArtifactValue = 20000, Experience = 60000, HireCost = 2500 };

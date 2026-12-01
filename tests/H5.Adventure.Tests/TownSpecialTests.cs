@@ -38,13 +38,15 @@ public class TownSpecialTests(Fixture f)
         var q = g.TrainingQuote(t, h, 0);
         Assert.Equal(TrainStatus.Ok, q.Status);
         Assert.Equal("CREATURE_ARCHER", q.Target);
-        Assert.Equal(5 * 3 * 50, q.Cost.Gold);
+        // Archer 50 gold · BaseCostMultiplier 3 (stock); MMH55 70 gold · 2.2.
+        int cost = DataFixture.Pick(5 * 3 * 50, 770);
+        Assert.Equal(cost, q.Cost.Gold);
         var r = g.Apply(new TrainCreatureCmd(t.Object, h.Id, 0) { Player = g.Current.Index });
         Assert.True(r.Ok, r.Error);
         Assert.Equal("CREATURE_ARCHER", h.Army[0]!.Creature);
         Assert.Equal(5, h.Army[0]!.Count);
         Assert.Equal(2, t.TrainingPoints);
-        Assert.Equal(100000 - 750, g.Current.Purse[Purse.Gold]);
+        Assert.Equal(100000 - cost, g.Current.Purse[Purse.Gold]);
         // Archers → Footmen: only 2 points left for 5 creatures.
         Assert.Equal(TrainStatus.LimitReached, g.TrainingQuote(t, h, 0).Status);
     }
@@ -53,18 +55,19 @@ public class TownSpecialTests(Fixture f)
     public void DiscountsFollowTheExeFormula()
     {
         var (g, t, h) = HavenWithKnight(f);
-        // Advanced Training (−15) + Expert Trainer (−35): factor (100 − 50)·3·0.01 = 1.5.
+        // Advanced Training (−15) + Expert Trainer (−35): factor (100 − 50)·3·0.01 = 1.5. MMH55 sets both discounts to 0
+        // (SkillTraining_CostDiscountPerLevel, ExpertTrainer_CostDiscount): factor 2.2, 5 Archers at 70 gold.
         h.Skills.RemoveAll(s => s.SkillId == "HERO_SKILL_TRAINING");
         h.Skills.Add(new SkillEntry("HERO_SKILL_TRAINING", Mastery.Advanced));
         h.Perks.Add("HERO_SKILL_EXPERT_TRAINER");
-        Assert.Equal(50, g.TrainingDiscount(h));
-        Assert.Equal(375, g.TrainingQuote(t, h, 0).Cost.Gold);
-        // Suzerain at level 10: Base 1 + (9 / 3)·1 = 4 more.
+        Assert.Equal(DataFixture.Pick(50, 0), g.TrainingDiscount(h));
+        Assert.Equal(DataFixture.Pick(375, 770), g.TrainingQuote(t, h, 0).Cost.Gold);
+        // Suzerain at level 10: Base 1 + (9 / 3)·1 = 4 more (MMH55 LevelDivisor 2: 1 + 9 / 2 = 5).
         h.Specialization = "HERO_SPEC_SUZERAIN";
         h.Level = 10;
-        Assert.Equal(54, g.TrainingDiscount(h));
-        // ROUND(50 · (5 · (46·3·0.01f))) = ROUND(345.0) per the x87 path.
-        Assert.Equal(345, g.TrainingQuote(t, h, 0).Cost.Gold);
+        Assert.Equal(DataFixture.Pick(54, 5), g.TrainingDiscount(h));
+        // ROUND(50 · (5 · (46·3·0.01f))) = ROUND(345.0) per the x87 path; MMH55 ROUND(70 · (5 · (95·2.2f·0.01f))) = 731.
+        Assert.Equal(DataFixture.Pick(345, 731), g.TrainingQuote(t, h, 0).Cost.Gold);
     }
 
     [Fact]
@@ -190,17 +193,19 @@ public class TownSpecialTests(Fixture f)
         t.Built["TB_SPECIAL_5"] = 1;
         t.Built.Remove("TB_MARKETPLACE");
         Array.Fill(t.Garrison, null);
-        t.Garrison[0] = new Stack("CREATURE_ARCHER", 10);       // 50 gold each
+        t.Garrison[0] = new Stack("CREATURE_ARCHER", 10);       // 50 gold each (MMH55 70)
+        // SlaveMarketConsts BasePercents: stock 95, MMH55 45; BonusPercentsPerMarketplace 5.
+        int worth = 10 * DataFixture.Pick(50, 70), pct = DataFixture.Pick(95, 45);
         var q = g.SlaveMarketQuoteFor(t, null, 0);
         Assert.True(q.Removable && q.Sellable);
-        Assert.Equal(500 * 95 / 100, q.Price.Gold);
+        Assert.Equal(worth * pct / 100, q.Price.Gold);
         t.Built["TB_MARKETPLACE"] = 1;
-        Assert.Equal(500 * 100 / 100, g.SlaveMarketQuoteFor(t, null, 0).Price.Gold);
+        Assert.Equal(worth * (pct + 5) / 100, g.SlaveMarketQuoteFor(t, null, 0).Price.Gold);
         int gold = g.Current.Purse[Purse.Gold];
         var r = g.Apply(new SellCreatureCmd(t.Object, -1, 0) { Player = g.Current.Index });
         Assert.True(r.Ok, r.Error);
         Assert.Null(t.Garrison[0]);
-        Assert.Equal(gold + 500, g.Current.Purse[Purse.Gold]);
+        Assert.Equal(gold + worth * (pct + 5) / 100, g.Current.Purse[Purse.Gold]);
     }
 
     [Fact]

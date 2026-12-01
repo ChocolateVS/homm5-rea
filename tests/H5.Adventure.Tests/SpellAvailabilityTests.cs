@@ -90,10 +90,10 @@ public class SpellAvailabilityTests(Fixture f)
         // The deck refills once the circle is exhausted (00a35c60).
         Assert.Contains(g.ShrineSpell(shrine)!, pool);
 
-        // A map list limits the shrine to it.
-        var g2 = Game("SPELL_MAGIC_ARROW", "SPELL_FIREBALL");
-        Assert.Equal("SPELL_MAGIC_ARROW", g2.ShrineSpell(shrine));
-        Assert.Equal("SPELL_MAGIC_ARROW", g2.ShrineSpell(shrine));
+        // A map list limits the shrine to it (Stone Spikes circle 1, Frost Ring circle 3 in stock and MMH55).
+        var g2 = Game("SPELL_STONE_SPIKES", "SPELL_FROST_RING");
+        Assert.Equal("SPELL_STONE_SPIKES", g2.ShrineSpell(shrine));
+        Assert.Equal("SPELL_STONE_SPIKES", g2.ShrineSpell(shrine));
         Assert.Null(g2.ShrineSpell(new MapObject { Shared = new SharedDef { ShrineLevel = 2 } }));
         Assert.Null(g2.ShrineSpell(new MapObject { Shared = new SharedDef { ShrineLevel = 0 } }));
     }
@@ -237,12 +237,13 @@ public class SpellAvailabilityTests(Fixture f)
     public void TomesPutTheirSchoolOfTheMapPoolInTheBook()
     {
         // 00ca6930: tome 0x4c..0x4f → slot 0x10(circle 1..5, school 0 / 2 / 1 / 3); 00b541f0 book entries, not known.
-        var g = Game("SPELL_MAGIC_ARROW", "SPELL_FIREBALL", "SPELL_BLESS", "SPELL_SUMMON_BOAT");
+        // Stone Spikes circle 1, Frost Ring circle 3 in stock and MMH55 (MMH55 puts Magic Arrow and Fireball both in 2).
+        var g = Game("SPELL_FROST_RING", "SPELL_STONE_SPIKES", "SPELL_BLESS", "SPELL_SUMMON_BOAT");
         var h = Hero(g);
         h.Class = "HERO_CLASS_WIZARD";
         h.Artifacts.Clear();
         h.Artifacts.Add("ARTIFACT_TOME_OF_DESTRUCTION");
-        Assert.Equal(new[] { "SPELL_MAGIC_ARROW", "SPELL_FIREBALL" }, g.ArtifactSpells(h));
+        Assert.Equal(new[] { "SPELL_STONE_SPIKES", "SPELL_FROST_RING" }, g.ArtifactSpells(h));
         Assert.Empty(h.Spells);
         Assert.Equal(new[] { "SPELL_BLESS" }, g.SpellsOfArtifact("ARTIFACT_TOME_OF_LIGHT_MAGIC"));
         Assert.Empty(g.SpellsOfArtifact("ARTIFACT_TOME_OF_DARK_MAGIC"));
@@ -299,12 +300,13 @@ public class SpellAvailabilityTests(Fixture f)
     public void BankSpellsComeFromTheHighestCircleWithAnUnknownPoolSpell()
     {
         // 009cd2a0 (009cd6df..): per spell circles hi..lo of slot 0x10(circle, 8), unknown (vf 0xdc) only, vf 0xe8(spell, 0).
-        var g = Game("SPELL_MAGIC_ARROW", "SPELL_FIREBALL", "SPELL_SUMMON_BOAT");
+        // Stone Spikes circle 1, Frost Ring circle 3 in stock and MMH55 (MMH55 puts Magic Arrow and Fireball both in 2).
+        var g = Game("SPELL_STONE_SPIKES", "SPELL_FROST_RING", "SPELL_SUMMON_BOAT");
         var h = Hero(g);
         h.Class = "HERO_CLASS_WIZARD";
         g.BankSpells(h, 3, 3, 1, 3);
-        Assert.Equal(new[] { "SPELL_FIREBALL", "SPELL_MAGIC_ARROW" }, h.Spells);
-        Assert.True(Engine.Adventure.KnowsSpell(h, "SPELL_FIREBALL"));
+        Assert.Equal(new[] { "SPELL_FROST_RING", "SPELL_STONE_SPIKES" }, h.Spells);
+        Assert.True(Engine.Adventure.KnowsSpell(h, "SPELL_FROST_RING"));
         // Class 8 (vf 0x258): hi · n · 1000 experience instead (vf 0x19c → 0x198).
         var g2 = Game("SPELL_MAGIC_ARROW");
         var b = Hero(g2);

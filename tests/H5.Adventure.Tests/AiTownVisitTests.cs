@@ -102,7 +102,7 @@ public class AiTownVisitTests(Fixture f)
         Assert.False(ai.RememberedRouteForTest(g, h, near)!.Value.Today);
         Assert.Null(ai.RememberedRouteForTest(g, h, h.Pos));
     }
-    [Fact]
+    [StockFact]   // MMH55's TownBuildPeriodInDays is 1 on every difficulty: no computer town ever waits
     public void The_ai_build_waits_only_for_the_town_build_counter()
     {
         // 009c5650: a town blocked by vf 0x9c = 00cce4e0 (counter +0x80 below the period 00ccedf0) only counts; the

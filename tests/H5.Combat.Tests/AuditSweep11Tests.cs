@@ -48,7 +48,6 @@ public class AuditSweep11Tests(GameDataFixture f)
         Assert.Equal((int)((double)m2 * plain), b.CreatureCasterPower(u, u.Count));
         u.RageLevel = 3;
         Assert.Equal((int)((double)m3 * plain), b.CreatureCasterPower(u, u.Count));
-
     }
 
     // exe FUN_0097b690 (HasSkill 0x5d) → FUN_0085eaa0 → FUN_0085e7c0: the consumed corpse explodes as a hero Fireball at

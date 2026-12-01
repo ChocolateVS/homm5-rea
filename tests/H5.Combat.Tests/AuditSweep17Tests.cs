@@ -106,7 +106,6 @@ public class AuditSweep17Tests(GameDataFixture f)
     // Stock only: every MMH55 combat spell has a duration Base > 0 at every mastery, so none is 0 long at power 0.
     [StockFact]
     public void AZeroLengthEffectLastsUntilTheNextTick()
-
     {
         var b = Make();
         b.Begin();

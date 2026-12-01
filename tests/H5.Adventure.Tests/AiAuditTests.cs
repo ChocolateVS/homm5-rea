@@ -147,10 +147,13 @@ public class AiAuditTests(Fixture f)
     {
         // FUN_00c5abd0: Skills.xdb AIRacesValues[town type − 3], role 1 Commander, 2/3 CollectorSupplier, 0 Freelancer.
         var g = f.NewGame("A2M1", 5);
-        Assert.Equal(3000, OriginalAdventureAI.SkillAiValue(g, "TOWN_PRESERVE", HeroRole.Commander, "HERO_SKILL_LOGISTICS"));
-        Assert.Equal(4000, OriginalAdventureAI.SkillAiValue(g, "TOWN_PRESERVE", HeroRole.Supplier, "HERO_SKILL_LOGISTICS"));
-        Assert.Equal(1000, OriginalAdventureAI.SkillAiValue(g, "TOWN_HEAVEN", HeroRole.Freelancer, "HERO_SKILL_LOGISTICS"));
-        Assert.Equal(-1, OriginalAdventureAI.SkillAiValue(g, "TOWN_NO_TYPE", HeroRole.Commander, "HERO_SKILL_LOGISTICS"));
+        // MMH55 gives Logistics 1000 everywhere; its Dark Magic has Sylvan 1000 / 10 / 1000, Haven 1000 / 1000 / 1000.
+        string skill = DataFixture.Pick("HERO_SKILL_LOGISTICS", "HERO_SKILL_DARK_MAGIC");
+        var (commander, supplier, freelancer) = DataFixture.Pick((3000, 4000, 1000), (1000, 10, 1000));
+        Assert.Equal(commander, OriginalAdventureAI.SkillAiValue(g, "TOWN_PRESERVE", HeroRole.Commander, skill));
+        Assert.Equal(supplier, OriginalAdventureAI.SkillAiValue(g, "TOWN_PRESERVE", HeroRole.Supplier, skill));
+        Assert.Equal(freelancer, OriginalAdventureAI.SkillAiValue(g, "TOWN_HEAVEN", HeroRole.Freelancer, skill));
+        Assert.Equal(-1, OriginalAdventureAI.SkillAiValue(g, "TOWN_NO_TYPE", HeroRole.Commander, skill));
     }
 
     [Fact]

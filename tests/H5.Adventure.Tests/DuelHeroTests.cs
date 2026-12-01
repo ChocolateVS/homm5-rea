@@ -10,7 +10,7 @@ namespace H5.Adventure.Tests;
 [Collection("adv")]
 public class DuelHeroTests(Fixture f)
 {
-    [Fact]
+    [StockFact]   // no MMH55 duel preset wears an artifact with a spell its record lacks
     public void WornArtifactSpellsReachTheDuelHero()
     {
         var g = f.NewGame();

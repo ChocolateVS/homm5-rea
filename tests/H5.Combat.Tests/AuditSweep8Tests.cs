@@ -97,7 +97,6 @@ public class AuditSweep8Tests(GameDataFixture f)
             (ph.BaseHealth, ph.BaseMinDamage, ph.BaseMaxDamage, ph.BaseAttack, ph.BaseDefence));
         Assert.Equal(7, ph.BaseSpeed);
         Assert.Equal(DataFixture.Pick(15, 14.5), ph.BaseInitiative, 3);
-
         Assert.Contains("ABILITY_FIRE_SHIELD", ph.Abilities);
         Assert.DoesNotContain("ABILITY_REBIRTH", ph.Abilities);
     }

@@ -211,7 +211,6 @@ public class AuditSweep10Tests(GameDataFixture f)
         Assert.True(Ang(land!.Value) <= bestA + 1e-3);
         Assert.Equal(DataFixture.Pick(new Cell(7, 4), new Cell(6, 4)), land.Value);
         u.Pos = new Cell(t.Pos.X - 3, 5);
-
         Assert.Null(b.ExeLeapLanding(u, t));   // gap 2 → move distance 4 ≤ 2·3
     }
 
@@ -294,8 +293,6 @@ public class AuditSweep10Tests(GameDataFixture f)
             Assert.True(r.Ok, r.Error);
             int[] cost = DataFixture.Pick(new[] { 1, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1, 5, 0, 0, 0, 0 });
             seen.Add(h.ResourcesSpent.SequenceEqual(cost) ? 1 : h.ResourcesSpent.All(x => x == 0) ? 0 : -1);
-
-
         }
         Assert.Equal(new HashSet<int> { 0, 1 }, seen);
     }

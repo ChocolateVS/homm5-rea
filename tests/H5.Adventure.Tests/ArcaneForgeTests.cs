@@ -77,9 +77,10 @@ public class ArcaneForgeTests(Fixture f)
         var before = (int[])g.Current.Purse.R.Clone();
         var r = g.Apply(new CreateMicroArtifactCmd(h.Id, new[] { MicroEffect.Piercing, MicroEffect.Health }) { Player = h.Owner });
         Assert.True(r.Ok, r.Error);
-        // Piercing 5 ore + 5 crystal (× 1), Health 5 wood + 5 gems (× 2).
+        // Piercing 5 ore + 5 crystal (× 1), Health 5 wood + 5 gems (× 2). MMH55's MicroArtifactEffects: Piercing 5 ore +
+        // 5 sulfur, Health 5 mercury + 5 gems.
         var paid = before.Zip(g.Current.Purse.R, (x, y) => x - y).ToArray();
-        Assert.Equal(new[] { 10, 5, 0, 5, 0, 10, 0 }, paid);
+        Assert.Equal(DataFixture.Pick(new[] { 10, 5, 0, 5, 0, 10, 0 }, new[] { 0, 5, 10, 0, 5, 10, 0 }), paid);
         var a = h.MicroBag.SelectMany(x => x).Single(x => x != null)!;
         Assert.Equal(new[] { (MicroEffect.Piercing, 6), (MicroEffect.Health, 5) }, a.Effects.Select(e => (e.Effect, e.Level)).ToArray());
         Assert.False(a.HalfCost);
@@ -101,7 +102,8 @@ public class ArcaneForgeTests(Fixture f)
         var a = Engine.Adventure.BuildMicroArtifact(h, new[] { MicroEffect.Luck, MicroEffect.Speed, MicroEffect.Haste })!;
         Assert.True(a.HalfCost);
         // Luck 5 wood 5 crystal ×1 → 3/3; Speed 5 ore 5 mercury ×2 → 5/5; Haste 5 mercury 5 sulfur ×3 → 8/8.
-        Assert.Equal(new Resources(3, 5, 13, 3, 8, 0, 0), g.MicroArtifactCost(a));
+        // MMH55: Luck 5 ore 5 crystal → 3/3; Speed 5 wood 5 mercury → 5/5; Haste 5 wood 5 gems → 8/8.
+        Assert.Equal(DataFixture.Pick(new Resources(3, 5, 13, 3, 8, 0, 0), new Resources(13, 3, 5, 3, 0, 8, 0)), g.MicroArtifactCost(a));
     }
 
     // 004283b0 / 00428550 / 0042a9e0: only Academy creatures (FUN_004ba910 == 5), the hero needs Artificier.
