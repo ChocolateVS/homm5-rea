@@ -216,7 +216,7 @@ public sealed partial class RmgGenerator
     {
         _db = db;
         _o = options;
-        if (!db.Templates.TryGetValue(options.Template, out var t))
+        if (db.Find(options.Template) is not { } t)
             throw new ArgumentException($"Unknown RMG template '{options.Template}'");
         _t = t;
         Seed = options.Seed != 0 ? options.Seed : (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds();

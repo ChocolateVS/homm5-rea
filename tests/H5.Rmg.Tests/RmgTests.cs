@@ -680,4 +680,28 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
         Assert.True(game.S.Day >= 2);
         Assert.Equal(2, game.S.Players.Count);
     }
+    /// <summary>0x00920370 writes RandomHero = true on every prison it creates.</summary>
+    [Fact]
+    public void PrisonsGetARandomHero()
+    {
+        var t = f.Db.Templates.Values.Where(t => !t.TestTemplate && t.Zones.Any(z => z.Prisons > 0)).OrderBy(t => t.Name, StringComparer.Ordinal)
+            .First(t => Enumerable.Range(0, 7).Any(s => t.ListedFor(s, false, false, t.MinPlayers)));
+        int size = Enumerable.Range(0, 7).First(s => t.ListedFor(s, false, false, t.MinPlayers));
+        var r = new RmgGenerator(f.Db, new RmgOptions { Template = f.Db.KeyOf(t), Size = size, Seed = 77, Players = t.MinPlayers }).Generate();
+        var prisons = r.ToAdvMap(new SharedCatalog(f.Xdb)).Objects.Where(o => o.Kind == H5.Adventure.Map.ObjectKind.Prison).ToList();
+        Assert.NotEmpty(prisons);
+        Assert.All(prisons, p => Assert.True(p.RandomHero));
+    }
+
+    /// <summary>0x0090c880 lists one entry per RMG/Templates file; the generator loads the chosen file's path.</summary>
+    [Fact]
+    public void TemplatesAreOneEntryPerFile()
+    {
+        foreach (var (path, t) in f.Db.Templates)
+        {
+            Assert.Equal(path, t.Path, StringComparer.OrdinalIgnoreCase);
+            Assert.Same(t, f.Db.Find(path));
+            Assert.Same(t, f.Db.Find(f.Db.KeyOf(t)));
+        }
+    }
 }

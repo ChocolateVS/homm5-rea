@@ -34,7 +34,7 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps) : IGameSe
     {
         var s = AdvNetSettings.From(settings);
         if (s.Validate() is { } err) return err;
-        if (s.Rmg != null && !maps.Rmg.Templates.ContainsKey(s.Rmg.Template)) return $"Unknown random map template '{s.Rmg.Template}'.";
+        if (s.Rmg != null && maps.Rmg.Find(s.Rmg.Template) == null) return $"Unknown random map template '{s.Rmg.Template}'.";
         if (s.Map != null && MapCatalog.Find(maps.Fs, null, s.Map) == null && !s.Map.StartsWith("user:")) return $"Map '{s.Map}' is not installed on the host.";
         return null;
     }

@@ -97,9 +97,9 @@ sealed class RmgCommand : ICommand
         if (args.Length < 1) { Console.WriteLine(Help); return 1; }
         var o = RmgShared.Parse(args, out var png, out _);
         var db = RmgDatabase.Load(new H5.Core.Xdb.XdbLoader(ctx.Fs));
-        if (!db.Templates.ContainsKey(o.Template))
+        if (db.Find(o.Template) == null)
         {
-            Console.WriteLine("templates: " + string.Join(", ", db.Templates.Keys));
+            Console.WriteLine("templates: " + string.Join(", ", db.Templates.Values.Select(db.KeyOf)));
             return 1;
         }
         var sw = Stopwatch.StartNew();
@@ -194,7 +194,7 @@ sealed class RmgStatsCommand : ICommand
                 foreach (bool ug in new[] { false, true })
                     for (int p = maxOnly ? t.MaxPlayers : t.MinPlayers; p <= t.MaxPlayers; p++)
                         if (t.ListedFor(size, ug, false, p))
-                            for (int seed = 1; seed <= seeds; seed++) jobs.Add((t.Name, size, ug, p, seed * 7919 + size * 31 + p));
+                            for (int seed = 1; seed <= seeds; seed++) jobs.Add((db0.KeyOf(t), size, ug, p, seed * 7919 + size * 31 + p));
         }
         Console.WriteLine($"{db0.Templates.Count} templates, {jobs.Count} runs on {threads} threads");
         var lines = new string[jobs.Count];
@@ -216,7 +216,7 @@ sealed class RmgStatsCommand : ICommand
                     var gen = new RmgGenerator(db, new RmgOptions { Template = j.T, Size = j.Size, Underground = j.Ug, Players = j.Players, Seed = j.Seed });
                     var r = gen.Generate();
                     var map = r.ToAdvMap(catalog);
-                    var t = db.Templates[j.T];
+                    var t = db.Find(j.T)!;
                     int startZones = t.Zones.Count(z => z.CanBePlayerStart);
                     int expected = Math.Min(gen.Players, startZones);
                     int towns = r.StartTowns.Count;
@@ -326,7 +326,7 @@ sealed class RmgRefCommand : ICommand
             var refCounts = Regex.Matches(xml, @"<Item href=""#n:inline\((\w+)\)").GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => g.Count());
             Console.WriteLine($"{Path.GetFileName(file)}  {tmpl} {size}x{size} seed {seed}");
             int sizeIndex = Array.IndexOf(RmgSizes.Tiles, size);
-            if (!db.Templates.ContainsKey(tmpl) || sizeIndex < 0) continue;
+            if (db.Find(tmpl) == null || sizeIndex < 0) continue;
             int players = int.Parse(Regex.Match(desc, @"for (\d+) players").Groups[1].Value);
             int monsters = desc.Contains("weak") ? 0 : desc.Contains("impossible") ? 4 : desc.Contains("very strong") ? 3 : desc.Contains("strong") ? 2 : 1;
             // Player races as on the reference (the setup screen may have fixed them; random and fixed

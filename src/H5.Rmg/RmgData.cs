@@ -153,7 +153,26 @@ public sealed record RmgArmyTemplate(string Path, int MinPower, int MaxPower, Li
 
 public sealed class RmgDatabase
 {
+    /// <summary>
+    /// One entry per RMG/Templates file, keyed by its resource path: 0x0090c880 lists files (the 32-byte path string of each
+    /// entry, +0xc), the screen's combo shows each file's Name (0x00798160: SRMGTemplate +0x50, reader 0x004a2340) and
+    /// InitialParams +0x24 carries the path the generator loads (0x0090e7e0 → 0x009b0f60). Two files with one Name are two
+    /// entries. Use <see cref="Find"/> to resolve a path or a name.
+    /// </summary>
     public Dictionary<string, RmgTemplate> Templates { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The template a key names: a resource path, else the first file (path order) with that Name.</summary>
+    public RmgTemplate? Find(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        if (Templates.TryGetValue(key, out var t)) return t;
+        return Templates.Values.Where(x => string.Equals(x.Name, key, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(x => x.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+    }
+
+    /// <summary>The key settings carry for a template: its Name while no other file shares it (both shipped data sets), else its path.</summary>
+    public string KeyOf(RmgTemplate t) =>
+        Templates.Values.Count(x => string.Equals(x.Name, t.Name, StringComparison.OrdinalIgnoreCase)) > 1 ? t.Path : t.Name;
     public RmgParams Params { get; private set; } = new();
     public List<RmgRacePreset> Races { get; } = new();
     public List<RmgCreature> Creatures { get; } = new();
@@ -198,7 +217,7 @@ public sealed class RmgDatabase
         foreach (var p in xdb.FileSystem.Enumerate("RMG/Templates/").Where(p => p.EndsWith(".xdb", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase))
         {
             var t = ParseTemplate(xdb.Load(p).Root!, p);
-            if (t != null) db.Templates[t.Name] = t;
+            if (t != null) db.Templates[p] = t;
         }
         db.Params = ParseParams(xdb.Load(ParamsPath).Root!, ParamsPath);
         db.LoadRaces();

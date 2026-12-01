@@ -267,6 +267,15 @@ public sealed partial class RmgGenerator
 
     void PlaceTowns(RmgResult r)
     {
+        // exe 0x00919810 never initialises its sums: they start from the two stack slots below its return address,
+        // [C-12] (x) and [C-8] (y) for the loop's ESP C in 0x009058e0, and it leaves its results there (FSTP). Between two
+        // calls the loop only calls 0x004a69d0 (cached: PUSH ESI, so [C-8] = the generator pointer) and, for a zone with a
+        // town, vf 0x20 (two pushed arguments, so [C-12] = its return address 0x00905a51). As floats both are below an
+        // ulp of any tile coordinate >= 1 while the generator lies under 0x34000000 (the exe is not large-address-aware),
+        // so the chopped FADD drops them: the y sum starts from 0, the x sum from the previous zone's x centroid when that
+        // zone (list order) also had no town, else from 0. The first zone of the list (no stock or MMH55 template starts
+        // with a town-less zone) would read a slot left from before 0x009058e0, whose AND ESP,-8 makes it unknowable.
+        float carryX = 0;
         foreach (var z in Zones.OrderBy(z => z.Def.Index))
         {
             var f = Floors[z.Floor];
@@ -275,18 +284,19 @@ public sealed partial class RmgGenerator
                 // exe 0x00919810: zones without a town anchor their objects at the tile centroid: the x87 sums (FADD of the
                 // tile list's floats) times 1 / n (FDIVR), each chopped to 24 bits, stored as floats in +0x0c / +0x10
                 // (TownPos holds them rounded for the integer users, which all require TownPlaced).
-                // TODO(exe): the sums start from two uninitialised stack slots ([ESP-8], [ESP-4] at entry); ours 0.
                 if (z.Tiles.Count > 0)
                 {
-                    float sx = 0, sy = 0;
+                    float sx = carryX, sy = 0;
                     foreach (var t in z.Tiles) { sx = X87.Add(sx, t.X); sy = X87.Add(sy, t.Y); }
                     float inv = X87.Div(1f, z.Tiles.Count);
                     z.Point = (X87.Mul(sx, inv), X87.Mul(inv, sy));
                     z.TownPos = ((int)MathF.Round(z.Point.X), (int)MathF.Round(z.Point.Y));
+                    carryX = z.Point.X;
                 }
                 z.AnchorOnly = true;
                 continue;
             }
+            carryX = 0;                           // [C-12] = vf 0x20's return address (see above)
             var race = _db.Race(z.Race);          // 0x00923e50: TownProto of the +0x1c preset
             var objects = _db.Race(z.Preset);     // 0x009228e0: OverTownCenterObjects of the +0x20 preset
             // 0x00923e50: with RandomTowns (third argument, generator +0xa5) the shared is 0x00ff9b24 (init 0x00dc8890).

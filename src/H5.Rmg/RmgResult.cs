@@ -84,10 +84,15 @@ public sealed class RmgResult
                     mo.Amount = o.Amount;
                     mo.CustomAmount = true;
                     mo.AdditionalStacks.AddRange(o.AdditionalStacks.Select(a => new H5.Core.Data.ArmySlot(a.Creature, a.Count)));
-                    // 0x00914cc0 (two-stack template guards) writes Mood 2; 0x00914b40 none: the stock RMG maps carry
-                    // MONSTER_MOOD_HOSTILE and MONSTER_MOOD_WILD for them, and MONSTER_COURAGE_CAN_FLEE_JOIN for all.
+                    // 0x00914cc0 (two-stack template guards) writes Mood 2 (HOSTILE), 0x00914b40 Mood 3 (WILD); neither
+                    // writes Courage, so it keeps the SAdvMapMonster constructor's 2 (0x00a1b0e0: +0xd8 = 2,
+                    // MONSTER_COURAGE_CAN_FLEE_JOIN in enum 0x00ad3d40), as on every stock RMG map.
                     mo.Mood = o.TwoStack ? "MONSTER_MOOD_HOSTILE" : "MONSTER_MOOD_WILD";
                     mo.Courage = "MONSTER_COURAGE_CAN_FLEE_JOIN";
+                    break;
+                case ObjectKind.Prison:
+                    // 0x00920370 writes RandomHero = true on every prison it creates (vf 0x2c with "RandomHero", type 4, value 1 at 0x00920521).
+                    mo.RandomHero = true;
                     break;
                 case ObjectKind.Artifact: mo.ArtifactId = o.Def.ArtifactId; break;
                 case ObjectKind.Dwelling when Objects.FirstOrDefault(t => t.Note == "town" && t.Zone == o.Zone) is { } zoneTown:

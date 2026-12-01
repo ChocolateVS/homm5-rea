@@ -90,8 +90,12 @@ public sealed partial class RmgGenerator
 
     /// <summary>
     /// exe 0x00bac500: the reference point is the town (+0x0c) once placed (+0xf8), else the mean of the zone's tiles
-    /// (+0xcc); |dx| ≤ |dy| → π + π/2 (dy &lt; 0) or π/2, else 3π/2 + π/2 (dx &gt; 0) or π/2 + π/2. The exe's mean starts from
-    /// two uninitialised stack floats (0x00bac524 / 0x00bac53e); ours from 0.
+    /// (+0xcc); |dx| ≤ |dy| → π + π/2 (dy &lt; 0) or π/2, else 3π/2 + π/2 (dx &gt; 0) or π/2 + π/2. The exe's sums start
+    /// from two uninitialised stack slots (0x00bac53e: x = [C-16], 0x00bac524: y = [C-12] for the caller's ESP C in 0x00bac930):
+    /// x = the zone pointer 0x00ba6700 pushed (PUSH ESI) just before; y = the third argument 0x00f27454 of the
+    /// __RTDynamicCast before the first try, then 0x00c59e20's tile y (MOV [ESP+0x10]) or 0x00919be0's pushed shared
+    /// pointer (+0x6c). As floats all lie below an ulp of a tile coordinate >= 1 while the heap objects are under
+    /// 0x34000000 (the exe is not large-address-aware), so the chopped FADD drops them: ours from 0.
     /// </summary>
     float ShipyardFacing(RmgZone z, int x, int y)
     {
