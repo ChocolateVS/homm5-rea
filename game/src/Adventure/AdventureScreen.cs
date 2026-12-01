@@ -402,6 +402,26 @@ public partial class AdventureScreen : Control
         AddChild(new PuzzleMapScreen(this));
     }
 
+    /// <summary>The local player is in ghost mode (exe: player +0x3c vf 0x44 == 2, tested by 00603560 / 005b21d0).</summary>
+    internal bool InGhostMode => GetNodeOrNull<AdvNet.GhostController>("GhostController")?.IsActive == true;
+
+    /// <summary>input_adv_show_kingdom_overview (K, 0058c810): as "information" (0058c710) but not in ghost mode (005b21d0); tab 2.</summary>
+    public void KingdomOverviewKey()
+    {
+        if (InGhostMode) return;
+        ShowMissionBox("TabKingdom");
+    }
+
+    /// <summary>
+    /// input_open_puzzle_map (P, 0058c8a0): only when the screen is idle (00603360: +0x44 == 0) and the world has a
+    /// puzzle map (world vf 0x108 = 0098cf90 → +0x124, set by 009960e0 only when the map holds a Tear of Asha).
+    /// </summary>
+    public void PuzzleMapKey()
+    {
+        if (Session.S.Grail == null) return;
+        ShowPuzzleMap();
+    }
+
     /// <summary>adv_dig: asks (stock dig_graal texts), then digs with the selected hero.</summary>
     public void DigWithSelected()
     {

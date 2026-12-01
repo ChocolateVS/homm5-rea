@@ -152,10 +152,11 @@ public partial class AdventureScreen
         Hero.HeroScreen.Open(this, h).ShowPageByName(page);
     }
 
-    /// <summary>adv_show_town (exe @0058c320 → @00604990): opens the town the selected hero is visiting.</summary>
+    /// <summary>adv_show_town (exe @0058c320 → @00604990): opens the town the selected hero is visiting; not in ghost
+    /// mode (00603560) nor while +0x77d is set.</summary>
     void ShowSelectedHeroTown()
     {
-        if (InputLocked || Selected is not { } h) return;
+        if (InputLocked || InGhostMode || Selected is not { } h) return;
         var town = Session.S.Towns.FirstOrDefault(t => t.Owner == Session.Human.Index && t.Object == h.InTown);
         if (town != null) Town.TownScreen.Open(this, town);
     }

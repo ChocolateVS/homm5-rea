@@ -53,8 +53,8 @@ public partial class AdvHud : Control
         bus.On("EscMenu", _screen.ShowEscMenu);
         bus.On("information", _screen.ShowScenarioInfo);
         bus.On("adv_dig", _screen.DigWithSelected);
-        bus.On("input_adv_show_kingdom_overview", () => _screen.ShowMissionBox("TabKingdom"));
-        bus.On("input_open_puzzle_map", _screen.ShowPuzzleMap);
+        bus.On("input_adv_show_kingdom_overview", _screen.KingdomOverviewKey);
+        bus.On("input_open_puzzle_map", _screen.PuzzleMapKey);
         bus.On("open_puzzle_map", _screen.ShowPuzzleMap);
         bus.On("SpellBookWindow", () => _screen.OpenAdventureSpellbook());
         bus.On("show_minimap", () => Toggle("Minimap"));
