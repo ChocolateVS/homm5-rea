@@ -94,6 +94,27 @@ public static class KeyBindings
         return map;
     }
 
+    static string _consoleSection = Global;
+
+    /// <summary>
+    /// The console's bind / unbind / bindsection commands (0x004968f0), typed into the console window: they change the
+    /// running bindings like the cfg lines do (bindsection picks the section for the following binds; not saved).
+    /// </summary>
+    public static void ConsoleCommand(string line)
+    {
+        var t = line.Trim();
+        if (t.StartsWith("bindsection", StringComparison.OrdinalIgnoreCase)) { _consoleSection = t["bindsection".Length..].Trim(); return; }
+        if (t.StartsWith("unbind", StringComparison.OrdinalIgnoreCase))
+        {
+            var tmp = new Dictionary<string, List<(Chord, string)>>(StringComparer.OrdinalIgnoreCase) { [Global] = new() };
+            Parse(new[] { "bindsection " + _consoleSection, "bind" + t["unbind".Length..] }, tmp);
+            if (Sections.TryGetValue(_consoleSection, out var list))
+                foreach (var e in tmp.Values.SelectMany(x => x)) list.RemoveAll(x => x.Item1 == e.Item1 && x.Item2 == e.Item2);
+            return;
+        }
+        Parse(new[] { "bindsection " + _consoleSection, t }, Sections);
+    }
+
     /// <summary>Parses input_a2.cfg text (exposed for tests).</summary>
     public static void Parse(IEnumerable<string> lines, Dictionary<string, List<(Chord, string)>> map)
     {
@@ -161,7 +182,7 @@ public static class KeyBindings
             "ESC" => Key.Escape, "BACKSPACE" => Key.Backspace, "DELETE" => Key.Delete, "INSERT" => Key.Insert,
             "HOME" => Key.Home, "END" => Key.End, "PG_UP" => Key.Pageup, "PG_DOWN" => Key.Pagedown,
             "UP" => Key.Up, "DOWN" => Key.Down, "LEFT" => Key.Left, "RIGHT" => Key.Right,
-            "PAUSE" => Key.Pause, "SYSRQ" => Key.Print,
+            "PAUSE" => Key.Pause, "SYSRQ" => Key.Print, "`" => Key.Quoteleft,
             _ => Key.None,
         };
     }

@@ -46,6 +46,12 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
     /// <summary>Headless mode: answer every UI request immediately with OK / yes.</summary>
     public bool AutoAnswerUi { get; set; }
 
+    /// <summary>
+    /// With <see cref="AutoAnswerUi"/>: the requests answered at once (null = all). A network host leaves the script
+    /// dialogs (message / question / talk boxes) to the players they are for (AdvNet ScriptDialogRouter).
+    /// </summary>
+    public Func<UiRequest, bool>? AutoAnswerFilter { get; set; }
+
     readonly Func<string, byte[]?> _readFile;
     readonly SharedCatalog _catalog;
     readonly PakFileSystem _game;
@@ -60,7 +66,7 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
         _catalog = catalog;
         _game = gameFiles;
         L = new LuaState { ArgFormats = NativeFormats.Adventure };
-        L.Output = s => Log.Add(s);
+        L.Output = s => { Log.Add(s); GameConsole.Print(s); };
         L.ErrorReported = (msg, label) => Errors.Add($"{label}: {msg}");
         game.ScriptHooks = this;
         game.CommandSink = Apply;
@@ -261,12 +267,34 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
         return true;
     }
 
+    /// <summary>
+    /// One player's answer to a request shown to several (CRunScriptCallbackCmd, execute 0042a7a0: each answering
+    /// player's client posts its own command, so the callback runs once per answer). <paramref name="last"/> removes the
+    /// request as well.
+    /// </summary>
+    public bool AnswerUiOnce(int id, bool yes, bool last)
+    {
+        var req = World.PendingUi.Find(r => r.Id == id);
+        if (req == null) return false;
+        if (last) World.PendingUi.Remove(req);
+        var cb = yes ? req.Callback : req.CallbackNo;
+        if (!string.IsNullOrEmpty(cb)) L.DoString(cb + "()", $"callback {cb}");
+        return true;
+    }
+
+    /// <summary>Drops a request without running a callback (a dialog only computer players were to get: 004e6d30 ignores it).</summary>
+    public bool DropUi(int id) => World.PendingUi.RemoveAll(r => r.Id == id) > 0;
+
     /// <summary>In headless mode, resolve UI requests as they appear.</summary>
     void Pump()
     {
         if (!AutoAnswerUi) return;
-        for (int guard = 0; guard < 1000 && World.PendingUi.Count > 0; guard++)
-            AnswerUi(World.PendingUi[0].Id, yes: true);
+        for (int guard = 0; guard < 1000; guard++)
+        {
+            var req = World.PendingUi.Find(r => AutoAnswerFilter == null || AutoAnswerFilter(r));
+            if (req == null) break;
+            AnswerUi(req.Id, yes: true);
+        }
     }
 
     internal void Emit(string kind, params (string Key, object? Value)[] data) =>

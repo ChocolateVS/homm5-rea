@@ -173,7 +173,7 @@ public sealed partial class AdventureScripting
             if (id < 1 || id > 8) throw c.Error("Player ID must be 1 through 8");
             // GAP: the exe dereferences a missing player (crash); nothing happens here.
             if (Game.Player(id - 1) is not { } p) return;
-            int max = H5.Adventure.Engine.Adventure.MaxHeroesPerPlayer;   // FUN_0098de60 (8 in normal play)
+            int max = Game.MaxHeroesFor(p);   // FUN_0098de60 (8, or max_heroes_per_ai for a computer player)
             if (count < 0 || count > max) throw c.Error($"Invalid heroes count, must be 0..{max}");
             p.HeroesNotForHire = count;
         });

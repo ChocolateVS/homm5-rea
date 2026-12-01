@@ -684,7 +684,7 @@ public sealed partial class Adventure
     {
         var os = S.Obj(o.Index);
         if ((o.Hero == null && os.PrisonerDef == null) || os.PrisonerFreed) { Emit(new ObjectVisited(h.Id, o.Index, "prison:empty")); return; }
-        if (S.Heroes.Count(x => x.Alive && x.Owner == h.Owner) >= MaxHeroesPerPlayer) { Emit(new ObjectVisited(h.Id, o.Index, "prison:full")); return; }
+        if (S.Heroes.Count(x => x.Alive && x.Owner == h.Owner) >= (Player(h.Owner) is { } hp ? MaxHeroesFor(hp) : MaxHeroesPerPlayer)) { Emit(new ObjectVisited(h.Id, o.Index, "prison:full")); return; }
         if (PrisonExitTile(h, o) is not { } exit) { Emit(new ObjectVisited(h.Id, o.Index, "prison:noexit")); return; }
         HeroState freed;
         if (o.Hero != null) freed = HeroFromInstance(o.Hero, h.Owner, exit);

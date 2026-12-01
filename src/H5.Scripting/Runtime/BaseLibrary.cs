@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using H5.Scripting.Lua;
 
@@ -144,7 +145,17 @@ public static class BaseLibrary
     {
         ["ai_time_limit"] = "180000",
         ["dev_console_password"] = "",
+        // DAT_00ffad44 (0099a8d0): a computer player's hero cap when 1..8 (0098de60), 0 = the normal 8.
+        ["max_heroes_per_ai"] = "0",
+        // DAT_01043acc: the console buffer is also written to console.txt (0x00bcec90).
+        ["game_writelog"] = "0",
     };
+
+    /// <summary>A console variable's value; null when no such variable.</summary>
+    public static string? ConsoleVar(string name)
+    {
+        lock (ConsoleVars) return ConsoleVars.TryGetValue(name, out var v) ? v : null;
+    }
 
     /// <summary>
     /// FUN_00cabca0 → FUN_00bcf150(text, 3, -1, 0): the line goes to the console's command
@@ -154,6 +165,7 @@ public static class BaseLibrary
     static void ConsoleCmd(HostContext ctx)
     {
         var line = ctx.Str(0);
+        GameConsole.Print(line);
         ExecuteConsoleCommand(line);
         ctx.L.ConsoleCommand?.Invoke(line);
     }
@@ -166,6 +178,8 @@ public static class BaseLibrary
         int v = tok.Length > 2 && tok[2] == "=" ? 3 : 2;
         if (v >= tok.Length) return;
         lock (ConsoleVars) ConsoleVars[tok[1]] = tok[v];
+        if (tok[1] == "max_heroes_per_ai")
+            H5.Adventure.Engine.Adventure.ConsoleMaxHeroesPerAi = int.TryParse(tok[v], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
     }
 
     /// <summary>

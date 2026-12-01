@@ -96,6 +96,8 @@ public partial class ScriptUiBridge : Node
                 };
             }
             Host = host;
+            // The console's '@' lines run in this map's script engine (buffer stream 1, CWindowConsole 0x00d06a80).
+            GameConsole.AdventureScript = _consoleHook = code => host.L.DoString(code, "console");
             // Dev: `--script-eval=<lua>` runs a chunk once the map script has started.
             if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--script-eval=")) is { } eval)
                 host.L.DoString(eval["--script-eval=".Length..], "dev");
@@ -108,6 +110,13 @@ public partial class ScriptUiBridge : Node
     }
 
     public override void _Process(double delta) => Update(delta);
+
+    public override void _ExitTree()
+    {
+        if (GameConsole.AdventureScript == _consoleHook) GameConsole.AdventureScript = null;
+    }
+
+    Func<string, bool>? _consoleHook;
 
     /// <summary>Advances the scripts by real time and presents whatever they asked for.</summary>
     public void Update(double delta)

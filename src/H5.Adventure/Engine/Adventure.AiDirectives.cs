@@ -28,7 +28,16 @@ public sealed partial class Adventure
     public string?[] TownTavernOffers(PlayerState p, TownState t) => TownTavernOffers(Core, p, t);
 
     /// <summary>Hero count up to which the player may hire (exe FUN_004f4570: heroes &lt; max − SetPlayerHeroesCountNotForHire).</summary>
-    public int HiringHeroLimit(PlayerState p) => MaxHeroesPerPlayer - p.HeroesNotForHire;
+    public int HiringHeroLimit(PlayerState p) => MaxHeroesFor(p) - p.HeroesNotForHire;
+
+    /// <summary>
+    /// The console variable max_heroes_per_ai (DAT_00ffad44, set with `setvar max_heroes_per_ai = N`; per machine, not
+    /// saved): 0098de60 caps a computer player (player vf 0x18c) at it when it is 1..8.
+    /// </summary>
+    public static int ConsoleMaxHeroesPerAi;
+
+    /// <summary>0098de60: 8, or <see cref="ConsoleMaxHeroesPerAi"/> for a computer player when it is 1..8.</summary>
+    public int MaxHeroesFor(PlayerState p) => !p.Human && ConsoleMaxHeroesPerAi is >= 1 and <= 8 ? ConsoleMaxHeroesPerAi : MaxHeroesPerPlayer;
 
     /// <summary>
     /// Whether a player is given a turn (exe FUN_0098e410): an active player with a town always plays; one

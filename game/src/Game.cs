@@ -110,6 +110,8 @@ public partial class Game : Node
                 Dev.ModelViewer.AnimTime = float.Parse(arg["--anim-time=".Length..], System.Globalization.CultureInfo.InvariantCulture);
         }
         SetProcess(_screenshotPath != null);
+        // The developer console (show_console; see Ui.ConsoleWindow).
+        AddChild(new Ui.ConsoleWindow());
     }
 
     void OpenModelViewer()
