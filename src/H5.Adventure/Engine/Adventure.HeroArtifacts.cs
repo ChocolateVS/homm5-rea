@@ -13,6 +13,13 @@ public sealed record SwapMoveArtifactCmd(int FromHero, int ToHero, int FromSlot,
 /// <summary>A hero received an artifact from an allied player's hero (TEAM_RECEIVE_ARTIFACT, 00431060).</summary>
 public sealed record TeamArtifactReceived(int HeroId, int FromHero, string Artifact) : AdvEvent;
 
+/// <summary>
+/// An allied player's hero fought another hero (TEAM_COMBAT_WON / TEAM_COMBAT_LOST, CFinishCombat 00af64b0 → 00af5dd0 →
+/// 009c97a0): <paramref name="Player"/> is the recipient, an ally (00a85030) of the hero's player, still in the game
+/// (player vf 0x6c == 1) and not that player.
+/// </summary>
+public sealed record TeamCombatResult(int Player, int HeroId, int WithHeroId, bool Won) : AdvEvent;
+
 // The hero's paper doll and backpack as the exe lays them out, and CSwapMoveArtifactCmd.
 public sealed partial class Adventure
 {

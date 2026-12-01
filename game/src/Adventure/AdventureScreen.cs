@@ -190,6 +190,8 @@ public partial class AdventureScreen : Control
         Dev.LoadTrace.Mark("hud");
         _flyLayer = new Control { Name = "FlyTexts", AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_flyLayer);
+        Announcements = new AnnouncementBoxes();
+        AddChild(Announcements);
         _dialogLayer = new Control { Name = "Dialogs", AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_dialogLayer);
         _dialogLayer.ChildEnteredTree += _ => _modal++;
@@ -752,6 +754,38 @@ public partial class AdventureScreen : Control
 
     bool HumanCaused(int player) => player == Session.Human.Index;
 
+    /// <summary>Dev (`--adventure-announce-test=artifact|won|lost`): plays a team event as if an ally's hero had caused it.</summary>
+    public void AnnounceTest(string what)
+    {
+        if (MyHeroes().FirstOrDefault() is not { } me || Session.S.Heroes.FirstOrDefault(h => h.Id != me.Id) is not { } other) return;
+        AdvEvent ev = what == "artifact"
+            ? new TeamArtifactReceived(me.Id, other.Id, me.Artifacts.FirstOrDefault() ?? "SWORD_OF_RUINS")
+            : new TeamCombatResult(Session.Human.Index, me.Id, other.Id, what == "won");
+        _ = PlayEvent(ev, other.Owner);
+    }
+
+    /// <summary>The announcement boxes (CAnnouncement, see <see cref="AnnouncementBoxes"/>).</summary>
+    public AnnouncementBoxes Announcements { get; private set; } = null!;
+
+    /// <summary>A kind 7 (team) announcement: RPGRoot text <paramref name="key"/> with its values, tooltip key + "_TT".</summary>
+    void PostTeamAnnouncement(string key, Texture2D? icon, params (string Name, object Value)[] values)
+    {
+        var text = AdvTexts.Rpg(key);
+        foreach (var (n, v) in values) text = text.Replace($"<value={n}>", Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture));
+        Announcements.Post(text, AdvTexts.Rpg(key + "_TT"), icon, AnnouncementBoxes.TeamKind);
+    }
+
+    /// <summary>
+    /// 004fdb60(player, 1): the player's colour tag (vf 0x30 → 00a55b10) and name; ours the colour text of
+    /// Text/Game/Player/Colors (as the tooltips' owner line).
+    /// </summary>
+    string TeamPlayerName(int owner)
+    {
+        var colour = Session.S.Players.Find(p => p.Index == owner)?.Colour ?? "";
+        var n = AdvColors.TextName(colour);
+        return AdvTexts.Get($"Text/Game/Player/Colors/{n}_color.txt").Trim() + AdvTexts.Get($"Text/Game/Player/Colors/{n}.txt").Trim();
+    }
+
     async Task PlayEvent(AdvEvent ev, int player)
     {
         Audio.AdventureEventAudio.OnEvent(this, ev, player);
@@ -1114,6 +1148,16 @@ public partial class AdventureScreen : Control
                 if (s.Heroes.Find(h => h.Id == hr.HeroId) is { } dead) World.SyncHero(dead);
                 if (hr.HeroId == SelectedHeroId) { SelectedHeroId = -1; World.ShowSelection(null); if (MyHeroes().FirstOrDefault() is { } nh) Select(nh); }
                 Hud.Refresh();
+                break;
+            case TeamArtifactReceived ta when s.Hero(ta.HeroId) is { } rh && rh.Owner == Session.Human.Index && s.Hero(ta.FromHero) is { } gh:
+                // 00431060: RPGRoot TEAM_RECEIVE_ARTIFACT (hero, artifact, meet_hero, player) with the artifact's icon (00ca6a20).
+                PostTeamAnnouncement("TEAM_RECEIVE_ARTIFACT", ArtifactIcon(ta.Artifact), ("hero", rh.Name), ("artifact", ArtifactName(ta.Artifact)),
+                    ("meet_hero", gh.Name), ("player", TeamPlayerName(gh.Owner)));
+                break;
+            case TeamCombatResult tc when tc.Player == Session.Human.Index && s.Hero(tc.HeroId) is { } ch && s.Hero(tc.WithHeroId) is { } wh:
+                // 00af5dd0: RPGRoot TEAM_COMBAT_WON / _LOST with the RPGRoot icon COMBAT_WON / COMBAT_LOST (00bcb8b0).
+                PostTeamAnnouncement(tc.Won ? "TEAM_COMBAT_WON" : "TEAM_COMBAT_LOST", AdvTexts.RpgIcon(tc.Won ? "COMBAT_WON" : "COMBAT_LOST"),
+                    ("hero", ch.Name), ("player", TeamPlayerName(ch.Owner)), ("with_hero", wh.Name), ("with_player", TeamPlayerName(wh.Owner)));
                 break;
             case ArtifactGained ag when HumanCaused(player):
                 // The artifact's own name and description (Artifacts.xdb) with its icon, instead of an invented sentence.

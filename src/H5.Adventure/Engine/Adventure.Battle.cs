@@ -484,6 +484,18 @@ public sealed partial class Adventure
         };
     }
 
+    /// <summary>
+    /// 00af5dd0 → 009c97a0: every other player still in the game (vf 0x6c == 1) on the same team as the hero's player
+    /// (00a85030) gets a TEAM_COMBAT_WON / TEAM_COMBAT_LOST announcement (hero / player / with_hero / with_player).
+    /// </summary>
+    void AnnounceCombat(HeroState hero, HeroState with, bool won)
+    {
+        if (hero.Owner < 0) return;
+        foreach (var p in S.Players)
+            if (p.Index != hero.Owner && p.Alive && SameTeam(p.Index, hero.Owner))
+                Emit(new TeamCombatResult(p.Index, hero.Id, with.Id, won));
+    }
+
     string? DoResolveBattle(ResolveBattleCmd c)
     {
         var pb = S.Battle!;
@@ -499,6 +511,8 @@ public sealed partial class Adventure
         int defOwner = defHero?.Owner ?? (pb.DefenderCaravan >= 0 ? pb.DefenderCaravanOwner
             : pb.DefenderObject >= 0 ? S.Town(pb.DefenderObject)?.Owner ?? (S.Objects.TryGetValue(pb.DefenderObject, out var dos) ? dos.Owner : -1) : -1);
         if (attackerWon) LogBattle(att.Owner, defOwner); else LogBattle(defOwner, att.Owner);
+        // 00af64b0: with a hero on both sides, 00af5dd0 tells the allies of each (the winner's first).
+        if (defHero != null) { var (w, l) = attackerWon ? (att, defHero) : (defHero, att); AnnounceCombat(w, l, true); AnnounceCombat(l, w, false); }
         // Spell points spent in the battle stay spent (exe: the combat hero is the adventure hero).
         if (c.HeroMana is { Length: 2 } mana) { att.Mana = Math.Max(0, mana[0]); if (defHero != null) defHero.Mana = Math.Max(0, mana[1]); }
         // Wand charges spent in the battle (00bbf610 -> 00ca62f0 on the adventure hero's own charge objects).

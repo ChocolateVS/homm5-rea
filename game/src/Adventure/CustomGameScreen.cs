@@ -436,6 +436,7 @@ public static partial class AdventureLauncher
     static Vector2? _click;
     static float? _yaw;
     static bool _go, _endTurn, _meetTest, _spellbook;
+    static string? _announceTest;
     static string? _visitTest, _open;
     static string? _cast;
     static int? _floor;
@@ -456,6 +457,7 @@ public static partial class AdventureLauncher
         if (arg == "--adventure-test-attack") { _testAttack = true; return true; }
         if (arg == "--adventure-end-turn") { _endTurn = true; return true; }
         if (arg == "--adventure-meet-test") { _meetTest = true; return true; }
+        if (arg.StartsWith("--adventure-announce-test=")) { _announceTest = arg["--adventure-announce-test=".Length..]; return true; }
         if (arg.StartsWith("--adventure-visit-test=")) { _visitTest = arg["--adventure-visit-test=".Length..]; AdventureScreen.DevAutoCloseBoxes = true; return true; }
         if (arg.StartsWith("--adventure-sphinx-page=")) { SphinxScreen.DevPage = int.Parse(arg["--adventure-sphinx-page=".Length..]); return true; }
         if (arg.StartsWith("--adventure-open=")) { _open = arg["--adventure-open=".Length..]; return true; }
@@ -544,6 +546,7 @@ public static partial class AdventureLauncher
         if (_testAttack) After(0.5).Timeout += screen.TestAttackNearest;
         if (_endTurn) After(0.5).Timeout += screen.EndTurn;
         if (_meetTest) After(0.5).Timeout += screen.MeetTest;
+        if (_announceTest is { } at) After(1.0).Timeout += () => screen.AnnounceTest(at);
         if (_visitTest is { } visit) After(0.5).Timeout += () => screen.DevVisit(visit);
         // `--adventure-open=objectives|kingdom|heroes|puzzle|hero`: opens that screen (screenshots).
         if (_open is { } open) After(0.5).Timeout += () =>

@@ -143,6 +143,7 @@ public sealed record SwapWarMachinesCmd(int HeroId, int OtherHero, string Machin
 [JsonDerivedType(typeof(HeroStatChanged), "hero_stat")]
 [JsonDerivedType(typeof(ArtifactGained), "artifact")]
 [JsonDerivedType(typeof(TeamArtifactReceived), "team_artifact")]
+[JsonDerivedType(typeof(TeamCombatResult), "team_combat")]
 [JsonDerivedType(typeof(ArtifactSold), "artifact_sold")]
 [JsonDerivedType(typeof(ArtifactSacrificed), "artifact_sacrificed")]
 [JsonDerivedType(typeof(CreatureUpgraded), "creature_upgraded")]
