@@ -24,7 +24,7 @@ _Last updated: 2026-10-19 morning (demo refreshed to commit 566974a; builds, mai
 | Hero/town bar full of empty slots | **Fixed** — the bar now shows only your heroes/towns. |
 | Adventure lighting / no fog | **Fixed per exe** — gamma-space lighting and the original distance+height fog, for adventure, combat, towns and the menu. One output constant inferred (see rendering notes). A grey-object regression on A2M1 found during verification is being fixed. |
 | Zoom out further on the adventure map | **Done** — "Extended zoom" option, on by default (c9095fc); turn it off in Options for the original limit. |
-| All double-click / click interactions | **Audited** — 61 interactions: 20 matched, 32 fixed, 7 gaps (`docs/rules/AUDIT_INPUT.md`). Double-click hero/town (map and lists), stacks → creature info, building double-click, object tooltips (300 ms / 2 s expand), all `input_a2.cfg` hotkeys. Gaps: dig / kingdom overview / puzzle map screens not built yet. |
+| All double-click / click interactions | **Audited** — 61 interactions: 20 matched, 33 fixed, 6 gaps (`docs/rules/AUDIT_INPUT.md`). Double-click hero/town (map and lists), stacks → creature info, building double-click, object tooltips (300 ms / 2 s expand), all `input_a2.cfg` hotkeys. Gaps: dig / kingdom overview / puzzle map screens not built yet. |
 
 ## New features since your last session
 - **Event sounds & positional audio** (audio pass 2): new week, level-up, objectives, join/flee, grail themes, recruit/hire/buy, chat, credits music, dialog-scene and mission win/lose music, 3D looping sounds on 37 map object types (heard per floor), hero walk sounds, town building sounds, object visit sounds.

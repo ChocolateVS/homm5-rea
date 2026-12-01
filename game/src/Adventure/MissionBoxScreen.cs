@@ -354,7 +354,7 @@ public sealed partial class MissionBoxScreen : Control
         Callable.From(() => town.OpenSub(sub)).CallDeferred();
     }
 
-    string TownTitle(TownState t)
+    internal static string TownTitle(TownState t)
     {
         if (t.Name.Length > 0) return t.Name;
         if (!string.IsNullOrEmpty(t.Specialization) && Game.Instance.Fs.Exists(t.Specialization))

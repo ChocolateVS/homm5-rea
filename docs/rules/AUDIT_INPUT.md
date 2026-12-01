@@ -51,7 +51,7 @@ no file, user_a2.cfg only). The web build was not rebuilt (shared code path; `h5
 | Aimed adventure spell | Next click is the target; Esc cancels | FIXED (Esc) |
 | Hover object → tooltip | TooltipContext AppearDelay 300 ms, full window after 2000 ms; windows ADV_OBJ_TOOLTIP / MONSTER_TOOLTIP (UIGameRoot) | FIXED (new `AdvTooltip`: stock background + text templates; monsters use `roughAmounts.xdb` Few…Legion and courage texts) |
 | Right click object | Full description window (manual p.8) | FIXED (shows the full tooltip at once; right-drag still rotates the camera) |
-| Tooltip layout details | Hero face, army as creature icons with counts (CreatureFace slots), Attributes rows, threat level (`ARMY_DANGER_*`, enum @00ad3e50, computed elsewhere) | GAP — text rows instead of icon grid; threat level not shown (formula not traced) |
+| Tooltip layout details | Hero face, army as creature icons with counts (CreatureFace slots), Attributes rows, threat level (`ARMY_DANGER_*`, enum @00ad3e50) — windows built from their UI data (layout 005f87c0 / 005f6680 / 005f78c0, army faces 005f8050, attribute rows 005f7d90 / 005f63c0, monster 005fc420); see AUDIT_UI *Adventure object tooltip windows* | FIXED (hero, town and monster windows; the common objects' army is still text rows: GAP) |
 | Wheel / right-drag / middle-drag / Ctrl+drag | Camera zoom/rotate/strafe (input_a2.cfg `+camera_*_mouse`) | MATCH (AdvCamera) |
 
 ## Adventure map — keyboard (`adventure_screen`)

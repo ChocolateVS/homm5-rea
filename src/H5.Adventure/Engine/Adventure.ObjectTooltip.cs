@@ -17,8 +17,11 @@ public enum ObjTooltipKind
     Garrison,
 }
 
-/// <summary>How the tooltip army is listed (00b496d0 mode): 0 exact counts, 1 roughAmounts words (004bc930).</summary>
-public enum ArmyDetail { Exact = 0, Rough = 1 }
+/// <summary>
+/// How the tooltip army is listed (00b496d0 mode): 0 exact counts, 1 roughAmounts words (004bc930), 2 unknown (count −1,
+/// no text: UNKNOWN_CREATURES_NUMBER), 3 disguised (every stack shows the 004bbeb0 creature, counts unknown).
+/// </summary>
+public enum ArmyDetail { Exact = 0, Rough = 1, Unknown = 2, Disguised = 3 }
 
 /// <summary>
 /// What an adventure-map object's hover tooltip carries for a viewer: the fields the per-class producers fill into

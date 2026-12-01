@@ -64,4 +64,76 @@ public sealed partial class Adventure
         double m = ArmyPower(live, null), h = ArmyPower(hero.Army.Live(), hero);
         return DangerLevel(m / (h + m));
     }
+
+    /// <summary>00a85030: both players exist and have the same team (player vf 0x14).</summary>
+    public bool SameTeam(int a, int b) =>
+        S.Players.Find(p => p.Index == a) is { } pa && S.Players.Find(p => p.Index == b) is { } pb && pa.Team == pb.Team;
+
+    /// <summary>
+    /// 004ea880: the threat level of <paramref name="target"/>'s army with the hero for <paramref name="selected"/> — target
+    /// strength T and selected strength H (each army with its hero, 004ea5c0), level of T / (H + T); null without a
+    /// selected hero or when the target's army has no live stack (004ea750).
+    /// </summary>
+    public int? HeroDanger(HeroState? selected, HeroState target)
+    {
+        if (selected == null || !selected.Alive || !target.Army.Live().Any()) return null;
+        double t = ArmyPower(target.Army.Live(), target), h = ArmyPower(selected.Army.Live(), selected);
+        return DangerLevel(t / (h + t));
+    }
+
+    /// <summary>
+    /// 004bbeb0: the stack a disguised army shows — the highest CreatureTier (creature +0x8c); on a tie an upgraded
+    /// creature (+0x100 BaseCreature set) replaces a non-upgraded one, otherwise the first one stays.
+    /// </summary>
+    public string? DisguiseCreature(IEnumerable<Stack?> army)
+    {
+        CreatureDef? best = null;
+        string? id = null;
+        foreach (var s in army)
+        {
+            if (s is not { Count: > 0 }) continue;
+            var c = Core.Creatures.GetValueOrDefault(s.Creature);
+            if (best == null || c == null) { if (best == null) { best = c; id = s.Creature; } continue; }
+            bool Upg(CreatureDef d) => d.BaseCreature is { Length: > 0 } b && b != "CREATURE_UNKNOWN";
+            if (best.Tier < c.Tier || best.Tier == c.Tier && !Upg(best) && Upg(c)) { best = c; id = s.Creature; }
+        }
+        return id;
+    }
+
+    /// <summary>
+    /// What the adventure-map hero tooltip (SAdvMapHeroTooltip, filled by 00b584f0 for the viewing player) shows:
+    /// an ally (same team, 00a85030) sees the level, the attributes and exact counts (army mode 0); for anyone else the
+    /// counts are exact when the hero is the viewer's own or a Scouting hero of the viewer reaches it (00b4c130 →
+    /// 004fcf90 second flag), rough otherwise (mode 1); a hero with Disguise and Reckon (skill 0x70) shows rough counts
+    /// to a Scouting viewer and otherwise every stack as its <see cref="DisguiseCreature"/> with unknown counts (mode 3).
+    /// The threat level (004ea880) is set for a non-ally hero against the viewer's selected hero, not in mode 3.
+    /// GAP: the viewer kind 2 test (player vf 0x44 == 2 → mode 3) is not reproduced.
+    /// </summary>
+    public (bool Ally, ArmyDetail Detail, int? Danger) HeroTooltipFacts(int viewer, HeroState h, HeroState? selected)
+    {
+        if (h.Owner >= 0 && SameTeam(viewer, h.Owner)) return (true, ArmyDetail.Exact, null);
+        bool exact = h.Owner == viewer || MonsterInsight(viewer, h.Pos).ExactCounts;
+        if (h.HasPerk("HERO_SKILL_DISGUISE_AND_RECKON") && !exact) return (false, ArmyDetail.Disguised, null);
+        var detail = exact && !h.HasPerk("HERO_SKILL_DISGUISE_AND_RECKON") ? ArmyDetail.Exact : ArmyDetail.Rough;
+        return (false, detail, HeroDanger(selected, h));
+    }
+
+    /// <summary>
+    /// What the adventure-map town tooltip (SAdvMapTownTooltip, filled by 00cd57f0 for the viewing player) shows: the town
+    /// level (town vf 0x78 = <see cref="TownState.DevLevel"/>) and the gold income (the town income's 7th resource) only
+    /// when known — an ally's town or one a Scouting hero of the viewer reaches (004fcf90 second flag); the army is the
+    /// garrison hero's when one stands there, else the garrison, exact when known, rough otherwise (00b496d0 mode 0 / 1);
+    /// the threat level of a non-ally town for the selected hero: 004ea880 against the garrison hero, else 004ea7a0
+    /// against the garrison (<see cref="MonsterDanger"/>). GAP: the viewer kind 2 test (player vf 0x44 == 2 → mode 3).
+    /// </summary>
+    public (bool Known, ArmyDetail Detail, Stack?[] Army, HeroState? GarrisonHero, int? Danger) TownTooltipFacts(int viewer, TownState t, HeroState? selected)
+    {
+        bool ally = t.Owner >= 0 && SameTeam(viewer, t.Owner);
+        bool known = ally || MonsterInsight(viewer, t.Pos).ExactCounts;
+        var gh = S.Heroes.FirstOrDefault(h => h.Alive && h.Garrisoned && h.InTown == t.Object);
+        int? danger = null;
+        if (!ally && selected != null && selected.Alive)
+            danger = gh != null ? HeroDanger(selected, gh) : MonsterDanger(selected, t.Garrison.Live());
+        return (known, known ? ArmyDetail.Exact : ArmyDetail.Rough, gh?.Army ?? t.Garrison, gh, danger);
+    }
 }

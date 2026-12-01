@@ -1,4 +1,5 @@
 using Godot;
+using H5.Adventure.Engine;
 using H5.Adventure.Map;
 using H5.Adventure.State;
 using H5Reborn.Adventure;
@@ -26,7 +27,7 @@ public partial class AdvTooltip : Control
     const float AppearDelay = 0.3f, FullDelay = 2.0f;
 
     readonly AdventureScreen _adv;
-    UiNode? _frame;
+    Control? _frame;
     Control? _content;
     string? _key;
     double _hoverTime;
@@ -101,7 +102,7 @@ public partial class AdvTooltip : Control
     {
         // A producer that returns no record (004ed5c0 without an artifact) shows nothing for this object.
         if (content == null) { _empty = true; return; }
-        _frame = Frame(Common + "MainWnd.(WindowGathering).xdb", content);
+        _frame = content is UiScreen ? content : Frame(Common + "MainWnd.(WindowGathering).xdb", content);
         _content = content;
         AddChild(_frame);
         Place(mouse);
@@ -138,9 +139,10 @@ public partial class AdvTooltip : Control
     {
         if (_frame == null) return;
         var vp = GetViewportRect().Size;
+        var size = _frame is UiScreen ui ? new Vector2(ui.Root.Rect.W, ui.Root.Rect.H) * ui.UiScale : _frame.Size;
         var p = mouse + new Vector2(16, 20);
-        if (p.X + _frame.Size.X > vp.X) p.X = mouse.X - _frame.Size.X - 4;
-        if (p.Y + _frame.Size.Y > vp.Y) p.Y = mouse.Y - _frame.Size.Y - 4;
+        if (p.X + size.X > vp.X) p.X = mouse.X - size.X - 4;
+        if (p.Y + size.Y > vp.Y) p.Y = mouse.Y - size.Y - 4;
         _frame.Position = p;
     }
 
@@ -156,19 +158,19 @@ public partial class AdvTooltip : Control
         // The tooltip follows the same pick as the cursor (model first, then the tile's object).
         if (picked != null && !(s.Objects.TryGetValue(picked.Index, out var ps) && ps.Removed))
         {
-            if (picked.Kind == ObjectKind.Town && s.Town(picked.Index) is { } pt) return ($"t{pt.Object}", full => TownContent(pt));
+            if (picked.Kind == ObjectKind.Town && s.Town(picked.Index) is { } pt) return ($"t{pt.Object}", full => TownContent(pt, full));
             if (picked.Kind == ObjectKind.Monster) return ($"m{picked.Index}", full => MonsterContent(picked, full));
-            if (Tooltiped(picked)) return ($"o{picked.Index}", full => ObjectContent(picked));
+            if (Tooltiped(picked)) return ($"o{picked.Index}", full => ObjectContent(picked, full));
         }
         var townAt = game.TownAt(tile) ?? s.Towns.FirstOrDefault(tw => _adv.Session.Map.Objects.FirstOrDefault(o => o.Index == tw.Object) is { } to
             && (to.BlockedTiles.Contains(tile) || to.ActiveTiles.Contains(tile)));
         if (townAt is { } town)
-            return ($"t{town.Object}", full => TownContent(town));
+            return ($"t{town.Object}", full => TownContent(town, full));
         if (game.GuardingMonster(tile) is { } mon && mon.Pos == tile)
             return ($"m{mon.Index}", full => MonsterContent(mon, full));
         var obj = _adv.Session.Map.Objects.FirstOrDefault(o => o.Kind != ObjectKind.Monster && (o.Pos == tile || o.ActiveTiles.Contains(tile) || o.BlockedTiles.Contains(tile))
             && !(s.Objects.TryGetValue(o.Index, out var st) && st.Removed) && Tooltiped(o));
-        if (obj != null) return ($"o{obj.Index}", full => ObjectContent(obj));
+        if (obj != null) return ($"o{obj.Index}", full => ObjectContent(obj, full));
         return (null, null);
     }
 
@@ -213,40 +215,221 @@ public partial class AdvTooltip : Control
         return Fill(T(Common + "owned.txt"), ("who", who)) + T(Common + "owned_by_player.txt");
     }
 
-    Control HeroContent(HeroState h, bool full)
-    {
-        var l = new Lines();
-        l.AddTitle(Fill(T(Common + "name.txt"), ("name", Esc(h.Name) + Fill(T(Common + "hero_level.txt"), ("hero_level", h.Level.ToString())))));
-        if (h.Owner >= 0) l.Add(OwnerName(h.Owner));
-        if (full)
-        {
-            l.Add(T(Common + "army.txt"));
-            bool mine = h.Owner == _adv.Session.Human.Index;
-            foreach (var st in h.Army.Where(x => x is { Count: > 0 }))
-                l.Add($"<tooltip_bright>{Esc(Game.Instance.Db.Creatures.GetValueOrDefault(st!.Creature)?.Name ?? st.Creature)}: {(mine ? st.Count.ToString() : Rough(st.Count))}");
-        }
-        l.Finish();
-        return l;
-    }
+    // ---------------------------------------------------------------- stock windows (hero / town / monster)
 
-    Control TownContent(TownState t)
+    /// <summary>
+    /// A tooltip window built from its own UI data (ADV_OBJ_TOOLTIP_WND_ID = CommonAdvObjTooltip/MainWnd,
+    /// MONSTER_TOOLTIP_WND_ID = MonsterTooltip/MainWnd): the top-level windows are shown or hidden the way the exe's
+    /// fillers do and the gathering stacks the shown ones (UiLayout.Gather).
+    /// </summary>
+    sealed class StockWindow
     {
-        var l = new Lines();
-        l.AddTitle(Fill(T(Common + "name.txt"), ("name", Esc(t.Name))));
-        if (t.Owner >= 0) l.Add(OwnerName(t.Owner));
-        l.Finish();
-        return l;
+        public readonly UiScreen Ui;
+        public StockWindow(string xdb)
+        {
+            Ui = new UiScreen(xdb) { MouseFilter = MouseFilterEnum.Ignore };
+            foreach (var c in Ui.Root.Children.ToList()) Show(c.Name, false);
+        }
+        public UiNode? Find(string path) => Ui.Find(path);
+        public void Show(string path, bool v)
+        {
+            if (path.Length == 0 || Ui.Find(path) is not { } n) return;
+            n.Window.Visible = v;
+            n.Visible = v;
+        }
+        public void Value(string path, string key, string value) => Ui.Find(path)?.SetValue(key, value);
+        public void Picture(string path, Texture2D? tex)
+        {
+            if (Ui.Find(path) is not { } n) return;
+            n.Window.Visible = n.Visible = tex != null;
+            TownUi.SetPicture(n, tex);
+        }
+        public Vector2 Size => new Vector2(Ui.Root.Rect.W, Ui.Root.Rect.H) * Ui.UiScale;
     }
 
     /// <summary>
-    /// The monster window (MONSTER_TOOLTIP_WND_ID; builder 005fc420 over SAdvMapMonsterTooltip from 004efc30), in the
-    /// order of MonsterTooltip/MainWnd: Info = Name (004eea30: the creature's name for one live stack, RPGRoot
-    /// MONSTERS_ARMY_NAME for several) and ObjectInfo (the PlayerColourSchemes text of colour 0, PCOLOR_NEUTRAL
-    /// "Neutral"); only in the full window: one stack → MonsterFace + MonstersAmount (roughAmounts.xdb word of the
-    /// largest stack, 004eed60; the exact count when a Scouting hero of the player is in reach, 004fcf90), several
-    /// stacks → the army (rough or exact per stack, 00b496d0); Courage (the monster's courage — Will join / Will fight
-    /// / Unpredictable) only when a Disguise and Reckon hero is in reach; Threat Level for the selected hero (004ea7a0).
-    /// There is no join / flee / fight prediction beyond the courage line.
+    /// The army faces (ArmyWnd, 005f8050): every entry with an icon fills the next CreatureFace.N — CreatureIconPlace
+    /// shows the creature icon, CreaturesNumber num_of_creatures = the count, or for an unknown count (−1) the entry's
+    /// text (roughAmounts word) when it has one, else UNKNOWN_CREATURES_NUMBER; the remaining faces keep their frame
+    /// with the icon hidden and an empty number.
+    /// </summary>
+    void FillArmy(StockWindow w, IEnumerable<Stack?> army, ArmyDetail detail) =>
+        FillArmy(w, army.Where(x => x is { Count: > 0 }).Select(x => (x!.Creature, x.Count)), detail);
+
+    void FillArmy(StockWindow w, IEnumerable<(string Creature, int Count)> army, ArmyDetail detail)
+    {
+        var stacks = army.Where(x => x.Count > 0).ToList();
+        string? disguise = detail == ArmyDetail.Disguised ? _adv.Session.Game.DisguiseCreature(stacks.Select(x => (Stack?)new Stack(x.Creature, x.Count))) : null;
+        int n = 0;
+        foreach (var st in stacks)
+        {
+            var creature = disguise ?? st.Creature;
+            if (TownUi.CreatureIcon(creature) is not { } icon) continue;
+            n++;
+            w.Picture($"ArmyWnd/CreatureFace.{n}/CreatureIconPlace", icon);
+            string num = detail switch
+            {
+                ArmyDetail.Exact => st.Count.ToString(),
+                ArmyDetail.Rough => Rough(st.Count),
+                _ => UiGameRoot.Text("UNKNOWN_CREATURES_NUMBER") ?? "",
+            };
+            w.Value($"ArmyWnd/CreatureFace.{n}/CreaturesNumber", "num_of_creatures", num);
+        }
+        for (int i = n + 1; w.Find($"ArmyWnd/CreatureFace.{i}") != null; i++)
+        {
+            w.Picture($"ArmyWnd/CreatureFace.{i}/CreatureIconPlace", null);
+            w.Value($"ArmyWnd/CreatureFace.{i}/CreaturesNumber", "num_of_creatures", "");
+        }
+    }
+
+    /// <summary>
+    /// The attribute rows (Attributes, 005f7d90 / 005f63c0): Attr.Name = attributes_name; Attr.N gets AttributeIcon, AttrName
+    /// attr_name and AttrCount — count (count_green above the base, count_red below it), or the row's text when it has no
+    /// value, plus separator (TOOLTIP_SEPARATOR_TEXT) and max_amount when it has a maximum; unused rows are hidden.
+    /// </summary>
+    static void FillAttributes(StockWindow w, string title, IReadOnlyList<(string Icon, string Name, int? Value, int? Base, int? Max, string Text)> rows)
+    {
+        w.Show("Attributes/Attr.Name", true);
+        w.Value("Attributes/Attr.Name", "attributes_name", title);
+        for (int i = 1; w.Find($"Attributes/Attr.{i}") != null; i++)
+        {
+            w.Show($"Attributes/Attr.{i}", i <= rows.Count);
+            if (i > rows.Count) continue;
+            var r = rows[i - 1];
+            var path = $"Attributes/Attr.{i}";
+            w.Picture(path + "/AttributeIcon", UiGameRoot.Texture(r.Icon) is { } tp ? UiResources.Instance.Texture(tp) : null);
+            w.Value(path + "/AttrName", "attr_name", UiGameRoot.Text(r.Name) ?? "");
+            string count = r.Value?.ToString() ?? r.Text;
+            bool green = r.Value != null && r.Base != null && r.Base < r.Value, red = r.Value != null && r.Base != null && r.Base > r.Value;
+            w.Value(path + "/AttrCount", "count", green || red ? "" : count);
+            w.Value(path + "/AttrCount", "count_green", green ? count : "");
+            w.Value(path + "/AttrCount", "count_red", red ? count : "");
+            w.Value(path + "/AttrCount", "separator", r.Max != null ? UiGameRoot.Text("TOOLTIP_SEPARATOR_TEXT") ?? "" : "");
+            w.Value(path + "/AttrCount", "max_amount", r.Max?.ToString() ?? "");
+        }
+    }
+
+    static void FillDanger(StockWindow w, int? danger)
+    {
+        w.Show("danger", danger != null);
+        if (danger is { } d) w.Value("danger", "danger", T(Monster + $"danger_level_{d}.txt").Trim());
+    }
+
+    HeroState? SelectedOwnHero() =>
+        _adv.Session.S.Hero(_adv.SelectedHeroId) is { } sh && sh.Owner == _adv.Session.Human.Index ? sh : null;
+
+    /// <summary>
+    /// The hero window (CHeroTooltipInfo over SAdvMapHeroTooltip, 00b58170 / 00b584f0; layout 005f87c0 / 005f6680): Info —
+    /// Name (the hero's name), HeroFace (FaceTextureSmall, else FaceTexture: hero vf 0x294(2) = 00b53f50), ObjectInfo
+    /// (object_info = the class name, 00b4d640 → HeroClass table 00ad5af0; for an ally TOOLTIP_HERO_LEVEL_TEXT is appended
+    /// with hero_level, 005fb280) and OwnedBy; the full window adds for an ally the Attributes rows (attack, defence, spell
+    /// power, knowledge, morale, luck against their bases, mana / max mana: 005fb6b0 / 005fb810, bases hero vf 0x23c =
+    /// 00b4c190), the army faces and the threat level (<see cref="H5.Adventure.Engine.Adventure.HeroTooltipFacts"/>).
+    /// GAP: the attack..knowledge values are the base plus worn artifacts (hero vf 0x10..0x1c also add the +0x128 town
+    /// bonus and subtract +0x228); the morale / luck bases are taken as the permanent script changes.
+    /// </summary>
+    Control HeroContent(HeroState h, bool full)
+    {
+        var g = _adv.Session.Game;
+        var (ally, detail, danger) = g.HeroTooltipFacts(_adv.Session.Human.Index, h, SelectedOwnHero());
+        var w = new StockWindow(Common + "MainWnd.(WindowGathering).xdb");
+        w.Show("Info", true);
+        w.Value("Info/Name", "name", Esc(h.Name));
+        w.Show("Info/HeroFace", true);
+        w.Picture("Info/HeroFace/MonsterFace/MonsterFaceHolder", TownUi.HeroFace(h, large: false));
+        var info = w.Find("Info/ObjectInfo");
+        if (ally) info?.SetText(T(Common + "object_info.txt") + T(Common + "hero_level.txt"));
+        info?.SetValue("object_info", Hero.HeroScreen.ClassName(h.Class));
+        info?.SetValue("hero_level", h.Level.ToString());
+        bool owned = h.Owner >= 0;
+        w.Show("Info/OwnedBy", owned);
+        if (owned) w.Find("Info/OwnedBy")?.SetText(OwnerName(h.Owner));
+        if (full)
+        {
+            if (ally)
+            {
+                w.Show("Attributes", true);
+                int Worn(Func<H5.Core.Data.ArtifactDef, int> f) => h.Artifacts.Sum(a => Game.Instance.Db.Artifacts.TryGetValue(a, out var d) ? f(d) : 0);
+                FillAttributes(w, UiGameRoot.Text("TOOLTIP_HERO_ATTRIBUTES_NAME_TEXT") ?? "", new (string, string, int?, int?, int?, string)[]
+                {
+                    ("ICON_ATTRIBUTE_ATTACK", "TOOLTIP_ATTIRBUTE_ATTACK", Math.Max(0, h.Attack + Worn(a => a.Attack)), Math.Max(0, h.Attack), null, ""),
+                    ("ICON_ATTRIBUTE_DEFENCE", "TOOLTIP_ATTIRBUTE_DEFENCE", Math.Max(0, h.Defence + Worn(a => a.Defence)), Math.Max(0, h.Defence), null, ""),
+                    ("ICON_ATTRIBUTE_SPELLPOWER", "TOOLTIP_ATTIRBUTE_SPELLPOWER", Math.Max(1, h.SpellPower + Worn(a => a.SpellPower)), Math.Max(1, h.SpellPower), null, ""),
+                    ("ICON_ATTRIBUTE_KNOWLEDGE", "TOOLTIP_ATTIRBUTE_KNOWLEDGE", Math.Max(1, h.Knowledge + Worn(a => a.Knowledge)), Math.Max(1, h.Knowledge), null, ""),
+                    ("ICON_ATTRIBUTE_MORALE", "TOOLTIP_ATTIRBUTE_MORALE", g.ScriptHeroMorale(h), h.ScriptMorale, null, ""),
+                    ("ICON_ATTRIBUTE_LUCK", "TOOLTIP_ATTIRBUTE_LUCK", g.ScriptHeroLuck(h), h.ScriptLuck, null, ""),
+                    ("ICON_ATTRIBUTE_MANA", "TOOLTIP_ATTIRBUTE_MANA", h.Mana, null, g.MaxMana(h), ""),
+                });
+            }
+            w.Show("ArmyWnd", true);
+            FillArmy(w, h.Army, detail);
+            FillDanger(w, danger);
+        }
+        return w.Ui;
+    }
+
+    /// <summary>
+    /// The town window (CTownTooltipInfo over SAdvMapTownTooltip, 00cd57f0; layout 005f87c0): Info — Name, ObjectInfo
+    /// (object_info = the town type's textType, TownTypesInfo) and OwnedBy; the full window adds the Stats rows
+    /// (STATS_ATTRIBUTES_NAME_TEXT; 005ff540 over the TEXT_TOWN_* / ICON_TOWN_* tables set up at 00dad8d0): town level and
+    /// gold income, UKNOWN_ATTRIBUTE_VALUE when not known, and the fortification name (textFort / textCitadel / textCaste
+    /// for fort levels 1 / 2 / 3, else NO_FORTIFICATIONS_TEXT); the army faces and the threat level
+    /// (<see cref="H5.Adventure.Engine.Adventure.TownTooltipFacts"/>).
+    /// </summary>
+    Control TownContent(TownState t, bool full)
+    {
+        var g = _adv.Session.Game;
+        var f = g.TownTooltipFacts(_adv.Session.Human.Index, t, SelectedOwnHero());
+        var w = new StockWindow(Common + "MainWnd.(WindowGathering).xdb");
+        w.Show("Info", true);
+        w.Value("Info/Name", "name", Esc(MissionBoxScreen.TownTitle(t)));
+        w.Show("Info/HeroFace", false);
+        var typeInfo = TownTypeTexts(t.Type);
+        w.Value("Info/ObjectInfo", "object_info", typeInfo.Type);
+        bool owned = t.Owner >= 0;
+        w.Show("Info/OwnedBy", owned);
+        if (owned) w.Find("Info/OwnedBy")?.SetText(OwnerName(t.Owner));
+        if (full)
+        {
+            w.Show("Attributes", true);
+            string unknown = UiGameRoot.Text("UKNOWN_ATTRIBUTE_VALUE") ?? "";
+            int fort = Math.Clamp(t.Level("TB_FORT"), 0, 3);
+            string fortText = fort switch { 1 => typeInfo.Fort, 2 => typeInfo.Citadel, 3 => typeInfo.Castle, _ => "" };
+            if (fortText.Length == 0) fortText = UiGameRoot.Text("NO_FORTIFICATIONS_TEXT") ?? "";
+            FillAttributes(w, UiGameRoot.Text("STATS_ATTRIBUTES_NAME_TEXT") ?? "", new (string, string, int?, int?, int?, string)[]
+            {
+                ("ICON_TOWN_LEVEL", "TEXT_TOWN_LEVEL", f.Known ? t.DevLevel : null, null, null, unknown),
+                ("ICON_TOWN_INCOME", "TEXT_TOWN_INCOME", f.Known ? g.TownIncome(t)[H5.Adventure.State.Purse.Gold] : null, null, null, unknown),
+                ("ICON_TOWN_FORTIFICATIONS", "TEXT_TOWN_FORTIFICATIONS", null, null, null, fortText),
+            });
+            w.Show("ArmyWnd", true);
+            FillArmy(w, f.Army, f.Detail);
+            FillDanger(w, f.Danger);
+        }
+        return w.Ui;
+    }
+
+    /// <summary>GameMechanics/RefTables/TownTypesInfo.xdb textType / textFort / textCaste / textCitadel of a town type.</summary>
+    static (string Type, string Fort, string Castle, string Citadel) TownTypeTexts(string type)
+    {
+        const string table = "GameMechanics/RefTables/TownTypesInfo.xdb";
+        var obj = Game.Instance.Fs.Exists(table)
+            ? Game.Instance.Xdb.Load(table).Root?.Element("objects")?.Elements("Item").FirstOrDefault(i => (string?)i.Element("ID") == type)?.Element("obj")
+            : null;
+        string Txt(string field) => (string?)obj?.Element(field)?.Attribute("href") is { Length: > 0 } href
+            ? UiResources.Instance.Text(H5.Core.Xdb.XdbRef.Parse(href, table).Path)?.Trim() ?? "" : "";
+        return (Txt("textType"), Txt("textFort"), Txt("textCaste"), Txt("textCitadel"));
+    }
+
+    /// <summary>
+    /// The monster window (MONSTER_TOOLTIP_WND_ID = MonsterTooltip/MainWnd; builder 005fc420 over SAdvMapMonsterTooltip
+    /// from 004efc30): Info = Name (004eea30: the creature's name for one live stack, RPGRoot MONSTERS_ARMY_NAME for
+    /// several) and ObjectInfo (the PlayerColourSchemes text of colour 0, PCOLOR_NEUTRAL "Neutral"); only in the full
+    /// window: one stack → MonsterFace (MonsterFaceHolder = the creature icon) + MonstersAmount (roughAmounts.xdb word of
+    /// the largest stack, 004eed60; the exact count when a Scouting hero of the player is in reach, 004fcf90), several
+    /// stacks → the ArmyWnd faces (rough or exact per stack, 00b496d0 / 005f8050); courage (Will join / Will fight /
+    /// Unpredictable) only when a Disguise and Reckon hero is in reach; danger = the threat level for the selected hero
+    /// (004ea7a0). There is no join / flee / fight prediction beyond the courage line.
     /// </summary>
     Control MonsterContent(MapObject m, bool full)
     {
@@ -257,34 +440,25 @@ public partial class AdvTooltip : Control
         var main = guards.OrderByDescending(x => (long)(Game.Instance.Db.Creatures.GetValueOrDefault(x.Creature)?.Power ?? 0) * x.Count).FirstOrDefault();
         var creature = main?.Creature ?? m.Creature ?? "";
         string CreatureName(string id) => Game.Instance.Db.Creatures.GetValueOrDefault(id)?.Name ?? id;
-        var title = several ? AdvTexts.Rpg("MONSTERS_ARMY_NAME") : CreatureName(creature);
-        var l = new Lines();
-        l.AddTitle(Fill(T(Common + "name.txt"), ("name", Esc(title))));
-        l.Add(Fill(T(Common + "object_info.txt"), ("object_info", T("Text/Game/Player/Colors/neutral.txt").Trim())));
+        var w = new StockWindow(Monster + "MainWnd.(WindowGathering).xdb");
+        w.Show("Info", true);
+        w.Value("Info/Name", "name", Esc(several ? AdvTexts.Rpg("MONSTERS_ARMY_NAME") : CreatureName(creature)));
+        w.Value("Info/ObjectInfo", "object_info", T("Text/Game/Player/Colors/neutral.txt").Trim());
         if (full)
         {
             var (exact, courageKnown) = g.MonsterInsight(_adv.Session.Human.Index, m.Pos);
             if (!several)
             {
-                if (TownUi.CreatureIcon(creature) is { } icon)
-                {
-                    var holder = new Control { CustomMinimumSize = new Vector2(197, 63), MouseFilter = MouseFilterEnum.Ignore };
-                    holder.AddChild(new TextureRect
-                    {
-                        Texture = icon, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                        Position = new Vector2((197 - 65) / 2f, 0), Size = new Vector2(65, 63), MouseFilter = MouseFilterEnum.Ignore,
-                    });
-                    l.AddChild(holder);
-                }
+                w.Show("MonsterFace", true);
+                w.Picture("MonsterFace/MonsterFace/MonsterFaceHolder", TownUi.CreatureIcon(creature));
                 int count = main?.Count ?? 0;
-                // The roughAmounts texts have two lines ("Horde" / "50-99").
-                l.AddChild(Text(Fill(T("UI/Tooltips/Monster_ShrineTooltip/monsters_amount.txt"), ("monsters_amount", exact ? count.ToString() : Rough(count))), 197));
+                w.Show("MonstersAmount", true);
+                w.Value("MonstersAmount", "monsters_amount", exact ? count.ToString() : Rough(count));
             }
             else
             {
-                l.Add(T(Common + "army.txt"));
-                foreach (var x in guards)
-                    l.AddChild(Text($"<tooltip_bright>{Esc(CreatureName(x.Creature))}: {(exact ? x.Count.ToString() : string.Join(" ", Rough(x.Count).Split(new[] { (char)13, (char)10 }, StringSplitOptions.RemoveEmptyEntries)))}", 197));
+                w.Show("ArmyWnd", true);
+                FillArmy(w, guards, exact ? ArmyDetail.Exact : ArmyDetail.Rough);
             }
             if (courageKnown)
             {
@@ -294,13 +468,12 @@ public partial class AdvTooltip : Control
                     "MONSTER_COURAGE_ALWAYS_FIGHT" => T(Monster + "always_fight.txt"),
                     _ => T(Monster + "unknown.txt"),
                 };
-                l.Add(Fill(T(Monster + "courage.txt"), ("courage", courage.Trim())));
+                w.Show("courage", true);
+                w.Value("courage", "courage", courage.Trim());
             }
-            if (s.Hero(_adv.SelectedHeroId) is { } sel && sel.Owner == _adv.Session.Human.Index && g.MonsterDanger(sel, guards) is { } danger)
-                l.Add(Fill(T(Monster + "danger.txt"), ("danger", T(Monster + $"danger_level_{danger}.txt").Trim())));
+            FillDanger(w, SelectedOwnHero() is { } sel ? g.MonsterDanger(sel, guards) : null);
         }
-        l.Finish();
-        return l;
+        return w.Ui;
     }
 
     /// <summary>Objects with an ITooltiped producer handled by <see cref="ObjectContent"/> (towns, heroes and monsters have their own).</summary>
@@ -313,10 +486,11 @@ public partial class AdvTooltip : Control
     /// way the CCommonTooltipInfo layout 005f6680 does: Name (name.txt), ObjectInfo — for SObjCommonTooltip the template
     /// TOOLTIP_COMMON_OBJ_INFO_TEXT with object_info = the description and, when the marker is set, visited_text =
     /// TOOLTIP_VISITED_TEXT with visited = the marker (005f8ca0); for the flagged / mine / garrison records object_info.txt
-    /// with the description (005f9380) — OwnedBy (owned.txt), the owner's dwelling line TOOLTIP_DWELLING_CREATURES
-    /// (005f9500), the army (army.txt, 00b496d0 exact / rough) and the threat level (MonsterTooltip/danger.txt).
+    /// with the description (005f9380) — OwnedBy (owned.txt), additional_info = the owner's dwelling line
+    /// TOOLTIP_DWELLING_CREATURES (005f9500); on the full page the army faces (00b496d0 exact / rough, 005f8050) and the
+    /// threat level (MonsterTooltip/danger.txt).
     /// </summary>
-    Control? ObjectContent(MapObject o)
+    Control? ObjectContent(MapObject o, bool full)
     {
         var s = _adv.Session.S;
         var tt = _adv.Session.Game.ObjectTooltip(_adv.Session.Human.Index, s.Hero(_adv.SelectedHeroId), o);
@@ -337,8 +511,10 @@ public partial class AdvTooltip : Control
         // 00b01470: the witch hut name gets L" (" + the skill's name + L")" (e7a584 / e7a580).
         if (tt.NameSkill != null)
             name += " (" + (db.Skills.TryGetValue(tt.NameSkill, out var sk) && sk.Name.Length > 0 ? sk.Name : tt.NameSkill) + ")";
-        var l = new Lines();
-        l.AddTitle(Fill(T(Common + "name.txt"), ("name", Esc(name))));
+        var w = new StockWindow(Common + "MainWnd.(WindowGathering).xdb");
+        w.Show("Info", true);
+        w.Value("Info/Name", "name", Esc(name));
+        w.Show("Info/HeroFace", false);
         string info;
         if (tt.Kind == H5.Adventure.Engine.ObjTooltipKind.Common)
         {
@@ -348,21 +524,24 @@ public partial class AdvTooltip : Control
             if (desc.Length == 0 && visited.Length == 0) info = "";
         }
         else info = desc.Length > 0 ? Fill(T(Common + "object_info.txt"), ("object_info", desc)) : "";
-        if (info.Length > 0) l.AddChild(Text(info, 197));
-        if (tt.Owner >= 0) l.Add(OwnerName(tt.Owner));
+        w.Show("Info/ObjectInfo", info.Length > 0);
+        w.Find("Info/ObjectInfo")?.SetText(info);
+        w.Show("Info/OwnedBy", tt.Owner >= 0);
+        if (tt.Owner >= 0) w.Find("Info/OwnedBy")?.SetText(OwnerName(tt.Owner));
+        // 005f78c0 / vf 0x50 (005f9500 for dwellings): additional_info on both pages.
+        w.Show("additional_info", tt.DwellingLine);
         if (tt.DwellingLine)
-            l.AddChild(Text(Fill(UiGameRoot.Text("TOOLTIP_DWELLING_CREATURES") ?? "", ("count", tt.DwellingCount.ToString()), ("max_count", tt.DwellingMax.ToString())), 197));
-        if (tt.Army is { Count: > 0 } army)
+            w.Find("additional_info")?.SetText(Fill(UiGameRoot.Text("TOOLTIP_DWELLING_CREATURES") ?? "", ("count", tt.DwellingCount.ToString()), ("max_count", tt.DwellingMax.ToString())));
+        if (full)
         {
-            l.Add(T(Common + "army.txt"));
-            foreach (var x in army)
-                l.AddChild(Text($"<tooltip_bright>{Esc(db.Creatures.GetValueOrDefault(x.Creature)?.Name ?? x.Creature)}: "
-                    + (tt.Detail == H5.Adventure.Engine.ArmyDetail.Exact ? x.Count.ToString() : string.Join(" ", Rough(x.Count).Split(new[] { (char)13, (char)10 }, StringSplitOptions.RemoveEmptyEntries))), 197));
+            if (tt.Army is { Count: > 0 } army)
+            {
+                w.Show("ArmyWnd", true);
+                FillArmy(w, army.Select(x => (x.Creature, x.Count)), tt.Detail);
+            }
+            FillDanger(w, tt.Danger);
         }
-        if (tt.Danger is { } danger)
-            l.Add(Fill(T(Monster + "danger.txt"), ("danger", T(Monster + $"danger_level_{danger}.txt").Trim())));
-        l.Finish();
-        return l;
+        return w.Ui;
     }
 
     static List<(int Max, string Text)>? _rough;
