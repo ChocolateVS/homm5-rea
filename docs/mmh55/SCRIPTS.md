@@ -186,6 +186,30 @@ start heroes with a tier 1..3 specialisation creature (Mardigo footmen, Urunir w
 stacks of it from 00b57de0 — the stock exe gives them the same, so the swap removes 0 there too (the hero is inferred from
 the spec-branch line and the map's heroes; the harness still counts both as ours).
 
+**Map sweep (2026-12-02)**: `h5tool map-sweep [days=3] [seed=1] [--jobs=4] [--timeout=180] [--mode=game|hotseat|network]
+[--only=<id part>]` (opt-in, slow; run once per data set with H5_GAME_DIR) starts every catalogue map the way the game does
+— Maps/Scenario as a campaign mission (GameSetup.SinglePlayer, campaign flag), the rest through the custom-game setup
+model (CustomGameSetup default slots; ForHotSeat for hotseat) — runs the startup and map scripts, then plays the days
+with the original AI for computers and the autoplay bot for the human, in worker processes. It reports CRASH (engine
+exception + stack), HANG (no result within the timeout: worker killed), STUCK (a turn that never ends, with the last
+refused commands and any pending battle/choice), ERRORS (script errors not raised by the exe too; the stock-matching
+ones are those of `script-run` plus a MessageBox/QuestionBox callback that is itself a call — MMH55's
+`"H55_WindmillAccept('h','b')"` —, whose result the exe calls too (DoString("%s(%d,%d)")) → "attempt to call a nil value")
+and SKIP (maps that cannot be started). `echo <map id> | h5tool map-sweep 7 2 --worker --trace` traces one map's commands.
+Found and fixed with it: Maps/Scenario/A2C3M5 (both data sets: a placeholder without any active player, no map-tag.xdb,
+in no campaign; the exe never offers it) crashed the start (ArgumentOutOfRangeException) — refused now
+(MapNotPlayableException); hero owners (map player numbers) used as positions in the state's player list (AI danger
+flood / strongest enemy, quick-combat human sides, battle rune purses: A2C3M1's player 8); the original AI answered at
+most 16 pending level-ups, so a hero given more (A2C2M4 / A2C3M4 script experience) blocked its owner's end of turn;
+a scripted move while an encounter was pending (MMH55 A1C1M2 FollowHeroRealTime) left a battle and a choice pending
+together — scripted moves now wait like player moves. Tests: `MapStartTests`. Result after the fixes (7 days, seed 2;
+also `--mode=hotseat` / `--mode=network`, 4 days): no CRASH / HANG / STUCK on either data set. Stock 75 maps — 71 OK, 2
+SKIP (A2C3M5, user CoolGame: no active player), 2 ERRORS (A2C1M5 `caravan5` removed by play, A2S2 `Loose()` "No player!",
+both kinds above). MMH55 117 maps — 105 OK, 2 SKIP, 10 ERRORS: the kinds above (SM2 "Haven", A1C2M4 "Brem", SM3
+CheckWizardCombat2, `H55_AbandonedMineWin` nil, A2M11 `H55_MakeStartArmy`, A2C1M5, A2S2) and, not checked against the
+exe (GAP; likely objects the bots' play removed, as with A2C2M3): A1C1M2 RazeTown "SouthWestTown is not razeable",
+A1C1M3 `Horror` "dead", A1C2M3 "sacriface2", `H55_ForestTowerWin` on a hero that is gone (user maps).
+
 **MMH55 features (2026-11-09)**: per-setting status in OPTIONS.md §4 (tests `Mmh55FeatureTests`, settings sweep with
 `script-run … --h55-set=H55_X=v`). Natives MMH55 calls: `tools/scriptre/mmh55_natives.py` (none missing by name),
 residual gaps ranked in missing_natives.txt. Fixed in this pass: custom abilities (ControlHeroCustomAbility + the cast

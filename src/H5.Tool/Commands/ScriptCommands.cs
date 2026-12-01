@@ -62,7 +62,16 @@ sealed class ScriptRunCommand : ICommand
         "in H55_GetUnusualSchools]",
     };
 
-    static bool IsStockError(string e) => StockErrors.Any(e.Contains) || IsFractionalMineGuard(e);
+    internal static bool IsStockError(string e) => StockErrors.Any(e.Contains) || IsFractionalMineGuard(e) || IsCalledCallbackResult(e);
+
+    /// <summary>
+    /// A MessageBox / QuestionBox callback that is itself a call, e.g. MMH55's
+    /// <c>QuestionBoxForPlayers(…, "H55_WindmillAccept('hero','building')", …)</c>: the exe runs the callback as
+    /// DoString("%s(%d,%d)", cb, X, -1) (0x005db320 / 0x005db5f0, docs/mmh55/SCRIPTS.md §6 MessageBox), so the function
+    /// runs and then its nil result is called — "attempt to call a nil value", in the exe as here (we append "()").
+    /// </summary>
+    static bool IsCalledCallbackResult(string e) =>
+        e.StartsWith("callback ") && e.Contains("attempt to call a nil value") && e.IndexOf('(') < e.IndexOf(':');
 
     /// <summary>
     /// H55_WeeklyEvents' guarded-mine refill: t = random(3) + math.ceil(x) with MMH55's own math.ceil (n - mod(n, 1) + 1),
