@@ -318,6 +318,13 @@ public sealed class HeroState
     /// <summary>EnableHeroAI (CHero AI settings +0): an AI player's hero the AI moves; false leaves it to scripts.</summary>
     public bool AiEnabled = true;
     /// <summary>
+    /// MoveHero on an AI hero (script 005cef50 → command vtable 00e0e324, execute 0042bb10): the cell written into the
+    /// hero's AI record target (vf 0x2ac copy, +4, vf 0x2b0) — the record the AI's remembered-target walk reads (0086b400 →
+    /// 00868f70). Held here until the AI takes it into its remembered target at the hero's next step.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Tile? AiMoveTarget;
+    /// <summary>
     /// CHero +0x2a8 (setter vf 0x364 = 0x00b4c9a0, getter vf 0x368 = 0x00b5ac50): MakeHeroNecromancer's level 0..4,
     /// used as the necromancy level when the hero has no Necromancy mastery (FUN_00c25ff0 / FUN_00c26040).
     /// </summary>

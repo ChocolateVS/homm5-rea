@@ -621,8 +621,9 @@ public sealed partial class AdventureScripting
 
     void MoveHeroCall(HostContext c, bool realTime)
     {
-        // MoveHero sets an AI movement target (AI heroes only); MoveHeroRealTime moves any hero along
-        // its path at once. A missing path is only logged.
+        // MoveHero (005cef50, AI heroes only) queues the command 0042bb10 that writes the cell into the hero's AI record
+        // target; the hero walks there on its own turn (0086b400 → 00868f70), it does not move now. MoveHeroRealTime moves
+        // any hero along its path at once. A missing path is only logged.
         var h = MovableHero(c, aiOnly: !realTime);
         var t = new Tile(c.Int(1), c.Int(2), FloorArg(c, 3, h, "Incorrect floor number #{0}"));
         if (Game.FindPath(h, t) == null)
@@ -631,6 +632,11 @@ public sealed partial class AdventureScripting
                 ? $"Can`t find suitable real-time path for hero \"{c.Str(0)}\" to cell [{t.X},{t.Y}] on floor #{t.Floor}"
                 : $"Can`t find suitable path (just now, but set target) for hero \"{c.Str(0)}\" to cell [{t.X},{t.Y}] on floor #{t.Floor}");
             if (realTime) return;
+        }
+        if (!realTime)
+        {
+            Change(() => h.AiMoveTarget = t);
+            return;
         }
         if (t == h.Pos) return;
         Change(() => Game.ScriptMoveHero(h, t, ignoreMovePoints: realTime));

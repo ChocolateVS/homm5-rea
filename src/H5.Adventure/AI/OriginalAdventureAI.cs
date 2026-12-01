@@ -95,6 +95,7 @@ public sealed partial class OriginalAdventureAI
             {
                 ResolvePending(g, battleSeedBase + (ulong)actions);
                 LevelUps(g, h, st);
+                TakeScriptTarget(h);
                 ForgetReachedTarget(h);
                 // 0086b400 → 00868f70: a valid remembered target not yet reached is walked to without a search; the
                 // search runs only when no route to it is found.
@@ -137,7 +138,7 @@ public sealed partial class OriginalAdventureAI
                          && g.S.Objects.TryGetValue(dw.Index, out var dws) && dws.Owner == me) Purchase(g, st, dw.Index, h, false);
                 if (h.MovePoints < 100) break;
             }
-            if (h.Alive && !g.S.Finished) FinishHero(g, h, roles[h.Id]);
+            if (h.Alive && !g.S.Finished) { UpdateLinkTown(g, h, roles[h.Id]); FinishHero(g, h, roles[h.Id]); }
         }
     }
 
@@ -145,14 +146,17 @@ public sealed partial class OriginalAdventureAI
     /// The AI's part of a hero's stay in an own town (exe FUN_009c4710, run by the enter-town command 0042ce30 for a
     /// computer player (player vf 0x18c) and by CAIRevisitTownCmd 00428640): the garrison exchange (skipped for the
     /// garrison hero itself and, BlockTownGarrisonForAI, for a blocked town: exe reader 0x008687a0), the creature
-    /// purchase (00cde4c0), the Talisman of Adventure, the garrison move (009c3f20, not for the garrison hero).
+    /// favoured enemies at an Avenger's Guild (009c3930, <see cref="ChooseFavoriteEnemies"/>), the creature purchase
+    /// (00cde4c0), the Talisman of Adventure, the garrison move (009c3f20, not for the garrison hero).
     /// GAP-detail: the exchange is our <see cref="TakeGarrison"/> (009c3080 / 00cdef70 / 00cde140 / 00c5ad90 not
-    /// decoded); 009c41c0 / 009c4130 / 009c3930 / 009c3b00 are not ported.
+    /// decoded); 009c41c0 / 009c4130 / 009c3b00 are not ported; 009c4710 also runs in an allied town (00a85030), ours
+    /// only in an own one.
     /// </summary>
     void InOwnTown(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
     {
         if (!h.Garrisoned && !t.AiGarrisonBlocked) TakeGarrison(g, h, t);
         if (!h.Alive) return;
+        ChooseFavoriteEnemies(g, st, diff, h, t);
         Purchase(g, st, t.Object, h, false);
         BuyTalismanLevel(g, h, t);
         if (!h.Garrisoned) GarrisonHeroInTown(g, st, diff, h, t);
@@ -210,6 +214,25 @@ public sealed partial class OriginalAdventureAI
     /// tile set to the invalid (0x39c, 0x39c) (AND 0xfffe739c / OR 0xe739c) through vf 0x2b0; the next step then searches
     /// afresh with no remembered target (no previous best, no old-target bonus, no raised search limit).
     /// </summary>
+    /// <summary>
+    /// A MoveHero target (<see cref="HeroState.AiMoveTarget"/>) is the AI record's target cell (0042bb10 writes only the
+    /// cell; the stored cost and object stay): it becomes the remembered target the step walks to.
+    /// </summary>
+    void TakeScriptTarget(HeroState h)
+    {
+        if (h.AiMoveTarget is not { } t) return;
+        h.AiMoveTarget = null;
+        _lastTarget[h.Id] = t;
+    }
+
+    /// <summary>Test hook: <see cref="TakeScriptTarget"/>, then the remembered target and its walk.</summary>
+    public (Tile? Target, (int Object, Tile Tile, bool Today)? Walk) ScriptTargetForTest(Engine.Adventure g, HeroState h)
+    {
+        TakeScriptTarget(h);
+        if (!_lastTarget.TryGetValue(h.Id, out var t)) return (null, null);
+        return (t, RememberedRoute(g, h) is { } w ? (w.Target.Object, w.Target.Tile, w.Today) : null);
+    }
+
     void ForgetReachedTarget(HeroState h)
     {
         if (_lastTarget.TryGetValue(h.Id, out var t) && t == h.Pos) _lastTarget.Remove(h.Id);
@@ -240,6 +263,28 @@ public sealed partial class OriginalAdventureAI
         }
         return null;
     }
+
+    /// <summary>Link town per hero (CHero +0x224: setter vf 0x2cc = 00b5add0, getter vf 0x2c8 = 00cd8ee0), by town object.</summary>
+    readonly Dictionary<int, int> _linkTown = new();
+
+    /// <summary>
+    /// CUpdateHeroRoleLinkTownCmd (00868640 queues it for every finished role-1 hero: 0086e920, vtable 00e0e8c4, execute
+    /// 0042c570 → 0042c330): only for a commander; when it knows SPELL_SUMMON_CREATURES (0xea, vf 0xdc) and may cast it
+    /// (vf 0x15c = 00b4c430 with its mana vf 0x12c: in the book and the cost 008647d0 at most the mana), its link town
+    /// becomes the town 00ccf6e0 picks from its position (the Town Portal choice, <see cref="Engine.Adventure.PortalTown"/>);
+    /// otherwise none. The supplier's free scan reads its partner's link town (00a78400, vf 0x2c8).
+    /// </summary>
+    public void UpdateLinkTown(Engine.Adventure g, HeroState h, HeroRole role)
+    {
+        if (role != HeroRole.Commander) return;
+        const string spell = Engine.Adventure.SpellSummonCreatures;
+        bool castable = !h.Garrisoned && g.BookSpells(h).Contains(spell) && h.Mana >= g.AdventureSpellCost(h, spell);
+        if (castable && g.PortalTown(h) is { } t) _linkTown[h.Id] = t.Object;
+        else _linkTown.Remove(h.Id);
+    }
+
+    /// <summary>The hero's link town (town object), or −1.</summary>
+    public int LinkTown(int hero) => _linkTown.GetValueOrDefault(hero, -1);
 
     /// <summary>
     /// A hero ends its turn (exe FUN_00868640 after the search gave up, 0086c010): a collector / supplier hands its

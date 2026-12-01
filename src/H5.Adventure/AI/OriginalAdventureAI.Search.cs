@@ -80,10 +80,8 @@ public sealed partial class OriginalAdventureAI
             if (IsTeleport(o) || !FreeScan(g, h, role, o, tile, cost, targetOk)) continue;
             if (!cache.TryGetValue(o.Index, out var sv)) cache[o.Index] = sv = ValueOf(g, h, o, os, tile, cost, diff, st);
             var d = new Candidate { O = o, Tile = tile, Cost = cost, State = sv.Item1, Value = sv.Item2 };
-            // "But the AI will not risk its heroes" (script reference, not traced in the exe): a hostile target
-            // judged too strong stays out even with priority 1.
-            if (AttractorPriority(g, h, o) == 1 && d.Value <= 0 && (o.Kind is ObjectKind.Monster or ObjectKind.Hero ||
-                                                     (o.Kind == ObjectKind.Town && g.S.Town(o.Index) is { } at && at.Owner != h.Owner))) continue;
+            // Priority 1 only adds SearchPositiveAttractorValue (00bc5740): the script reference's "the AI will not risk
+            // its heroes" has no test of its own in the exe; a refused fight keeps its negative state.
             if (d.State == 0)
             {
                 // Guards on the way: never walk into a stack we would lose to (reconstructed).
@@ -155,8 +153,8 @@ public sealed partial class OriginalAdventureAI
     /// Chebyshev RolesCollectorFreeScanMaxMoves (RolesSupplierFreeScanMaxMoves) tiles (strict), farther a collector only
     /// own / allied towns, dwellings and heroes, a supplier only its partner, heroes it reaches today or the partner's
     /// town; a freelancer everything.
-    /// UNVERIFIED-detail: the visitable test (vf 0x28 → vf 0x24) is taken as true; "partner's town" (vf 0x2c8) as the town
-    /// the partner stands in.
+    /// The partner's town is its link town (vf 0x2c8, <see cref="UpdateLinkTown"/>).
+    /// UNVERIFIED-detail: the visitable test (vf 0x28 → vf 0x24) is taken as true.
     /// </summary>
     bool FreeScan(Engine.Adventure g, HeroState h, HeroRole role, MapObject o, Tile tile, int cost, bool targetOk)
     {
@@ -188,7 +186,7 @@ public sealed partial class OriginalAdventureAI
                 if (o.Kind == ObjectKind.Hero)
                     return g.S.Heroes.FirstOrDefault(x => x.Alive && x.Pos == o.Pos) is { } oh && (oh.Id == partner || cost <= h.MovePoints);
                 if (o.Kind == ObjectKind.Town)
-                    return g.S.Hero(partner) is { } p && p.InTown == o.Index;
+                    return partner >= 0 && LinkTown(partner) == o.Index;   // the partner's link town (vf 0x2c8)
                 return false;
             }
             default:
