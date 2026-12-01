@@ -18,6 +18,9 @@ public static class CampaignMenu
     /// <summary>Set before switching to the main menu to land on the campaign list.</summary>
     public static bool OpenOnStart;
 
+    /// <summary>With <see cref="OpenOnStart"/>: land on the user-campaign list (the finished mission was a user campaign's).</summary>
+    public static bool OpenUserList;
+
     /// <summary>The select-campaign submenu's message flag (+0x48, set by 00699b90 from the mission-won handler 00693370).</summary>
     public static bool PendingCompletionMessage;
 
@@ -33,15 +36,20 @@ public static class CampaignMenu
         // Dev (screenshots): H5_CAMPAIGN_COMPLETE_MSG=1 opens the list as after winning a campaign's last mission.
         if (System.Environment.GetEnvironmentVariable("H5_CAMPAIGN_COMPLETE_MSG") == "1") OpenOnStart = PendingCompletionMessage = true;
 
+        // The submenu's mode (+0x4c): 0 the standard set (state 4, "campaign"), 1 the user campaigns (state 0xb,
+        // "user_campaign": 0069f8a9). 0069a600 takes the list 0076f380 (mode 0) / 0076f3f0 (mode 1).
+        bool user = false;
+
         void ShowCampaigns()
         {
             menu.ShowOnly("SelectCampaign", Panels);
-            var list = CampaignFlow.Campaigns;
+            var list = user ? CampaignFlow.UserCampaigns : CampaignFlow.Campaigns;
             var select = menu.Find("SelectCampaign")!;
             // 00699dc0 / 0069a600: the standard campaign set uses the single "MenuPanel" (6 blocks, no
-            // Load Campaign); MenuPanel<count+1> belongs to the user-campaign list. 0069a290 takes the
-            // panel's CampaignBlock01.. children; block i shows campaign i while i < the set's count.
-            const string panelName = "MenuPanel";
+            // Load Campaign); the user campaigns use MenuPanel%02d with the list's count + 1 (MenuPanel01: Back and
+            // Load Campaign only, MenuPanelNN: NN − 1 blocks). 0069a290 takes the panel's CampaignBlock01.. children;
+            // block i shows campaign i while i < the set's count.
+            string panelName = user ? $"MenuPanel{list.Count + 1:00}" : "MenuPanel";
             foreach (var child in select.GetChildren())
                 if (child is UiNode n && n.Name.ToString().StartsWith("MenuPanel")) n.Visible = n.Name == panelName;
             var panel = menu.Find($"SelectCampaign/{panelName}");
@@ -63,13 +71,14 @@ public static class CampaignMenu
             ApplyVisualStates(panel);
             // 0069a920 (submenu shown): with the message flag set, a message box with the UIGameRoot related texts
             // SELECT_CAMPAIGN — the standard set's submenu (mode +0x4c = 0) T_NEW_CAMPAIGN_HEADER / _TEXT, the
-            // user-campaign one (mode 1) T_CAMPAIGN_COMPLETE_HEADER / _TEXT — then the flag is cleared. Only the
-            // standard set is listed here. The box itself (00677a90 / 006792d0) is taken as the common message box.
+            // user-campaign one (mode 1) T_CAMPAIGN_COMPLETE_HEADER / _TEXT — then the flag is cleared.
+            // The box itself (00677a90 / 006792d0) is taken as the common message box.
             if (PendingCompletionMessage)
             {
                 PendingCompletionMessage = false;
-                Options.MessageBoxes.Message(menu, UiGameRoot.RelatedText("SELECT_CAMPAIGN", "T_NEW_CAMPAIGN_HEADER")?.Trim() ?? "",
-                    UiGameRoot.RelatedText("SELECT_CAMPAIGN", "T_NEW_CAMPAIGN_TEXT")?.Trim() ?? "");
+                string key = user ? "T_CAMPAIGN_COMPLETE" : "T_NEW_CAMPAIGN";
+                Options.MessageBoxes.Message(menu, UiGameRoot.RelatedText("SELECT_CAMPAIGN", key + "_HEADER")?.Trim() ?? "",
+                    UiGameRoot.RelatedText("SELECT_CAMPAIGN", key + "_TEXT")?.Trim() ?? "");
             }
             // Dev (screenshots): `--campaign-tab=Btn_Campaign_H5A2` clicks that tab.
             if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--campaign-tab=")) is { } tab && Child(panel, tab[15..]) is { } tabBtn)
@@ -99,7 +108,8 @@ public static class CampaignMenu
             UpdateSetup(menu, profile);
         }
 
-        menu.Bus.On("campaign", ShowCampaigns);
+        menu.Bus.On("campaign", () => { user = false; ShowCampaigns(); });
+        menu.Bus.On("user_campaign", () => { user = true; ShowCampaigns(); });
         menu.Bus.On("select_campaign_back", () => menu.ShowOnly("SinglePlayer", Panels));
         menu.Bus.On("select_mission_back", ShowCampaigns);
         menu.Bus.On("campaign_selected", (_, node) =>
@@ -115,6 +125,8 @@ public static class CampaignMenu
         if (OpenOnStart)
         {
             OpenOnStart = false;
+            user = OpenUserList;
+            OpenUserList = false;
             ShowCampaigns();
         }
     }

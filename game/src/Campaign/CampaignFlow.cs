@@ -21,15 +21,20 @@ public static class CampaignFlow
 
     public static IReadOnlyList<CampaignDef> Campaigns => _campaigns ??= CampaignLoader.LoadStandardSet(Game.Instance.Xdb);
 
+    static List<CampaignDef>? _userCampaigns;
+
+    /// <summary>The user campaigns (009d2ad0: the Campaign resources under UserCampaigns, from the mounted *.h5c).</summary>
+    public static IReadOnlyList<CampaignDef> UserCampaigns => _userCampaigns ??= CampaignLoader.LoadUserCampaigns(Game.Instance.Xdb);
+
     public static CampaignDef? Find(string internalName) =>
-        Campaigns.FirstOrDefault(c => c.InternalName.Equals(internalName, StringComparison.OrdinalIgnoreCase));
+        Campaigns.Concat(UserCampaigns).FirstOrDefault(c => c.InternalName.Equals(internalName, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// A campaign is open once every campaign it depends on is completed (CCampaignsSet vf 0x10 =
     /// 0050a350: a dependency without a progress entry in the set — not in it — keeps it locked).
     /// </summary>
     public static bool IsUnlocked(CampaignDef c, CampaignProfile p) =>
-        c.DependentCampaigns.All(d => Campaigns.FirstOrDefault(x => x.Path.Equals(d, StringComparison.OrdinalIgnoreCase)) is { } dep
+        c.DependentCampaigns.All(d => Campaigns.Concat(UserCampaigns).FirstOrDefault(x => x.Path.Equals(d, StringComparison.OrdinalIgnoreCase)) is { } dep
                                       && p.IsCampaignCompleted(dep));
 
     /// <summary>Completed missions can be replayed; the first uncompleted one is the next to play (CCampaign vf 0x1c = 0045ec40).</summary>
@@ -155,6 +160,7 @@ public static class CampaignFlow
             return;
         }
         CampaignMenu.OpenOnStart = a != null;
+        CampaignMenu.OpenUserList = a != null && UserCampaigns.Contains(a.Campaign);
         // 00693370 (mission won, last mission of the campaign): the select-campaign submenu's message flag (+0x48,
         // 00699b90) is set when the campaign is now completed (CCampaign vf 0x0c); the list then opens (state 0xc).
         if (a != null && won && CampaignProfile.Current.IsCampaignCompleted(a.Campaign)) CampaignMenu.PendingCompletionMessage = true;
