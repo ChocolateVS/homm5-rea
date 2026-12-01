@@ -17,33 +17,28 @@ public sealed partial class Adventure
         long gained = modifiersApplied ? amount : ExperienceModifiers(h, amount);
         h.Experience += gained;
         Emit(new ExperienceGained(h.Id, gained, h.Experience));
-        int maxLevel = Map.HeroMaxLevel > 0 ? Map.HeroMaxLevel : 40;
-        while (h.Level < maxLevel && h.Experience >= Core.Experience.For(h.Level + 1))
-            LevelUp(h);
+        LevelUp(h);
     }
 
     /// <summary>
-    /// One level (00b52b10 rolls the attribute with hero vfunc 0x308(0, 1) and the offer with 00b52810; 00b575d0 adds
-    /// the attribute, sets the level, learns the choice and re-applies Enlightenment). The attribute is applied here
-    /// at once and the choice later (<see cref="DoChooseLevelUp"/>); the exe rolls each level after the previous choice.
+    /// Hero vf 0x1b4 = 00b52b10: only when no level is pending (+0xd8 ≤ level +0x64) and the experience reaches the
+    /// next level's threshold (00b4c6b0): pending level = level + 1, the attribute rolled (vf 0x308(0, 1), kept at
+    /// +0xdc, not yet applied) and the offer built (00b52810), then the box. The choice (vf 0x1d0 = 00b575d0,
+    /// <see cref="DoChooseLevelUp"/>) applies them and ends by calling vf 0x1b4 again, so each further level is rolled
+    /// only after the previous choice, against the stats and skills that choice left.
     /// </summary>
     void LevelUp(HeroState h)
     {
-        h.Level++;
-        var offer = new LevelUpOffer { NewLevel = h.Level };
-        if (Core.HeroClasses.ContainsKey(h.Class))
-        {
-            offer.Attribute = RollLevelUpAttribute(h);
-            AddStat(h, offer.Attribute, 1);
-        }
-        ApplyLearningBonus(h);
-        ResearcherRune(h);
+        int maxLevel = Map.HeroMaxLevel > 0 ? Map.HeroMaxLevel : 40;
+        if (h.PendingLevelUps.Count > 0 || h.Level >= maxLevel || h.Experience < Core.Experience.For(h.Level + 1)) return;
+        var offer = new LevelUpOffer { NewLevel = h.Level + 1 };
+        if (Core.HeroClasses.ContainsKey(h.Class)) offer.Attribute = RollLevelUpAttribute(h);
         BuildOffer(h, offer);
-        if (offer.Skills.Count + offer.Perks.Count > 0)
-        {
-            h.PendingLevelUps.Add(offer);
-            Emit(new LevelUpOffered(h.Id, h.Level, offer.Attribute, offer.Skills, offer.Perks));
-        }
+        h.PendingLevelUps.Add(offer);
+        // Nothing to offer (every skill and perk known): the box has no option and its answer learns nothing (00b575d0
+        // with an empty offer list goes straight to vf 0x1c8); answered here so the attribute and level still apply.
+        if (offer.Skills.Count + offer.Perks.Count == 0) { ApplyLevelUpChoice(h, offer, -1); return; }
+        Emit(new LevelUpOffered(h.Id, offer.NewLevel, offer.Attribute, offer.Skills, offer.Perks));
     }
 
     /// <summary>
@@ -268,34 +263,40 @@ public sealed partial class Adventure
         if (h.PendingLevelUps.Count == 0) return "no pending level-up";
         var offer = h.PendingLevelUps[0];
         int n = offer.Skills.Count + offer.Perks.Count;
-        // Nothing left to offer (every skill/perk known): only the attribute point applies.
-        if (n == 0) { h.PendingLevelUps.RemoveAt(0); return null; }
-        if (c.Option < 0 || c.Option >= n) return "invalid option";
-        h.PendingLevelUps.RemoveAt(0);
-        if (c.Option < offer.Skills.Count)
+        if (n > 0 && (c.Option < 0 || c.Option >= n)) return "invalid option";
+        ApplyLevelUpChoice(h, offer, n == 0 ? -1 : c.Option);
+        return null;
+    }
+
+    /// <summary>
+    /// 00b575d0: the rolled attribute is added (vf 0x1c0(attribute, 1)), the level becomes the pending one, the choice is
+    /// learned with its on-learn effect (vf 0x1c8 → 00b54770), Enlightenment is topped up (00b54770 over the held
+    /// HERO_SKILL_LEARNING entries), HERO_SPEC_RESEARCHER rolls its rune, and vf 0x1b4 (00b52b10) checks for the next level.
+    /// </summary>
+    void ApplyLevelUpChoice(HeroState h, LevelUpOffer offer, int option)
+    {
+        h.PendingLevelUps.Remove(offer);
+        if (offer.Attribute.Length > 0) AddStat(h, offer.Attribute, 1);
+        h.Level = offer.NewLevel;
+        if (option >= 0 && option < offer.Skills.Count)
         {
-            var s = offer.Skills[c.Option];
+            var s = offer.Skills[option];
             h.Skills.RemoveAll(x => x.SkillId == s.SkillId);
             h.Skills.Add(s);
             Emit(new SkillLearned(h.Id, s.SkillId, s.Mastery));
             ApplyPerkOnLearn(h, s.SkillId);
         }
-        else
+        else if (option >= offer.Skills.Count)
         {
-            var perk = offer.Perks[c.Option - offer.Skills.Count];
+            var perk = offer.Perks[option - offer.Skills.Count];
             h.Perks.Add(perk);
             Emit(new SkillLearned(h.Id, perk, Mastery.Basic));
             ApplyPerkOnLearn(h, perk);
         }
-        // Later offers were rolled before this choice; refresh them against the new skill set.
-        for (int i = 0; i < h.PendingLevelUps.Count; i++)
-        {
-            var o = h.PendingLevelUps[i];
-            o.Skills.Clear(); o.Perks.Clear();
-            BuildOffer(h, o);
-        }
+        ApplyLearningBonus(h);
+        ResearcherRune(h);
         h.MaxMovePoints = ComputeMaxMovePoints(h);
-        return null;
+        LevelUp(h);
     }
 
     /// <summary>Primary stats a perk gives while known (00b54770 -> 00b4cbc0; undone by 00b55d80 -> vfunc 0x1bc).</summary>

@@ -243,9 +243,11 @@ public class RulesTests(Fixture f)
         var h = g.S.Heroes.First(x => x.Owner == g.Current.Index);
         int before = h.Attack + h.Defence + h.SpellPower + h.Knowledge;
         g.GainExperience(h, 1000);
-        Assert.Equal(2, h.Level);
-        Assert.Equal(before + 1, h.Attack + h.Defence + h.SpellPower + h.Knowledge);
+        // 00b52b10 only rolls: the level and the attribute apply with the choice (00b575d0).
+        Assert.Equal(1, h.Level);
+        Assert.Equal(before, h.Attack + h.Defence + h.SpellPower + h.Knowledge);
         var offer = Assert.Single(h.PendingLevelUps);
+        Assert.Equal(2, offer.NewLevel);
         Assert.InRange(offer.Skills.Count, 1, 2);
         Assert.True(offer.Perks.Count <= 2);
         foreach (var p in offer.Perks)
@@ -256,6 +258,26 @@ public class RulesTests(Fixture f)
         var r = g.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner });
         Assert.True(r.Ok, r.Error);
         Assert.Empty(h.PendingLevelUps);
+        Assert.Equal(2, h.Level);
+        Assert.Equal(before + 1, h.Attack + h.Defence + h.SpellPower + h.Knowledge);
+    }
+
+    [Fact]
+    public void LevelUpsAreRolledOneAtATimeAfterEachChoice()
+    {
+        var g = f.NewGame();
+        var h = g.S.Heroes.First(x => x.Owner == g.Current.Index);
+        g.GainExperience(h, f.Core.Experience.For(4) - h.Experience, modifiersApplied: true);
+        // 00b52b10 rolls one level; the choice (00b575d0) ends with vf 0x1b4, which rolls the next.
+        for (int lvl = 2; lvl <= 4; lvl++)
+        {
+            var offer = Assert.Single(h.PendingLevelUps);
+            Assert.Equal(lvl, offer.NewLevel);
+            Assert.Equal(lvl - 1, h.Level);
+            Assert.True(g.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner }).Ok);
+        }
+        Assert.Empty(h.PendingLevelUps);
+        Assert.Equal(4, h.Level);
     }
 
     [Fact]

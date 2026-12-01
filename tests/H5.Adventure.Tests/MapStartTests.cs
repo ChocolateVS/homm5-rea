@@ -82,10 +82,13 @@ public class MapStartTests(Fixture f)
         var cpu = g.Current;
         Assert.False(cpu.Human);
         var hero = g.S.Heroes.First(h => h.Alive && h.Owner == cpu.Index);
+        int level = hero.Level;
         g.GainExperience(hero, 5_000_000);
-        Assert.True(hero.PendingLevelUps.Count > 16);
+        // One level is rolled at a time (00b52b10); each answer (00b575d0) rolls the next.
+        Assert.Single(hero.PendingLevelUps);
         new AI.OriginalAdventureAI().PlayTurn(g, 99);
         Assert.Empty(hero.PendingLevelUps);
+        Assert.True(hero.Level > level + 16);
         Assert.NotEqual(cpu.Index, g.Current.Index);
     }
 

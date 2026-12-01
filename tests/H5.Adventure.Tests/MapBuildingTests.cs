@@ -240,6 +240,9 @@ public class WitchHutAndTreeTests(Fixture f)
         int level = h.Level;
         var r = g.Apply(new UseTreeOfKnowledgeCmd(h.Id, tree.Index) { Player = p.Index });
         Assert.True(r.Ok, r.Error);
+        // The level applies with the box's answer (00b575d0).
+        Assert.Equal(level + 1, Assert.Single(h.PendingLevelUps).NewLevel);
+        Assert.True(g.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = p.Index }).Ok);
         Assert.Equal(level + 1, h.Level);
         Assert.Equal(5000 - price.Gold, p.Purse[Purse.Gold]);
         Assert.Equal(20 - price.Gem, p.Purse[Purse.Gem]);

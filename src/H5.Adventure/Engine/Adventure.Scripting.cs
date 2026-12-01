@@ -224,9 +224,7 @@ public sealed partial class Adventure
         if (amount <= 0) return;
         h.Experience += amount;
         Emit(new ExperienceGained(h.Id, amount, h.Experience));
-        int maxLevel = Map.HeroMaxLevel > 0 ? Map.HeroMaxLevel : 40;
-        while (h.Level < maxLevel && h.Experience >= Core.Experience.For(h.Level + 1))
-            LevelUp(h);
+        LevelUp(h);
     }
 
     /// <summary>LevelUpHero: grant exactly the experience missing for the next level.</summary>
