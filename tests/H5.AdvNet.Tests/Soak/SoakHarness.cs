@@ -383,9 +383,10 @@ sealed class SoakRun : IAsyncDisposable
         QuickCombat = Plan.QuickCombat, GhostMode = Plan.Ghost, ScriptsOnEveryMap = Plan.Scripts,
     }.ToJson();
 
-    async Task Pump(Func<bool> until, string what, Action? step = null)
+    async Task Pump(Func<bool> until, string what, Action? step = null, TimeSpan? limit = null)
     {
         var lastProgress = DateTime.UtcNow;
+        var deadline = limit is { } l ? DateTime.UtcNow + l : DateTime.MaxValue;
         int seen = -1;
         while (!until())
         {
@@ -394,7 +395,7 @@ sealed class SoakRun : IAsyncDisposable
             int progress = _clients.Sum(c => c.Updates + c.Inbox.Count + c.Rejections);
             if (progress != seen) { seen = progress; lastProgress = DateTime.UtcNow; }
             if (_session?.Failure is { } f) throw new SoakFailure($"host session failed: {f}");
-            if (DateTime.UtcNow - lastProgress > Stall)
+            if (DateTime.UtcNow - lastProgress > Stall || DateTime.UtcNow > deadline)
                 throw new SoakFailure($"hang while waiting for {what} (day {_clients.FirstOrDefault()?.Replica?.View.Day}): " + Describe());
             await Task.Delay(1);
         }
@@ -487,10 +488,11 @@ sealed class SoakRun : IAsyncDisposable
     /// <summary>Corrupts a client's copy; it asks the host for a resync and must match the host again afterwards.</summary>
     async Task Resync(SoakClient c)
     {
-        await Pump(() => c.Net.PendingCommands == 0, $"{c.Name} idle before corrupting it", Step);
+        // No bot steps meanwhile: they would keep a command in flight.
+        await Pump(() => c.Net.PendingCommands == 0, $"{c.Name} idle before corrupting it");
         Notes.Add($"day {Day()}: corrupting {c.Name}'s copy at update {c.LastSeq}");
         c.CorruptAndResync();
-        await Pump(() => !c.ExpectDesync, $"{c.Name}'s resync", Step);
+        await Pump(() => !c.ExpectDesync, $"{c.Name}'s resync", Step, Stall);
         if (c.Replica!.Desynced) Problems.Add($"{c.Name}: still desynced after the resync");
         Resyncs++;
     }
