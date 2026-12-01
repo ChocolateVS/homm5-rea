@@ -248,7 +248,8 @@ public sealed class LobbyServer : IAsyncDisposable
 
         seat.Send(new Welcome(seat.Id, ServerName, seat.Token));
         _log($"player {seat.Id} ({seat.Name}) resumed from {conn.RemoteEndPoint}");
-        if (seat.Room is not { } room) return;
+        // Always answered with Resumed (room 0 = in no room), so the client knows its seat was taken back.
+        if (seat.Room is not { } room) { seat.Send(new Resumed(0, 0)); return; }
         if (room.Session != null && room.Setups != null && room.SideOf.TryGetValue(seat.Id, out var side))
         {
             int from = hello.LastSeq ?? -1;

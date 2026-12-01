@@ -25,7 +25,9 @@ public sealed class NetClient : IAsyncDisposable
     int _clientSeq, _lastSeq = -1;
     bool _inGame, _disposed;
     volatile string? _disconnectReason;
-    volatile bool _reconnecting;
+    volatile bool _reconnecting, _restored;
+    volatile TaskCompletionSource<bool?>? _attempt;
+    long _lastHeard;
     long _lastPingSent;
     CancellationTokenSource _cts = new();
 
@@ -35,6 +37,11 @@ public sealed class NetClient : IAsyncDisposable
     /// <summary>Latest measured round trip to the server in milliseconds (-1 until measured).</summary>
     public int PingMs { get; private set; } = -1;
     public string? RemoteName => _conn?.RemoteEndPoint;
+    /// <summary>
+    /// A connection on which nothing (not even a Pong to the pings sent every 3 s) arrives for this long is treated
+    /// as dead and closed, so a server that vanished without closing the socket starts a reconnect instead of a hang.
+    /// </summary>
+    public TimeSpan IdleTimeout { get; set; } = TimeSpan.FromSeconds(60);
     /// <summary>How long to keep retrying after an in-game disconnect.</summary>
     public TimeSpan ReconnectWindow { get; set; } = TimeSpan.FromSeconds(75);
 
@@ -65,9 +72,15 @@ public sealed class NetClient : IAsyncDisposable
     {
         var ch = await _connector!(ct);
         var conn = new Connection(ch);
-        conn.Received += (c, m) => { if (c == _conn) Enqueue(m); };
+        conn.Received += (c, m) =>
+        {
+            if (c != _conn) return;
+            if (_reconnecting) OnResumeAnswer(m);
+            Enqueue(m);
+        };
         conn.Closed += (c, e) => { if (c == _conn) OnTransportClosed(e?.Message ?? "connection closed"); };
         _conn = conn;
+        _lastHeard = Environment.TickCount64;
         conn.Start();
         conn.Send(new Hello(ProtocolInfo.Version, _playerName, _fingerprint,
             resume ? _resumeToken : null, resume ? _lastSeq : null));
@@ -75,36 +88,77 @@ public sealed class NetClient : IAsyncDisposable
 
     void Enqueue(Message m) => _inbox.Enqueue(m);
 
+    /// <summary>
+    /// While redialling (transport thread): Resumed ends the outage; a Welcome with another player id, or an error,
+    /// means the server no longer holds this seat (grace expired, game over, server restarted).
+    /// </summary>
+    void OnResumeAnswer(Message m)
+    {
+        switch (m)
+        {
+            case Resumed:
+                _reconnecting = false;
+                _restored = true;
+                _attempt?.TrySetResult(true);
+                break;
+            case Welcome w when w.PlayerId != PlayerId:
+            case ErrorMsg:
+                _attempt?.TrySetResult(false);
+                break;
+        }
+    }
+
     void OnTransportClosed(string reason)
     {
         if (_disposed) return;
-        if (_inGame && _resumeToken != null && _connector != null && !_reconnecting)
+        if (_reconnecting)
+        {
+            // The redialled connection died before the seat was resumed: the reconnect loop tries again.
+            _attempt?.TrySetResult(null);
+            return;
+        }
+        if (_inGame && _resumeToken != null && _connector != null)
         {
             _reconnecting = true;
             _inbox.Enqueue(new ErrorMsg("connection_lost", reason));
             _ = ReconnectLoop();
             return;
         }
-        if (!_reconnecting) _disconnectReason = reason;
+        _disconnectReason = reason;
     }
+
+    /// <summary>How long one redial may wait for the server's answer before it is abandoned and tried again.</summary>
+    public TimeSpan ResumeAnswerTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     async Task ReconnectLoop()
     {
         var deadline = DateTime.UtcNow + ReconnectWindow;
         var delay = 500;
+        string failure = "connection lost (could not reconnect)";
         while (!_disposed && DateTime.UtcNow < deadline)
         {
+            var attempt = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _attempt = attempt;
             try
             {
                 await Task.Delay(delay, _cts.Token);
                 await OpenAsync(resume: true, _cts.Token);
-                return; // Welcome/Resumed will clear _reconnecting
+                var answered = await Task.WhenAny(attempt.Task, Task.Delay(ResumeAnswerTimeout, _cts.Token));
+                bool? outcome = answered == attempt.Task ? attempt.Task.Result : null;
+                if (outcome == true) return;
+                if (outcome == false) { failure = "connection lost (the server no longer holds your place in the game)"; break; }
+                // No answer, or the new connection dropped too: drop it and dial again.
+                if (_conn is { } stale) { _conn = null; await stale.DisposeAsync(); }
+                delay = Math.Min(delay * 2, 4000);
             }
             catch (OperationCanceledException) { return; }
             catch (Exception) { delay = Math.Min(delay * 2, 4000); }
+            finally { if (_attempt == attempt) _attempt = null; }
         }
+        if (_disposed) return;
+        if (_conn is { } c) { _conn = null; _ = c.DisposeAsync(); }
         _reconnecting = false;
-        _disconnectReason = "connection lost (could not reconnect)";
+        _disconnectReason = failure;
     }
 
     public void Send(Message m) => _conn?.Send(m);
@@ -125,6 +179,12 @@ public sealed class NetClient : IAsyncDisposable
         {
             _lastPingSent = now;
             Send(new Ping(now));
+        }
+        if (_conn is { } live && !_reconnecting)
+        {
+            long heard = Math.Max(live.LastReceivedTicks, _lastHeard);
+            if (live.Dispatching) _lastHeard = now;
+            else if (now - heard > IdleTimeout.TotalMilliseconds) { _lastHeard = now; _ = live.DisposeAsync(); }
         }
         while (_inbox.TryDequeue(out var m))
         {
@@ -149,7 +209,7 @@ public sealed class NetClient : IAsyncDisposable
                 case Resumed:
                     // Commands lost in the outage are dropped; the player simply re-issues them.
                     _pending.Clear();
-                    if (_reconnecting) { _reconnecting = false; ConnectionRestored?.Invoke(); }
+                    if (_restored) { _restored = false; ConnectionRestored?.Invoke(); }
                     break;
             }
             MessageReceived?.Invoke(m);
