@@ -8,7 +8,10 @@ namespace H5Reborn.Interaction;
 /// screenshots, to verify interactions off-screen. Each STEP is `seconds:op[:arg]`, where op is
 /// click|dbl|dbl2|rclick (arg = "x,y", "hero", "town", "herolist0", "townlist0") — dbl sends a press,
 /// release, then a press flagged as double click like the OS does — key (arg such as "ctrl+1", "t",
-/// "escape", "f4"), hero / mentor (hero screen, normal / unlearn mode), shot (arg = PNG path), plot (arg = "dx,dy": the selected hero's route to that tile offset). Times are seconds after the map opened.
+/// "escape", "f4"), hero / mentor (hero screen, normal / unlearn mode), meet / meet-own (meeting screen; meet-own
+/// first makes another hero the player's), give (arg = artifact id, to the selected hero), drag (arg = "A>B") or
+/// ldown / lmove / lup (one step each) for left drags — positions also as "ui:Page/Window" (a window of the open
+/// dialogs, mapped through the stretch transform), shot (arg = PNG path), plot (arg = "dx,dy": the selected hero's route to that tile offset). Times are seconds after the map opened.
 /// </summary>
 public partial class InputTestDriver : Node
 {
@@ -46,7 +49,7 @@ public partial class InputTestDriver : Node
         {
             var (_, op, arg) = _steps[_next++];
             try { Run(op, arg); }
-            catch (Exception e) { GD.PushError($"[input-test] {op}:{arg} failed: {e.Message}"); }
+            catch (Exception e) { GD.PushError($"[input-test] {op}:{arg} failed: {e}"); }
         }
     }
 
@@ -68,6 +71,16 @@ public partial class InputTestDriver : Node
                 Godot.Input.ParseInputEvent(new InputEventMouseMotion { Position = mp, GlobalPosition = mp });
                 GetViewport().WarpMouse(mp);
                 break;
+            // ldown / lmove / lup: a left drag spread over several steps (screenshots while dragging).
+            case "ldown":
+            case "lup":
+                var lp = Pos(arg);
+                Godot.Input.ParseInputEvent(new InputEventMouseButton { Position = lp, GlobalPosition = lp, ButtonIndex = MouseButton.Left, Pressed = op == "ldown", ButtonMask = op == "ldown" ? MouseButtonMask.Left : 0 });
+                break;
+            case "lmove":
+                var lm = Pos(arg);
+                Godot.Input.ParseInputEvent(new InputEventMouseMotion { Position = lm, GlobalPosition = lm, ButtonMask = MouseButtonMask.Left });
+                break;
             case "rdown":
             case "rup":
                 var rp = Pos(arg);
@@ -88,6 +101,27 @@ public partial class InputTestDriver : Node
                 break;
             // The hero screen in the Memory Mentor's unlearn mode for the selected hero (as visiting the mentor does).
             case "hero": Hero.HeroScreen.Open(_adv, _adv.Session.S.Hero(_adv.SelectedHeroId) ?? _adv.MyHeroes().First()); break;
+            // Artifact tests: `give:ARTIFACT_ID` gives one to the selected hero (GiveArtefact rules), `meet` opens the
+            // meeting screen (AdventureScreen.MeetTest), `drag:A>B` presses at A, moves to B and releases there.
+            case "give":
+                var gh = _adv.Session.S.Hero(_adv.SelectedHeroId) ?? _adv.MyHeroes().First();
+                _adv.Session.Game.ScriptGiveArtifact(gh, arg);
+                break;
+            case "meet": _adv.MeetTest(); break;
+            // `meet-own`: as meet, but another hero is first made the player's and moved onto the selected hero's tile.
+            case "meet-own":
+                var mh = _adv.Session.S.Hero(_adv.SelectedHeroId) ?? _adv.MyHeroes().First();
+                var mo = _adv.MyHeroes().FirstOrDefault(x => x.Id != mh.Id)
+                    ?? _adv.Session.S.Heroes.FirstOrDefault(x => x.Alive && x.Owner >= 0 && x.Owner != mh.Owner);
+                if (mo == null) { GD.Print("[input-test] meet-own: no other hero"); break; }
+                (mo.Owner, mo.Pos, mo.InTown, mo.Garrisoned) = (mh.Owner, mh.Pos, -1, false);
+                Hero.HeroScreen.OpenMeeting(_adv, mh, mo);
+                break;
+            case "drag":
+                // Spread over frames (events parsed in one frame are merged): press, two moves, release.
+                var ends = arg.Split('>');
+                _steps.InsertRange(_next, new[] { (_t, "ldown", ends[0]), (_t + 0.15, "lmove", ends[1]), (_t + 0.3, "lmove", ends[1]), (_t + 0.45, "lup", ends[1]) });
+                break;
             case "mentor": Hero.HeroScreen.OpenMentor(_adv, _adv.Session.S.Hero(_adv.SelectedHeroId) ?? _adv.MyHeroes().First()); break;
             case "quit": GetTree().Quit(); break;
         }
@@ -116,6 +150,15 @@ public partial class InputTestDriver : Node
                 var col = _adv.Hud.Screen.Find($"TownHeroPanel/Item_{i + 1:00}");
                 var btn = col?.FindChild(s.StartsWith("hero") ? "HeroBtn" : "TownBtn", true, false) as Control;
                 return btn != null ? btn.GetGlobalRect().GetCenter() : Vector2.Zero;
+            // `ui:Page/Window` (or `ui:Window`): the centre of that window in the open dialogs (e.g. ui:HeroPage_Self/Slot_1).
+            case var u when u.StartsWith("ui:"):
+                Node? cur = _adv.DialogLayer;
+                foreach (var name in u[3..].Split('/')) cur = cur?.FindChild(name, true, false);
+                if (cur is not Control uc) { GD.Print($"[input-test] {u}: not found"); return Vector2.Zero; }
+                // Input events are in window pixels: map the window's canvas centre through the stretch transform.
+                var at = GetViewport().GetFinalTransform() * uc.GetGlobalRect().GetCenter();
+                GD.Print($"[input-test] {u} = {uc.GetPath()} {uc.GetGlobalRect()} visible={uc.IsVisibleInTree()} -> {at}");
+                return at;
             default:
                 var xy = arg.Split(',');
                 return new Vector2(float.Parse(xy[0]), float.Parse(xy[1]));

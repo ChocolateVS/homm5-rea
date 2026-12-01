@@ -102,7 +102,7 @@ public sealed partial class Adventure
     void ConsumeTearOfAsha(TownState t)
     {
         if (GrailBearer(t) is not { } h) return;
-        if (!h.Artifacts.Remove(GrailArtifact)) h.Backpack.Remove(GrailArtifact);
+        if (!h.Artifacts.Remove(GrailArtifact)) BagRemove(h, GrailArtifact);
         Emit(new HeroStatChanged(h.Id, "artifact_removed:" + GrailArtifact, 0));
     }
 

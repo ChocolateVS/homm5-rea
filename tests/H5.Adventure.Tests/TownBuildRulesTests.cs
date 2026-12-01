@@ -135,7 +135,7 @@ public class TownBuildRulesTests(Fixture f)
         var h = g.S.Heroes.First(x => x.Alive && x.Owner == t.Owner);
         h.InTown = t.Object;
         h.Garrisoned = false;
-        h.Backpack.Add(Engine.Adventure.GrailArtifact);
+        global::H5.Adventure.Engine.Adventure.BagAdd(h, Engine.Adventure.GrailArtifact);
         var why = g.BuildCheck(t, "TB_GRAIL", g.Current.Purse);
         Assert.NotEqual(BuildDenial.Grail, why);
         if (why != BuildDenial.CanBuild) return;   // other requirements (town level) of this faction's grail

@@ -95,7 +95,7 @@ public sealed partial class Adventure
             GiveArtifact(h, artifact);
         else
         {
-            h.Backpack.Add(artifact);
+            BagAdd(h, artifact);
             Emit(new ArtifactGained(h.Id, artifact));
             LogArtifactGained(h);
             RumourArtifactGained(h, artifact);
@@ -110,7 +110,7 @@ public sealed partial class Adventure
     public bool ScriptRemoveArtifact(HeroState h, string artifact)
     {
         if (h.Artifacts.Remove(artifact)) TakeInstance(h, artifact, true);
-        else if (h.Backpack.Remove(artifact)) TakeInstance(h, artifact, false);
+        else if (BagRemove(h, artifact)) TakeInstance(h, artifact, false);
         else return false;
         Emit(new HeroStatChanged(h.Id, "artifact_removed:" + artifact, 0));
         return true;

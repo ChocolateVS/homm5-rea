@@ -29,7 +29,7 @@ public class ArtifactInstanceTests(Fixture f)
         h.SpellSources.Clear();
         h.Perks.Clear();
         h.Artifacts.Clear();
-        h.Backpack.Clear();
+        h.Bag = global::H5.Adventure.State.HeroState.NewBag();
         h.ArtifactInstances.Clear();
         h.ArtifactsOn = new();
         h.Class = "HERO_CLASS_WIZARD";
@@ -103,7 +103,7 @@ public class ArtifactInstanceTests(Fixture f)
         Assert.Empty(h.Spells);
         // Moved to the backpack: no entry.
         h.Artifacts.Clear();
-        h.Backpack.Add(Engine.Adventure.ScrollArtifact);
+        global::H5.Adventure.Engine.Adventure.BagAdd(h, Engine.Adventure.ScrollArtifact);
         h.ArtifactInstances[0].Worn = false;
         Assert.DoesNotContain("SPELL_LIGHTNING_BOLT", g.BookSpells(h));
     }

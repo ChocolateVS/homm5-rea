@@ -70,7 +70,7 @@ public class TownGrowthTests(Fixture f)
         Assert.Equal(6, g.GrowthOf(t, 1).Specialization);
         Assert.Equal(2, g.GrowthOf(t, 3).Specialization);
         h.Artifacts.Remove("ARTIFACT_CROWN_OF_LEADER");
-        h.Backpack.Add("ARTIFACT_CROWN_OF_LEADER");               // carried only: no effect
+        global::H5.Adventure.Engine.Adventure.BagAdd(h, "ARTIFACT_CROWN_OF_LEADER");               // carried only: no effect
         Assert.Equal(3, g.GrowthOf(t, 1).Specialization);
         h.InTown = -1;
         t.Specialization = "GameMechanics/TownSpecialization/Academy/Random/Tirith.xdb";   // TOWN_BONUS_TIER1_CREATURE

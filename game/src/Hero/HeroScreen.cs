@@ -16,19 +16,14 @@ namespace H5Reborn.Hero;
 /// Bookmarks_HeroSingle and the Back_Single backdrop; meeting mode (two own heroes meet on the map) shows
 /// HeroPage_Self2 (visiting hero, left), HeroPage_Meet (met hero, right), Bookmarks_HeroMeet only and the
 /// Back_Meet backdrop. The backdrop's Layer1..Layer5 and both heroes' pages follow one page index (Army,
-/// Inventory, Skills, Abilities, Biography). Creature stacks drag between the two armies and clicking an
-/// artifact passes it to the other hero's backpack.
+/// Inventory, Skills, Abilities, Biography). Creature stacks drag between the two armies; artifacts drag
+/// between the paper dolls and backpacks of both heroes (HeroScreen.Artifacts.cs).
 /// Bookmarks switch the Army (attributes, stacks with drag-and-drop/split, war machines), Inventory (paper
-/// doll and a paged 10-slot backpack; click to wear/take off), Skills, Abilities and Biography pages of their
+/// doll and the two-row backpack; drag or double click to wear/take off), Skills, Abilities and Biography pages of their
 /// panel. Esc or right click closes it.
 /// </summary>
 public partial class HeroScreen : Control
 {
-    static readonly (string Window, string Slot)[] PaperDoll =
-    {
-        ("Helm", "HEAD"), ("Necklace", "NECK"), ("Cloak", "SHOULDERS"), ("Cirase", "CHEST"), ("Weapon", "PRIMARY"),
-        ("Shield", "SECONDARY"), ("Ring_1", "FINGER"), ("Ring_2", "FINGER"), ("Boots", "FEET"), ("Additional", "MISCSLOT1"),
-    };
     static readonly string[] Pages = { "Army", "Inventory", "Skills", "Abilities", "Biography" };
 
     /// <summary>One hero's page in the screen (one in single mode, two when heroes meet).</summary>
@@ -37,7 +32,8 @@ public partial class HeroScreen : Control
         public HeroState Hero = hero;
         public readonly UiNode Page = page;
         public readonly string Bookmarks = bookmarks;
-        public int BackpackPage;
+        /// <summary>The backpack rows' first shown columns (page +0x34 / +0x38).</summary>
+        public readonly int[] Scroll = new int[2];
         public Panel? Other;
     }
 
@@ -141,10 +137,7 @@ public partial class HeroScreen : Control
             if (_panels.Any(p => p.Bookmarks == group)) ShowPageByName(name == "Invertory" ? "Inventory" : name);
         });
         _ui.Bus.On("cast_spell", OpenSpellbook);
-        _ui.Bus.On("slot_click", (_, src) => { if (src != null) ClickArtifactSlot(src); });
-        // The stock arrows send both *_self and *_meet; the panel is the one holding the button.
-        _ui.Bus.On("inv_left_self", (_, src) => TurnBackpack(src, -1));
-        _ui.Bus.On("inv_right_self", (_, src) => TurnBackpack(src, +1));
+        SetUpArtifacts();
 
         // One ArmySlots for both panels so stacks drag between the two heroes (TransferStackCmd /
         // SwapStacksCmd accept a neighbouring own hero as the target).
@@ -208,13 +201,6 @@ public partial class HeroScreen : Control
             }
             catch (Exception e) { GD.PushWarning($"[H5] hero stand: {e.Message}"); }
         }).CallDeferred();
-    }
-
-    void TurnBackpack(Node? src, int delta)
-    {
-        var panel = _panels.Find(p => src != null && p.Page.IsAncestorOf(src)) ?? _panels[0];
-        panel.BackpackPage = Math.Max(0, panel.BackpackPage + delta);
-        Refresh();
     }
 
     static UiNode? Find(Panel p, string path) => p.Page.FindChild(path.Split('/')[0], true, false) is UiNode first
@@ -301,32 +287,7 @@ public partial class HeroScreen : Control
                 TownUi.SetPicture(wm.FindChild("Pic", true, false) as Control, has ? TownUi.CreatureIcon(machine) : null);
 
         // Paper doll and backpack.
-        var worn = h.Artifacts.ToList();
-        foreach (var (window, slot) in PaperDoll)
-        {
-            if (Find(panel, $"Inventory/{window}") is not { } node) continue;
-            string? art = null;
-            var ofSlot = worn.Where(a => db.Artifacts.TryGetValue(a, out var d) && d.Slot == slot).ToList();
-            if (window == "Ring_2") art = ofSlot.Skip(1).FirstOrDefault(); else art = ofSlot.FirstOrDefault();
-            node.SetMeta("artifact", art ?? "");
-            node.SetMeta("backpack", false);
-            node.SetMeta("hero", h.Id);
-            TownUi.SetPicture(SlotPicture(node), art != null ? ArtifactIcon(art) : null);
-            node.TooltipText = art != null ? ArtifactName(art) : "";
-        }
-        int pages = Math.Max(1, (h.Backpack.Count + 9) / 10);
-        panel.BackpackPage = Math.Clamp(panel.BackpackPage, 0, pages - 1);
-        for (int i = 0; i < 10; i++)
-        {
-            if (Find(panel, $"Inventory/Slot_{i + 1}") is not { } node) continue;
-            int idx = panel.BackpackPage * 10 + i;
-            var art = idx < h.Backpack.Count ? h.Backpack[idx] : null;
-            node.SetMeta("artifact", art ?? "");
-            node.SetMeta("backpack", true);
-            node.SetMeta("hero", h.Id);
-            TownUi.SetPicture(SlotPicture(node), art != null ? ArtifactIcon(art) : null);
-            node.TooltipText = art != null ? ArtifactName(art) : "";
-        }
+        RefreshArtifacts(panel);
 
         // Skills table (6 cells) and racial / specialisation row.
         var skills = h.Skills.Where(s => s.Mastery > Mastery.None).ToList();
@@ -422,19 +383,6 @@ public partial class HeroScreen : Control
     static void Set(UiNode attrs, string name, int value)
     {
         if (attrs.FindChild(name, true, false) is UiNode n) n.SetValue("Attribute", value.ToString());
-    }
-
-    void ClickArtifactSlot(UiNode node)
-    {
-        var art = node.HasMeta("artifact") ? node.GetMeta("artifact").AsString() : "";
-        if (art.Length == 0) return;
-        bool fromBackpack = node.GetMeta("backpack").AsBool();
-        int heroId = node.HasMeta("hero") ? node.GetMeta("hero").AsInt32() : _hero.Id;
-        if (_panels.Find(p => p.Hero.Id == heroId)?.Other is { } other)
-            // Meeting: the artifact goes to the other hero's backpack.
-            Apply(new MoveArtifactCmd(heroId, art, fromBackpack, other.Hero.Id, ToBackpack: true));
-        else
-            Apply(new MoveArtifactCmd(heroId, art, fromBackpack, heroId, ToBackpack: !fromBackpack));
     }
 
     void OpenSpellbook()

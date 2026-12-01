@@ -165,8 +165,7 @@ public sealed partial class Adventure
         var target = S.Hero(c.ToHero);
         if (h == null || h.Owner != Current.Index || target == null || target.Owner != Current.Index) return "not your hero";
         if (h != target && Math.Max(Math.Abs(h.Pos.X - target.Pos.X), Math.Abs(h.Pos.Y - target.Pos.Y)) > 1) return "heroes are not together";
-        var src = c.FromBackpack ? h.Backpack : h.Artifacts;
-        if (!src.Contains(c.Artifact)) return "hero does not carry that artifact";
+        if (!(c.FromBackpack ? h.Backpack : h.Artifacts).Contains(c.Artifact)) return "hero does not carry that artifact";
         if (!c.ToBackpack)
         {
             if (h == target && !c.FromBackpack) return "already worn";
@@ -177,8 +176,8 @@ public sealed partial class Adventure
             if (used >= cap) return "that slot is occupied";
         }
         else if (h == target && c.FromBackpack) return "already in the backpack";
-        src.Remove(c.Artifact);
-        (c.ToBackpack ? target.Backpack : target.Artifacts).Add(c.Artifact);
+        if (c.FromBackpack) BagRemove(h, c.Artifact); else h.Artifacts.Remove(c.Artifact);
+        if (c.ToBackpack) BagAdd(target, c.Artifact); else target.Artifacts.Add(c.Artifact);
         MoveInstance(h, c.Artifact, !c.FromBackpack, target, !c.ToBackpack);
         Emit(new ArmyChanged(h.Id, -1));
         if (target != h) Emit(new ArmyChanged(target.Id, -1));

@@ -109,7 +109,7 @@ no file, user_a2.cfg only). The web build was not rebuilt (shared code path; `h5
 | A / I / V / H on the page shown | 006c2ec0 / 006c2f50 / 006c30c0 / 006c30d0 → 006c1f70(page, 1): the key of the page already shown closes the screen (close_screen 006d0960) | FIXED (only switched pages) |
 | F | hero_unlearn_skill (006c1dc0): only in mode 6 (unlearn) → 006c11a0 → 006c0fb0, the UnlearnSkillOrPerk question of the jog dial button 2 | FIXED (F asks to unlearn the picked skill / perk at the Memory Mentor; elsewhere ignored) |
 | Double click a stack | Creature info | FIXED |
-| Artifact slot double click (`slot_dbl_click`) | Handled @006c6790 (behaviour not decoded) | GAP |
+| Artifact slot double click (`slot_dbl_click`) | 006c6790: worn → bag row 0 column 0 (code 0x400); carried → first empty paper-doll position of its type, else the first of its type (hero vf 0xa0 = 00b4d1c0), via 006be3f0 + CSwapMoveArtifactCmd; the met hero of another player → DENY_ROB_ALLY_HERO; off in modes 3/5/6 (006c0600). `slot_click` does nothing. Details in AUDIT_UI.md "Hero screen artifacts" | FIXED |
 
 ## Dialogs and lists
 | Item | Original | Status |

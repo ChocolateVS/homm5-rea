@@ -188,7 +188,8 @@ public sealed partial class AdventureScripting
             var h = HeroArg(c, 0, HeroWithNameDoesntExist);
             var art = ArtifactArg(c, 1, "Invalid artefact #{0}");
             Change(() => Game.ScriptGiveArtifact(h, art));
-            if (c.Int(2) != 0) World.Settings[$"bound_artifact:{h.Id}:{art}"] = "1";
+            // bindToHero: the artifact cannot pass to another hero (CArtifact +0x24 = 0, DENY_ARTIFACT_EXCHANGE in 006c9490).
+            if (c.Int(2) != 0) Change(() => h.BoundArtifacts.Add(art));
         });
         // 0x005c54d0: errors when the hero carries none (vf 0x7c).
         Reg("RemoveArtefact", c =>

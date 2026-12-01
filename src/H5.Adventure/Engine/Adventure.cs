@@ -124,6 +124,7 @@ public sealed partial class Adventure
             SwapStacksCmd c => DoSwap(c),
             GarrisonHeroCmd c => DoGarrison(c),
             MoveArtifactCmd c => DoMoveArtifact(c),
+            SwapMoveArtifactCmd c => DoSwapMoveArtifact(c),
             SwapWarMachinesCmd c => DoSwapWarMachines(c),
             CastAdventureSpellCmd c => DoCastAdventureSpell(c),
             BuildShipCmd c => DoBuildShip(c),

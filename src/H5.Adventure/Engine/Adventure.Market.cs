@@ -155,11 +155,10 @@ public sealed partial class Adventure
         if (h == null || !h.Alive || h.Owner != Current.Index) return "not your hero";
         var town = h.InTown >= 0 ? S.Town(h.InTown) : null;
         if (town == null || town.Owner != h.Owner || town.Level("TB_MARKETPLACE") < 1) return "no marketplace here";
-        var list = c.FromBackpack ? h.Backpack : h.Artifacts;
-        if (!list.Contains(c.Artifact)) return "artifact not carried";
+        if (!(c.FromBackpack ? h.Backpack : h.Artifacts).Contains(c.Artifact)) return "artifact not carried";
         int price = ArtifactSellPrice(c.Artifact);
         if (price <= 0) return "cannot sell this artifact";
-        list.Remove(c.Artifact);
+        if (c.FromBackpack) BagRemove(h, c.Artifact); else h.Artifacts.Remove(c.Artifact);
         TakeInstance(h, c.Artifact, !c.FromBackpack);
         Emit(new ArtifactSold(h.Id, c.Artifact, price));
         GiveOne(Current, Purse.Gold, price);

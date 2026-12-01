@@ -17,7 +17,7 @@ public class AltarTests(Fixture f)
         h.Perks.Clear();
         h.Skills.Clear();
         h.Artifacts.Clear();
-        h.Backpack.Clear();
+        h.Bag = global::H5.Adventure.State.HeroState.NewBag();
         h.Specialization = "";
         Array.Fill(h.Army, null);
         h.Army[0] = new Stack("CREATURE_PEASANT", 10);
@@ -39,7 +39,7 @@ public class AltarTests(Fixture f)
         Assert.Equal(0, h.Army.StackCount());
         // Artifact: trunc(gold cost × SacrificialAltar_ArtifactCostOfGoldToExpCoef): stock 0.5, MMH55 0.250001 (a float).
         var art = f.Core.Artifacts.Values.First(a => a.CostOfGold > 1000);
-        h.Backpack.Add(art.Id);
+        global::H5.Adventure.Engine.Adventure.BagAdd(h, art.Id);
         Assert.Equal((int)(art.CostOfGold * (double)DataFixture.Pick(0.5f, 0.250001f)), g.AltarArtifactExperience(art.Id));
         Assert.True(g.Apply(new SacrificeArtifactOnAltarCmd(h.Id, altar.Index, art.Id, true) { Player = g.Current.Index }).Ok);
         Assert.Empty(h.Backpack);

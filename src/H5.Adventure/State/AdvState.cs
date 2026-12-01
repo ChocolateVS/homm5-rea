@@ -254,8 +254,22 @@ public sealed class HeroState
     /// <summary>Talisman of Adventure level (hero +0x230; vf 0x300 / setter 0x304 = FUN_00b4ce30), Walker's Hut.</summary>
     public int TalismanLevel;
     public List<string> Artifacts = new();
-    /// <summary>Carried but not worn (hero screen backpack); worn ones are <see cref="Artifacts"/>.</summary>
-    public List<string> Backpack = new();
+    /// <summary>
+    /// The backpack (hero +0x200, the bag container FUN_00ca8360 / 00ca83f0 / 00ca84f0): two rows of at least
+    /// <see cref="Engine.Adventure.BagRowMin"/> entries, null = an empty entry. The hero screen shows five columns of
+    /// each row (Slot_1..5 = row 0, Slot_6..10 = row 1). Change it only through the Adventure bag helpers.
+    /// </summary>
+    public List<List<string?>> Bag = NewBag();
+    public static List<List<string?>> NewBag() => new() { new() { null, null, null, null, null }, new() { null, null, null, null, null } };
+    /// <summary>Carried but not worn, row 0 then row 1 (read-only view of <see cref="Bag"/>); worn ones are <see cref="Artifacts"/>.</summary>
+    [JsonIgnore] public IReadOnlyList<string> Backpack => Bag.SelectMany(r => r).OfType<string>().ToList();
+    /// <summary>Artifacts given with GiveArtefact(hero, id, 1): CArtifact +0x24 = 0, they cannot pass to another hero (006c9490).</summary>
+    public List<string> BoundArtifacts = new();
+    /// <summary>
+    /// The paper doll keeps fixed positions (worn vector, 00ca7c50): when the only ring worn sits at Ring_2 (Ring_1 was
+    /// emptied), this names it; ignored unless it is the one ring in <see cref="Artifacts"/>.
+    /// </summary>
+    public string? RingOnSecond;
     /// <summary>
     /// Per-instance data of the carried WAND_OF_X / SCROLL_OF_SPELL_X / ARTIFACT_RUNE_OF_FLAME (artifact +0x20 spell,
     /// +0x1c charge object), matched by order: the k-th worn (backpack) occurrence of a type in <see cref="Artifacts"/>

@@ -15,8 +15,8 @@ public class AiPart5Tests(Fixture f)
         var g = f.NewGame();
         var h = g.S.Heroes.First(x => x.Alive && x.Owner == g.Current.Index);
         var arts = g.Core.Artifacts.Keys.OrderBy(k => k).Take(3).ToList();
-        h.Artifacts.Clear(); h.Backpack.Clear();
-        h.Artifacts.Add(arts[0]); h.Backpack.Add(arts[1]); h.Backpack.Add(arts[2]);
+        h.Artifacts.Clear(); h.Bag = global::H5.Adventure.State.HeroState.NewBag();
+        h.Artifacts.Add(arts[0]); global::H5.Adventure.Engine.Adventure.BagAdd(h, arts[1]); global::H5.Adventure.Engine.Adventure.BagAdd(h, arts[2]);
         h.Experience = 12345;
         var st = AdventureAiStats.Load(g.Core);
         long expect = arts.Sum(a => Math.Max(OriginalAdventureAI.ArtifactItemValue(g, st, a), g.Core.Artifacts[a].CostOfGold));

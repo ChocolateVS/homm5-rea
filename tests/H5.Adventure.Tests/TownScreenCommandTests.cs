@@ -133,8 +133,8 @@ public class TownScreenCommandTests(Fixture f)
         var (g, h) = HeroOfCurrent(f);
         var rings = g.Core.Artifacts.Values.Where(a => a.Slot == "FINGER").Select(a => a.Id).Take(3).ToList();
         h.Artifacts.Clear();
-        h.Backpack.Clear();
-        h.Backpack.AddRange(rings);
+        h.Bag = global::H5.Adventure.State.HeroState.NewBag();
+        foreach (var __a in rings) global::H5.Adventure.Engine.Adventure.BagAdd(h, __a);
         int p = g.Current.Index;
         Assert.True(g.Apply(new MoveArtifactCmd(h.Id, rings[0], true, h.Id, false) { Player = p }).Ok);
         Assert.True(g.Apply(new MoveArtifactCmd(h.Id, rings[1], true, h.Id, false) { Player = p }).Ok);

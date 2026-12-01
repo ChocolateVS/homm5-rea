@@ -303,7 +303,7 @@ public sealed partial class Adventure
             {
                 case "artifact" when id != null:
                     if (h.Artifacts.Remove(id)) TakeInstance(h, id, true);
-                    else if (h.Backpack.Remove(id)) TakeInstance(h, id, false);
+                    else if (BagRemove(h, id)) TakeInstance(h, id, false);
                     break;
                 case "army":
                     // ASSEMBLE_ARMY's effect 00b42e40: for each (creature, count) of the requirement map, the hero's army

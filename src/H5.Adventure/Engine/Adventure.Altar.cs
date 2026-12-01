@@ -70,11 +70,10 @@ public sealed partial class Adventure
     string? DoSacrificeArtifactOnAltar(SacrificeArtifactOnAltarCmd c)
     {
         if (AltarHero(c.HeroId, c.Object, out var h) is { } err) return err;
-        var list = c.FromBackpack ? h.Backpack : h.Artifacts;
         // TODO(exe): the artifact check FUN_006cbbf0 before the sacrifice is not decoded.
-        if (!list.Contains(c.Artifact)) return "artifact not carried";
+        if (!(c.FromBackpack ? h.Backpack : h.Artifacts).Contains(c.Artifact)) return "artifact not carried";
         int exp = AltarArtifactExperience(c.Artifact);
-        list.Remove(c.Artifact);
+        if (c.FromBackpack) BagRemove(h, c.Artifact); else h.Artifacts.Remove(c.Artifact);
         TakeInstance(h, c.Artifact, !c.FromBackpack);
         Emit(new ArtifactSacrificed(h.Id, c.Artifact, exp));
         GainExperience(h, exp);

@@ -158,7 +158,7 @@ public class SeerHutQuestFlagTests(Fixture f)
         try
         {
             q.TakeContribution = false;
-            a.Backpack.Add(art);
+            global::H5.Adventure.Engine.Adventure.BagAdd(a, art);
             Assert.True(As(g, a, new AcceptSeerQuestCmd(a.Id, hut.Index)));
             Assert.True(As(g, a, new CompleteSeerQuestCmd(a.Id, hut.Index)));
             Assert.DoesNotContain(art, a.Artifacts);
@@ -212,7 +212,7 @@ public class SeerHutQuestFlagTests(Fixture f)
             Assert.True(As(g, a, new AcceptSeerQuestCmd(a.Id, hut.Index)));
             Assert.Contains(a.Owner, g.S.Obj(hut.Index).QuestMetBy);
             a.Artifacts.Remove(art);
-            a.Backpack.Remove(art);
+            global::H5.Adventure.Engine.Adventure.BagRemove(a, art);
             Assert.True(g.SeerQuestMet(a, hut.Index));
             long e0 = a.Experience;
             Assert.True(As(g, a, new CompleteSeerQuestCmd(a.Id, hut.Index)));
@@ -233,10 +233,10 @@ public class SeerHutQuestFlagTests(Fixture f)
             q.CanUncomplete = true;
             Assert.True(As(g, a, new AcceptSeerQuestCmd(a.Id, hut.Index)));
             a.Artifacts.Remove(art);
-            a.Backpack.Remove(art);
+            global::H5.Adventure.Engine.Adventure.BagRemove(a, art);
             Assert.False(As(g, a, new CompleteSeerQuestCmd(a.Id, hut.Index)));
             Assert.DoesNotContain(a.Owner, g.S.Obj(hut.Index).QuestMetBy);
-            a.Backpack.Add(art);
+            global::H5.Adventure.Engine.Adventure.BagAdd(a, art);
             Assert.True(As(g, a, new CompleteSeerQuestCmd(a.Id, hut.Index)));
         }
         finally { q.CanUncomplete = cu; }
