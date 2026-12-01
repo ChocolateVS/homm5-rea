@@ -44,12 +44,17 @@ public sealed class AdventureSession
         // Capture everything, including the bots' turns, so the map shows what happened.
         Game.Observer = (cmd, result) =>
         {
+            if (TraceHash) GD.Print($"[H5] adv step {++_traceSteps} {(result.Ok ? S.ComputeHash() : "rejected")} day {S.Day} p{S.CurrentPlayer} {H5.Adventure.Engine.AdvJson.Serialize(cmd)}");
             if (!result.Ok) return;
             foreach (var e in result.Events) _events.Enqueue((e, cmd.Player));
         };
     }
 
     static AdventureDb? _db;
+
+    /// <summary>Dev (`--adventure-trace-hash`): prints the state hash after every command (diff two runs' logs).</summary>
+    public static bool TraceHash;
+    int _traceSteps;
 
     /// <summary>Adventure rules data shared by every session (loaded on first use).</summary>
     public static AdventureDb SharedDb => _db ??= AdventureDb.Load(H5Reborn.Game.Instance.Db, H5Reborn.Game.Instance.Fs);

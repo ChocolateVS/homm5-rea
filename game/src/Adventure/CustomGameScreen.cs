@@ -422,7 +422,8 @@ public static class GeneratedMaps
 /// Entry points into the adventure map. Dev args (after `--`): `--adventure=&lt;map&gt;`
 /// (catalogue id, short name such as A2M1, or .h5m path), `--adventure-seed=N`,
 /// `--adventure-autoplay` (the bot plays the human side too, battles are quick combat),
-/// `--adventure-days=N` (autoplay length), `--adventure-quit-when-done`,
+/// `--adventure-days=N` (autoplay length), `--adventure-quit-when-done`, `--adventure-trace-hash` (state hash per command),
+/// `--adventure-script-clock=N` (map scripts get N segments per command instead of real time: reproducible runs),
 /// `--adventure-floor=1` (view the underground), `--adventure-look=x,y` (camera target tile),
 /// `--adventure-yaw=deg`, `--adventure-pitch=deg`, `--adventure-close-boxes`, `--adventure-click=x,y` (simulated click), `--adventure-fake-mouse=x,y`,
 /// `--adventure-shots=DIR:COUNT:INTERVAL`, `--adventure-test-attack`, `--adventure-verbose`.
@@ -452,6 +453,8 @@ public static partial class AdventureLauncher
         }
         if (arg.StartsWith("--adventure-seed=")) { _seed = ulong.Parse(arg["--adventure-seed=".Length..]); return true; }
         if (arg == "--adventure-autoplay") { AdventureScreen.Autoplay = true; return true; }
+        if (arg.StartsWith("--adventure-script-clock=")) { Campaign.ScriptUiBridge.CommandClock = int.Parse(arg["--adventure-script-clock=".Length..]); return true; }
+        if (arg == "--adventure-trace-hash") { AdventureSession.TraceHash = true; return true; }
         if (arg.StartsWith("--adventure-ai-slice=")) { AdventureScreen.AiSliceMs = double.Parse(arg["--adventure-ai-slice=".Length..], System.Globalization.CultureInfo.InvariantCulture); return true; }
         if (arg == "--adventure-real-combat") { AdventureScreen.AutoplayRealCombat = true; return true; }
         if (arg == "--adventure-test-attack") { _testAttack = true; return true; }

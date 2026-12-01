@@ -50,6 +50,8 @@ public sealed class AdventureCombatSession : CombatSession
             Opening = Opening.Concat(Scripts.TakeScriptEvents()).ToList();
             FlushScriptLog();
             _scriptClock = Time.GetTicksMsec();
+            // Dev / tests (`--adventure-script-clock=N`): N segments per command instead of real time.
+            if (Campaign.ScriptUiBridge.CommandClock > 0) Scripts.SegmentsPerCommand = Campaign.ScriptUiBridge.CommandClock;
         }
     }
 
@@ -66,7 +68,7 @@ public sealed class AdventureCombatSession : CombatSession
     /// <summary>Script time: one segment per 200 ms of real time (GetSoundTimeInSleeps divides by 200), at most 10 per call.</summary>
     void TickScripts()
     {
-        if (Scripts == null) return;
+        if (Scripts == null || Campaign.ScriptUiBridge.CommandClock > 0) return;
         ulong now = Time.GetTicksMsec();
         int segments = (int)Math.Min(10, (now - _scriptClock) / 200);
         if (segments <= 0) return;

@@ -34,6 +34,13 @@ public partial class ScriptUiBridge : Node
     int _fullScreen;
     bool _endShown;
 
+    /// <summary>
+    /// Dev / tests (`--adventure-script-clock=N`): the scripts get N segments after every command instead of one per
+    /// 200 ms of real time (the headless drivers' clock, AdventureScripting.SegmentsPerCommand), so a game run depends
+    /// only on its commands and seed. 0 = real time (the exe).
+    /// </summary>
+    public static int CommandClock;
+
     /// <summary>Script segment length in seconds.</summary>
     public const double Segment = 0.2;
 
@@ -74,6 +81,18 @@ public partial class ScriptUiBridge : Node
                 string? src = map.ScriptPath != null && session.Files.TryReadAllBytes(map.ScriptPath, out var b) ? ScriptText.FromBytes(b) : null;
                 host.Start(map.ScriptPath, src);
             }
+            if (CommandClock > 0)
+            {
+                host.SegmentsPerCommand = CommandClock;
+                // No real time passes: a script's BlockGame (waiting out a sleep) is run to its end before the next
+                // command, as the headless drivers do (h5tool script-run).
+                var inner = session.Game.CommandSink;
+                session.Game.CommandSink = cmd =>
+                {
+                    for (int guard = 0; host.World.GameBlocked && guard < 3000; guard++) host.Tick();
+                    return inner != null ? inner(cmd) : session.Game.Apply(cmd);
+                };
+            }
             Host = host;
             // Dev: `--script-eval=<lua>` runs a chunk once the map script has started.
             if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--script-eval=")) is { } eval)
@@ -91,12 +110,16 @@ public partial class ScriptUiBridge : Node
     /// <summary>Advances the scripts by real time and presents whatever they asked for.</summary>
     public void Update(double delta)
     {
-        if (Host != null && _fullScreen == 0)
+        if (Host != null && _fullScreen == 0 && CommandClock == 0)
         {
             _clock += delta;
             int segments = 0;
             while (_clock >= Segment && segments < 10) { _clock -= Segment; segments++; }
-            if (segments > 0) Host.Tick(segments);
+            if (segments > 0)
+            {
+                Host.Tick(segments);
+                if (AdventureSession.TraceHash) GD.Print($"[H5] adv script tick {segments} {Screen.Session.S.ComputeHash()}");
+            }
         }
         Flush();
         CheckEnd();

@@ -106,6 +106,17 @@ registration table and which AdvMapTown field vf 0xd0 returns are not traced (ob
   180|1800|180000` (int at 0x00f440d0, ms, AI turn wall-clock limit compared at 0x0086de8e), `bindsection`, `bind
   enter_pressed 'Z'`, `game_writelog 1`, `console_size 999`. `setvar` is stored (`BaseLibrary.ConsoleVars`); the others are
   input/log/UI. GAP: our AI ignores `ai_time_limit` (exe 0x0086de82: wall clock since the AI turn started > limit → end turn; not reproducible in lockstep play, AUDIT_AI.md); the console tokenizer FUN_00c10f00 is not traced.
+- **Determinism (inherent, as the exe).** Because script time is real time, a local game is not a function of its
+  commands and seed alone: where a script thread's change falls between two commands depends on the frame timing, and so do the AI's later
+  decisions. Two game autoplays of MMH55 A2M1 (seed 1, 7 days) differed from command 37 on: in one run a real-time tick right
+  after command 33 had a script capture object 1005 (owner and "Capture" rumour), in the other the same change came with
+  command 34; the next such shift (a tick before / after command 36, a hire) changed command 37's result. The exe has the same property (scheduler on GetTickCount, FUN_006b5e60). Network games are not
+  affected: the host alone runs the map scripts and peers receive state (AdventureNetReplica); combat scripts do not
+  run in multiplayer (0x0054ce2a). Stock maps without a script host change were reproducible. For tests the game has
+  `--adventure-script-clock=N` (N segments per command, a BlockGame run to its end before the next command, like
+  `h5tool script-run`; no real-time ticks, also in battles), and `--adventure-trace-hash` prints the state hash after
+  every command (and after every real-time script tick); `tools/determinism/game-two-runs.sh` plays one autoplay twice
+  side by side through the hidden desktop and compares the traces.
 
 ## 4. Performance
 Loading the ~770 files of an MMH55 start (750 one-line `creature_N.lua`) takes ~90 ms per adventure start and the same per
