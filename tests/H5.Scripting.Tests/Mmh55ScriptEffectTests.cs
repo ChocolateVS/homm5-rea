@@ -1,3 +1,4 @@
+using H5.Adventure.Engine;
 using H5.Adventure.State;
 using H5.Scripting.Runtime;
 using Xunit;
@@ -62,5 +63,134 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
         host.Tick(5);
         Assert.Empty(Mmh55Install.OwnErrors(host));
         Assert.Equal(before, Enumerable.Range(1, 7).Select(i => Num(host, Count(i))).ToArray());
+    }
+
+    static (double Att, double Def, double Sp, double Kn, double Luck) Stats(AdventureScripting host, string hero) =>
+        (Num(host, $"GetHeroStat(\"{hero}\", STAT_ATTACK)"), Num(host, $"GetHeroStat(\"{hero}\", STAT_DEFENCE)"),
+         Num(host, $"GetHeroStat(\"{hero}\", STAT_SPELL_POWER)"), Num(host, $"GetHeroStat(\"{hero}\", STAT_KNOWLEDGE)"),
+         Num(host, $"GetHeroStat(\"{hero}\", STAT_LUCK)"));
+
+    /// <summary>
+    /// Script-side artifact sets (H55_ContinuesEvent "ArtSets", H55-Core.lua 8178–8410): wearing the pieces sets the set's
+    /// owner flags and changes the hero's stats once; the bonus is measured against a pass that already has the flags set
+    /// (the pieces' own stats are the engine's). Necro: half (3) + full (6) Spell Power +6 each; Pirate: Attack +6 / +6;
+    /// Dwarven: Defence +4 / +4; Monk: full (5) Spell Power +4, its half part only at exactly 3; Guardian: full (4) +1 to
+    /// all four, its half part only at exactly 2; Lion: Attack +6; Archer: Luck +1. Taking one piece off takes the full
+    /// part back.
+    /// </summary>
+    [Theory]
+    [InlineData("Necro", "6,70,71,33,55,83", "Necro,NecroHalf", 0, 0, 12, 0, 0, 0, 0, 6, 0, 0)]
+    [InlineData("Pirate", "127,128,129,130,131,132", "Pirate,PirateHalf", 12, 0, 0, 0, 0, 6, 0, 0, 0, 0)]
+    [InlineData("Dwarven", "48,49,50,51", "Dwarven,DwarvenHalf", 0, 8, 0, 0, 0, 0, 4, 0, 0, 0)]
+    [InlineData("Monk", "116,117,118,119,172", "Monk,MonkHalf", 0, 0, 4, 0, 0, 0, 0, 4, 0, 0)]
+    [InlineData("Guardian", "13,120,121,122", "Guardian,GuardianHalf", 1, 1, 1, 1, 0, 1, 1, 1, 1, 0)]
+    [InlineData("Lion", "11,16,31", "Lion", 6, 0, 0, 0, 0, 6, 0, 0, 0, 0)]
+    [InlineData("Archer", "4,95", "Archer", 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)]
+    public void ArtifactSetBonusIsGivenAndTakenBack(string set, string pieces, string flags,
+        int a, int d, int sp, int k, int luck, int la, int ld, int lsp, int lk, int lluck)
+    {
+        if (!m.Present) return;
+        var (g, host) = m.Start(Map, noMapScriptCheck: true);
+        var h = HumanHero(g);
+        int player = h.Owner + 1;
+        string hero = h.DefId;
+        var ids = pieces.Split(',');
+        Strip(host, hero);
+        foreach (var id in ids) host.L.DoString($"GiveArtefact(\"{hero}\", {id});", "test");
+        Assert.True(ids.Length == Num(host, $"H55_Get{set}SetCount(\"{hero}\")"), string.Join(",", h.Artifacts) + " / bag " + string.Join(",", h.Backpack));
+        string SetFlags(string v) => string.Join(" ", flags.Split(',').Select(f => $"H55_{f}SetOwners[\"{hero}\"] = {v};"));
+        host.L.DoString(SetFlags("1") + $" H55_ContinuesEvent({player});", "test");
+        var worn = Stats(host, hero);
+        host.L.DoString(SetFlags("0") + $" H55_ContinuesEvent({player});", "test");
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        Assert.Equal((worn.Att + a, worn.Def + d, worn.Sp + sp, worn.Kn + k, worn.Luck + luck), Stats(host, hero));
+        Assert.Equal(1, Num(host, $"H55_{flags.Split(',')[0]}SetOwners[\"{hero}\"]"));
+        // One piece off: the full-set part goes (the measure is again against the flags' state, so the piece's own
+        // stats do not count).
+        host.L.DoString($"RemoveArtefact(\"{hero}\", {ids[^1]});", "test");
+        var less = Stats(host, hero);
+        host.L.DoString($"H55_ContinuesEvent({player});", "test");
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        Assert.Equal((less.Att - la, less.Def - ld, less.Sp - lsp, less.Kn - lk, less.Luck - lluck), Stats(host, hero));
+        Assert.Equal(0, Num(host, $"H55_{flags.Split(',')[0]}SetOwners[\"{hero}\"]"));
+    }
+
+    /// <summary>
+    /// Script errors of a visit, without the one the exe raises too: a question callback that is itself a call
+    /// ("H55_X('h','b')") is run as DoString("%s(%d,%d)") and its nil result called (docs/mmh55/SCRIPTS.md §2).
+    /// </summary>
+    static List<string> VisitErrors(AdventureScripting host) => Mmh55Install.OwnErrors(host)
+        .Where(e => !(e.StartsWith("callback ") && e.Contains("')") && e.Contains("attempt to call a nil value"))).ToList();
+
+    /// <summary>The player's walk onto the object: hero on its entrance, MoveHeroCmd to his own tile (OBJECT_TOUCH).</summary>
+    static void Visit(Adventure.Engine.Adventure g, AdventureScripting host, HeroState h, string handler)
+    {
+        var name = host.World.Triggers.First(t => t.Key.StartsWith("4|") && t.Value == handler).Key[2..];
+        var obj = g.ObjectByName(name)!;
+        var at = obj.ActiveTiles.FirstOrDefault(obj.Pos);
+        host.L.DoString($"SetObjectPosition(\"{h.DefId}\", {at.X}, {at.Y}, {at.Floor});", "test");
+        host.Tick();
+        h.MovePoints = Math.Max(h.MovePoints, 1000);
+        var r = host.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        host.Tick(10);
+    }
+
+    /// <summary>
+    /// The set exchanges offered by visited buildings (H55-AdvMap.lua 2590–2780), answered "yes" (to both questions where
+    /// there are two): Spell Shop takes the six Cornucopia pieces for artifact 183, or the four Moon Disc pieces for 163;
+    /// Memory Mentor the four Tomes for 126; Astrologer the four Sar-Issus pieces for 22; Black Market the four Guardian
+    /// pieces for 125.
+    /// </summary>
+    [Theory]
+    [InlineData("Maps/Multiplayer/A2M4", "H55_SpellShopVisit", "97,98,99,100,101,102", 183)]
+    [InlineData("Maps/Multiplayer/A2M4", "H55_SpellShopVisit", "159,160,161,162", 163)]
+    [InlineData("Maps/Multiplayer/A2M1", "H55_MemoryMentorVisit", "76,77,78,79", 126)]
+    [InlineData("Maps/Multiplayer/A2M4", "H55_AstrologerVisit", "44,45,46,47", 22)]
+    [InlineData("Maps/Multiplayer/A2M4", "H55_BlackMarketVisit", "13,120,121,122", 125)]
+    public void BuildingExchangesACompleteSet(string map, string handler, string pieces, int result)
+    {
+        if (!m.Present) return;
+        var (g, host) = m.Start(map, noMapScriptCheck: true);
+        host.AutoAnswerUi = true;
+        var h = HumanHero(g);
+        Strip(host, h.DefId);
+        var ids = pieces.Split(',');
+        foreach (var id in ids) host.L.DoString($"GiveArtefact(\"{h.DefId}\", {id});", "test");
+        Visit(g, host, h, handler);
+        var errors = VisitErrors(host);
+        Assert.True(errors.Count == 0, string.Join(" | ", errors));
+        foreach (var id in ids) Assert.Equal(0, Num(host, $"HasArtefact(\"{h.DefId}\", {id}, 0) and 1 or 0"));
+        Assert.Equal(1, Num(host, $"HasArtefact(\"{h.DefId}\", {result}, 0) and 1 or 0"));
+    }
+
+    /// <summary>
+    /// Legion artifacts (H55_WeeklyEvents "Regalia", H55-Core.lua 6046–6160): once a week a hero who is not a governor and
+    /// carries Legion T1 as his highest Legion piece gets round(Knowledge + bonus) (at least 1) more creatures of the
+    /// first stack of his race's tier 1 (bonus: Recruitment 5, Crown of Courage 10, Valorious Armor 5), once per week.
+    /// </summary>
+    [Fact]
+    public void LegionAddsWeeklyRecruitsToTheHerosArmy()
+    {
+        if (!m.Present) return;
+        var (g, host) = m.Start(Map, noMapScriptCheck: true);
+        var h = HumanHero(g);
+        int player = h.Owner + 1;
+        string hero = h.DefId;
+        Strip(host, hero);
+        host.L.DoString($"H55T_R = H55_GetHeroRaceNum(\"{hero}\"); AddHeroCreatures(\"{hero}\", H55_Creatures[H55T_R][1][1], 5); GiveArtefact(\"{hero}\", ARTIFACT_LEGION_T1);", "test");
+        string t1 = $"GetHeroCreatures(\"{hero}\", H55_Creatures[H55T_R][1][1]) + GetHeroCreatures(\"{hero}\", H55_Creatures[H55T_R][1][2]) + GetHeroCreatures(\"{hero}\", H55_Creatures[H55T_R][1][3])";
+        double kn = Num(host, $"GetHeroStat(\"{hero}\", STAT_KNOWLEDGE)");
+        double bonus = Num(host, $"HasHeroSkill(\"{hero}\", PERK_RECRUITMENT) and 5 or 0");
+        double before = Num(host, t1);
+        host.L.DoString($"H55_WeeklyEvents({player});", "test");
+        host.Tick(5);
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        Assert.Equal(before + Math.Max(1, kn + bonus), Num(host, t1));
+        Assert.Equal(1, Num(host, $"H55_LegionT1Received[\"{hero}\"]"));
+        // The same week again: nothing more.
+        host.L.DoString($"H55_WeeklyEvents({player});", "test");
+        host.Tick(5);
+        Assert.Equal(before + Math.Max(1, kn + bonus), Num(host, t1));
     }
 }
