@@ -175,7 +175,8 @@ public static class BattleSetup
         foreach (var aid in hi.Artifacts)
             if (db.Artifacts.TryGetValue(aid, out var a))
             {
-                h.Attack += a.Attack; h.Defence += a.Defence; h.SpellPower += a.SpellPower; h.Knowledge += a.Knowledge;
+                var (atk, def) = a.WornAttackDefence(hi.Town);
+                h.Attack += atk; h.Defence += def; h.SpellPower += a.SpellPower; h.Knowledge += a.Knowledge;
                 h.Morale += a.Morale; h.Luck += a.Luck;
             }
         // Artifact sets (DefaultStats ArtifactSets / ArtifactsSetsEffectsConsts, set descriptions).

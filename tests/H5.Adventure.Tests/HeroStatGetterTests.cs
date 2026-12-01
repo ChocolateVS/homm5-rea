@@ -54,6 +54,24 @@ public class HeroStatGetterTests(Fixture f)
     }
 
     [Fact]
+    public void EdgeOfBalanceSwapsAttackAndDefenceForEvilRaces()
+    {
+        // 00b5a410: type 0x5a, hero vf 0x254 race in 0045a0e0 group 2 → the record's attack / defence swapped.
+        var g = f.NewGame("A2M1");
+        var h = Bare(g);
+        (h.Attack, h.Defence) = (5, 5);
+        var d = g.Core.Artifacts["ARTIFACT_EDGE_OF_BALANCE"];
+        h.Artifacts.Add(d.Id);
+        h.Town = Towns.Haven;
+        Assert.Equal((5 + d.Attack, 5 + d.Defence), (g.HeroAttack(h), g.HeroDefence(h)));
+        foreach (var evil in new[] { "TOWN_DUNGEON", "TOWN_NECROMANCY", "TOWN_INFERNO", "TOWN_STRONGHOLD" })
+        {
+            h.Town = evil;
+            Assert.Equal((5 + d.Defence, 5 + d.Attack), (g.HeroAttack(h), g.HeroDefence(h)));
+        }
+    }
+
+    [Fact]
     public void KingdomBuildingsAddToTheOwnersHeroes()
     {
         var g = f.NewGame("A2M1");
@@ -66,6 +84,13 @@ public class HeroStatGetterTests(Fixture f)
         t.Type = Towns.Haven;
         Assert.Equal(2, g.HeroAttack(h));
         Assert.Equal(2, g.HeroLuckStat(h));                    // Heaven_GrailLuckBoost × 1
+        if (g.S.Towns.Count > 1)
+        {
+            var t2 = g.S.Towns[1];
+            (t2.Owner, t2.Type) = (h.Owner, Towns.Haven);
+            t2.Built["TB_GRAIL"] = 1;
+            Assert.Equal(2, g.HeroLuckStat(h));                // 004fcc70: record +8 is a flag (= 1), not a count
+        }
         Assert.Equal(0, Engine.Adventure.HeroStatBases(h).Luck);
         h.Owner = -1;
         Assert.Equal(0, g.HeroLuckStat(h));                    // no player (+0x128), no kingdom terms

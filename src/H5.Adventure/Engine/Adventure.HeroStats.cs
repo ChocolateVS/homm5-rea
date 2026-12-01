@@ -10,8 +10,9 @@ namespace H5.Adventure.Engine;
 /// tooltip (00b584f0 / 00b582c0) both show these against <see cref="HeroStatBases"/>.
 /// Interface fields: +0x30..+0x3c base attack / defence / spell power / knowledge, +0x40 / +0x44 base luck / morale,
 /// +0x48..+0x5c the worn artifacts' sums (00b53a50 adds the artifact record on put-on / take-off), +0x128 the owner
-/// player (vf 0 = 00b5aca0), +0x228 a modifier object (full object +0x244: the constructor 00b58dc0 and 00b58950 clear
-/// it, no other writer found), +0x240 the Book of Power bonus (vf 0x31c = 00b5abf0; full +0x25c, set by 00b5a410).
+/// player (vf 0 = 00b5aca0), +0x228 the ghost-mode enchantment (NWorld::CGhostEnchanted, made by 0044f4c0 at the
+/// hero set-up 00b56cd0 when its argument's vf 0xd4 holds; vf 0x38 / 0x3c / 0x40 sum its entries' vf 0x6c / 0x70 / 0x74,
+/// subtracted by the getters) — ghost mode is not built, so it is absent here, +0x240 the Book of Power bonus (vf 0x31c = 00b5abf0; full +0x25c, set by 00b5a410).
 /// </summary>
 public sealed partial class Adventure
 {
@@ -28,22 +29,34 @@ public sealed partial class Adventure
     int OwnedWith(HeroState h, string type, string building) =>
         S.Towns.Count(t => t.Owner == h.Owner && t.Type == type && t.Level(building) > 0);
 
+    // The record at player +0x198 (player vf 0x20 = 00500bf0) is written by the recount player vf 0x24 = 004fcc70: all of
+    // it cleared, then per owned town (player vf 0xc4) +0 += town ability 0x1f (table 00f7c998: Dungeon TB_SPECIAL_6
+    // level 1, the Hall of Intrigue), +4 += 0x1b, +0x10 += 0x10, +0x18 += 5, +0x24 += 0xb, +0x30 += 0x2c (Pile of
+    // Skulls); a town with TB_GRAIL (vf 0x34(0xe) > 0) sets by its race (vf 0xd4, jump table 004fcee8) +8 = 1 (3 Haven),
+    // +0xc = 1 (4 Sylvan), +0x14 = 1 (7 Necropolis), +0x2c = 1 (10 Stronghold) — flags, not counts. Ours derives the
+    // same from the towns when read.
+
+    /// <summary>Record flag: the hero's player owns a town of <paramref name="type"/> with the grail built (004fcc70).</summary>
+    int GrailFlag(HeroState h, string type) => OwnedWith(h, type, "TB_GRAIL") > 0 ? 1 : 0;
+
     /// <summary>
     /// ARTIFACT_BOOK_OF_POWER (0x5e): 00b5a410 sets +0x240 on put-on to max(1, vf 0x174(3) = Learning mastery) when it
-    /// is below 1, clears it on take-off; vf 0x31c returns it.
+    /// is below 1, clears it on take-off; vf 0x31c returns it. Every Learning change takes the worn book off and puts it
+    /// on again (00b54770 case 3 after a gain, 00b55d80 case 3 after a loss: 00ca6710(0x5e), 00b5a410(0) then (1)), and the
+    /// book has one slot (SECONDARY), so the kept value always equals max(1, current Learning mastery).
     /// </summary>
     static int BookOfPower(HeroState h) =>
         h.Artifacts.Contains("ARTIFACT_BOOK_OF_POWER") ? Math.Max(1, (int)h.MasteryOf("HERO_SKILL_LEARNING")) : 0;
 
     /// <summary>
-    /// vf 0x10 = 00b4cc50: base + worn; with an owner (not a tavern offer) and record +0x2c &gt; 0 (an owned Stronghold
+    /// vf 0x10 = 00b4cc50: base + worn (Edge of Balance swapped for evil races, <see cref="ArtifactDef.WornAttackDefence"/>); with an owner (not a tavern offer) and record +0x2c &gt; 0 (an owned Stronghold
     /// grail, the Tower of the Khan) + TownBuildingBonuses Stronghold_TowerOfHeroes_OffenceBonus (RPGStats +0x188) once;
     /// below 1 → 0.
     /// </summary>
     public int HeroAttack(HeroState h)
     {
-        int v = h.Attack + WornSum(Core, h, a => a.Attack);
-        if (KingdomTerms(h) && OwnedWith(h, Towns.Stronghold, "TB_GRAIL") > 0)
+        int v = h.Attack + WornSum(Core, h, a => a.WornAttackDefence(h.Town).Attack);
+        if (KingdomTerms(h) && GrailFlag(h, Towns.Stronghold) > 0)
             v += (int)Core.Stats.Get("adventure/TownBuildingBonuses/Stronghold_TowerOfHeroes_OffenceBonus", 4);
         return v < 1 ? 0 : v;
     }
@@ -51,7 +64,7 @@ public sealed partial class Adventure
     /// <summary>vf 0x14 = 00b4ccc0: base + worn, below 1 → 0.</summary>
     public int HeroDefence(HeroState h)
     {
-        int v = h.Defence + WornSum(Core, h, a => a.Defence);
+        int v = h.Defence + WornSum(Core, h, a => a.WornAttackDefence(h.Town).Defence);
         return v < 1 ? 0 : v;
     }
 
@@ -96,7 +109,7 @@ public sealed partial class Adventure
     /// <summary>
     /// vf 8 = 00b4ca10: base (+0x40) + worn + Luck mastery (vf 0x174(5)); with an owner (not a tavern offer)
     /// + clamp(Heaven_GrailLuckBoost (+0x130), 0, 5) × record +8 + clamp(Sylvian_GrailLuckBoost (+0x140), 0, 5) × record
-    /// +0xc (the owned Haven / Sylvan grails).
+    /// +0xc (flags: the player owns a Haven / Sylvan town with the grail, 004fcc70).
     /// </summary>
     public int HeroLuckStat(HeroState h)
     {
@@ -104,8 +117,8 @@ public sealed partial class Adventure
         if (KingdomTerms(h))
         {
             const string k = "adventure/TownBuildingBonuses/";
-            v += Math.Clamp((int)Core.Stats.Get(k + "Heaven_GrailLuckBoost", 2), 0, 5) * OwnedWith(h, Towns.Haven, "TB_GRAIL");
-            v += Math.Clamp((int)Core.Stats.Get(k + "Sylvian_GrailLuckBoost", 2), 0, 5) * OwnedWith(h, Towns.Sylvan, "TB_GRAIL");
+            v += Math.Clamp((int)Core.Stats.Get(k + "Heaven_GrailLuckBoost", 2), 0, 5) * GrailFlag(h, Towns.Haven);
+            v += Math.Clamp((int)Core.Stats.Get(k + "Sylvian_GrailLuckBoost", 2), 0, 5) * GrailFlag(h, Towns.Sylvan);
         }
         return v;
     }

@@ -124,6 +124,16 @@ public sealed class ArtifactDef
     public string Slot = "";
     public int CostOfGold;
     public int Attack, Defence, Knowledge, SpellPower, Morale, Luck;
+
+    /// <summary>
+    /// The attack / defence the worn artifact adds for a hero of <paramref name="heroTown"/> (H5_Game.exe 00b5a410 copies
+    /// the record's HeroStatsModif and passes it to 00b53a50, which adds +4 / +8 to the worn sums +0x48 / +0x4c):
+    /// ARTIFACT_EDGE_OF_BALANCE (type 0x5a) swaps the two when the hero's race (vf 0x254 = 00b4c0e0, +0x84) is in group 2
+    /// of 0045a0e0 (Dungeon, Necropolis, Inferno, Stronghold): +3 / −1 becomes −1 / +3 (its description: "evil" races).
+    /// </summary>
+    public (int Attack, int Defence) WornAttackDefence(string heroTown) =>
+        Id == "ARTIFACT_EDGE_OF_BALANCE" && heroTown is "TOWN_DUNGEON" or "TOWN_NECROMANCY" or "TOWN_INFERNO" or "TOWN_STRONGHOLD"
+            ? (Defence, Attack) : (Attack, Defence);
 }
 
 public sealed class HeroClassDef
