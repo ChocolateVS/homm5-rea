@@ -60,6 +60,9 @@ sealed class ScriptRunCommand : ICommand
         // Heroes missing from MMH55's race phonebooks (campaign variants such as Caldwell_DSU): race 0
         // indexes H55_UnusualSchools[0] = nil, in the exe as here.
         "in H55_GetUnusualSchools]",
+        // A1C1M2's addGuardToGarrison keeps polling a razed town: the razed static carries the town's name, so
+        // GetObjectCreatures (0x005cc590) finds an object without an army (docs/mmh55/SCRIPTS.md §5, 2026-12-02).
+        "has no army [Maps/Scenario/A1C1M2/A1C1M2_MapScript.lua:648 in IsObjectGuarded]",
     };
 
     internal static bool IsStockError(string e) => StockErrors.Any(e.Contains) || IsFractionalMineGuard(e) || IsCalledCallbackResult(e);

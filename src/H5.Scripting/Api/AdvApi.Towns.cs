@@ -25,10 +25,16 @@ public sealed partial class AdventureScripting
         return b;
     }
 
-    /// <summary>The (RazedStatic) of a shared, or null when the object is not razeable.</summary>
-    static string? RazedStaticOf(SharedDef sd)
+    /// <summary>The (RazedStatic) of a shared (AdvMapObjectShared +0xd8), or null when the object is not razeable.</summary>
+    static string? RazedStaticOf(SharedDef sd) => SharedRef(sd, "RazedStatic");
+
+    /// <summary>A town's razed static: AdvMapTownShared "Razed" (+0x100, serialized by 00a0d720), not the object-level
+    /// RazedStatic (empty in the stock town shareds).</summary>
+    static string? TownRazedOf(SharedDef sd) => SharedRef(sd, "Razed");
+
+    static string? SharedRef(SharedDef sd, string field)
     {
-        var href = (string?)sd.Raw?.Element("RazedStatic")?.Attribute("href");
+        var href = (string?)sd.Raw?.Element(field)?.Attribute("href");
         var path = H5.Core.Xdb.XdbRef.Parse(href, sd.Path).Path;
         return string.IsNullOrEmpty(path) ? null : path;
     }
@@ -95,21 +101,24 @@ public sealed partial class AdventureScripting
             Change(() => Game.ScriptTransformTown(t, type));
             Emit("town_transformed", ("town", c.Str(0)), ("type", type));
         });
-        // 0x005ca3f0: the town is removed and its (RazedStatic) placed with the town's name.
+        // 0x005ca3f0: the town is removed and its town shared's Razed static (+0x100 of the SAdvMapTownShared from the
+        // town's vf 0x8c, 0x005ca5fd…0x005ca62f) placed with the town's name.
         Reg("RazeTown", c =>
         {
             var t = TownArg(c, 0, "Town \"{0}\" is not exists", checkEmpty: false);
             var o = Map.Objects[t.Object];
-            var razed = RazedStaticOf(o.Shared) ?? throw c.Error($"Town \"{c.Str(0)}\" is not razeable");
+            var razed = TownRazedOf(o.Shared) ?? throw c.Error($"Town \"{c.Str(0)}\" is not razeable");
             Change(() => Game.ScriptRazeTown(t));
             AddStatic(o.Name, razed, o.Pos, o.Rot);
         });
-        // 0x005ca830: any object with a (RazedStatic) (towns included) becomes that static.
+        // 0x005ca830: an object with a RazedStatic (its shared +0xd8, 0x005caa26) becomes that static; failing that, a
+        // town becomes its town shared's Razed (+0x100, 0x005caa7c…0x005caac9).
         Reg("RazeBuilding", c =>
         {
             var name = c.Str(0);
             var o = Game.ObjectByName(name) ?? throw c.Error($"Building \"{name}\" does not exists");
-            var razed = RazedStaticOf(o.Shared) ?? throw c.Error($"Building \"{name}\" is not razeable");
+            var razed = RazedStaticOf(o.Shared) ?? (S.Town(o.Index) != null ? TownRazedOf(o.Shared) : null)
+                ?? throw c.Error($"Building \"{name}\" is not razeable");
             if (S.Town(o.Index) is { } t) Change(() => Game.ScriptRazeTown(t));
             else Change(() => Game.ScriptRemoveObjectAndUnblock(o.Index));
             AddStatic(o.Name, razed, o.Pos, o.Rot);

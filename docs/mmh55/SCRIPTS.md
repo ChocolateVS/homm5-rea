@@ -206,9 +206,32 @@ together — scripted moves now wait like player moves. Tests: `MapStartTests`. 
 also `--mode=hotseat` / `--mode=network`, 4 days): no CRASH / HANG / STUCK on either data set. Stock 75 maps — 71 OK, 2
 SKIP (A2C3M5, user CoolGame: no active player), 2 ERRORS (A2C1M5 `caravan5` removed by play, A2S2 `Loose()` "No player!",
 both kinds above). MMH55 117 maps — 105 OK, 2 SKIP, 10 ERRORS: the kinds above (SM2 "Haven", A1C2M4 "Brem", SM3
-CheckWizardCombat2, `H55_AbandonedMineWin` nil, A2M11 `H55_MakeStartArmy`, A2C1M5, A2S2) and, not checked against the
-exe (GAP; likely objects the bots' play removed, as with A2C2M3): A1C1M2 RazeTown "SouthWestTown is not razeable",
-A1C1M3 `Horror` "dead", A1C2M3 "sacriface2", `H55_ForestTowerWin` on a hero that is gone (user maps).
+CheckWizardCombat2, `H55_AbandonedMineWin` nil, A2M11 `H55_MakeStartArmy`, A2C1M5, A2S2) and four checked below.
+
+Follow-up (2026-12-02, the four map-sweep errors traced against the exe):
+- A1C1M2 RazeTown "SouthWestTown is not razeable" — **ours, FIXED**. RazeTown (0x005ca3f0) takes the town's
+  SAdvMapTownShared (town vf 0x8c, cast 005d4be0) and razes it to its `Razed` static (+0x100, field order from the
+  serialiser 00a0d720); we read the object-level `RazedStatic` (+0xd8), which every town shared leaves empty. RazeBuilding
+  (0x005ca830) takes the object's RazedStatic (+0xd8) and, when it has none, the town shared's Razed. (Stock: only Heaven and
+  Inferno have a Razed static; MMH55 gives one to all but Hill_Castle.) Test `RazeTownScriptTests`. After the fix the map's
+  `addGuardToGarrison` thread raises "Object \"SouthWestTown\" has no army" (A1C1M2_MapScript.lua:648): the razed static
+  carries the town's name (005d6430 with the town's vf 0x90 name), so IsObjectExists stays true and GetObjectCreatures
+  (0x005cc590: an object without an army → that text) fails — **the exe raises it too**.
+- A1C1M3 `Horror` "Object \"dead\" does not exist!" (script.lua:506) — **the exe raises it too** under the same state: the
+  player's hero entered region `horror` (the thread reads 'dead''s position, then sleeps 7 segments) and, in those
+  1.4 s, attacked and beat the peasant stack `dead` next to the region (`--trace`: MoveHero (58,13) → (59,10), battle won);
+  PlayVisualEffect (0x005e1710) then fails on the removed object. The autoplay bot moves in zero game time; a player who
+  attacks within the 1.4 s gets the same error (the script does not block the game).
+- A1C2M3 `hi` "Object \"sacriface2\" is not exists" (MapScript.lua:515) — **the exe raises it too** under the same state:
+  `hi` (REGION_ENTER_AND_STOP on `dwarfs_cave`) walks the camera over sacriface1..3 with 11 segments per step; meanwhile the
+  hero touched `sacriface2` (OBJECT_TOUCH → firsrtouch2 → QuestionBox → RIP2 / nofirsrtouch2, both RemoveObject it), so
+  GetObjectPosition (0x005caf40) fails on the second step. Same bot timing as above.
+- `H55_ForestTowerWin` "Object \"Kunyak\" not exists" (H55-AdvMap.lua:6389, user maps) — the StartCombat finish trigger
+  of MMH55's Forest Tower fight called with result nil after the hero lost: its first line GetObjectOwner(hero) fails on the
+  dead hero. Likely **the exe raises it too**: a trigger reaches the script as the world event 0x24 of the client's
+  handler 005a5d90 (→ 00607c20 → 00606800, code "parse([[%s]])()"), i.e. after the world has applied the battle result.
+  GAP: the order, inside the battle-result command, of the losing hero's removal and the finish trigger's event (the
+  StartCombat path 005d3b90 → CCreateAmbushForHeroCmd (vtable 00e0fbb4) → CAmbush was not followed to the trigger).
 
 **MMH55 features (2026-11-09)**: per-setting status in OPTIONS.md §4 (tests `Mmh55FeatureTests`, settings sweep with
 `script-run … --h55-set=H55_X=v`). Natives MMH55 calls: `tools/scriptre/mmh55_natives.py` (none missing by name),
@@ -338,8 +361,8 @@ note a residual gap.
 | OpenCircleFog | objects/towns | 0x005da1e0 | FIXED | player 1..8 / taking-part errors, "Floor #%i is not exists", "Range is negative". GAP: exact circle shape of CModifyPlayerFogInCircleCmd not traced |
 | OpenRegionFog | objects/towns | 0x005d9df0 | FIXED | reveals exactly the region cells (new engine hook Adventure.ScriptRevealTiles) instead of a circle; floor/border errors. GAP: border margin (floor vf 0x68) assumed 0 |
 | OverrideObjectTooltipNameAndDescription | objects/towns | 0x005e74e0 | FIXED | empty name silently ignored (exe passes a null object); "Object \"%s\" does not exist!". GAP: UI does not consume the override |
-| RazeBuilding | objects/towns | 0x005ca830 | FIXED | was disabling the object; now removes it (towns through the RazeTown path) and places its (RazedStatic) with the same name; "Building \"%s\" does not exists"/"is not razeable" |
-| RazeTown | objects/towns | 0x005ca3f0 | FIXED | needs (RazedStatic) ("Town \"%s\" is not razeable"); places the razed static named like the town |
+| RazeBuilding | objects/towns | 0x005ca830 | FIXED | was disabling the object; now removes it (towns through the RazeTown path) and places its RazedStatic (shared +0xd8) or, for a town without one, the town shared's Razed (+0x100) with the same name; "Building \"%s\" does not exists"/"is not razeable" |
+| RazeTown | objects/towns | 0x005ca3f0 | FIXED | needs the town shared's Razed (SAdvMapTownShared +0x100; was the empty object RazedStatic) ("Town \"%s\" is not razeable"); places the razed static named like the town |
 | RegionToPoint | objects/towns | 0x005d9540 | FIXED | region must be one cell ("Region \"%s\" is not a point") and returns it (was the centre of any region) |
 | RemoveObject | objects/towns | 0x005cacb0 | FIXED | empty-name error. GAP: failure reasons "Can`t remove object \"%s\": %s" of the object's remove method not traced |
 | RemoveObjectCreatures | objects/towns | 0x005cd7b0 | FIXED | count<1 errors "Quantity cannot be negative"; exe texts/order; hero keeps one creature, emptied monster removed (unchanged). GAP: returned number not modelled |
