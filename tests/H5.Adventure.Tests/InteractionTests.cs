@@ -230,6 +230,30 @@ public class InteractionTests(Fixture f)
             return;
         }
     }
+    [Fact]
+    public void PrisonExitIsTheFreeCellNearestTheVisitor()
+    {
+        // 00cec660 / 00cec8e0: candidates around the prison's active cells in the table order (0,−1), (1,0), (0,1), (−1,0),
+        // (−1,−1), (1,−1), (1,1), (−1,1); free ones only; the nearest to the visitor (squared distance), first on a tie.
+        foreach (var id in new[] { "A2M1", "A2M11", "A2M7", "A2M13" })
+        {
+            var g = f.NewGame(id);
+            var prison = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Prison && o.Hero != null && o.ActiveTiles.Any());
+            if (prison == null) continue;
+            var h = MyHero(g);
+            VisitFromEntrance(g, h, prison);
+            var freed = g.S.Heroes.Last();
+            int[] dx = { 0, 1, 0, -1, -1, 1, 1, -1 }, dy = { -1, 0, 1, 0, -1, -1, 1, 1 };
+            int D(Tile t) => (t.X - h.Pos.X) * (t.X - h.Pos.X) + (t.Y - h.Pos.Y) * (t.Y - h.Pos.Y);
+            var expected = prison.ActiveTiles.SelectMany(a => Enumerable.Range(0, 8).Select(i => a.Offset(dx[i], dy[i]))).Distinct()
+                .Where(t => t == freed.Pos || (g.Map.Floor(t.Floor) is { } fl && fl.InBounds(t.X, t.Y) && !fl.IsBlocked(t.X, t.Y) && !fl.IsWater(t.X, t.Y) && t != h.Pos && !g.S.Heroes.Any(x => x.Alive && x != freed && x.Pos == t)))
+                .ToList();
+            Assert.Contains(freed.Pos, expected);
+            Assert.True(expected.All(t => D(t) >= D(freed.Pos)));
+            return;
+        }
+    }
+
     /// <summary>
     /// A RandomHero prison (00a09a70 +0x8c) gets its prisoner at the game start (0041ecd0 → 0041ad90 → 004557b0): a pool
     /// hero no tavern offers, with his full army (vf 0x1f0(true)); freeing him brings that hero and army.

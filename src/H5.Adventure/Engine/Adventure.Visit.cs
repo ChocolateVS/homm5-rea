@@ -626,8 +626,7 @@ public sealed partial class Adventure
         var os = S.Obj(o.Index);
         if ((o.Hero == null && os.PrisonerDef == null) || os.PrisonerFreed) { Emit(new ObjectVisited(h.Id, o.Index, "prison:empty")); return; }
         if (S.Heroes.Count(x => x.Alive && x.Owner == h.Owner) >= MaxHeroesPerPlayer) { Emit(new ObjectVisited(h.Id, o.Index, "prison:full")); return; }
-        // TODO(exe): 00cec8e0's tile search is not decoded; the first free neighbour of the visitor.
-        if (FreeTileNear(h.Pos) is not { } exit) { Emit(new ObjectVisited(h.Id, o.Index, "prison:noexit")); return; }
+        if (PrisonExitTile(h, o) is not { } exit) { Emit(new ObjectVisited(h.Id, o.Index, "prison:noexit")); return; }
         HeroState freed;
         if (o.Hero != null) freed = HeroFromInstance(o.Hero, h.Owner, exit);
         else
@@ -644,6 +643,32 @@ public sealed partial class Adventure
         S.HeroPool.Remove(freed.DefId);
         os.PrisonerFreed = true;
         Emit(new HeroHired(freed.Id, freed.DefId, -1));
+    }
+
+    /// <summary>
+    /// The prison's exit (00cec8e0 → 00cec660): around each of the prison's active cells (vf 0xb8, at its position vf
+    /// 0xa4) the 8 neighbours in the table order of 00f7ce34 / 00f7ce54 — (0, −1), (1, 0), (0, 1), (−1, 0), (−1, −1),
+    /// (1, −1), (1, 1), (−1, 1) — each once; a cell counts when it is passable (00ce9ed0) and no object stands on it
+    /// (00cea350 / 00cea010 / 00ceab70 find none); the chosen one is nearest the visitor (squared distance, x / y only),
+    /// the first on a tie. TODO(exe): 00ce9ed0's passability is ours (in bounds, not blocked, not water).
+    /// </summary>
+    Tile? PrisonExitTile(HeroState h, MapObject o)
+    {
+        int[] dx = { 0, 1, 0, -1, -1, 1, 1, -1 }, dy = { -1, 0, 1, 0, -1, -1, 1, 1 };
+        var seen = new HashSet<Tile>();
+        Tile? best = null;
+        int bestD = 0;
+        foreach (var a in o.ActiveTiles.DefaultIfEmpty(o.Pos))
+            for (int i = 0; i < 8; i++)
+            {
+                var n = a.Offset(dx[i], dy[i]);
+                if (!seen.Add(n)) continue;
+                var f = Map.Floor(n.Floor);
+                if (f == null || !f.InBounds(n.X, n.Y) || f.IsBlocked(n.X, n.Y) || f.IsWater(n.X, n.Y) || HeroAt(n) != null || ObjectsAt(n).Any()) continue;
+                int d = (n.X - h.Pos.X) * (n.X - h.Pos.X) + (n.Y - h.Pos.Y) * (n.Y - h.Pos.Y);
+                if (best == null || d < bestD) (best, bestD) = (n, d);
+            }
+        return best;
     }
 
     Tile? FreeTileNear(Tile t)

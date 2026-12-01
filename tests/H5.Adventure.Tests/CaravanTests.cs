@@ -71,6 +71,22 @@ public class CaravanTests(Fixture f)
     }
 
     [Fact]
+    public void ScriptCaravansMayShareAName()
+    {
+        // 005e32c0 refuses only an empty name and a player outside 1..8; CCreateCustomCaravanCmd (00429250) checks the
+        // player, the tile and the destination — not the name.
+        var (g, town, d) = Setup(f);
+        var tiles = g.CaravanStartTiles(d.Index);
+        Assert.True(tiles.Count > 0);
+        var a = g.CreateScriptCaravan("twin", town.Owner, tiles[0], town.Pos);
+        Assert.NotNull(a);
+        var free = g.Map.Objects.Where(o => o.ActiveTiles.Any()).SelectMany(o => o.ActiveTiles).First(t => t != tiles[0] && g.CaravanAt(t) == null);
+        var b = g.CreateScriptCaravan("twin", town.Owner, free, town.Pos);
+        Assert.NotNull(b);
+        Assert.Equal(2, g.S.Caravans.Count(c => c.Name == "twin"));
+    }
+
+    [Fact]
     public void PurchaseNeedsTheSourceOwnerAndMoney()
     {
         var (g, town, d) = Setup(f);

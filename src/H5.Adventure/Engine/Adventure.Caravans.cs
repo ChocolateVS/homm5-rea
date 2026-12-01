@@ -361,10 +361,14 @@ public sealed partial class Adventure
         Emit(new CaravanRemoved(c.Id, c.Pos, reason));
     }
 
-    /// <summary>CCreateCustomCaravanCmd (00429250, script CreateCaravan 005e32c0): a named caravan of the player at a tile.</summary>
+    /// <summary>
+    /// CCreateCustomCaravanCmd (00429250, script CreateCaravan 005e32c0): a named caravan of the player at a tile. Neither
+    /// checks the name for uniqueness (005e32c0 only refuses an empty name and a player outside 1..8; the command checks
+    /// the player (world vf 0x68), the tile (00cea010) and the destination (00ce5b30)): a second caravan may share a name.
+    /// </summary>
     public CaravanState? CreateScriptCaravan(string name, int owner, Tile at, Tile dest)
     {
-        if (S.Caravans.Any(c => c.Name == name) || CaravanAt(at) != null) return null;
+        if (CaravanAt(at) != null) return null;
         return NewCaravan(owner, at, dest, TownAt(dest)?.Object ?? -1, -1, name);
     }
 
