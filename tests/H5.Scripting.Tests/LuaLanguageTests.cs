@@ -47,7 +47,9 @@ public class LuaLanguageTests
         Assert.Equal("0.1|3|1e+020|-0.5|123456789012|1.5", string.Join("|", Run(
             "print(0.1) print(1+2) print(1e20) print(-1/2) print(123456789012) print('1' + 0.5)")));
         Assert.Equal("x1.25", One("print('x' .. 1.25)"));
-        Assert.Equal("0.3333333333333333", One("print(1/3)"));
+        // The VM divides with FDIV under the game's 24-bit chop control word (LuaArith): 1/3 keeps 24 bits.
+        Assert.Equal("0.3333333134651184", One("print(1/3)"));
+        Assert.Equal("0.1", One("print(0.1)"));
     }
 
     [Fact]
@@ -273,8 +275,9 @@ public class LuaLanguageTests
     [Fact]
     public void MathBuiltinsUseSinglePrecisionArguments()
     {
-        // sqrt(2) computed from the float 2.0 is exact; 0.1 as float is 0.100000001490116...
-        Assert.Equal("1.414213562373095|0.2000000014901161", string.Join("|", Run("print(sqrt(2)) print(floor(0.1 * 10) / 10 + frac(0.1))")));
+        // sqrt(2) computed from the float 2.0 is exact; 0.1 as float is 0.100000001490116...; the VM's / and + chop to
+        // 24 bits (LuaArith): 1 / 10 = 0.0999999940..., + 0.1000000015 = 0.1999999881.
+        Assert.Equal("1.414213562373095|0.199999988079071", string.Join("|", Run("print(sqrt(2)) print(floor(0.1 * 10) / 10 + frac(0.1))")));
         Assert.Equal("2|-2|3", string.Join("|", Run("print(intg(2.7)) print(intg(-2.7)) print(round(2.5))")));
         Assert.Equal("1", One("print(mod(7, 3))"));
     }

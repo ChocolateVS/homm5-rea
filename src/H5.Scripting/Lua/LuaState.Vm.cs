@@ -238,10 +238,10 @@ public sealed partial class LuaState
                             if (!y.TryToNumber(out var ny)) throw ArithError(y);
                             double r = ins.Op switch
                             {
-                                Op.Add => nx + ny,
-                                Op.Sub => nx - ny,
-                                Op.Mul => nx * ny,
-                                _ => nx / ny,
+                                Op.Add => LuaArith.Add(nx, ny),
+                                Op.Sub => LuaArith.Sub(nx, ny),
+                                Op.Mul => LuaArith.Mul(nx, ny),
+                                _ => LuaArith.Div(nx, ny),
                             };
                             s[t.Top - 2] = LuaValue.Number(r);
                             t.Top--;
@@ -345,7 +345,7 @@ public sealed partial class LuaState
                         {
                             if (s[t.Top - 3].Type != LuaType.Number) throw new LuaRuntimeException("`for' index must be a number");
                             double step = s[t.Top - 1].N, limit = s[t.Top - 2].N;
-                            double idx = s[t.Top - 3].N + step;
+                            double idx = LuaArith.Add(s[t.Top - 3].N, step);   // FADD 0x004c9918, chopped
                             s[t.Top - 3] = LuaValue.Number(idx);
                             if (step > 0 ? idx > limit : idx < limit) t.Top -= 3;
                             else f.Pc = ins.A;
