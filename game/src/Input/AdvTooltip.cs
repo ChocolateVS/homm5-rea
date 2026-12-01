@@ -514,6 +514,8 @@ public partial class AdvTooltip : Control
         var w = new StockWindow(Common + "MainWnd.(WindowGathering).xdb");
         w.Show("Info", true);
         w.Value("Info/Name", "name", Esc(name));
+        // 004ed5c0 → 00ca6f70: an artifact's name in its class colour (ARTIFACT_NAME_*).
+        if (tt.ArtifactId != null) w.Find("Info/Name")?.SetText(ArtifactTooltip.Texts(tt.ArtifactId, null).Title);
         w.Show("Info/HeroFace", false);
         string info;
         if (tt.Kind == H5.Adventure.Engine.ObjTooltipKind.Common)

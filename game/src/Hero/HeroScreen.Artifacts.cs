@@ -55,6 +55,8 @@ public partial class HeroScreen
                     var s = new ArtSlot(node, p, i);
                     _artSlots.Add(s);
                     node.GuiInput += e => OnArtifactInput(s, e);
+                    // 006bea10: a filled window gets the clicking tooltip creator (006b7c80) over 00ca6f70's record.
+                    ArtifactTooltip.Attach(node, () => ArtifactIn(s) is { } a ? (a, InstanceIn(s, a)) : (null, null), () => _ui.UiScale);
                 }
     }
 
@@ -67,6 +69,27 @@ public partial class HeroScreen
 
     string? ArtifactIn(ArtSlot s) => Game0.ArtifactAtSlot(s.Panel.Hero, SlotCode(s));
 
+    /// <summary>
+    /// The carried instance (spell / charges) of the wand, scroll or rune in a window: the k-th worn (backpack) one of
+    /// that type, k counted over the paper-doll positions (bag rows) before it (inferred order).
+    /// </summary>
+    H5.Adventure.State.ArtifactInstance? InstanceIn(ArtSlot s, string art)
+    {
+        if (!H5.Adventure.Engine.Adventure.HasInstanceSpell(art)) return null;
+        var h = s.Panel.Hero;
+        int k = 0;
+        if (s.Index < 10)
+        {
+            for (int i = 0; i < s.Index; i++) if (Game0.ArtifactAtSlot(h, i) == art) k++;
+            return H5.Adventure.Engine.Adventure.InstanceOf(h, art, true, k);
+        }
+        int row = (s.Index - 10) / 5, col = s.Panel.Scroll[row] + (s.Index - 10) % 5;
+        for (int r = 0; r <= row && r < h.Bag.Count; r++)
+            for (int c = 0; c < (r < row ? h.Bag[r].Count : Math.Min(col, h.Bag[r].Count)); c++)
+                if (h.Bag[r][c] == art) k++;
+        return H5.Adventure.Engine.Adventure.InstanceOf(h, art, false, k);
+    }
+
     void RefreshArtifacts(Panel panel)
     {
         foreach (var s in _artSlots)
@@ -75,7 +98,6 @@ public partial class HeroScreen
             // 006c91c0: the dragged artifact's window is emptied while the icon follows the cursor.
             var art = _artDragIcon != null && s == _artPressed ? null : ArtifactIn(s);
             TownUi.SetPicture(SlotPicture(s.Node), art != null ? ArtifactIcon(art) : null);
-            s.Node.TooltipText = art != null ? ArtifactName(art) : "";
         }
     }
 
