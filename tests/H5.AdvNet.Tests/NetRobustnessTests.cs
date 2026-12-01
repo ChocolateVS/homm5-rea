@@ -67,4 +67,23 @@ public class NetRobustnessTests
         }
         finally { NetSaveLoads.Forget(id); }
     }
+
+    [Fact]
+    public void SequentialTurnsGoToTheHumansFirst() // 00998060 GiveTurnToNextPlayers, 0098f7a0 StartTurns
+    {
+        // Was: sequential network games used the map order, so computer players listed before the humans moved first.
+        var session = new AdventureNetSession(Env.Maps, Env.GhostData, () => 0);
+        var setups = session.Start(new[] { Env.Player(0, "P0", 2), Env.Player(1, "P1", 4) }, Env.Settings(), 3);
+        var g = session.Game;
+        Assert.Equal(2, g.Current.Index);
+        // The clients are told the first human's turn, not the map's first player's.
+        var opening = H5.Adventure.Engine.AdvJson.DeserializeEvents(setups[0]["events"]!.ToJsonString());
+        Assert.Equal(2, Assert.Single(opening.OfType<H5.Adventure.Engine.TurnStarted>()).Player);
+        Assert.IsType<SessionResult.AcceptedPerSide>(session.Apply(0, AdvNetCommands.Adv(new H5.Adventure.Engine.EndTurnCmd())));
+        Assert.Equal(4, g.Current.Index);   // the other human, before the computer players 0, 1, 3 and 5
+        Assert.Equal(1, g.S.Day);
+        Assert.IsType<SessionResult.AcceptedPerSide>(session.Apply(1, AdvNetCommands.Adv(new H5.Adventure.Engine.EndTurnCmd())));
+        Assert.Equal(2, g.S.Day);           // the computers moved, a new day began
+        Assert.Equal(2, g.Current.Index);
+    }
 }

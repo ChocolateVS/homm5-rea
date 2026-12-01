@@ -5,7 +5,7 @@ namespace H5.AdvNet.Tests.Soak;
 /// <summary>
 /// Headless multiplayer soak (see SoakRun). The facts are short; a long run:
 ///   H5_SOAK=Maps/Multiplayer/A2M1:2:21,Maps/Multiplayer/X:4:14 dotnet test tests/H5.AdvNet.Tests --filter FullyQualifiedName~Soak.SoakTests.Configured
-/// (map:players:days[:mode...], comma-separated; modes pest (default), simul (stock policy), seq, ghost, quick, adj, fast; H5_SOAK_SEED picks the bot seed).
+/// (map:players:days[:mode...], comma-separated; H5_SOAK_SERVER=host:port plays on a running h5server instead; modes pest (default), simul (stock policy), seq, ghost, quick, adj, fast; H5_SOAK_SEED picks the bot seed).
 /// </summary>
 [Collection("netsave")]
 public class SoakTests(ITestOutputHelper output)
@@ -30,7 +30,8 @@ public class SoakTests(ITestOutputHelper output)
         foreach (var item in spec.Split(',', StringSplitOptions.RemoveEmptyEntries))
         {
             var p = item.Split(':');
-            var plan = new SoakPlan(p[0], int.Parse(p[1]), int.Parse(p[2])) { Seed = seed, SaveDay = 4, DisconnectDay = 3 };
+            var plan = new SoakPlan(p[0], int.Parse(p[1]), int.Parse(p[2]))
+                { Seed = seed, SaveDay = 4, DisconnectDay = 3, Server = Environment.GetEnvironmentVariable("H5_SOAK_SERVER") };
             foreach (var mode in p.Skip(3))
                 plan = mode switch
                 {

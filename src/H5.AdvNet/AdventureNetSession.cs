@@ -240,17 +240,23 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             _simul?.OnCommand(cmd, res.Events);
         };
         _g.AttackRefused = (_, dh, dobj) => AttackRefused(dh, dobj);
+        // Humans first, then the computer players, then a new day (00998060), in sequential turns too; the turns
+        // start with the first human (0098f7a0).
+        _g.TurnOrder = i => _g.HumansFirstOrder(i, IsHuman);
+        if (loaded == null && _g.HumansFirstOrder(-1, IsHuman) is var firstHuman and >= 0 && firstHuman != _g.S.CurrentPlayer)
+        {
+            _g.S.CurrentPlayer = firstHuman;
+            opening = opening.Where(e => e is not (H5.Adventure.Engine.TurnStarted or WeekStarted)).ToList();
+            var withTurn = opening.ToList();
+            withTurn.Add(new H5.Adventure.Engine.TurnStarted(_g.Current.Index, _g.S.Day));
+            if (_g.S.DayOfWeek == _g.S.WeekNoticeDay) withTurn.Add(new WeekStarted(_g.S.Week, _g.S.MoonWeek));
+            opening = withTurn;
+        }
         if (_set.SimultaneousTurns)
         {
-            // Humans first, then the computer players (00998060); all humans move at once until areas meet.
+            // All humans move at once until their areas meet.
             _simul = new SimultaneousTurns(_g, IsHuman, _set.Pest ? new PestSimultaneousPolicy() : new OriginalSimultaneousPolicy());
-            _g.TurnOrder = i => _g.HumansFirstOrder(i, IsHuman);
             if (loaded?.Simul is { } snap) _simul.Restore(snap);
-            else
-            {
-                int firstHuman = _g.HumansFirstOrder(-1, IsHuman);
-                if (firstHuman >= 0) _g.S.CurrentPlayer = firstHuman;
-            }
         }
         if (_set.GhostMode) _ghosts = new GhostMode(_ghostData, _g);
         if (_set.DevStartAdjacent && loaded == null) PlaceSecondHumanNextToFirst();

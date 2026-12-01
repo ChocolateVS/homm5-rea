@@ -107,21 +107,24 @@ sealed class SoakClient : IAsyncDisposable
     public Func<RecordingSession?> Session = () => null;
     public GameEnded? Ended;
     readonly bool _webSocket;
+    readonly string _host, _fingerprint;
     readonly int _port;
 
-    public SoakClient(int index, string name, int port, bool webSocket, int seed)
+    public SoakClient(int index, string name, string host, int port, string fingerprint, bool webSocket, int seed)
     {
         Index = index;
         Name = name;
+        _host = host;
         _port = port;
+        _fingerprint = fingerprint;
         _webSocket = webSocket;
         Bot = new SoakBot(seed);
         Net.MessageReceived += OnMessage;
     }
 
     public Task ConnectAsync() => Net.ConnectAsync(async ct => Channel = _webSocket
-        ? await WebSocketFrameChannel.ConnectAsync(new Uri($"ws://127.0.0.1:{_port}/"), TimeSpan.FromSeconds(8), ct)
-        : await TcpFrameChannel.ConnectAsync("127.0.0.1", _port, TimeSpan.FromSeconds(8), ct), Name, "");
+        ? await WebSocketFrameChannel.ConnectAsync(new Uri($"ws://{_host}:{_port}/"), TimeSpan.FromSeconds(8), ct)
+        : await TcpFrameChannel.ConnectAsync(_host, _port, TimeSpan.FromSeconds(8), ct), Name, _fingerprint);
 
     void OnMessage(Message m)
     {
@@ -293,6 +296,8 @@ sealed record SoakPlan(string Map, int Players, int Days)
     public int SaveDay { get; init; } = 3;
     /// <summary>Compare each replica's whole view with the host's after every update (slower).</summary>
     public bool DeepCheck { get; init; } = true;
+    /// <summary>host:port of a running server (h5server) to play on instead of an in-process one; no saves there.</summary>
+    public string? Server { get; init; }
     public override string ToString() => $"{Map} x{Players} {Days}d simul={Simultaneous} pest={Pest}{(Ghost ? " ghost" : "")}{(QuickCombat ? " quick" : "")}{(StartAdjacent ? " adjacent" : "")}";
 }
 
@@ -308,7 +313,10 @@ sealed class SoakRun : IAsyncDisposable
     public readonly List<string> ServerLog = new();
     public readonly List<string> Notes = new();
     readonly RecordingFactory _factory;
-    readonly LobbyServer _server;
+    readonly LobbyServer? _server;
+    readonly string _host;
+    readonly int _port;
+    readonly string _fingerprint = "";
     readonly List<SaveArchive> _saves = new();
     SoakClient[] _clients = Array.Empty<SoakClient>();
     RecordingSession? _session;
@@ -319,8 +327,17 @@ sealed class SoakRun : IAsyncDisposable
     {
         Plan = plan;
         _factory = new RecordingFactory(new AdventureSessionFactory(Env.Maps));
+        if (plan.Server is { } external)
+        {
+            // An already running server (h5server): only the replicas' own hash checks apply, and it cannot store saves.
+            var colon = external.LastIndexOf(':');
+            (_host, _port) = colon > 0 ? (external[..colon], int.Parse(external[(colon + 1)..])) : (external, ProtocolInfo.DefaultPort);
+            _fingerprint = H5.Core.IO.GameInstall.Locate().DataFingerprint();
+            return;
+        }
         _server = new LobbyServer(new IGameSessionFactory[] { _factory }, "soak", log: s => { lock (ServerLog) ServerLog.Add(s); });
         _server.Start(0, IPAddress.Loopback);
+        (_host, _port) = ("127.0.0.1", _server.Port);
     }
 
     JsonObject Settings() => new AdvNetSettings
@@ -355,7 +372,7 @@ sealed class SoakRun : IAsyncDisposable
         try
         {
             _clients = Enumerable.Range(0, Plan.Players)
-                .Select(i => new SoakClient(i, $"P{i}", _server.Port, webSocket: i == 1, seed: (int)Plan.Seed * 31 + i)).ToArray();
+                .Select(i => new SoakClient(i, $"P{i}", _host, _port, _fingerprint, webSocket: i == 1, seed: (int)Plan.Seed * 31 + i)).ToArray();
             foreach (var c in _clients) await c.ConnectAsync();
             await Pump(() => _clients.All(c => c.Net.Connected), "connections");
             await StartRoom(Settings());
@@ -365,14 +382,14 @@ sealed class SoakRun : IAsyncDisposable
             while (Day() < targetDay)
             {
                 await Pump(() => Day() >= targetDay || (!disconnected && Plan.DisconnectDay > 0 && Day() >= Plan.DisconnectDay)
-                    || (!saved && Plan.SaveDay > 0 && Day() >= Plan.SaveDay) || _clients.Any(c => c.Ended != null), "play", Step);
+                    || (!saved && Plan.SaveDay > 0 && _server != null && Day() >= Plan.SaveDay) || _clients.Any(c => c.Ended != null), "play", Step);
                 if (_clients.Any(c => c.Ended != null)) { Notes.Add($"game ended on day {Day()}: {_clients.First(c => c.Ended != null).Ended}"); break; }
                 if (!disconnected && Plan.DisconnectDay > 0 && Day() >= Plan.DisconnectDay)
                 {
                     disconnected = true;
                     await CutConnection(_clients[^1]);
                 }
-                if (!saved && Plan.SaveDay > 0 && Day() >= Plan.SaveDay)
+                if (!saved && Plan.SaveDay > 0 && _server != null && Day() >= Plan.SaveDay)
                 {
                     saved = true;
                     await SaveAndReload();
@@ -420,8 +437,8 @@ sealed class SoakRun : IAsyncDisposable
         await Pump(() => _clients.All(c => c.Inbox.OfType<GameStarted>().Any()) || host.Inbox.OfType<ErrorMsg>().Any(), "game start");
         if (host.Inbox.OfType<ErrorMsg>().LastOrDefault() is { } err2 && !_clients.All(c => c.Inbox.OfType<GameStarted>().Any()))
             throw new SoakFailure($"start refused: {err2.Text}");
-        _session = _factory.Sessions.Skip(before).Last();
-        _session.DeepCheck = Plan.DeepCheck;
+        _session = _factory.Sessions.Skip(before).LastOrDefault();
+        if (_session != null) _session.DeepCheck = Plan.DeepCheck;
         foreach (var c in _clients) c.Session = () => _factory.Sessions.LastOrDefault();
     }
 
@@ -474,7 +491,7 @@ sealed class SoakRun : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         foreach (var c in _clients) await c.DisposeAsync();
-        await _server.DisposeAsync();
+        if (_server != null) await _server.DisposeAsync();
     }
 }
 

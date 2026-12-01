@@ -35,18 +35,19 @@ public sealed partial class Adventure
         AttackRefused?.Invoke(attacker, defenderHero, defenderObject) == true;
 
     /// <summary>
-    /// The original's order (00998060 GiveTurnToNextPlayers): alive human players first, then the
-    /// computer players, then a new day. <paramref name="isHuman"/> tells which map players humans control.
+    /// The original's order (00998060 GiveTurnToNextPlayers): the human players that get a turn first, then the
+    /// computer players, then a new day; "gets a turn" is FUN_0098e410 (<see cref="GetsTurn"/>), as in the map-order
+    /// path. <paramref name="isHuman"/> tells which map players humans control.
     /// </summary>
     public int HumansFirstOrder(int endingIndex, Func<int, bool> isHuman)
     {
-        var order = S.Players.Select((p, i) => (p, i)).Where(x => x.p.Alive)
+        var order = S.Players.Select((p, i) => (p, i)).Where(x => GetsTurn(x.p))
             .OrderBy(x => isHuman(x.p.Index) ? 0 : 1).ThenBy(x => x.i).Select(x => x.i).ToList();
         if (endingIndex < 0) return order.Count > 0 ? order[0] : -1;
         // The ending player may have just been eliminated: find its place in the full ordering.
         var full = S.Players.Select((p, i) => (p, i)).OrderBy(x => isHuman(x.p.Index) ? 0 : 1).ThenBy(x => x.i).Select(x => x.i).ToList();
         int pos = full.IndexOf(endingIndex);
-        for (int k = pos + 1; k < full.Count; k++) if (S.Players[full[k]].Alive) return full[k];
+        for (int k = pos + 1; k < full.Count; k++) if (GetsTurn(S.Players[full[k]])) return full[k];
         return -1;
     }
 

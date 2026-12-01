@@ -43,7 +43,8 @@ after each update (see `src/H5.Duel/DuelSession.cs`).
   holds the seat (grace expired, game over, server restarted) it answers with a new player id and the client
   reports the disconnect instead of waiting. A connection on which nothing arrives for `IdleTimeout` (60 s; the
   client pings every 3 s) is treated as dead, so a host that vanished without closing the socket also starts a
-  reconnect.
+  reconnect. The server answers pings without taking its lock, so a long computer turn on the host never looks
+  like a dead connection.
 * **Version/data checks** – `Hello` carries the protocol version and a fingerprint of the
   game archives and mods; mismatches are refused with an explanatory message box.
 
@@ -216,7 +217,9 @@ H5_SOAK="A1M2:4:14,A2M1:3:12:adj,A2M2:4:10:simul,A1M9:3:8:seq" H5_TARGET=stock  
 `H5_SOAK` items are `map:players:days[:mode...]`; modes: `pest` (default: simultaneous turns, PEST policy),
 `simul` (stock break policy), `seq`, `ghost`, `quick` (quick combat), `adj` (two humans start side by side, so
 human-versus-human battles run beside the neutral ones), `fast` (hash check only). `H5_SOAK_SEED` picks the bots'
-seed; `H5_TARGET=stock|mmh55` the data set. The report lists each client's update count and the commands its bot sent,
+seed; `H5_TARGET=stock|mmh55` the data set. `H5_SOAK_SERVER=host:port` plays on a running dedicated server instead
+(`h5server --port 27715 --bind 127.0.0.1 --no-lan`, same `H5_TARGET`): the replicas' hash checks still run, the
+per-update view comparison and the save / reload step need the in-process server. The report lists each client's update count and the commands its bot sent,
 battles and the most that ran at once.
 
 ## Tests
