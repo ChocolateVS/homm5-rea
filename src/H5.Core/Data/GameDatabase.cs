@@ -294,26 +294,53 @@ public sealed class GameDatabase
         {
             XElement root;
             try { root = _x.Load(path).Root!; } catch (Exception e) { Warnings.Add($"{path}: {e.Message}"); continue; }
-            var ed = root.Element("Editable");
-            var h = new HeroDef
-            {
-                Id = root.Str("InternalName"), SourcePath = path, Class = root.Str("Class"),
-                Specialization = root.Str("Specialization"), Town = root.Str("TownType"),
-                Name = Text(ed, "NameFileRef", path),
-                SpecializationName = Text(root, "SpecializationNameFileRef", path),
-                SpecializationDescription = Text(root, "SpecializationDescFileRef", path),
-            };
-            var ps = root.Element("PrimarySkill");
-            if (ps != null && ps.Str("SkillID") is { Length: > 0 } psId && psId != "HERO_SKILL_NONE")
-                h.PrimarySkill = new SkillEntry(psId, MasteryParse.Parse(ps.Str("Mastery")));
-            ReadEditable(ed, out h.Attack, out h.Defence, out h.SpellPower, out h.Knowledge, h.Skills, h.Perks, h.Spells,
-                out h.Ballista, out h.FirstAidTent, out h.AmmoCart);
-            h.FavoriteEnemies.AddRange(ed.Items("FavoriteEnemies").Select(e => e.Value.Trim()).Where(v => v.StartsWith("CREATURE_")));
-            h.TalismanLevel = ed.Int("TalismanLevel");
-            if (h.Id.Length == 0) h.Id = Path.GetFileName(path).Split('.')[0];
-            RegisterHero(h);
+            RegisterHero(ReadHero(_x, root, path));
         }
     }
+
+    static HeroDef ReadHero(XdbLoader x, XElement root, string path)
+    {
+        string Text(XElement? e, string name) => x.ReadText(e.Href(name), path)?.Trim() ?? "";
+        var ed = root.Element("Editable");
+        var h = new HeroDef
+        {
+            Id = root.Str("InternalName"), SourcePath = path, Class = root.Str("Class"),
+            Specialization = root.Str("Specialization"), Town = root.Str("TownType"),
+            Name = Text(ed, "NameFileRef"),
+            SpecializationName = Text(root, "SpecializationNameFileRef"),
+            SpecializationDescription = Text(root, "SpecializationDescFileRef"),
+        };
+        var ps = root.Element("PrimarySkill");
+        if (ps != null && ps.Str("SkillID") is { Length: > 0 } psId && psId != "HERO_SKILL_NONE")
+            h.PrimarySkill = new SkillEntry(psId, MasteryParse.Parse(ps.Str("Mastery")));
+        ReadEditable(ed, out h.Attack, out h.Defence, out h.SpellPower, out h.Knowledge, h.Skills, h.Perks, h.Spells,
+            out h.Ballista, out h.FirstAidTent, out h.AmmoCart);
+        h.FavoriteEnemies.AddRange(ed.Items("FavoriteEnemies").Select(e => e.Value.Trim()).Where(v => v.StartsWith("CREATURE_")));
+        h.TalismanLevel = ed.Int("TalismanLevel");
+        if (h.Id.Length == 0) h.Id = Path.GetFileName(path).Split('.')[0];
+        return h;
+    }
+
+    /// <summary>
+    /// Defines the shared hero of an archive path that the *.(AdvMapHeroShared).xdb scan missed (a file named otherwise,
+    /// such as MMH55's OrnellaNecro / Agbeth members of RPGRoot's HEROES_ANY group, the exe's list of all heroes):
+    /// the hero exists from the start, not only once some map that places it has been loaded. Returns the hero, or null
+    /// when the path is not a shared hero.
+    /// </summary>
+    public HeroDef? EnsureHero(string sharedPath, XdbLoader x)
+    {
+        var path = PakFileSystem.Normalize(sharedPath);
+        if (HeroByPath(path) is { } known) return known;
+        if (path.Length == 0 || !x.FileSystem.Exists(path)) return null;
+        XElement? root;
+        try { root = x.Load(path).Root; } catch (Exception e) { Warnings.Add($"{path}: {e.Message}"); return null; }
+        if (root == null || root.Name.LocalName != "AdvMapHeroShared") return null;
+        var h = ReadHero(x, root, path);
+
+        RegisterHero(h);
+        return h;
+    }
+
 
     /// <summary>Adds a shared hero to the lookups (also used for map-embedded/campaign variants).</summary>
     public void RegisterHero(HeroDef h)
