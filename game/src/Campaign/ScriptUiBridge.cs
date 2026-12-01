@@ -74,6 +74,8 @@ public partial class ScriptUiBridge : Node
             // MMH 5.5 player settings changed in the options screen (appended to scripts/H55-Settings.lua).
             host.SettingOverrides = Options.Mmh55Options.Overrides();
             host.Hotseat = session.IsHotSeat;
+            // Optional MMH55_Utility mode: hot-seat games run the scripts on maps without a map script too.
+            host.RunWithoutMapScript = Options.GameOptionsScreen.Mmh55ScriptsOnEveryMap;
             // Loading a save restores the Lua heap and threads instead of starting the script (game/src/Save).
             if (Save.SaveManager.TakePendingScripts(session) is { } saved) host.Load(saved);
             else
@@ -137,8 +139,7 @@ public partial class ScriptUiBridge : Node
         {
             // Script-made changes (heroes moved/removed, objects created…) play through the adventure
             // screen's event queue so they animate; a resync marker follows them.
-            Screen.Session.EnqueueScripted(Host.GameEvents.ToList());
-            Host.GameEvents.Clear();
+            Screen.Session.EnqueueScripted(Host.TakeGameEvents());
         }
         foreach (var ev in Host.Events.ToList()) Present(ev);
         Host.Events.Clear();

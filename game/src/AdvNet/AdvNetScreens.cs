@@ -152,6 +152,7 @@ public partial class AdvSetupScreen : UiScreen
         _set.Pest = H5.Core.IO.TargetExe.Pest(Game.Instance.Install.Root, Options.GameOptionsScreen.StockUninterruptedSimultaneous);
         // The host's MMH 5.5 player settings (options screen) for the game's scripts.
         _set.ScriptSettings = Options.Mmh55Options.Overrides();
+        _set.ScriptsOnEveryMap = Options.GameOptionsScreen.Mmh55ScriptsOnEveryMap;
     }
 
     void ShowValues()

@@ -302,4 +302,34 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
         Assert.Equal(0, host.L.GetGlobal("H55TEST_BEFORE").N);
         Assert.Equal(1, host.L.GetGlobal("H55TEST_KNOWS").N);
     }
+
+    /// <summary>
+    /// MMH55 takes dwellings over (SetObjectEnabled off + OBJECT_TOUCH → H55_T1..4DwellingVisit); without a conversion the
+    /// handler re-enables the dwelling and calls MakeHeroInteractWithObject, whose command runs the hero's own interaction
+    /// (0x005d2220 → hero vf 0x74): the recruit window must open for the hero's owner, so the script-made visit carries
+    /// that player (AdventureScripting.CauseOf), not "nobody" (-1), which the client does not play as the human's visit.
+    /// </summary>
+    [Fact]
+    public void ScriptedDwellingVisitIsPlayedForTheHerosOwner()
+    {
+        if (!m.Present) return;
+        var (g, host) = m.Start("Maps/Multiplayer/A2M1");
+        var h = HumanHero(g);
+        var name = host.World.Triggers.First(t => t.Key.StartsWith("4|") && t.Value == "H55_T4DwellingVisit").Key[2..];
+        var obj = g.ObjectByName(name)!;
+        var at = obj.ActiveTiles.FirstOrDefault(obj.Pos);
+        host.L.DoString($"SetObjectPosition(\"{h.DefId}\", {at.X}, {at.Y}, {at.Floor});", "test");
+        host.Tick();
+        host.TakeGameEvents();
+        h.MovePoints = Math.Max(h.MovePoints, 1000);
+        var r = host.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        // The walk only touches the disabled dwelling; the visit itself comes from the script.
+        Assert.Contains(r.Events, e => e is ObjectVisited { What: "script" } v && v.Object == obj.Index);
+        host.Tick(5);
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        var made = host.TakeGameEvents();
+        Assert.Contains(made, e => e.Event is ObjectVisited { What: "dwelling" } v && v.HeroId == h.Id && e.Player == h.Owner);
+        Assert.Empty(host.GameEvents);
+    }
 }

@@ -446,7 +446,7 @@ public sealed partial class AdventureScripting
             var oh = o == null ? Game.HeroByName(objName) : null;
             if (o == null && oh == null) throw c.Error($"Object \"{objName}\" does not exist!");
             if (!OnMap(h) || o == null) return;
-            Change(() => Game.InteractWithObject(h, o.Index));
+            Change(() => Game.InteractWithObject(h, o.Index), h.Owner);
         });
 
         // 0x005ce790: AI heroes only; floor -1 = the hero's floor.

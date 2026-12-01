@@ -297,6 +297,16 @@ public partial class GameOptionsScreen : UiScreen
 
     public static bool StockUninterruptedSimultaneous => OptionsStore.GetBool(StockUninterruptedVar, true);
 
+    /// <summary>
+    /// MMH 5.5 target, optional (off by default, as the user's H5_Game_PEST.exe): hot-seat and network games run MMH55's
+    /// scripts on maps without a map script too, as MMH55_Utility.exe's 55u.dll group RemoveMapScriptCheck does
+    /// (docs/mmh55/SCRIPTS.md §1, COVERAGE.md). Single-player games run them on every map anyway.
+    /// </summary>
+    public const string Mmh55ScriptsOnEveryMapVar = "h5r_mmh55_scripts_every_map";
+
+    public static bool Mmh55ScriptsOnEveryMap =>
+        Game.Instance.Target == H5.Core.IO.GameTarget.Mmh55 && OptionsStore.GetBool(Mmh55ScriptsOnEveryMapVar, false);
+
     void AddGameExtensions(PageCursor cursor)
     {
         Child(cursor.Add("SectionPanelTemplate"), "HeaderView")?.SetText("<h3><color_default>H5Reborn");
@@ -320,6 +330,25 @@ public partial class GameOptionsScreen : UiScreen
             box.SetState(mmh || StockUninterruptedSimultaneous ? on : 1 - on);
             box.Enabled = !mmh;
         });
+        if (mmh) AddMmh55ScriptsRow(cursor);
+    }
+
+    void AddMmh55ScriptsRow(PageCursor cursor)
+    {
+        var row = cursor.Add("CheckBoxPanelTemplate");
+        Child(row, "DescView")?.SetText("<body>MMH 5.5 scripts on every map");
+        row.TooltipText = "Hot-seat and network games run the MMH 5.5 scripts (Town Gate, Town Conversion, scripted objects, events…) "
+            + "also on maps without a map script, as MMH55_Utility.exe does (55u.dll RemoveMapScriptCheck). Off: as H5_Game_PEST.exe, "
+            + "where such games run them only on maps with a map script (the ARMG maps). Single-player games always run them. New games only.";
+        if (Child(row, "Button") is not { } box) return;
+        int on = CheckedState(box);
+        box.Clicked += _ =>
+        {
+            OptionsStore.Set(Mmh55ScriptsOnEveryMapVar, Mmh55ScriptsOnEveryMap ? "0" : "1");
+            OptionsStore.Save();
+            RefreshAll();
+        };
+        _refreshers.Add(() => box.SetState(Mmh55ScriptsOnEveryMap ? on : 1 - on));
     }
 
     // ---------------------------------------------------------------- display extensions

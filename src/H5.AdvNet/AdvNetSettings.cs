@@ -80,6 +80,12 @@ public sealed class AdvNetSettings
     /// MMH 5.5 target only): global name → number, appended to that file for the game's scripts. Null: the file as is.
     /// </summary>
     public Dictionary<string, string>? ScriptSettings { get; set; }
+    /// <summary>
+    /// Optional MMH 5.5 mode (off = the user's H5_Game_PEST.exe): the host runs the map scripts (MMH55's advmap-startup.lua)
+    /// on maps without a MapScript resource too, as MMH55_Utility's 55u.dll group RemoveMapScriptCheck does (NOP of the
+    /// JZ at 0x00992d2a, docs/mmh55/SCRIPTS.md §1). H5Reborn options screen, MMH 5.5 target only.
+    /// </summary>
+    public bool ScriptsOnEveryMap { get; set; }
     /// <summary>Dynamic battles: 0 off, 1 slow, 2 normal, 3 fast (DefaultStats DynamicBattle_SpeedCoeffs 2/1.5/1).</summary>
     public int DynamicBattles { get; set; }
     public int AnimationSpeed { get; set; } = 1;

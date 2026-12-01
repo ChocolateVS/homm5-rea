@@ -442,3 +442,20 @@ public class LoopbackTests
         foreach (var c in clients) await c.DisposeAsync();
     }
 }
+
+/// <summary>
+/// Network games host the map scripts only on maps with a MapScript resource (FUN_00992d00, 0x00992d2a); the optional
+/// MMH55_Utility mode (AdvNetSettings.ScriptsOnEveryMap = 55u.dll RemoveMapScriptCheck) runs them on every map.
+/// A2M1 has no map script on either data set.
+/// </summary>
+public class NetScriptsOnEveryMapTests
+{
+    [Fact]
+    public void MapWithoutScriptRunsScriptsOnlyInTheUtilityMode()
+    {
+        Assert.Null(Env.Maps.Load(new AdvNetSettings { Map = Env.TestMap }).Map.ScriptPath);
+        Assert.False(new Harness(2).Session.ScriptsRunning);
+        Assert.True(new Harness(2, s => s.ScriptsOnEveryMap = true).Session.ScriptsRunning);
+        Assert.True(AdvNetSettings.From(Env.Settings(s => s.ScriptsOnEveryMap = true)).ScriptsOnEveryMap);
+    }
+}

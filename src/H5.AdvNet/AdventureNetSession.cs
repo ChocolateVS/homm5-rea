@@ -34,7 +34,7 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps) : IGameSe
     {
         var s = AdvNetSettings.From(settings);
         if (s.Validate() is { } err) return err;
-        if (s.Rmg != null && maps.Rmg.Find(s.Rmg.Template) == null) return $"Unknown random map template '{s.Rmg.Template}'.";
+        if (s.Rmg != null && !maps.Rmg.Templates.ContainsKey(s.Rmg.Template)) return $"Unknown random map template '{s.Rmg.Template}'.";
         if (s.Map != null && MapCatalog.Find(maps.Fs, null, s.Map) == null && !s.Map.StartsWith("user:")) return $"Map '{s.Map}' is not installed on the host.";
         return null;
     }
@@ -305,11 +305,15 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         return _humanPlayers.Contains(_g.Current.Index) && _g.Current.Index != mapPlayer;
     }
 
+    /// <summary>Whether the host runs the map's scripts (StartScripts: the MapScript rule, or ScriptsOnEveryMap).</summary>
+    public bool ScriptsRunning => _scripts != null;
+
     void StartScripts()
     {
         // Multiplayer: the world hosts the scripts only on maps with a MapScript resource, even an empty one
         // (FUN_00992d00, 0x00992d2a; AdventureScripting.StartupRuns).
-        if (_lm.Files == null || !AdventureScripting.StartupRuns(_lm.Map.ScriptPath != null, multiplayer: true, hotseat: false)) return;
+        // The optional MMH55_Utility mode (AdvNetSettings.ScriptsOnEveryMap) drops that check.
+        if (_lm.Files == null || !AdventureScripting.StartupRuns(_lm.Map.ScriptPath != null, multiplayer: true, hotseat: false, _set.ScriptsOnEveryMap)) return;
         try
         {
             var fs = _src.Fs;
@@ -318,6 +322,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             // their texts are passed on as messages.
             _scripts.AutoAnswerUi = true;
             _scripts.Multiplayer = true;
+            _scripts.RunWithoutMapScript = _set.ScriptsOnEveryMap;
             _scripts.PlayerInGhostMode = InGhostMode;
             _scripts.SettingOverrides = _set.ScriptSettings;
             _scripts.Start(_lm.Map.ScriptPath, _lm.Map.ScriptSource);
@@ -799,8 +804,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         RunOrderedSave();
         if (_scripts != null)
         {
-            foreach (var e in _scripts.GameEvents) _events.Add((e, -1));
-            _scripts.GameEvents.Clear();
+            _events.AddRange(_scripts.TakeGameEvents());
             foreach (var se in _scripts.Events.Where(e => e.Kind == "ui_request"))
                 if (se.Data.TryGetValue("resource", out var res) && res.Length > 0)
                     _events.Add((new H5.Adventure.Engine.Message("script_ui", _lm.Files?.ReadText(res) ?? res), -1));

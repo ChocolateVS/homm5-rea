@@ -225,9 +225,9 @@ public sealed class AdventureSession
     /// Queues events produced outside a player command (map scripts) so they animate like any
     /// other; a trailing <see cref="ScriptResync"/> brings the view fully in line afterwards.
     /// </summary>
-    public void EnqueueScripted(IEnumerable<AdvEvent> events)
+    public void EnqueueScripted(IEnumerable<(AdvEvent Event, int Player)> events)
     {
-        foreach (var e in events) _events.Enqueue((e, -1));
+        foreach (var e in events) _events.Enqueue(e);
         _events.Enqueue((new ScriptResync(), -1));
     }
 

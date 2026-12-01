@@ -281,12 +281,34 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
     }
 
     /// <summary>Runs an engine change from a binding, collecting its rule events for the client.</summary>
-    internal void Change(Action a)
+    /// <param name="causePlayer">The player whose action the change is (see <see cref="CauseOf"/>), -1 for none.</param>
+    internal void Change(Action a, int causePlayer = -1)
     {
+        if (GameEvents.Count == 0) _eventCause.Clear();   // the list was taken or cleared by its reader
         var heroesBefore = HeroSnapshot();
         var evs = Game.RunScriptAction(a);
         GameEvents.AddRange(evs);
+        if (causePlayer >= 0) foreach (var e in evs) _eventCause[e] = causePlayer;
         Dispatch(evs, heroesBefore);
+    }
+
+    readonly Dictionary<AdvEvent, int> _eventCause = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The player a script-made event is played for, -1 when it is nobody's action. Only MakeHeroInteractWithObject has
+    /// one: the exe's command runs the hero's own interaction (hero vf 0x74, 0x005d2220), the same one a walk onto the
+    /// object runs, so its windows, questions and messages open for the hero's owner (MMH55 re-enables the objects it
+    /// took over and interacts this way: dwellings, Hill Forts, markets, mines…).
+    /// </summary>
+    public int CauseOf(AdvEvent e) => _eventCause.TryGetValue(e, out var p) ? p : -1;
+
+    /// <summary>Takes the script-made events with their cause players (<see cref="CauseOf"/>) and clears both.</summary>
+    public List<(AdvEvent Event, int Player)> TakeGameEvents()
+    {
+        var list = GameEvents.Select(e => (e, CauseOf(e))).ToList();
+        GameEvents.Clear();
+        _eventCause.Clear();
+        return list;
     }
 
     // ---- triggers ----------------------------------------------------------------------------
