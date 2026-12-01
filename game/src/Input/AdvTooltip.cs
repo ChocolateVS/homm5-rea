@@ -315,8 +315,24 @@ public partial class AdvTooltip : Control
         if (danger is { } d) w.Value("danger", "danger", T(Monster + $"danger_level_{d}.txt").Trim());
     }
 
+    bool _noSelection;
+
     HeroState? SelectedOwnHero() =>
-        _adv.Session.S.Hero(_adv.SelectedHeroId) is { } sh && sh.Owner == _adv.Session.Human.Index ? sh : null;
+        !_noSelection && _adv.Session.S.Hero(_adv.SelectedHeroId) is { } sh && sh.Owner == _adv.Session.Human.Index ? sh : null;
+
+    /// <summary>
+    /// The full hero or town window outside the map, framed: the mission results' HeroTownPanel gives its icons clicking
+    /// tooltip creators (006b7d30) over sources (006b85e0 hero / 006b8630 town) whose record call (006b8540: hero vf 0x24,
+    /// 006b8590: town tooltip vf 0) passes 0 and the viewing player — the map's CHeroTooltipInfo / CTownTooltipInfo with
+    /// no selected hero.
+    /// </summary>
+    public static Control OwnObjectWindow(AdventureScreen adv, HeroState? hero, TownState? town)
+    {
+        var tip = new AdvTooltip(adv) { _noSelection = true };
+        var content = hero != null ? tip.HeroContent(hero, true) : tip.TownContent(town!, true);
+        tip.QueueFree();
+        return content is UiScreen ? content : Frame(Common + "MainWnd.(WindowGathering).xdb", content);
+    }
 
     /// <summary>
     /// The hero window (CHeroTooltipInfo over SAdvMapHeroTooltip, 00b58170 / 00b584f0; layout 005f87c0 / 005f6680): Info —

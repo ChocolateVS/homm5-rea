@@ -150,6 +150,26 @@ public partial class PwlScreen
 public partial class MissionResultsScreen
 {
     internal void DevClose() => Close();
+
+    /// <summary>
+    /// `--mission-results-dev=RIGHT,SLOT,hero|town`: once the window is up, presses RightScrollButton RIGHT times and shows
+    /// the tooltip of slot SLOT's hero or town icon (as a held right button does), for off-screen screenshots.
+    /// </summary>
+    partial void DevCheck()
+    {
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--mission-results-dev=")) is not { } arg) return;
+        var p = arg["--mission-results-dev=".Length..].Split(',');
+        int right = int.Parse(p[0]), slot = p.Length > 1 ? int.Parse(p[1]) : -1;
+        bool town = p.Length > 2 && p[2] == "town";
+        for (int i = 0; i < right; i++) Bus.Send("right_scroll_button_click");
+        GD.Print($"[H5] results: entries {_panel.Count} slots {_slots.Count} offset {_panelOffset}"
+                 + $" left {Find("LeftScrollButton")?.Enabled} right {Find("RightScrollButton")?.Enabled}");
+        if (slot < 0 || slot >= _slots.Count || slot + _panelOffset >= _panel.Count) return;
+        var e = _panel[slot + _panelOffset];
+        var node = town ? _slots[slot].Town : _slots[slot].Hero;
+        if (node != null)
+            Callable.From(() => ShowTooltip(node, town ? (null, e.TownState) : (e.HeroState, null), new Vector2(32, 32))).CallDeferred();
+    }
 }
 }
 

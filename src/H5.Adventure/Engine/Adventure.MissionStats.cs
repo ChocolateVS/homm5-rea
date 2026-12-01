@@ -16,7 +16,8 @@ public sealed record MissionSummary(
     int TownsOccupied, int TownsLost,
     int CreaturesAtEnd, int? CreaturesDuring,
     int EnemyCreaturesAtEnd, int? EnemyCreaturesDuring,
-    int ArtifactsAtEnd, int ArtifactsDuring);
+    int ArtifactsAtEnd, int ArtifactsDuring,
+    IReadOnlyList<HeroState> Heroes, IReadOnlyList<TownState> Towns);
 
 public sealed partial class Adventure
 {
@@ -24,7 +25,8 @@ public sealed partial class Adventure
     /// 00877dd0 for <paramref name="player"/>: the record, the purse (player vf 0xd8), creatures (00877bf0) and artifacts
     /// (00877500) now, and the creatures of every player not allied with it (00a85030); the mission time of 0079fcf0
     /// from the day counter (world vf 0xa8 = <see cref="AdvState.Day"/> − 1): days = d % 7 + 1, weeks = (d / 7) % 4 + 1,
-    /// months = d / 28 + 1.
+    /// months = d / 28 + 1; the summary's hero list +0x5c and town list +0x68 are copies (00585960) of the player's
+    /// heroes (vf 0xc0) and towns (vf 0xc4) for the window's HeroTownPanel (007a08b0).
     /// </summary>
     public MissionSummary Summary(int player)
     {
@@ -39,7 +41,8 @@ public sealed partial class Adventure
             rec.BattlesFought, rec.BattlesWon, rec.BattlesLost, rec.HeroesKilled, rec.HeroesLost,
             rec.TownsOccupied, rec.TownsLost,
             MissionCreatures(player), rec.Creatures, enemies, enemiesDuring,
-            MissionArtifacts(player), rec.Artifacts);
+            MissionArtifacts(player), rec.Artifacts,
+            S.Heroes.Where(h => h.Alive && h.Owner == player).ToList(), S.Towns.Where(t => t.Owner == player).ToList());
     }
 
     /// <summary>

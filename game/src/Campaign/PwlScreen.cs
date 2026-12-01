@@ -408,7 +408,7 @@ public partial class MissionResultsScreen : UiScreen
     /// <summary>A campaign mission's end: the description is the mission's name (not traced against the log entry's message).</summary>
     public MissionResultsScreen(bool won, string campaignOrMap, int mission, Action onClose, H5.Adventure.Engine.MissionSummary? stats = null) : this(won, onClose)
     {
-        if (stats != null) FillStatistics(stats);
+        if (stats != null) FillStatistics(_stats = stats);
         var c = CampaignFlow.Find(campaignOrMap);
         var m = c != null && mission >= 0 && mission < c.Missions.Count ? c.Missions[mission] : null;
         // Substituted values are plain text (not markup), so no <br> here.
@@ -419,9 +419,13 @@ public partial class MissionResultsScreen : UiScreen
     /// <summary>The adventure map's end (005a5d90 case 0xd): <paramref name="message"/> is the log entry's message.</summary>
     public MissionResultsScreen(bool won, string message, Action onClose, H5.Adventure.Engine.MissionSummary? stats = null) : this(won, onClose)
     {
-        if (stats != null) FillStatistics(stats);
+        if (stats != null) FillStatistics(_stats = stats);
         Find("Description")?.SetValue("text", message);
     }
+
+    /// <summary>The map the window is shown over: the hero / town icons' tooltips are its tooltip records.</summary>
+    public Adventure.AdventureScreen? Adventure { get; init; }
+    H5.Adventure.Engine.MissionSummary? _stats;
 
     MissionResultsScreen(bool won, Action onClose) : base("UI/MissionResults.(WindowScreen).xdb")
     {
@@ -441,10 +445,110 @@ public partial class MissionResultsScreen : UiScreen
             if (UiGameRoot.RelatedTextAt(AdvRelatedTexts, won ? "T_END_ICON_DESC_WIN" : "T_END_ICON_DESC_LOOSE") is { Length: > 0 } tip)
                 icon.SetTooltip(tip);
         }
-        foreach (var n in new[] { "LeftScrollButton", "RightScrollButton" }) SetVisible(n, false);
         // UISSendGameMessage arguments arrive as written in the data ("0 close_mission_results0 0").
         foreach (var name in new[] { "close_mission_results0", "close_mission_results", "0 close_mission_results0 0" })
             Bus.On(name, Close);
+    }
+
+    readonly List<(Texture2D? Hero, Texture2D? Town, H5.Adventure.State.HeroState? HeroState, H5.Adventure.State.TownState? TownState)> _panel = new();
+    readonly List<(UiNode? Hero, UiNode? Town)> _slots = new();
+    int _panelOffset;
+
+    /// <summary>
+    /// HeroTownPanel (007a08b0): the HeroTownSlot01.. children (until one is missing) with their HeroIcon / TownIcon; one
+    /// entry per index below max(heroes, towns) of the summary — the hero's face (hero vf 0x294(3) = 00b53f50: FaceTexture,
+    /// else FaceTextureSmall, shared +0x12c / +0x134) and the town's icon from its race's shared in RPGRoot SharedGroups
+    /// TOWN_ANY (00cd3e90, shared +0xfc = the town type): Icon55x55 (+0x130) when town vf 0x34(1) (TB_FORT level) &lt; 1,
+    /// else IconWithFort55x55 (+0x138). Left / RightScrollButton scroll by one (007a05b0 / 007a05d0).
+    /// </summary>
+    void FillHeroTownPanel(H5.Adventure.Engine.MissionSummary st)
+    {
+        for (int i = 1; Find($"HeroTownSlot{i:00}") is { } slot; i++)
+            _slots.Add((slot.Window.Find("HeroIcon") is { } h ? NodeOf(h) : null, slot.Window.Find("TownIcon") is { } t ? NodeOf(t) : null));
+        int n = Math.Max(st.Heroes.Count, st.Towns.Count);
+        for (int i = 0; i < n; i++)
+        {
+            var hero = i < st.Heroes.Count ? st.Heroes[i] : null;
+            var town = i < st.Towns.Count ? st.Towns[i] : null;
+            var face = hero != null && Combat.CombatIcons.Hero(hero.DefId, large: true) is { } fp ? Game.Instance.LoadTexture(fp) : null;
+            _panel.Add((face, town != null && Adventure != null ? TownIcon55(Adventure.Session.Db, town) : null, hero, town));
+        }
+        foreach (var (hero, town) in _slots)
+        {
+            int k = _slots.FindIndex(s => s.Hero == hero && s.Town == town);
+            if (hero != null) AttachTooltip(hero, () => k + _panelOffset < _panel.Count ? (_panel[k + _panelOffset].HeroState, null) : (null, null));
+            if (town != null) AttachTooltip(town, () => k + _panelOffset < _panel.Count ? (null, _panel[k + _panelOffset].TownState) : (null, null));
+        }
+        Bus.On("left_scroll_button_click", () => { _panelOffset--; ShowPanel(); });
+        Bus.On("right_scroll_button_click", () => { _panelOffset++; ShowPanel(); });
+        ShowPanel();
+    }
+
+    /// <summary>
+    /// 0079f990: the offset is clamped to 0 .. entries − slots; RightScrollButton is enabled while the offset is below that
+    /// maximum, LeftScrollButton while it is above 0; slot i shows entry offset + i (each icon visible only with a texture),
+    /// slots past the entries are emptied and hidden.
+    /// </summary>
+    void ShowPanel()
+    {
+        int max = Math.Max(0, _panel.Count - _slots.Count);
+        _panelOffset = Math.Clamp(_panelOffset, 0, max);
+        if (Find("RightScrollButton") is { } right) right.Enabled = _panelOffset != max;
+        if (Find("LeftScrollButton") is { } left) left.Enabled = _panelOffset != 0;
+        for (int i = 0; i < _slots.Count; i++)
+        {
+            var e = i < _panel.Count ? _panel[_panelOffset + i] : default;
+            Icon(_slots[i].Hero, e.Hero);
+            Icon(_slots[i].Town, e.Town);
+        }
+        static void Icon(UiNode? n, Texture2D? tex)
+        {
+            if (n == null) return;
+            n.Visible = n.Window.Visible = tex != null;
+            Town.TownUi.SetPicture(n, tex);
+        }
+    }
+
+    /// <summary>The clicking tooltip creator (006b7d30 → 006b7a90): the full hero / town window while the right button is held.</summary>
+    void AttachTooltip(UiNode node, Func<(H5.Adventure.State.HeroState?, H5.Adventure.State.TownState?)> what)
+    {
+        Control? shown = null;
+        void Clear() { shown?.QueueFree(); shown = null; }
+        node.MouseFilter = MouseFilterEnum.Stop;
+        node.GuiInput += e =>
+        {
+            if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
+            Clear();
+            if (mb.Pressed) shown = ShowTooltip(node, what(), mb.Position);
+        };
+        node.MouseExited += Clear;
+        node.TreeExiting += Clear;
+    }
+
+    Control? ShowTooltip(UiNode node, (H5.Adventure.State.HeroState? Hero, H5.Adventure.State.TownState? Town) what, Vector2 local)
+    {
+        if (Adventure == null || what.Hero == null && what.Town == null) return null;
+        var shown = Interaction.AdvTooltip.OwnObjectWindow(Adventure, what.Hero, what.Town);
+        shown.ZIndex = 100;
+        shown.TopLevel = true;
+        AddChild(shown);
+        var vp = GetViewportRect().Size;
+        var size = shown is UiScreen ui ? new Vector2(ui.Root.Rect.W, ui.Root.Rect.H) * ui.UiScale : shown.Size;
+        var at = node.GetGlobalTransformWithCanvas() * local + new Vector2(16, 20);
+        at.X = Math.Max(0, Math.Min(at.X, vp.X - size.X));
+        at.Y = Math.Max(0, Math.Min(at.Y, vp.Y - size.Y));
+        shown.Position = at;
+        return shown;
+    }
+
+    /// <summary>The town's 55×55 icon (00cd3e90 → SAdvMapTownShared icons): IconWithFort55x55 once a fort is built.</summary>
+    static Texture2D? TownIcon55(H5.Adventure.Data.AdventureDb db, H5.Adventure.State.TownState t)
+    {
+        var shared = db.SharedGroup("TOWN_ANY").FirstOrDefault(p => db.Catalog.Get(p).TownType == t.Type);
+        if (shared == null || !Game.Instance.Fs.Exists(shared)) return null;
+        var icons = Game.Instance.Xdb.Load(shared).Root?.Element("icons");
+        var href = (string?)icons?.Element(t.Level("TB_FORT") < 1 ? "Icon55x55" : "IconWithFort55x55")?.Attribute("href");
+        return string.IsNullOrEmpty(href) ? null : UiResources.Instance.Texture(XdbRef.Parse(href, shared).Path);
     }
 
     const string ResultStrings = "UI/MissionResults/ResultStrings.(WindowRelatedTexts).xdb";
@@ -566,7 +670,11 @@ public partial class MissionResultsScreen : UiScreen
     {
         H5Reborn.Settings.VideoSettings.ApplyScaling();
         base._Ready();
+        if (_stats != null) FillHeroTownPanel(_stats);
+        DevCheck();
     }
+
+    partial void DevCheck();
 
     void Close()
     {

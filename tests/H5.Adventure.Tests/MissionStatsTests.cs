@@ -23,6 +23,22 @@ public class MissionStatsTests(Fixture f)
     }
 
     [Fact]
+    public void TheHeroTownPanelListsThePlayersHeroesAndTowns()
+    {
+        // 00877dd0 copies (00585960) the player's heroes (vf 0xc0) and towns (vf 0xc4) into summary +0x5c / +0x68,
+        // which HeroTownPanel (007a08b0) shows in max(heroes, towns) entries.
+        var g = f.NewGame("A2M2");
+        var me = g.S.Players[0].Index;
+        var t = g.S.Towns.First(x => x.Owner >= 0 && x.Owner != me);
+        g.ScriptCaptureTown(null, t, me);
+        var s = g.Summary(me);
+        Assert.Equal(g.S.Heroes.Where(h => h.Alive && h.Owner == me), s.Heroes);
+        Assert.Equal(g.S.Towns.Where(x => x.Owner == me), s.Towns);
+        Assert.Contains(t, s.Towns);
+        Assert.DoesNotContain(t, g.Summary(g.S.Players.First(p => p.Index != me).Index).Towns);
+    }
+
+    [Fact]
     public void ATownChangingHandsCountsForBothPlayers()
     {
         // 00cd5400 → logger vf 0x34 (00877780): old owner +0x20 (lost), new owner +0x1c (occupied).
