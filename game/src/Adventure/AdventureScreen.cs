@@ -773,9 +773,15 @@ public partial class AdventureScreen : Control
 
     bool HumanCaused(int player) => player == Session.Human.Index;
 
-    /// <summary>Dev (`--adventure-announce-test=artifact|won|lost`): plays a team event as if an ally's hero had caused it.</summary>
+    /// <summary>Dev (`--adventure-announce-test=artifact|won|lost|defeated`): plays a team event as if an ally's hero had caused it
+    /// (defeated: another player's elimination, state unchanged).</summary>
     public void AnnounceTest(string what)
     {
+        if (what == "defeated" && Session.S.Players.FirstOrDefault(p => p.Index != Session.Human.Index) is { } foe)
+        {
+            Play(new PlayerEliminated(foe.Index), foe.Index);
+            return;
+        }
         if (MyHeroes().FirstOrDefault() is not { } me || Session.S.Heroes.FirstOrDefault(h => h.Id != me.Id) is not { } other) return;
         AdvEvent ev = what == "artifact"
             ? new TeamArtifactReceived(me.Id, other.Id, me.Artifacts.FirstOrDefault() ?? "SWORD_OF_RUINS")
@@ -1261,7 +1267,16 @@ public partial class AdventureScreen : Control
                 }
                 break;
             case PlayerEliminated pe:
-                if (pe.Player == Session.Human.Index && !IsCampaignMission) await MissionEnd(false);
+                // The end check 009954e0 gives every player whose status (vf 0x6c) became 3 a CVictoryDialogLogEntry with
+                // won = 0 in its own log (00a7d1d0 → 00a7d0e0 by the player's vf 0x9c): case 0xd shows the loser the
+                // mission results with the _LOOSE texts, as a lost game. The other players still playing (status 1)
+                // get an announcement of kind 5 (00c20bb0 → 00a7d560) when the loser's vf 0x78 (+0x60c) is clear:
+                // icon RPGRoot DEFEAT_OTHER_PLAYERS_MESSAGE_ICON, tooltip DEFEAT_OTHER_PLAYERS_MESSAGE_TOOLTIP, and
+                // 00667fd0 sets kind 5's text to WinLooseMessages player_defeated with PlayerName (004fdb60(loser, 1)).
+                if (pe.Player == Session.Human.Index) { if (!IsCampaignMission) await MissionEnd(false); }
+                else if (Session.Human.Alive && !Session.S.Finished)
+                    Announcements.Post((UiGameRoot.RelatedText("WinLooseMessages", "player_defeated") ?? "").Replace("<value=PlayerName>", TeamPlayerName(pe.Player)),
+                        AdvTexts.Rpg("DEFEAT_OTHER_PLAYERS_MESSAGE_TOOLTIP"), AdvTexts.RpgIcon("DEFEAT_OTHER_PLAYERS_MESSAGE_ICON"), AnnouncementBoxes.DefeatKind);
                 break;
             case H5.Adventure.Engine.GameEnded ge:
                 bool won = ge.WinnerTeam == Session.Human.Team;
@@ -1479,11 +1494,13 @@ public partial class AdventureScreen : Control
                         sel.V1, sel.V2, p => { option = p; done(); }, sel.Header));
                     break;
                 case "monster_flee" when Session.S.Choice?.Creatures is { Count: > 0 } fleeing:
-                    // CFleeFightDialogLogEntry (008e1a80): Text/Interface/JoinFlee Flee_Title / Flee_Desc; yes = Pursue!, no = Leave them.
-                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, AdvTexts.Get("Text/Interface/JoinFlee/Flee_Title_Text.txt"),
-                        AdvTexts.Get("Text/Interface/JoinFlee/Flee_Desc_Text.txt", ("count", fleeing.Sum(f => f.Count)), ("name", CreatureName(fleeing[0].Creature))),
-                        null, y => { accept = y; done(); }, () => { option = -1; done(); }));
+                {
+                    int pick = -1;
+                    await Dialog(done => FleeBox(fleeing, p => { pick = p; done(); }));
+                    if (pick < 0) option = -1;
+                    else accept = pick == 0;
                     break;
+                }
                 case "sanctuary":
                     // CEnterSanctuaryDialogLogEntry (005a5d90): the adventure screen's related text T_ENTER_SANCTUARY_CONFIMRATION
                     // (UI/AdventureScreen-heavy/EnterSanctuary.txt) in a yes / no box with no header (00679150(1, 0, …)).
@@ -1504,6 +1521,39 @@ public partial class AdventureScreen : Control
             }
         }
         Session.Apply(new AnswerChoiceCmd(accept, option));
+    }
+
+    /// <summary>The Pursue! / Leave them box over the fleeing stacks: <paramref name="picked"/> 0 pursue, 1 leave, −1 cancel.</summary>
+    void FleeBox(List<Stack> fleeing, Action<int> picked)
+    {
+        // CFleeFightNotify → 006aeec0 → 006ae0d0: Box2p (00676290(0)) with ID_MONSTER_FLEE_BOX's related texts —
+        // title ID_FLEE_TITLE, header ID_HEADER_TEXT, title_tooltip; the description ID_FLEE_DESC through 006ad750
+        // over the stack of monster vf 0x14 (004eed60: the live stack with the largest Power × count, first on a
+        // tie): face = that creature's icon (004bcca0); one live stack (0045a320 ≤ 1) → name = its creature,
+        // count = its count; several → RPGRoot MONSTERS_ARMY_NAME and an empty count. Choice +0x10c (left) =
+        // JOIN_PURSUE_TEXTURE / ID_PURSUE_TEXT / PURSUE_TOOLTIP, +0x110 (right) = JOIN_LEAVE_TEXTURE / ID_LEAVE_TEXT /
+        // LEAVE_TOOLTIP, both enabled (vf 0x3c(1)), OK disabled (00675760(2, 0)) until a side is picked.
+        // Slot 0 Pursue! → the fight, slot 1 Leave them → CMonsterFleeCmd; Escape → slot 2, the cancel (−1).
+        var live = fleeing.Where(f => f.Count > 0).ToList();
+        var main = live.OrderByDescending(f => (long)(Game.Instance.Db.Creatures.GetValueOrDefault(f.Creature)?.Power ?? 0) * f.Count)
+            .FirstOrDefault() ?? fleeing[0];
+        bool several = live.Count > 1;
+        string Fb(string id) => UiGameRoot.RelatedText("ID_MONSTER_FLEE_BOX", id) ?? "";
+        Texture2D? RootTex(string id) => UiResources.Instance.Texture(UiGameRoot.Texture(id));
+        string desc = Fb("ID_FLEE_DESC").Replace("<value=count>", several ? "" : main.Count.ToString())
+            .Replace("<value=name>", several ? AdvTexts.Rpg("MONSTERS_ARMY_NAME") : CreatureName(main.Creature));
+        AdvDialogs.Choose2(_dialogLayer, Fb("ID_FLEE_TITLE"), desc, H5Reborn.Town.TownUi.CreatureIcon(main.Creature),
+            (RootTex("JOIN_PURSUE_TEXTURE"), Fb("ID_PURSUE_TEXT")), (RootTex("JOIN_LEAVE_TEXTURE"), Fb("ID_LEAVE_TEXT")),
+            picked, Fb("ID_HEADER_TEXT"),
+            tooltips: (Fb("title_tooltip"), UiGameRoot.Text("PURSUE_TOOLTIP"), UiGameRoot.Text("LEAVE_TOOLTIP")),
+            escape: () => picked(-1));
+    }
+
+    /// <summary>Dev (`--adventure-open=flee`): the flee box over the first wandering monster's stacks, answered with nothing.</summary>
+    public void DevFleeBox()
+    {
+        var m = Session.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Monster && Session.S.Objects.TryGetValue(o.Index, out var st) && st.Guards.Any(g => g is { Count: > 0 }));
+        if (m != null) FleeBox(Session.S.Objects[m.Index].Guards.Where(g => g != null).ToList(), _ => { });
     }
 
     // ---------------------------------------------------------------- battles

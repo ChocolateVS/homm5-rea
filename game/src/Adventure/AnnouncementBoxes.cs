@@ -10,7 +10,7 @@ namespace H5Reborn.Adventure;
 /// 006678c0 / 00667fd0 build the UIGameRoot window ID_ANNOUNCEMENT_BOX_WIDE for kind 7 (team messages), else
 /// ID_ANNOUNCEMENT_BOX: "Icon" gets the announcement's texture (vf 0xa4), "Textbox" the text with its values
 /// (00b29560 per value), the box the tooltip (vf 0x68); kinds other than 7 take the related texture warning_back
-/// (kind 6) / info_back as background (not posted here: only team messages are). The box is added to the screen (vf 0x8c(box, 1)) hidden; 00667ed0 keeps
+/// (kind 6) / info_back as background (info_back is the window's own background texture, so nothing changes for kind 5). The box is added to the screen (vf 0x8c(box, 1)) hidden; 00667ed0 keeps
 /// remaining = total = ui_announcement_team_duration (6000 ms) for kind 7, else ui_announcement_duration (2000 ms)
 /// (00667ce0 registers both, defaults DAT_00f38350 / DAT_00f3834c). The tick 00667680 shows it, subtracts the frame
 /// time and, while the cursor is over the box (vf 0x5c), holds remaining at total − 500; 00667420 sets the alpha
@@ -19,6 +19,8 @@ namespace H5Reborn.Adventure;
 public sealed partial class AnnouncementBoxes : Control
 {
     public const int TeamKind = 7;
+    /// <summary>Kind 5: another player defeated (009954e0); 00667fd0 gives it the default info_back background.</summary>
+    public const int DefeatKind = 5;
     const int FadeMs = 500;
 
     sealed class Box

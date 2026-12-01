@@ -91,7 +91,7 @@ public static partial class AdvDialogs
     public static void Choose2(Control parent, string title, string text, Texture2D? face,
         (Texture2D? Icon, string Text) left, (Texture2D? Icon, string Text) right, Action<int> picked, string? header = null,
         bool choicesEnabled = true, bool okEnabled = false, (string? Title, string? Left, string? Right) tooltips = default,
-        int initial = -1)
+        int initial = -1, Action? escape = null)
     {
         Control? blocker = null;
         var s = Open(parent, Box2p, b => blocker = b);
@@ -133,7 +133,7 @@ public static partial class AdvDialogs
         s.Bus.On("left_force", () => { choice = 0; Done(); });
         s.Bus.On("right_force", () => { choice = 1; Done(); });
         s.Bus.On("confirm", Done);
-        Bind(s, Done, Done);
+        Bind(s, Done, escape == null ? Done : () => { if (closed) return; closed = true; blocker?.QueueFree(); escape(); });
         // H5Reborn callers may preselect a side (the startup target prompt); the exe's boxes always start unpicked.
         if (initial is 0 or 1 && choicesEnabled) Pick(initial);
     }

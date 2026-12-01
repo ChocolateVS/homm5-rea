@@ -551,10 +551,11 @@ public static partial class AdventureLauncher
         if (_meetTest) After(0.5).Timeout += screen.MeetTest;
         if (_announceTest is { } at) After(1.0).Timeout += () => screen.AnnounceTest(at);
         if (_visitTest is { } visit) After(0.5).Timeout += () => screen.DevVisit(visit);
-        // `--adventure-open=objectives|kingdom|heroes|puzzle|hero`: opens that screen (screenshots).
+        // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|flee`: opens that screen (screenshots).
         if (_open is { } open) After(0.5).Timeout += () =>
         {
             if (open == "puzzle") screen.ShowPuzzleMap();
+            else if (open == "flee") screen.DevFleeBox();
             else if (open == "hero") { if (screen.MyHeroes().FirstOrDefault() is { } h) Hero.HeroScreen.Open(screen, h); }
             else screen.ShowMissionBox(open == "objectives" ? "TabObjectives" : "TabKingdom");
             if (open == "heroes") screen.GetNode("MissionBox").Call("ShowHeroesForDev");

@@ -77,7 +77,7 @@ public static class AdvTexts
             _rpg = new(StringComparer.Ordinal);
             const string root = "GameMechanics/RPGStats/RPGRoot.xdb";
             foreach (var item in Game.Instance.Xdb.Load(root).Descendants("Item"))
-                if ((string?)item.Element("ID") is { } key && (string?)item.Element("TextFileRef")?.Attribute("href") is { } href)
+                if ((string?)item.Element("ID") is { } key && (string?)item.Element("TextFileRef")?.Attribute("href") is { Length: > 0 } href)
                     _rpg.TryAdd(key, XdbRef.Parse(href, root).Path);
         }
         return _rpg.TryGetValue(id, out var path) ? path.TrimStart('/') : "";
