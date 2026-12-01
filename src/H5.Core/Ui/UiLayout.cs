@@ -50,12 +50,18 @@ public static class UiLayout
 
     /// <summary>
     /// CCommonGatheringWindow layout (00ac0690; instance fields sMargins Left/Right/Top/Bottom/Delta, Orientation,
-    /// ChangePosSize at +0xf4..+0x10c of its data): the inner size is its own size less the margins, grown to the
-    /// largest child across the stacking axis; the shown children are placed one after the other from the Left
-    /// (ECHO_HORISONTAL) or Top (ECHO_VERTICAL) margin with Delta between them (added whenever the running offset
-    /// is past the margin). With ChangePosSize each child takes the whole inner cross size and sits at the cross
-    /// margin (flags 0xffff); without it only the stacking coordinate and size are set (flags 5 / 0xa).
-    /// The gathering then takes the stacked size plus the margins (00a4f810 flags 0xc).
+    /// ChangePosSize at +0xf4..+0x10c of its data). The gathering's vf 0x1c (00ac0a70) first arranges every child
+    /// gathering, then itself: the inner size is its own size less the margins, grown to the largest child across the
+    /// stacking axis; the shown children are placed one after the other from the Left (ECHO_HORISONTAL) or Top
+    /// (ECHO_VERTICAL) margin with Delta between them (added whenever the running offset is past the margin). Each
+    /// placement is a vf 0x58 (00a4f810) on the child: with ChangePosSize the child first takes the inner cross size
+    /// (flag 8 / 4), then (running, Top, width, inner height) or (Left, running, inner width, height) with flags 0xffff;
+    /// without it only the stacking coordinate and size (flags 5 / 0xa). 00a4f810 stores these as the child's placement
+    /// (position and size) and re-places only the child's own children (00a4f710 → vf 0x24 = 00a50560): a child
+    /// gathering is not arranged again, so it keeps the size it is given. The gathering then takes the stacked size plus
+    /// the margins (00a4f810 flags 0xc), whose 00a4f710 re-places every child from its stored placement and its own
+    /// HorAllign / VerAllign against the gathering's whole rectangle (00a4d630): a low-end child sits at the stored
+    /// position, a centred one at round-half-even((gathering size − child size) / 2) + the stored position.
     /// </summary>
     static void Gather(UiWindow w, UiRect? parent)
     {
@@ -70,6 +76,7 @@ public static class UiLayout
         var shown = new List<UiWindow>();
         foreach (var c in w.Children)
         {
+            c.GatherDesc = null;
             Layout(c, w.Rect);
             if (!c.Visible || c.Part != null) continue;
             shown.Add(c);
@@ -82,16 +89,20 @@ public static class UiLayout
             if (at != start) at += delta;
             if (horizontal)
             {
-                if (fit) Resize(c, c.Rect with { H = innerH });
+                if (fit) SetRect(c, c.Rect with { H = innerH });
                 int cw = Measure(c).W;
-                Resize(c, fit ? new UiRect(x0 + at, y0 + top, cw, innerH) : c.Rect with { X = x0 + at, W = cw });
+                var r = fit ? new UiRect(x0 + at, y0 + top, cw, innerH) : c.Rect with { X = x0 + at, W = cw };
+                SetRect(c, r);
+                c.GatherDesc = (at, fit ? top : c.Placement.Position.Value.Y, r.W, r.H);
                 at += cw;
             }
             else
             {
-                if (fit) Resize(c, c.Rect with { W = innerW });
+                if (fit) SetRect(c, c.Rect with { W = innerW });
                 int ch = Measure(c).H;
-                Resize(c, fit ? new UiRect(x0 + left, y0 + at, innerW, ch) : c.Rect with { Y = y0 + at, H = ch });
+                var r = fit ? new UiRect(x0 + left, y0 + at, innerW, ch) : c.Rect with { Y = y0 + at, H = ch };
+                SetRect(c, r);
+                c.GatherDesc = (fit ? left : c.Placement.Position.Value.X, at, r.W, r.H);
                 at += ch;
             }
         }
@@ -102,22 +113,46 @@ public static class UiLayout
             : w.Rect with { W = width, H = height };
         int dx = final.X - x0, dy = final.Y - y0;
         w.Rect = final;
-        if (dx != 0 || dy != 0) foreach (var c in w.Children) Shift(c, dx, dy);
+        foreach (var c in w.Children)
+            if (c.GatherDesc != null) SetRect(c, DescRect(c, final));
+            else if (dx != 0 || dy != 0) Shift(c, dx, dy);
+    }
+
+    /// <summary>00a50560 for a window a gathering placed: its stored placement with its own alignment, against <paramref name="parent"/>.</summary>
+    static UiRect DescRect(UiWindow c, UiRect parent)
+    {
+        var (x, y, w, h) = c.GatherDesc!.Value;
+        var p = c.Placement;
+        var (px, pw) = Axis(p.HorAlign.Value, x, w, p.LowerMargin.Value.X, p.UpperMargin.Value.X, parent.X, parent.W);
+        var (py, ph) = Axis(p.VerAlign.Value, y, h, p.LowerMargin.Value.Y, p.UpperMargin.Value.Y, parent.Y, parent.H);
+        return new UiRect(px, py, pw, ph);
+    }
+
+    /// <summary>
+    /// A vf 0x58 on a child: its rectangle changes and only its own children are placed again (00a4f710); a gathering
+    /// is not arranged again (its children keep their stored placements).
+    /// </summary>
+    static void SetRect(UiWindow c, UiRect r)
+    {
+        if (r == c.Rect) return;
+        if (r.W == c.Rect.W && r.H == c.Rect.H) { Shift(c, r.X - c.Rect.X, r.Y - c.Rect.Y); return; }
+        if (c.Type == "WindowGathering" && c.StackInterval is null)
+        {
+            int dx = r.X - c.Rect.X, dy = r.Y - c.Rect.Y;
+            c.Rect = r;
+            foreach (var g in c.Children)
+                if (g.GatherDesc != null) SetRect(g, DescRect(g, r));
+                else Shift(g, dx, dy);
+            return;
+        }
+        c.Rect = r;
+        LayoutChildren(c);
     }
 
     /// <summary>A child's current size (vfunc 0x50): a gathering's computed size, else at least its placement size.</summary>
     static (int W, int H) Measure(UiWindow c) => c.Type == "WindowGathering"
         ? (c.Rect.W, c.Rect.H)
         : (Math.Max(c.Rect.W, c.Placement.Size.Value.X), Math.Max(c.Rect.H, c.Placement.Size.Value.Y));
-
-    /// <summary>Sets a child's rectangle (vfunc 0x58) and lays its own children out against it.</summary>
-    static void Resize(UiWindow c, UiRect r)
-    {
-        if (r == c.Rect) return;
-        if (r.W == c.Rect.W && r.H == c.Rect.H) { Shift(c, r.X - c.Rect.X, r.Y - c.Rect.Y); return; }
-        c.Rect = r;
-        LayoutChildren(c);
-    }
 
     /// <summary>
     /// Scrollable-container items (008888e0): only the item list is stacked (other children are laid out as

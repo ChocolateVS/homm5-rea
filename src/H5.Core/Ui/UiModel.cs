@@ -231,6 +231,12 @@ public sealed class UiWindow
     public readonly List<UiWindow> StackItems = new();
     public bool StackHorizontal;
     public int StackedSize;
+    /// <summary>
+    /// The placement a gathering's arrange (00ac0690) gave this child through vf 0x58 (00a4f810): position and size
+    /// relative to the gathering, used with the child's own alignment whenever the gathering's rectangle changes
+    /// (00a4f710 → vf 0x24 = 00a50560). Null for windows not stacked by a gathering.
+    /// </summary>
+    public (int X, int Y, int W, int H)? GatherDesc;
 
     /// <summary>Set by the loader on parts and everything under them.</summary>
     public bool IsPartOrInside;
