@@ -113,22 +113,31 @@ public partial class CustomGameScreen : UiScreen
     static int RmgSizeTiles(int s) => new[] { 72, 96, 136, 176, 216, 256, 320 }[Math.Clamp(s, 0, 6)];
 
     /// <summary>
-    /// The map descriptors of the list (00705800 over 00705de0's folders): only maps whose map.xdb lies under
-    /// Maps/Multiplayer, Maps/SingleMissions or Maps/RMG — in the archives, the UserMODs and the user .h5m files —
-    /// are listed; campaign maps (Maps/Scenario) are not. The name, description and custom goal are the map
-    /// descriptor's own NameFileRef / DescriptionFileRef / CustomGoal texts (UTF-16LE with BOM), read from the
-    /// root element only: object-level NameFileRefs (heroes, towns) earlier in the file are not the map's name.
+    /// The list's maps as the exe builds them (00705de0 → 00705800 → 007c2ce0 with flags 0xffff0007, see
+    /// <see cref="MapTagScan"/>): one entry per map-tag.xdb under Maps/Multiplayer, Maps/SingleMissions or Maps/RMG of
+    /// the game data merged with the user maps (Maps\*.h5m); name, description, size, teams, underground and goal are
+    /// the tag's. Campaign maps (Maps/Scenario) and maps without a tag are not listed.
     /// </summary>
     static List<MapEntry> LoadEntries()
     {
-        var fs = Game.Instance.Fs;
+        var root = Game.Instance.Install.Root;
         var list = new List<MapEntry>();
-        foreach (var r in MapCatalog.All(fs, Game.Instance.Install))
-        {
-            try { if (EntryOf(r, listedOnly: true) is { } e) list.Add(e); }
-            catch (Exception e) { GD.PushWarning($"[H5] map list {r.Id}: {e.Message}"); }
-        }
+        foreach (var t in MapTagScan.Scan(Game.Instance.Fs, MapTagScan.UserMapFiles(root), MapTagScan.CustomGameFlags))
+            list.Add(FromTag(t));
         return list;
+    }
+
+    internal static MapEntry FromTag(MapTagScan.Entry t)
+    {
+        var dir = t.MapXdbPath.Contains('/') ? t.MapXdbPath[..t.MapXdbPath.LastIndexOf('/')] : t.MapXdbPath;
+        var r = t.UserMapFile != null
+            ? new MapCatalog.MapRef("user:" + System.IO.Path.GetFileNameWithoutExtension(t.UserMapFile), t.UserMapFile, true)
+            : new MapCatalog.MapRef(dir, t.MapXdbPath, false);
+        // The tag's teams are team sizes; the entry keeps one team id per player.
+        var teams = new List<int>();
+        for (int i = 0; i < t.TeamSizes.Count; i++)
+            for (int k = 0; k < t.TeamSizes[i]; k++) teams.Add(i);
+        return new MapEntry(r, null, t.Name, t.Description, t.TileX, teams, t.GoalKey, t.CustomGoal, t.Folder, t.HasUnderground);
     }
 
     /// <summary>A map's list entry from its descriptor (<paramref name="listedOnly"/>: null for maps outside the listed folders).</summary>

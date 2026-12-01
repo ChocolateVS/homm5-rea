@@ -181,6 +181,10 @@ public sealed class PakFileSystem : IDisposable
         return _index.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The DOS date/time of the entry that supplies the path (0 when absent): what FUN_009def50 compares.</summary>
+    public uint DosTimeOf(string path) =>
+        _index.TryGetValue(Normalize(path), out var e) ? e.Entry.DosTime : 0;
+
     /// <summary>Which archive currently supplies the given path (for diagnostics).</summary>
     public string? SourceOf(string path) =>
         _index.TryGetValue(Normalize(path), out var e) ? e.Archive.FilePath : null;
