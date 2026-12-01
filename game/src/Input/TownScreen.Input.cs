@@ -76,8 +76,11 @@ public partial class TownScreen
     /// text: the description with &lt;value=warmachine&gt; = the name of the town type's machine (town vf 0xe8 =
     /// 00cceac0: type data +0xc4, 0 → 1; SWarMachine +0x9c visual, +0x44 name). Name, description and an empty third
     /// string go to the 0x48 tooltip object (00585d40). Abilities 0xc / 0xd (mystic pond) and 0x1d (trade guild) use
-    /// the 0x74 resource tooltip instead (<see cref="ResourceTooltip"/>). GAP: the shipyard (type 3) appends
-    /// shipyard_deserted after a test (00e95610-side interface vf 0xc) that is not identified.
+    /// the 0x74 resource tooltip instead (<see cref="ResourceTooltip"/>). The shipyard (type 3) appends
+    /// shipyard_deserted (" (deserted)") to the description when the town's IAdvMapShipyard (the IAdvMapTown
+    /// subobject's vbtable 00e95a54 entry +0x14 → +0x270, vtable 00e955e0) vf 0xc = 00cd8e90 says no: its vf 0 =
+    /// 00cce920 is the slipway tile (the town position + the ship offset +0x128 / +0x12c), and 00991130(world, tile,
+    /// 0) is true only for a water tile (terrain class 2) — our <c>ShipyardStatus</c> "deserted".
     /// </summary>
     string TooltipDescription(BuildingView view)
     {
@@ -88,6 +91,11 @@ public partial class TownScreen
             // UI/TownScreen/texts.(WindowRelatedTexts): ritual_pit_info_witches / _minotaurs.
             if (witches != 0) desc += TownUi.Text("UI/TownScreen/ritual_pit_info_witches.txt", "").Replace("<value=val>", witches.ToString());
             if (minotaurs != 0) desc += TownUi.Text("UI/TownScreen/ritual_pit_info_minotaurs.txt", "").Replace("<value=val>", minotaurs.ToString());
+        }
+        else if (view.Def.Type == "TB_SHIPYARD")
+        {
+            if (Session.Game.ShipyardStatus(Town.Object) == "deserted")
+                desc += Ui.UiGameRoot.RelatedTextAt(TownScreenTexts, "shipyard_deserted") ?? "";
         }
         else if (view.Def.Type == "TB_BLACKSMITH")
         {

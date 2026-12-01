@@ -638,16 +638,12 @@ public sealed partial class BlacksmithScreen : TownSubScreen
         }
         // 006ee270: ButtonBuy is enabled when the selection is a valid choice and any choice is buyable.
         if (Ui.Find("ButtonBuy") is { } buy) buy.Enabled = _choice >= 0 && _choice < Machines.Length && anyBuyable;
-        if (_choice < 0)
-        {
-            // 006ed200, screen +0x1a8 = 1: DescriptionHeader_Blacksmith / DescriptionText_Blacksmith.
-            Ui.Find("DescriptionHeader")?.SetValue("Value", TownUi.Text("UI/BuyWarMachine/Texts/DescriptionHeader_Blacksmith.txt", "").Trim());
-            Ui.Find("DescriptionText")?.SetValue("Value", TownUi.Text("UI/BuyWarMachine/Texts/DescriptionText_Blacksmith.txt", "").Trim());
-            return;
-        }
-        var (name, desc) = MachineTexts(Machines[_choice]);
-        Ui.Find("DescriptionHeader")?.SetValue("Value", name);
-        Ui.Find("DescriptionText")?.SetValue("Value", UiResources.StripMarkup(desc));
+        // 006ed200, screen +0x1a8 = 1: DescriptionHeader_Blacksmith / DescriptionText_Blacksmith. Only this set-up (run
+        // by the constructors 006ee920 / 006eeab0, which start the selection +0x184 at -1) writes DescriptionHeader /
+        // DescriptionText; choice_click / choice_double_click (006eca10 / 006ecf20) only store the selection, so the
+        // texts stay the Blacksmith's whatever is selected (the machines' own texts are in the choice tooltips).
+        Ui.Find("DescriptionHeader")?.SetValue("Value", TownUi.Text("UI/BuyWarMachine/Texts/DescriptionHeader_Blacksmith.txt", "").Trim());
+        Ui.Find("DescriptionText")?.SetValue("Value", TownUi.Text("UI/BuyWarMachine/Texts/DescriptionText_Blacksmith.txt", "").Trim());
     }
 
     /// <summary>
