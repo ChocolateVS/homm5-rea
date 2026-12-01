@@ -167,11 +167,8 @@ public partial class CustomGameScreen : UiScreen
             goalKey, custom, folder, (string?)root.Element("HasUnderground") == "true");
     }
 
-    /// <summary>Map size names by width (UIGameRoot MapSizeTable: S, M, L, XL).</summary>
-    static string SizeName(int tiles) => tiles switch
-    {
-        <= 72 => "S", <= 96 => "M", <= 136 => "L", <= 176 => "XL", _ => "XXL",
-    };
+    /// <summary>The size text of the list column and info panel (00706380 / 00707920 → 007f6410, map_sizes "size%d").</summary>
+    static string SizeName(int tiles) => MapDescriptionPanel.MapSizeText(tiles);
 
     internal static string GoalText(MapEntry m) => m.CustomGoal ?? Text($"UI/MPCreate/Maps/Goals/{m.GoalKey}.txt", m.GoalKey);
 

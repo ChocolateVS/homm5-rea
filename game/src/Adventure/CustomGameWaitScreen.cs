@@ -204,16 +204,18 @@ static class MapDescriptionPanel
     }
 
     /// <summary>
-    /// 007f6410: UIGameRoot related texts map_sizes, "size%d". The index is taken as the MapSizeTable band of the map
-    /// width (first MaxSize ≥ width); the caller's source of the index is untraced.
+    /// 007f6410: UIGameRoot related texts map_sizes, "size%d" ("tiny" … "impossible"), for the map list column (00706380),
+    /// the list's info panel (00707920) and this screen (007129e0, the entry passed by 007769d0). The index is the list
+    /// entry's, made by 007c4ef0(TileX, TileY) in 00705800: the first MapSizeTable row whose MaxSize² ≥ TileX · TileY
+    /// gives its Size enum (rows in enum order, E_MAP_TINY_SIZE = 0), none → 6. Stock maps are square: TileX² is used.
     /// </summary>
     internal static string MapSizeText(int tiles)
     {
         const string root = "UI/UIGameRoot.(UIGameRoot).xdb";
         var r = Game.Instance.Xdb.Load(root).Root;
         var bands = r?.Element("MapSizeTable")?.Element("Items")?.Elements("Item").Select(i => (int?)i.Element("MaxSize") ?? 0).ToList() ?? new();
-        int index = bands.FindIndex(b => tiles <= b);
-        if (index < 0) index = Math.Max(0, bands.Count - 1);
+        int index = bands.FindIndex(b => tiles * tiles <= b * b);
+        if (index < 0) index = 6;
         var item = r?.Element("relatedTexts")?.Elements("Item").FirstOrDefault(i => (string?)i.Element("ID") == "map_sizes");
         var href = XdbRef.Parse((string?)item?.Element("RelatedTexts")?.Attribute("href"), root);
         if (href.IsEmpty || !Game.Instance.Fs.Exists(href.Path)) return "";
