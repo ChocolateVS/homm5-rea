@@ -1,4 +1,5 @@
 using Godot;
+using H5.Core.Ui;
 using H5.Core.Xdb;
 using H5Reborn.Ui;
 using H5Reborn.Ui.Screens;
@@ -16,6 +17,11 @@ namespace H5Reborn.Combat;
 /// (00744470) shows its Pic in arena_pic and the screen's related texture named by its town type (00acdae0) in
 /// town_pic. The first arena has no CombatScene (Random_Arena): the start resolves it once to a random arena with a
 /// scene (00743f80).
+/// The presets grid ends with the random entry when there is more than one preset (00742910 random flag). Picking it
+/// (00730ba0: grid selection == count with count &gt; 1) on a page that is not random yet marks the page random
+/// (00746480(0, 0, random = 1)) and rolls its preset (007465d0: FUN_00b25910() % presets, 00746480(0, r, 1)); the page
+/// keeps that preset until another cell is picked. A random page shows the related texture "random_big" as its big
+/// portrait (00745ca0), so the rolled preset is not shown; the grid marks the random cell.
 /// UNVERIFIED: the per-page state the screen's vf0(0, page == 0, page == 0, page == 0, 0) sets, the pages' preset
 /// defaults (007469d0), and whether the exe requires a pick before Next.
 /// </summary>
@@ -31,6 +37,8 @@ public partial class HotseatDuelScreen : UiScreen
     readonly TextureRect _arenaPic = Picture(), _townPic = Picture();
     readonly List<ArenaEntry> _arenas = LoadArenas();
     readonly int?[] _picks = new int?[2];
+    readonly bool[] _random = new bool[2];
+    readonly UiWindow? _heroView;
     int _page;
     int _arena;
     int _resolvedArena = -1;
@@ -45,7 +53,8 @@ public partial class HotseatDuelScreen : UiScreen
 
         if (Find("presets_grid") is { } gridNode && Root.Find("line_template") is { } template && Root.Find("presets_table_back") is { } back)
         {
-            _grid = new PresetGridView(template, back.Rect.H, Find("table_slider") as UiScrollBar);
+            _heroView = Root.Find("tripleView_host");
+            _grid = new PresetGridView(template, back.Rect.H, Find("table_slider") as UiScrollBar, _heroView);
             _grid.Position = new Vector2(template.Rect.X - gridNode.Window.Rect.X, template.Rect.Y - gridNode.Window.Rect.Y);
             gridNode.AddChild(_grid);
             _grid.Picked += Pick;
@@ -102,6 +111,8 @@ public partial class HotseatDuelScreen : UiScreen
         Find("game_name")?.SetValue("name", RelatedText("ID_HS_DUEL_GAME_NAME") ?? "");
         SelectArena(0);
         Refresh();
+        // Dev/test hook (as DuelWaitScreen): `--preset=N` picks cell N on page 0 (N = preset count is the random cell).
+        if (DevArgs.Preset is { } p) { DevArgs.Preset = null; Pick(p); }
     }
 
     string? RelatedText(string id) =>
@@ -133,6 +144,18 @@ public partial class HotseatDuelScreen : UiScreen
 
     void Pick(int index)
     {
+        if (_grid is { RandomCell: true } && index == PresetGridView.RandomIndex)
+        {
+            // 00730ba0: an already random page keeps its roll; FUN_00b25910 is the shared UI generator (ours: Godot's).
+            if (!_random[_page])
+            {
+                _random[_page] = true;
+                _picks[_page] = (int)(GD.Randi() % (uint)DuelPresetList.All.Count);
+            }
+            Refresh();
+            return;
+        }
+        _random[_page] = false;
         _picks[_page] = index;
         if (index < DuelPresetList.All.Count)
         {
@@ -160,11 +183,16 @@ public partial class HotseatDuelScreen : UiScreen
     {
         Find("host_info/info")?.SetValue("name", "Player 1");
         Find("client_info/info")?.SetValue("name", "Player 2");
-        _face1.Texture = FaceOf(_picks[0], left: true);
-        _face2.Texture = FaceOf(_picks[1], left: false);
+        _face1.Texture = _random[0] ? RandomBig() : FaceOf(_picks[0], left: true);
+        _face2.Texture = _random[1] ? RandomBig() : FaceOf(_picks[1], left: false);
         SetVisible("host_highlight", _picks[0] != null);
         SetVisible("client_highlight", _picks[1] != null);
-        if (_grid != null) { _grid.Mine = _picks[_page]; _grid.Theirs = _picks[1 - _page]; _grid.Refresh(); }
+        if (_grid != null)
+        {
+            _grid.Mine = _random[_page] ? PresetGridView.RandomIndex : _picks[_page];
+            _grid.Theirs = _random[1 - _page] ? PresetGridView.RandomIndex : _picks[1 - _page];
+            _grid.Refresh();
+        }
         // 00732930: the page's button texts and tooltips.
         if (Find("creategamebutton") is { } start)
         {
@@ -177,6 +205,10 @@ public partial class HotseatDuelScreen : UiScreen
             back.SetTooltip(RelatedText($"hs_dm_back_tooltip_{_page}"));
         }
     }
+
+    /// <summary>00745ca0: a random page's big portrait is the hero view's related texture "random_big".</summary>
+    Texture2D? RandomBig() =>
+        _heroView != null && _heroView.RelatedTextures.TryGetValue("random_big", out var t) ? UiResources.Instance.Texture(t) : null;
 
     static Texture2D? FaceOf(int? i, bool left)
     {

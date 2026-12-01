@@ -15,6 +15,10 @@ namespace H5Reborn.Ui.Screens;
 /// emitter 00a47260 has no clip rect; no scissor state or SetScissorRect call), so all rows are drawn, the lower ones
 /// below the table when there are more than fit. The local player's pick uses the stock (additive)
 /// selection frame; the opponent's pick is shown with the same frame tinted red.
+/// With <see cref="RandomCell"/> (the grid's random flag +0x54, 00742910 argument 6: the screens pass presets &gt; 1) the
+/// cell after the last preset (index == count, 007420f0) is the random entry: 00741fc0(0) puts the related texture
+/// "random" on its icon and the related text "random_tooltip" as its tooltip (both of the hero view window,
+/// UI/MPDMWait/TripleHeroesView Textures / texts); rows = ceil((presets + 1) / columns) (00742c40).
 /// </summary>
 public partial class PresetGridView : Control
 {
@@ -27,9 +31,22 @@ public partial class PresetGridView : Control
     public int? Mine { get; set; }
     public int? Theirs { get; set; }
     public event Action<int>? Picked;
+    /// <summary>The random cell's icon (related texture "random") and tooltip (related text "random_tooltip"), or null.</summary>
+    readonly string? _randomIcon, _randomTooltip;
 
-    public PresetGridView(UiWindow template, float visibleHeight, UiScrollBar? bar = null)
+    /// <summary>The random entry is shown (index == preset count) when set and there is more than one preset.</summary>
+    public bool RandomCell => _randomIcon != null && DuelPresetList.All.Count > 1;
+
+    /// <summary>The cell index of the random entry (== the preset count).</summary>
+    public static int RandomIndex => DuelPresetList.All.Count;
+
+    public PresetGridView(UiWindow template, float visibleHeight, UiScrollBar? bar = null, UiWindow? heroView = null)
     {
+        if (heroView != null && heroView.RelatedTextures.TryGetValue("random", out var icon))
+        {
+            _randomIcon = icon;
+            _randomTooltip = heroView.RelatedTexts.TryGetValue("random_tooltip", out var t) ? UiResources.Instance.Text(t)?.Trim() : null;
+        }
         _bar = bar;
         var icon0 = template.Find("icon_0")!;
         var icon1 = template.Find("icon_1")!;
@@ -73,7 +90,8 @@ public partial class PresetGridView : Control
         }
     }
 
-    int Rows => (DuelPresetList.All.Count + Columns - 1) / Columns;
+    int Cells => DuelPresetList.All.Count + (RandomCell ? 1 : 0);
+    int Rows => (Cells + Columns - 1) / Columns;
 
     public override void _Draw()
     {
@@ -88,6 +106,12 @@ public partial class PresetGridView : Control
             if (frame != null) DrawTexture(frame, origin);
             if (res.Texture(presets[i].RoundedFace ?? presets[i].LeftFace) is { } faceTex)
                 DrawTextureRect(faceTex, new Rect2(origin + _faceOffset, _faceSize), false);
+        }
+        if (RandomCell && RandomIndex / Columns - _scroll is var rr and >= 0 && rr < Rows)
+        {
+            var origin = new Vector2(RandomIndex % Columns * _cell.X, rr * _cell.Y);
+            if (frame != null) DrawTexture(frame, origin);
+            if (res.Texture(_randomIcon) is { } rnd) DrawTextureRect(rnd, new Rect2(origin + _faceOffset, _faceSize), false);
         }
         _selectionLayer.QueueRedraw();
     }
@@ -105,7 +129,7 @@ public partial class PresetGridView : Control
             case MouseButton.Left:
                 int col = (int)(mb.Position.X / _cell.X), row = (int)(mb.Position.Y / _cell.Y) + _scroll;
                 int index = row * Columns + col;
-                if (col < Columns && index < DuelPresetList.All.Count) Picked?.Invoke(index);
+                if (col < Columns && index < Cells) Picked?.Invoke(index);
                 break;
             default: return;
         }
@@ -119,7 +143,8 @@ public partial class PresetGridView : Control
     {
         int col = (int)(atPosition.X / _cell.X), row = (int)(atPosition.Y / _cell.Y) + _scroll;
         int index = row * Columns + col;
-        if (col >= Columns || index >= DuelPresetList.All.Count) return "";
+        if (col >= Columns || index >= Cells) return "";
+        if (index == RandomIndex) return _randomTooltip ?? "";
         var p = DuelPresetList.All[index];
         return $"{p.Name}\n{p.HeroName}, level {p.Level}";
     }
