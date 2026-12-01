@@ -380,13 +380,15 @@ public sealed partial class Adventure
                 // 00a7e2c0 case 10: steps = max(0, award mastery (+0x7c) − current (vf 0x174)); each step stops when
                 // vf 0x1cc = 00b4f760 refuses: 1 a perk id (record +0x48), 2 a new skill with no free slot (vf 0x1b8 =
                 // 00b4d380: 5 − the skills that are neither +0x48 nor +0x4c), 3 already Expert (> 2), so
-                // MASTERY_EXTRA_EXPERT ends at Expert; else vf 0x1c8 raises one level.
+                // MASTERY_EXTRA_EXPERT ends at Expert; else vf 0x1c8 raises one level. The record is the Skills.xdb row
+                // (table 00fe72dc, reader 008492b0): +0x48 SkillType (0 = SKILLTYPE_SKILL), +0x4c HeroClass — so a class
+                // (racial) skill takes no slot.
                 int target = q.Mastery switch { "MASTERY_EXTRA_EXPERT" => 4, "MASTERY_EXPERT" => 3, "MASTERY_ADVANCED" => 2, "MASTERY_BASIC" => 1, _ => 0 };
                 bool perk = Db.Perks.TryGetValue(q.Skill, out var sd) && !sd.IsSkill;
                 for (int step = Math.Max(0, target - (int)h.MasteryOf(q.Skill)); step > 0 && !perk; step--)
                 {
                     var cur = h.MasteryOf(q.Skill);
-                    if (cur > Mastery.Advanced || (cur == Mastery.None && KnownSkills(h).Count >= MaxSkills)) break;
+                    if (cur > Mastery.Advanced || (cur == Mastery.None && FreeSkillSlots(h) < 1)) break;
                     var next = cur + 1;
                     int at = h.Skills.FindIndex(x => x.SkillId == q.Skill);
                     if (at >= 0) h.Skills[at] = new SkillEntry(q.Skill, next);
@@ -397,4 +399,11 @@ public sealed partial class Adventure
             }
         }
     }
+
+    /// <summary>
+    /// 00b4d380 (hero vf 0x1b8): 5 − the hero's skill entries whose Skills.xdb row has neither a SkillType (+0x48, a perk)
+    /// nor a HeroClass (+0x4c, a class skill).
+    /// </summary>
+    int FreeSkillSlots(HeroState h) => 5 - h.Skills.Count(s => s.Mastery > Mastery.None
+        && !(Db.Perks.TryGetValue(s.SkillId, out var d) && (!d.IsSkill || d.HeroClass is { Length: > 0 } and not "HERO_CLASS_NONE")));
 }

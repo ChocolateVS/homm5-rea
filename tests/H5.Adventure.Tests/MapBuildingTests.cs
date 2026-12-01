@@ -561,11 +561,13 @@ public class SeerHutTests(Fixture f)
     }
 
     [Theory]
-    [InlineData("MASTERY_EXTRA_EXPERT", false, 3)]
-    [InlineData("MASTERY_ADVANCED", false, 2)]
-    [InlineData("MASTERY_EXPERT", true, 0)]
-    public void SkillAwardStepsUpToExpertUnlessRefused(string mastery, bool slotsFull, int expected)
+    [InlineData("MASTERY_EXTRA_EXPERT", 0, 0, 3)]
+    [InlineData("MASTERY_ADVANCED", 0, 0, 2)]
+    [InlineData("MASTERY_EXPERT", 5, 0, 0)]
+    [InlineData("MASTERY_BASIC", 4, 2, 1)]
+    public void SkillAwardStepsUpToExpertUnlessRefused(string mastery, int regular, int classSkills, int expected)
     {
+        // 00b4d380: the free slots are 5 − the skills with neither a SkillType nor a HeroClass, so class skills take none.
         // 00a7e2c0 case 10 steps level by level; 00b4f760 refuses a new skill without a free slot and stops at Expert.
         var g = f.NewGame("A2S4");
         var p = g.Current;
@@ -574,9 +576,12 @@ public class SeerHutTests(Fixture f)
         var saved = hut.Quest;
         try
         {
-            var skills = g.Db.Perks.Values.Where(d => d.IsSkill).Select(d => d.Id).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            static bool Plain(Data.PerkDef d) => d.HeroClass is "" or "HERO_CLASS_NONE";
+            var skills = g.Db.Perks.Values.Where(d => d.IsSkill && Plain(d)).Select(d => d.Id).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            var classSkillIds = g.Db.Perks.Values.Where(d => d.IsSkill && !Plain(d)).Select(d => d.Id).OrderBy(x => x, StringComparer.Ordinal).ToList();
             h.Skills.Clear();
-            if (slotsFull) foreach (var id in skills.Skip(1).Take(Engine.Adventure.MaxSkills)) h.Skills.Add(new SkillEntry(id, Mastery.Basic));
+            foreach (var id in skills.Skip(1).Take(regular)) h.Skills.Add(new SkillEntry(id, Mastery.Basic));
+            foreach (var id in classSkillIds.Take(classSkills)) h.Skills.Add(new SkillEntry(id, Mastery.Basic));
             hut.Quest = new Map.SeerQuest
             {
                 Objective = new Map.MapObjective { Kind = "OBJECTIVE_KIND_COLLECT_RESOURCES", Parameters = new() { "6", "1" } },

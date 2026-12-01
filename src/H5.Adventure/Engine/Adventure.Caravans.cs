@@ -144,7 +144,8 @@ public sealed partial class Adventure
     /// <summary>
     /// Where a new caravan may stand (00ce5f40 → 00cec660(…, land)): for each entrance tile of the source, its eight
     /// neighbours in the order above, without repeats, that hold no object, hero, ship or caravan (00cea350 / 00cea010 /
-    /// 00ceab70) and whose passability is land (00ce9ed0: cell +8 is 1 or 4; taken as not blocked and not water).
+    /// 00ceab70; the blocked cells of objects are 00cea010's) and whose passability is land: 00ce9ed0 reads the tile
+    /// record's kind (+8, filled by 00990800) and admits 1 (land) and 4 (an object's passable tile) only.
     /// </summary>
     public List<Tile> CaravanStartTiles(int source)
     {
@@ -155,7 +156,8 @@ public sealed partial class Adventure
                 var n = e.Offset(dx, dy);
                 if (list.Contains(n)) continue;
                 var f = Map.Floor(n.Floor);
-                if (f == null || !f.InBounds(n.X, n.Y) || f.IsBlocked(n.X, n.Y) || f.IsWater(n.X, n.Y)) continue;
+                if (f == null || !f.InBounds(n.X, n.Y) || f.IsBlocked(n.X, n.Y)
+                    || f.Kind.Length == 0 || f.Kind[n.Y * f.Width + n.X] is not (TileKind.Land or TileKind.ObjectPassable)) continue;
                 if (HeroAt(n) != null || CaravanAt(n) != null || BoatAt(n) != null || AnyObjectAt(n)) continue;
                 list.Add(n);
             }
