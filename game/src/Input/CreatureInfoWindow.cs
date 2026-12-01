@@ -274,7 +274,10 @@ public static class CreatureInfoWindow
     /// choice = upgrade 1 and the right = upgrade 2 (004bb540(1) / (2): icon and name, 00675de0), both enabled, OK
     /// disabled until one is picked, Cancel enabled (00675760); TITLE_TOOLTIP / PICTURE_TOOLTIP. OK (007872e0): choice
     /// +0x108 = 1 (left) → CUpgradeCreatureCmd (00660680) with upgrade 1, else upgrade 2; FORTHILL_UPGRADE_CREATURES_SOUND.
-    /// Ours then shows the screen again for the same slot (the exe's own refresh path is not traced).
+    /// Both boxes add the money strip (007808c0, cost against the purse) under the text (00675730). After either command
+    /// 00788960 / the box sets the screen's refresh flag (+0x24 of its updater), and the screen's step (0078a680) refills
+    /// it in place from the provider (0078a4f0: the stack's new creature, 007890e0 button states); ours shows the screen
+    /// again for the same slot, which gives the same content.
     /// </summary>
     static void UpgradeClick(Control parent, UiScreen info, ArmyContext a, H5.Adventure.State.HeroState? hero, Upgrade u)
     {
@@ -298,8 +301,8 @@ public static class CreatureInfoWindow
             var baseDef = db.Creatures.GetValueOrDefault(def.BaseCreature);
             string target = baseDef != null && u.RegradeIndex <= baseDef.Upgrades.Count ? baseDef.Upgrades[u.RegradeIndex - 1] : "";
             var text = T("regrade_text").Replace("<value=current_creature>", Name(u.Creature)).Replace("<value=target_creature>", Name(target));
-            H5Reborn.Adventure.AdvDialogs.YesNo(info, T("regrade_header"), $"{text}<br>{H5Reborn.Adventure.MapBuildingScreen.CostText(u.Cost)}", null,
-                yes => { if (yes) Send(u.RegradeIndex); });
+            H5Reborn.Adventure.AdvDialogs.YesNo(info, T("regrade_header"), text, null,
+                yes => { if (yes) Send(u.RegradeIndex); }, null, u.Cost, u.Purse);
             return;
         }
         const string Box = "ID_CHOOSE_UPGRADE_BOX_TEXTS";
@@ -308,9 +311,9 @@ public static class CreatureInfoWindow
             ? (CombatIcons.Creature(def.Upgrades[i - 1], true) is { } path ? UiResources.Instance.Texture(path) : null, Name(def.Upgrades[i - 1]))
             : (null, "");
         var face = CombatIcons.Creature(u.Creature, true) is { } fp ? UiResources.Instance.Texture(fp) : null;
-        H5Reborn.Adventure.AdvDialogs.Choose2(info, B("TITLE_TEXT"), $"{B("DESCRIPTION_TEXT")}<br>{H5Reborn.Adventure.MapBuildingScreen.CostText(u.Cost)}", face,
+        H5Reborn.Adventure.AdvDialogs.Choose2(info, B("TITLE_TEXT"), B("DESCRIPTION_TEXT"), face,
             Choice(1), Choice(2), pick => { if (pick >= 0) Send(pick + 1); }, header: B("HEADER_TEXT"),
-            tooltips: (B("TITLE_TOOLTIP"), null, null), box: H5Reborn.Adventure.AdvDialogs.Box2p2);
+            tooltips: (B("TITLE_TOOLTIP"), null, null), box: H5Reborn.Adventure.AdvDialogs.Box2p2, cost: u.Cost, purse: u.Purse);
     }
 
     static string Single(int v, int baseV) => Fmt("single_value",

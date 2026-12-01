@@ -411,9 +411,12 @@ public partial class TownScene3D : Node3D
                 if (bone >= 0 && first != null)
                 {
                     // The role's idle00 is a long tour around the town (Necropolis 53.9 s) that the screen never ends
-                    // by itself (00616d20 keeps no end time; only input sets +0x294). It loops like the main menu's
-                    // role clip (007d1b80). TODO(exe): looping not traced inside the animated model player (007d1920).
-                    rig.Play(rig.Has("idle00") ? "idle00" : first, loop: true);
+                    // by itself (00616d20 keeps no end time; only input sets +0x294). It plays once and holds its last
+                    // frame: 007d16f0 adds it through the Granny player's vf 0x24 = 008939d0 with argument 3 = 0, which
+                    // sets the control's loop count (struct +0x4c) to 1 (00892fc0: GrannySetControlLoopCount, then
+                    // GrannySetControlForceClampedLooping 1) and the complete time to −1 (never freed); 007d1920's
+                    // vf 0x50(−1, …) = 00892250 does nothing for index −1.
+                    rig.Play(rig.Has("idle00") ? "idle00" : first, loop: false);
                     _flyRig = rig;
                     _flyBone = bone;
                     _hand = false;

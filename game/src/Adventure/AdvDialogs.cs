@@ -82,13 +82,15 @@ public static partial class AdvDialogs
         YesNo(parent, title, text, face, answer, null);
 
     /// <summary>A yes / no box whose Escape key runs <paramref name="escape"/> instead of "no" when given.</summary>
-    public static void YesNo(Control parent, string title, string text, Texture2D? face, Action<bool> answer, Action? escape)
+    public static void YesNo(Control parent, string title, string text, Texture2D? face, Action<bool> answer, Action? escape,
+        Resources? cost = null, Purse? purse = null)
     {
         Control? blocker = null;
         var s = Open(parent, Box0p2, b => blocker = b);
         EnableButtons(s, "ButtonOk", "ButtonCancel");
         s.Find("Title")?.SetText($"<h3_header><center>{title}");
         s.Find("MsgText")?.SetValue("text", text);
+        if (cost is { } c) AddMoney(s, c, purse);
         // 00677d80: a question box with no picture of its own shows ID_CONFIRM_ICO.
         SetFace(s, "Face", face ?? DefaultIcon(true));
         bool closed = false;
@@ -102,13 +104,14 @@ public static partial class AdvDialogs
     public static UiScreen Choose2(Control parent, string title, string text, Texture2D? face,
         (Texture2D? Icon, string Text) left, (Texture2D? Icon, string Text) right, Action<int> picked, string? header = null,
         bool choicesEnabled = true, bool okEnabled = false, (string? Title, string? Left, string? Right) tooltips = default,
-        int initial = -1, Action? escape = null, string box = Box2p, bool leftEnabled = true)
+        int initial = -1, Action? escape = null, string box = Box2p, bool leftEnabled = true, Resources? cost = null, Purse? purse = null)
     {
         Control? blocker = null;
         var s = Open(parent, box, b => blocker = b);
         s.Find("Title")?.SetText($"<h3_header><center>{title}");
         if (header != null) s.Find("HeaderMain")?.SetText($"<center>{header}");
         s.Find("MsgText")?.SetValue("text", text);
+        if (cost is { } c) AddMoney(s, c, purse);
         SetFace(s, "Face", face);
         var lb = s.Find("ButtonLeft");
         var rb = s.Find("ButtonRight");
@@ -282,6 +285,17 @@ public static partial class AdvDialogs
         void Done() { if (closed) return; closed = true; blocker?.QueueFree(); picked(options.Count == 0 ? 0 : choice); }
         s.Bus.On("MB_Button_Ok", Done);
         Bind(s, Done, Done);
+    }
+
+    /// <summary>
+    /// 00675730: a window added to the box's text container (+0x12c, the ScrollableText) as the next item after the
+    /// message (container vf 8(window, 0), then vf 0xc): the money strip of 007808c0 (cost against the purse), as the
+    /// question box 0077f340 and the choose-upgrade box 00787490 do.
+    /// </summary>
+    static void AddMoney(UiScreen s, Resources cost, Purse? purse)
+    {
+        if (s.Find("ScrollableText") is not UiScrollableContainer area) return;
+        if (MoneyStrip.Create(s, s.Root, cost, purse) is { } strip) area.AddItem(strip);
     }
 
     /// <summary>
