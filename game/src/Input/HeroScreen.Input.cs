@@ -16,8 +16,16 @@ public partial class HeroScreen
     /// <summary>Shows the given page (Army, Inventory, Skills, Abilities, Biography) on every panel.</summary>
     public void ShowPageByName(string page)
     {
+        // 006c1f70 in the unlearn mode (+0x7dc == 6): only Skills (3) and Abilities (4); a change of page clears the
+        // picked skill / perk (+0x7e4 = 0) and its marks.
+        if (_mentor)
+        {
+            if (page is not ("Skills" or "Abilities")) return;
+            if (page != _page) _forget = null;
+        }
         _page = page;
         foreach (var p in _panels) ShowPage(p, page);
+        RefreshMentor();
     }
 
     /// <summary>Returns true when the event was consumed.</summary>
@@ -36,8 +44,12 @@ public partial class HeroScreen
                 case "hero_abilities": PageKey("Abilities"); break;
                 case "hero_biography": PageKey("Biography"); break;
                 // input_hero_page_up / _down (W / S, 006c3160 / 006c31c0): the previous / next bookmark, wrapping 1..5.
-                case "input_hero_page_up": ShowPageByName(Pages[(Array.IndexOf(Pages, _page) + Pages.Length - 1) % Pages.Length]); break;
-                case "input_hero_page_down": ShowPageByName(Pages[(Array.IndexOf(Pages, _page) + 1) % Pages.Length]); break;
+                // In the unlearn mode (+0x7dc == 6) the step is clamped to 3..4, so both keys toggle Skills / Abilities.
+                case "input_hero_page_up": ShowPageByName(Pages[StepPage(Array.IndexOf(Pages, _page) + 1, -1) - 1]); break;
+                case "input_hero_page_down": ShowPageByName(Pages[StepPage(Array.IndexOf(Pages, _page) + 1, +1) - 1]); break;
+                // hero_unlearn_skill (F, 006c1dc0): only in the unlearn mode → 006c11a0 → 006c0fb0 (the jog dial's
+                // UnlearnSkillOrPerk question).
+                case "hero_unlearn_skill": if (!_mentor) continue; AskUnlearn(); break;
                 case "close_window" or "esc_pressed": CloseHeroScreen(); break;
                 default: continue;
             }
@@ -53,8 +65,21 @@ public partial class HeroScreen
     /// </summary>
     void PageKey(string page)
     {
+        // Unlearn mode: A / I / H do nothing (006c2ec0 / 006c2f50 / 006c30d0), S and V only switch (006c2fe0, 006c1f70).
+        if (_mentor) { ShowPageByName(page); return; }
         if (page == _page) CloseHeroScreen();
         else ShowPageByName(page);
+    }
+
+    /// <summary>
+    /// 006c3160 / 006c31c0: page p (1..5) ± 1; in the unlearn mode a result ≥ 5 becomes 3 and one &lt; 3 becomes 4;
+    /// then (n + 4) % 5 + 1.
+    /// </summary>
+    int StepPage(int page, int step)
+    {
+        int n = page + step;
+        if (_mentor) n = n >= 5 ? 3 : n < 3 ? 4 : n;
+        return (n + 4) % 5 + 1;
     }
 
     void CloseHeroScreen()

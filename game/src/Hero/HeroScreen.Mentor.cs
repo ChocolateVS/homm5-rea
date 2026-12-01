@@ -64,6 +64,10 @@ public partial class HeroScreen
                 Hook(line.FindChild($"Perk{k}", false, false)?.FindChild("Icon", false, false) as Control, () => PerksOfRow(r).ElementAtOrDefault(kk));
             }
         }
+        // 006c2da0: page 4 (Abilities); every bookmark but Skills and Abilities is hidden (vfunc 0x44(0)).
+        if (_ui.Find("Bookmarks_HeroSingle") is { } bookmarks)
+            foreach (var bm in bookmarks.GetChildren().OfType<UiNode>())
+                if (bm.Name.ToString() is not ("Skills" or "Abilities")) bm.Visible = false;
         ShowPageByName("Abilities");
         RefreshMentor();
     }

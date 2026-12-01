@@ -105,9 +105,9 @@ no file, user_a2.cfg only). The web build was not rebuilt (shared code path; `h5
 | Esc | close_window | MATCH |
 | Right click | Description (never closes) | FIXED (right click used to close the screen) |
 | A / I / V / H | page keys (hero_screen) | FIXED |
-| W / S | input_hero_page_up / _down (006c3160 / 006c31c0): previous / next of the five bookmarks, wrapping (in mode 0x7dc = 6 only 3 ↔ 4) | FIXED (were unhandled) / GAP (mode 6 not identified) |
+| W / S | input_hero_page_up / _down (006c3160 / 006c31c0): page p (1..5) ± 1, then (n + 4) % 5 + 1 → 006c1f70(page, 1), wrapping. Mode +0x7dc = 6 is the Memory Mentor's unlearn mode (set up by 006c2da0: page 4 and every bookmark but `Skills` / `Abilities` hidden, vfunc 0x44(0)); there n ≥ 5 → 3 and n < 3 → 4, so both keys toggle Skills ↔ Abilities. 006c1f70 in that mode accepts only pages 3 / 4, a change of page clears the picked skill (+0x7e4 = 0) and never closes; A / I / H (006c2ec0 / 006c2f50 / 006c30d0) do nothing there | FIXED (were unhandled; then the mentor mode let every page, key-closing and bookmark through and kept the pick across pages). Off-screen A2M1 stock + MMH55 (`--input-test=…mentor…`): only the Skills / Abilities bookmarks shown (MMH55 data hides its Skills bookmark, so one), W / S toggle, A / I / H ignored |
 | A / I / V / H on the page shown | 006c2ec0 / 006c2f50 / 006c30c0 / 006c30d0 → 006c1f70(page, 1): the key of the page already shown closes the screen (close_screen 006d0960) | FIXED (only switched pages) |
-| F | hero_unlearn_skill (006c1dc0): only in mode 6, calls 006c11a0 | GAP |
+| F | hero_unlearn_skill (006c1dc0): only in mode 6 (unlearn) → 006c11a0 → 006c0fb0, the UnlearnSkillOrPerk question of the jog dial button 2 | FIXED (F asks to unlearn the picked skill / perk at the Memory Mentor; elsewhere ignored) |
 | Double click a stack | Creature info | FIXED |
 | Artifact slot double click (`slot_dbl_click`) | Handled @006c6790 (behaviour not decoded) | GAP |
 

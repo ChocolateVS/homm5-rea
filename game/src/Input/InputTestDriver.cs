@@ -8,7 +8,7 @@ namespace H5Reborn.Interaction;
 /// screenshots, to verify interactions off-screen. Each STEP is `seconds:op[:arg]`, where op is
 /// click|dbl|dbl2|rclick (arg = "x,y", "hero", "town", "herolist0", "townlist0") — dbl sends a press,
 /// release, then a press flagged as double click like the OS does — key (arg such as "ctrl+1", "t",
-/// "escape", "f4"), shot (arg = PNG path), plot (arg = "dx,dy": the selected hero's route to that tile offset). Times are seconds after the map opened.
+/// "escape", "f4"), hero / mentor (hero screen, normal / unlearn mode), shot (arg = PNG path), plot (arg = "dx,dy": the selected hero's route to that tile offset). Times are seconds after the map opened.
 /// </summary>
 public partial class InputTestDriver : Node
 {
@@ -86,6 +86,9 @@ public partial class InputTestDriver : Node
                 var d = arg.Split(',');
                 _adv.DevPlot(int.Parse(d[0]), int.Parse(d[1]));
                 break;
+            // The hero screen in the Memory Mentor's unlearn mode for the selected hero (as visiting the mentor does).
+            case "hero": Hero.HeroScreen.Open(_adv, _adv.Session.S.Hero(_adv.SelectedHeroId) ?? _adv.MyHeroes().First()); break;
+            case "mentor": Hero.HeroScreen.OpenMentor(_adv, _adv.Session.S.Hero(_adv.SelectedHeroId) ?? _adv.MyHeroes().First()); break;
             case "quit": GetTree().Quit(); break;
         }
     }
