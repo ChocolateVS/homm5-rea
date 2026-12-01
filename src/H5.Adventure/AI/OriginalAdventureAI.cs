@@ -27,7 +27,6 @@ public sealed partial class OriginalAdventureAI
     /// <summary>Routes commands through the game's command sink (e.g. the map-script host) when one is set.</summary>
     static AdvResult Send(Engine.Adventure g, AdvCommand c) => g.CommandSink?.Invoke(c) ?? g.Apply(c);
 
-    public int MaxActionsPerTurn { get; init; } = 80;
     /// <summary>Combat AI used to quick-combat the AI's battles.</summary>
     public IBattleAI BattleAI { get; init; } = new OriginalBattleAI();
 
@@ -178,7 +177,9 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>
     /// The hero loop (phase 1, FUN_0086b400 → 00869770; the search phases 10 / 11 in <see cref="ChooseDestinationSteps"/>):
-    /// one hero step per phase-1 call. GAP-details: our bounds <see cref="MaxActionsPerTurn"/> and 8 steps per hero.
+    /// one hero step per phase-1 call. No count bounds a hero's steps or the turn's moves (0086b400 / 00869770 keep the
+    /// current hero while its map object's vf 0x48 holds and finish it when a search or a step fails); only ai_time_limit
+    /// ends a turn early (<see cref="AdventureAiTurn"/>). <c>Actions</c> only seeds our private generator.
     /// </summary>
     IEnumerable<AiPhase> MoveHeroes(TurnContext c)
     {
@@ -187,7 +188,7 @@ public sealed partial class OriginalAdventureAI
         var diff = c.Diff;
         int me = c.Me;
         var roles = c.Roles;
-        while (c.Actions < MaxActionsPerTurn && !g.S.Finished)
+        while (!g.S.Finished)
         {
             var h = NextHero(g, me, c.Done, x =>
                     {
@@ -198,7 +199,7 @@ public sealed partial class OriginalAdventureAI
             if (h == null) break;
             c.Done.Add(h.Id);
             if (!roles.ContainsKey(h.Id)) roles[h.Id] = _role.GetValueOrDefault(h.Id, HeroRole.Freelancer);
-            for (int step = 0; step < 8 && c.Actions < MaxActionsPerTurn && h.Alive && !g.S.Finished; step++)
+            while (h.Alive && !g.S.Finished)
             {
                 foreach (var p in ResolvePendingSteps(g, c.Seed + (ulong)c.Actions)) yield return p;
                 LevelUps(g, h, st);
@@ -208,6 +209,7 @@ public sealed partial class OriginalAdventureAI
                 // search runs only when no route to it is found.
                 var walk = RememberedRoute(g, h);
                 Destination? target;
+                _walkRoute = walk?.Route;
                 if (walk != null) { _spellFlood = null; target = walk.Value.Target; }
                 // 0x0086b580: without a walk, a hero whose AI record byte +0 (EnableHeroAI, vf 0x2ac) is clear is
                 // finished (FUN_00868640(hero, 0, 1)) instead of searching; a MoveHero target is still walked above.
@@ -304,18 +306,21 @@ public sealed partial class OriginalAdventureAI
     }
 
     readonly Dictionary<int, int> _lastObject = new();
+    /// <summary>The route of this step's walk to the remembered target (the move command carries it), else null.</summary>
+    List<Tile>? _walkRoute;
 
     /// <summary>
     /// The walk to a remembered target (exe FUN_00868f70, flag 1, from 0086b400): the hero's route to the target tile
     /// (FUN_00cebcb0); none → null (the step searches). <c>Today</c>: the route ends on the target and the hero's move
     /// points cover every step (hero vf 0x118 = 00b4d030: the last node whose step cost still fits, ≥ nodes − 1).
-    /// GAP-detail: the route is our <see cref="Engine.Adventure.FindPath"/> (pathfinder mode 3 of 00cebcb0 and the boat
-    /// argument 00cea350 are not decoded).
+    /// The route is pathfinder mode 3 (00868f70 pushes mode 1 + 2 · flag = 3 to 00cebcb0): <see cref="Engine.Adventure.FindPath"/>
+    /// with the guard ratio, and the move command walks it. GAP-detail: the route search itself is our Dijkstra (00ceb710's
+    /// search order and its boat argument 00cea350 are not decoded).
     /// </summary>
-    (Destination Target, bool Today)? RememberedRoute(Engine.Adventure g, HeroState h)
+    (Destination Target, bool Today, List<Tile> Route)? RememberedRoute(Engine.Adventure g, HeroState h)
     {
         if (!_lastTarget.TryGetValue(h.Id, out var t) || t == h.Pos) return null;
-        if (g.FindPath(h, t) is not { Count: > 1 } route) return null;
+        if (g.FindPath(h, t, guardRatio: true) is not { Count: > 1 } route) return null;
         int left = h.MovePoints;
         bool today = route[^1] == t;
         for (int i = 1; i < route.Count && today; i++)
@@ -324,7 +329,7 @@ public sealed partial class OriginalAdventureAI
             if (left < c) today = false;
             else left -= c;
         }
-        return (new Destination(_lastObject.GetValueOrDefault(h.Id, -1), t, 0, _lastCost.GetValueOrDefault(h.Id)), today);
+        return (new Destination(_lastObject.GetValueOrDefault(h.Id, -1), t, 0, _lastCost.GetValueOrDefault(h.Id)), today, route);
     }
 
     /// <summary>Test hook: <see cref="RememberedRoute"/> with <paramref name="target"/> as the remembered target.</summary>

@@ -8,7 +8,14 @@ namespace H5.Adventure.Engine;
 /// backpack entry. <paramref name="Swap"/> (+0x1c) is set by the screen when the target is a paper-doll position
 /// (006be3f0): the artifact there goes back to the source slot.
 /// </summary>
-public sealed record SwapMoveArtifactCmd(int FromHero, int ToHero, int FromSlot, int ToSlot, bool Swap) : AdvCommand;
+public sealed record SwapMoveArtifactCmd(int FromHero, int ToHero, int FromSlot, int ToSlot, bool Swap) : AdvCommand
+{
+    /// <summary>
+    /// Sent by the adventure AI (FUN_00bc4150, executed straight through 00b0f550 → vf 0x1c): the hero screen's checks
+    /// (006c9490 / 006c6790) do not apply, only the execute's own (00431060).
+    /// </summary>
+    public bool ByAi { get; init; }
+}
 
 /// <summary>A hero received an artifact from an allied player's hero (TEAM_RECEIVE_ARTIFACT, 00431060).</summary>
 public sealed record TeamArtifactReceived(int HeroId, int FromHero, string Artifact) : AdvEvent;
@@ -256,6 +263,31 @@ public sealed partial class Adventure
     bool IsBound(HeroState h, string artifact) => h.BoundArtifacts.Contains(artifact);
 
     /// <summary>
+    /// The execute part of CSwapMoveArtifactCmd (00431060): both slots in range, a non-swap move cannot target the paper
+    /// doll, the slot types must match the paper-doll positions; the artifacts leave (hero vf 0x90) and are put (vf 0x8c)
+    /// in that order, their instance data follows. No events (the AI's trial moves use it on the live heroes).
+    /// </summary>
+    public (string? Moved, string? Back, string? Error) SwapMoveArtifactCore(HeroState h1, HeroState h2, int fromSlot, int toSlot, bool swap)
+    {
+        if (!SlotInRange(h1, fromSlot) || !SlotInRange(h2, toSlot)) return (null, null, "bad slot");
+        bool toDoll = toSlot is >= 0 and <= 9, fromDoll = fromSlot is >= 0 and <= 9;
+        if (!swap && toDoll) return (null, null, "bad slot");
+        var a1 = ArtifactAtSlot(h1, fromSlot);
+        var a2 = ArtifactAtSlot(h2, toSlot);
+        if (a1 == null && !(swap && a2 != null)) return (null, null, "nothing to move");
+        if (a1 != null && toDoll && ArtifactSlotType(a1) != DollSlotTypes[toSlot]) return (null, null, "wrong slot");
+        if (swap && a2 != null && fromDoll && ArtifactSlotType(a2) != DollSlotTypes[fromSlot]) return (null, null, "wrong slot");
+        if (a1 != null) TakeFromSlot(h1, fromSlot);
+        if (swap && a2 != null) TakeFromSlot(h2, toSlot);
+        if (a1 != null) PutToSlot(h2, toSlot, a1);
+        if (swap && a2 != null) PutToSlot(h1, fromSlot, a2);
+        // Per-instance wand / scroll / rune data follows the artifact (ArtifactInstances keyed by worn / carried).
+        if (a1 != null) MoveInstance(h1, a1, fromDoll, h2, toDoll);
+        if (swap && a2 != null) MoveInstance(h2, a2, toDoll, h1, fromDoll);
+        return (a1, swap ? a2 : null, null);
+    }
+
+    /// <summary>
     /// 00431060. The screen's checks (006c9490 / 006c6790) come first: the moving hero must be the player's; giving to
     /// an allied hero cannot take the artifact worn at the target (DENY_ROB_ALLY_HERO); a bound artifact stays with its
     /// hero (DENY_ARTIFACT_EXCHANGE). Then the execute: both slots in range, a non-swap move cannot target the paper doll,
@@ -267,28 +299,25 @@ public sealed partial class Adventure
         var h1 = S.Hero(c.FromHero);
         var h2 = S.Hero(c.ToHero);
         if (h1 == null || h2 == null || !h1.Alive || !h2.Alive) return "no such hero";
-        if (h1.Owner != Current.Index) return "DENY_ROB_ALLY_HERO";
-        if (h2.Owner != Current.Index && !Allied(h2.Owner, Current.Index)) return "not your hero";
-        if (h1 != h2 && Math.Max(Math.Abs(h1.Pos.X - h2.Pos.X), Math.Abs(h1.Pos.Y - h2.Pos.Y)) > 1) return "heroes are not together";
-        if (!SlotInRange(h1, c.FromSlot) || !SlotInRange(h2, c.ToSlot)) return "bad slot";
-        bool toDoll = c.ToSlot is >= 0 and <= 9, fromDoll = c.FromSlot is >= 0 and <= 9;
-        if (!c.Swap && toDoll) return "bad slot";
-        var a1 = ArtifactAtSlot(h1, c.FromSlot);
-        var a2 = ArtifactAtSlot(h2, c.ToSlot);
-        if (h2.Owner != h1.Owner && toDoll && a2 != null) return "DENY_ROB_ALLY_HERO";
-        if (h1 != h2 && a1 != null && IsBound(h1, a1)) return "DENY_ARTIFACT_EXCHANGE";
-        if (a1 == null && !(c.Swap && a2 != null)) return "nothing to move";
-        if (a1 != null && toDoll && ArtifactSlotType(a1) != DollSlotTypes[c.ToSlot]) return "wrong slot";
-        if (c.Swap && a2 != null && fromDoll && ArtifactSlotType(a2) != DollSlotTypes[c.FromSlot]) return "wrong slot";
-        if (h1 != h2 && c.Swap && a2 != null && IsBound(h2, a2)) return "DENY_ARTIFACT_EXCHANGE";
-
-        if (a1 != null) TakeFromSlot(h1, c.FromSlot);
-        if (c.Swap && a2 != null) TakeFromSlot(h2, c.ToSlot);
-        if (a1 != null) PutToSlot(h2, c.ToSlot, a1);
-        if (c.Swap && a2 != null) PutToSlot(h1, c.FromSlot, a2);
-        // Per-instance wand / scroll / rune data follows the artifact (ArtifactInstances keyed by worn / carried).
-        if (a1 != null) MoveInstance(h1, a1, fromDoll, h2, toDoll);
-        if (c.Swap && a2 != null) MoveInstance(h2, a2, toDoll, h1, fromDoll);
+        if (!c.ByAi)
+        {
+            if (h1.Owner != Current.Index) return "DENY_ROB_ALLY_HERO";
+            if (h2.Owner != Current.Index && !Allied(h2.Owner, Current.Index)) return "not your hero";
+            if (h1 != h2 && Math.Max(Math.Abs(h1.Pos.X - h2.Pos.X), Math.Abs(h1.Pos.Y - h2.Pos.Y)) > 1) return "heroes are not together";
+            if (!SlotInRange(h1, c.FromSlot) || !SlotInRange(h2, c.ToSlot)) return "bad slot";
+            bool toDoll = c.ToSlot is >= 0 and <= 9, fromDoll = c.FromSlot is >= 0 and <= 9;
+            if (!c.Swap && toDoll) return "bad slot";
+            var b1 = ArtifactAtSlot(h1, c.FromSlot);
+            var b2 = ArtifactAtSlot(h2, c.ToSlot);
+            if (h2.Owner != h1.Owner && toDoll && b2 != null) return "DENY_ROB_ALLY_HERO";
+            if (h1 != h2 && b1 != null && IsBound(h1, b1)) return "DENY_ARTIFACT_EXCHANGE";
+            if (b1 == null && !(c.Swap && b2 != null)) return "nothing to move";
+            if (b1 != null && toDoll && ArtifactSlotType(b1) != DollSlotTypes[c.ToSlot]) return "wrong slot";
+            if (c.Swap && b2 != null && fromDoll && ArtifactSlotType(b2) != DollSlotTypes[c.FromSlot]) return "wrong slot";
+            if (h1 != h2 && c.Swap && b2 != null && IsBound(h2, b2)) return "DENY_ARTIFACT_EXCHANGE";
+        }
+        var (a1, a2, err) = SwapMoveArtifactCore(h1, h2, c.FromSlot, c.ToSlot, c.Swap);
+        if (err != null) return err;
         Emit(new ArmyChanged(h1.Id, -1));
         if (h2 != h1) Emit(new ArmyChanged(h2.Id, -1));
         if (a1 != null && h1.Owner != h2.Owner) Emit(new TeamArtifactReceived(h2.Id, h1.Id, a1));

@@ -258,6 +258,7 @@ public sealed partial class OriginalAdventureAI
             {
                 GreedyMerge(sim, st, ts.Taker, ts.Giver, real: false);
                 HandOverMachines(ts.Taker, ts.Giver);
+                MeetingArtifacts(sim, st, ts.Taker, ts.Giver, real: false);
             }
             double after = HeroEstimate(sim, st, c);
             return after / before > 1.1;
@@ -279,8 +280,19 @@ public sealed partial class OriginalAdventureAI
         if (TransferSides(g, st, a, b) is not { } ts) return;
         GreedyMerge(g, st, ts.Taker, ts.Giver, real: true);
         HandOverMachines(ts.Taker, ts.Giver);
+        MeetingArtifacts(g, st, ts.Taker, ts.Giver, real: true);
         UpdateSupplierRole(g, st, ts.Giver, ts.Taker);
         UpdateSupplierRole(g, st, ts.Taker, ts.Giver);
+    }
+
+    /// <summary>
+    /// FUN_00c5ad90 tail (0x00c5aed5..0x00c5aeef): FUN_00bc4a80 for (giver, taker), (taker, giver), then (giver, none).
+    /// </summary>
+    void MeetingArtifacts(Engine.Adventure g, AdventureAiStats st, HeroState taker, HeroState giver, bool real)
+    {
+        ExchangeArtifacts(g, st, giver, taker, real);
+        ExchangeArtifacts(g, st, taker, giver, real);
+        ExchangeArtifacts(g, st, giver, null, real);
     }
 
     /// <summary>

@@ -148,6 +148,23 @@ public sealed partial class OriginalAdventureAI
         return -1;
     }
 
+    /// <summary>
+    /// The route's cells up to node <paramref name="last"/> for the move command; null (the engine's own path) when the
+    /// route jumps (an Instant Travel or portal node) before it.
+    /// </summary>
+    static List<Map.Tile>? RouteTiles(IReadOnlyList<FloodNode> route, int last)
+    {
+        var r = new List<Map.Tile>(last + 1);
+        for (int j = 0; j <= last; j++)
+        {
+            if (j > 0 && (route[j].Tile.Floor != route[j - 1].Tile.Floor
+                          || Math.Max(Math.Abs(route[j].Tile.X - route[j - 1].Tile.X), Math.Abs(route[j].Tile.Y - route[j - 1].Tile.Y)) != 1))
+                return null;
+            r.Add(route[j].Tile);
+        }
+        return r;
+    }
+
     /// <summary>The first route node whose boat state differs from the hero's (boarding or landing), or −1.</summary>
     public static int ShoreIndex(IReadOnlyList<FloodNode> route)
     {
@@ -177,13 +194,11 @@ public sealed partial class OriginalAdventureAI
             if (kind == DimDoorStepKind.Normal && _dd.Enabled)
                 (kind, i) = DimensionDoorStep(route, _dd.MoveCost, _dd.Count, h.MaxMovePoints, 0,
                                               n => g.DimensionDoorLandingOk(h, n.Tile, n.Boat));
-            // Ours: the move command cannot follow a route across the shore, so the hero walks to the first node
-            // whose boat state differs (boarding or landing ends the exe's move there too, unless Snatch).
+            // The move command carries the route (0086b6d0) and its walk ends at the first node of another boat state
+            // (boarding / landing) or on entering a guard zone (the fight): the destination is reached only when neither
+            // comes before the end, so only then is it claimed.
             if (kind == DimDoorStepKind.Normal && ShoreIndex(route) is var shore and > 0 && shore < route.Count - 1)
                 (kind, i) = (DimDoorStepKind.Walk, shore);
-            // Ours, likewise: the move command does not route through a guard zone, while the exe's command walks the
-            // mode-1 route (guards on the way crossed, the fight starts on entering the zone): walk to the first guarded
-            // node before the end (or before the shore node).
             if (kind is DimDoorStepKind.Normal or DimDoorStepKind.Walk && GuardIndex(g, route) is var gi and > 0 &&
                 gi < (kind == DimDoorStepKind.Walk ? i : route.Count - 1))
                 (kind, i) = (DimDoorStepKind.Walk, gi);
@@ -199,13 +214,18 @@ public sealed partial class OriginalAdventureAI
                     if (ShipyardOf(g, route[i].Tile) is not { } yard) return (null, false);
                     // A town builds from afar (command +0x34, then the next pass searches again and boards the new ship);
                     // a map shipyard is walked to and its visit builds (our dialog answer accepts).
+                    // 0086b6d0: a town still without TB_SHIPYARD builds it first (CUpgradeTownBuildingCmd 005e91f0).
+                    if (yard.Kind == Map.ObjectKind.Town && g.S.Town(yard.Index) is { } yt && yt.Level(ShipyardBuilding) < 1)
+                        Send(g, new BuildCmd(yard.Index, ShipyardBuilding) { Player = me });
                     return yard.Kind == Map.ObjectKind.Town
                         ? (Send(g, new BuildShipCmd(yard.Index, h.Id) { Player = me }), false)
                         : (Send(g, new MoveHeroCmd(h.Id, yard.FirstActiveTile) { Player = me }), false);
                 case DimDoorStepKind.Walk:
-                    return (Send(g, new MoveHeroCmd(h.Id, route[i].Tile) { Player = me }), false);
+                    return (Send(g, new MoveHeroCmd(h.Id, route[i].Tile) { Player = me, Route = RouteTiles(route, i) }), false);
+                case DimDoorStepKind.Normal:
+                    return (Send(g, new MoveHeroCmd(h.Id, target.Tile) { Player = me, Route = RouteTiles(route, route.Count - 1) }), true);
             }
         }
-        return (Send(g, new MoveHeroCmd(h.Id, target.Tile) { Player = me }), true);
+        return (Send(g, new MoveHeroCmd(h.Id, target.Tile) { Player = me, Route = _walkRoute }), true);
     }
 }

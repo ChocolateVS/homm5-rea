@@ -251,6 +251,18 @@ public sealed partial class Adventure
         return false;
     }
 
+    /// <summary>
+    /// Mode 3's guard ratio (009d19a0 with settings +0x58): the cell's guard is a neutral stack (no enemy hero's zone over
+    /// it) whose army the hero's matches (<see cref="ArmyPowerRatio"/> ≥ 1.0f, the threshold +0x5c).
+    /// </summary>
+    bool WeakGuardOnly(Tile t, HeroState mover)
+    {
+        foreach (var o in S.Heroes)
+            if (OnMap(o) && o.Id != mover.Id && o.Owner != mover.Owner && o.Pos != t && HeroGuardRadius(o, mover.Owner) >= 1 && InGuardZone(o.Pos, 1, t))
+                return false;
+        return GuardingMonster(t) is { } m && S.Objects.TryGetValue(m.Index, out var ms) && ArmyPowerRatio(mover, ms.Army) >= 1.0f;
+    }
+
     /// <summary>An enemy hero of the mover's whose guard zone of radius ≥ 1 holds <paramref name="zone"/>, standing on <paramref name="t"/>.</summary>
     bool EnemyGuardHeroAt(Tile t, Tile zone, HeroState mover) =>
         HeroAt(t, mover.Id) is { } o && o.Owner != mover.Owner && HeroGuardRadius(o, mover.Owner) >= 1 && InGuardZone(o.Pos, 1, zone);
@@ -278,13 +290,19 @@ public sealed partial class Adventure
 
     static readonly (int dx, int dy)[] Dirs = { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1) };
 
-    /// <summary>Cheapest path (Dijkstra over 8-connected tiles) from the hero to a target tile, or null.</summary>
-    public List<Tile>? FindPath(HeroState h, Tile target)
+    /// <summary>
+    /// Cheapest path (Dijkstra over 8-connected tiles) from the hero to a target tile, or null. A guarded cell ends the
+    /// walk (the path goes on from it only to the target). <paramref name="guardRatio"/>: pathfinder mode 3 (00c076d0
+    /// case 3, settings +0x58 with the threshold +0x5c = 1.0f; the AI's walk to its remembered target 00868f70 → 00cebcb0):
+    /// a cell guarded by a neutral stack only is passed when the hero's army is at least as strong (004eabb0 ≥ 1.0,
+    /// 009d19a0 0x009d1adc); an enemy hero's zone (settings +0x45 = 0 in mode 3) still ends the walk.
+    /// </summary>
+    public List<Tile>? FindPath(HeroState h, Tile target, bool guardRatio = false)
     {
         if (target.Floor != h.Pos.Floor) return null;
         var f = Map.Floor(target.Floor);
         if (f == null || !f.InBounds(target.X, target.Y)) return null;
-        if (!f.InBounds(h.Pos.X, h.Pos.Y)) return FindPathSlow(h, target);
+        if (!f.InBounds(h.Pos.X, h.Pos.Y)) return FindPathSlow(h, target, guardRatio);
         // The same Dijkstra on pooled per-tile arrays (FloodScratch): the queue sees the same operations in the same order,
         // so ties break as before; the tile tests are memoised (the state does not change during the search).
         var fs = FloodScratch.Rent(f.Width * f.Height);
@@ -304,7 +322,7 @@ public sealed partial class Adventure
                 var cur = new Tile(ci % w, ci / w, fl);
                 // Stepping into a guarded tile ends the move there: don't route through it
                 // (except onto the target itself, e.g. the monster being attacked).
-                bool guarded = ci != start && fs.Guarded(ci, this, h, cur);
+                bool guarded = ci != start && fs.Guarded(ci, this, h, cur) && !(guardRatio && WeakGuardOnly(cur, h));
                 foreach (var (dx, dy) in Dirs)
                 {
                     var nx = cur.Offset(dx, dy);
@@ -329,7 +347,7 @@ public sealed partial class Adventure
     }
 
     /// <summary>The dictionary form of <see cref="FindPath"/>, kept for a hero standing outside its floor.</summary>
-    List<Tile>? FindPathSlow(HeroState h, Tile target)
+    List<Tile>? FindPathSlow(HeroState h, Tile target, bool guardRatio = false)
     {
         if (target.Floor != h.Pos.Floor) return null;
         var f = Map.Floor(target.Floor);
@@ -347,7 +365,7 @@ public sealed partial class Adventure
             if (pri.Item1 > dist[cur]) continue;
             // Stepping into a guarded tile ends the move there: don't route through it
             // (except onto the target itself, e.g. the monster being attacked).
-            bool guarded = cur != h.Pos && GuardStops(cur, h);
+            bool guarded = cur != h.Pos && GuardStops(cur, h) && !(guardRatio && WeakGuardOnly(cur, h));
             foreach (var (dx, dy) in Dirs)
             {
                 var nx = cur.Offset(dx, dy);
@@ -472,7 +490,7 @@ public sealed partial class Adventure
         if (h == null || h.Owner != Current.Index) return "not your hero";
         if (h.PendingLevelUps.Count > 0) return "resolve the level-up first";
         if (c.To == h.Pos) return VisitTile(h, h.Pos) ? null : "nothing to do here";
-        var path = FindPath(h, c.To);
+        var path = c.Route is { } given ? GivenRoute(h, c.To, given) : FindPath(h, c.To);
         if (path == null) return "no path";
 
         var walked = new List<Tile> { h.Pos };
@@ -542,6 +560,28 @@ public sealed partial class Adventure
         if (walked.Count == 1) return "not enough movement points";
         MoveStep(h, walked);
         return null;
+    }
+
+    /// <summary>
+    /// A route handed with the move (<see cref="MoveHeroCmd.Route"/>): it must start on the hero and end on the target, one
+    /// cell per step on one floor, every cell but the last enterable without an object (<see cref="Passable"/> as a middle
+    /// cell, the boat state aside); it is cut at its first cell of another boat state, which becomes the move's last
+    /// (boarding / landing ends the move). Else null (no path).
+    /// </summary>
+    List<Tile>? GivenRoute(HeroState h, Tile target, IReadOnlyList<Tile> route)
+    {
+        if (route.Count < 2 || route[0] != h.Pos || route[^1] != target) return null;
+        var path = new List<Tile> { route[0] };
+        for (int i = 1; i < route.Count; i++)
+        {
+            var a = route[i - 1];
+            var b = route[i];
+            if (a.Floor != b.Floor || Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) != 1) return null;
+            path.Add(b);
+            if (IsWaterTile(b) != h.InBoat) return Passable(h, b, b) ? path : null;
+            if (i < route.Count - 1 && !Passable(h, b, target)) return null;
+        }
+        return Passable(h, target, target) ? path : null;
     }
 
     /// <summary>

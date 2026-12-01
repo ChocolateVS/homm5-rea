@@ -78,16 +78,20 @@ public sealed partial class Adventure
     /// Tiles a hero could reach with at most <paramref name="limit"/> movement points, with their cost
     /// (the pathfinder flood of FUN_00c08be0 as used by 009c20a0). Every tile that could end a move
     /// counts; the flood continues only through tiles a path may cross, and stops at guarded tiles.
-    /// TODO(exe): pathfinder mode 6 (FUN_00c076d0) is not decoded; flight/levitation are not modelled.
+    /// <paramref name="passGuards"/>: pathfinder mode 6 as 009c26ca sets it up (00c076d0 case 6: the guard ratio +0x58 on,
+    /// no hero, pf +0x6c = 0): 009d19a0 notes a zone's guard (node +0x18) and walks on, so guards neither stop the flood
+    /// nor are fought; 009d1700 refuses the cell of an army object (a neutral stack, a hero) for want of a hero to compare.
+    /// GAP-details: the rest of mode 6's settings is this flood's (Town Portal / Vessel of Shalassa off as here); flight /
+    /// levitation are not modelled; a town's garrison cell (an army object too) is not refused.
     /// With <paramref name="attacks"/> (the AI's destination flood) a guarded tile also reaches the tile of a monster
     /// next to it, as <see cref="FindPath"/> routes an attack (a guarded step onto the target): the monster's own tile is
     /// then a destination at the cost of its cheapest guarded tile, where the move stops and the fight starts.
     /// </summary>
-    public Dictionary<Tile, int> ReachableCosts(HeroState h, int limit, bool attacks = false)
+    public Dictionary<Tile, int> ReachableCosts(HeroState h, int limit, bool attacks = false, bool passGuards = false)
     {
         var f = Map.Floor(h.Pos.Floor);
         if (f == null) return new Dictionary<Tile, int> { [h.Pos] = 0 };
-        if (!f.InBounds(h.Pos.X, h.Pos.Y)) return ReachableCostsSlow(h, limit, attacks);
+        if (!f.InBounds(h.Pos.X, h.Pos.Y)) return ReachableCostsSlow(h, limit, attacks, passGuards);
         // The same Dijkstra on pooled per-tile arrays (FloodScratch) with the tile tests memoised: the queue sees the same
         // operations in the same order, and the result lists the tiles in first-reached order as the dictionary did.
         var fs = FloodScratch.Rent(f.Width * f.Height);
@@ -105,13 +109,14 @@ public sealed partial class Adventure
             {
                 if (pri.Item1 > fs.Dist[ci]) continue;
                 var cur = new Tile(ci % w, ci / w, fl);
-                bool guarded = ci != start && fs.Guarded(ci, this, h, cur);
+                bool guarded = ci != start && !passGuards && fs.Guarded(ci, this, h, cur);
                 if (ci != start && ((guarded && !attacks) || !fs.Cross(ci, this, h, cur))) continue;
                 foreach (var (dx, dy) in Dirs)
                 {
                     var nx = cur.Offset(dx, dy);
                     if (!f.InBounds(nx.X, nx.Y)) continue;
                     if (guarded && MonsterAt(nx) == null && !EnemyGuardHeroAt(nx, cur, h)) continue;
+                    if (passGuards && (MonsterAt(nx) != null || HeroAt(nx, h.Id) != null)) continue;
                     int ni = nx.Y * w + nx.X;
                     if (!fs.Enter(ni, this, h, nx, nx)) continue;
                     // An attack from a guarded tile: the move ends there and the fight starts (DoMove), so the
@@ -132,7 +137,7 @@ public sealed partial class Adventure
     }
 
     /// <summary>The dictionary form of <see cref="ReachableCosts"/>, kept for a hero standing outside its floor.</summary>
-    Dictionary<Tile, int> ReachableCostsSlow(HeroState h, int limit, bool attacks = false)
+    Dictionary<Tile, int> ReachableCostsSlow(HeroState h, int limit, bool attacks = false, bool passGuards = false)
     {
         var dist = new Dictionary<Tile, int> { [h.Pos] = 0 };
         var f = Map.Floor(h.Pos.Floor);
@@ -144,12 +149,13 @@ public sealed partial class Adventure
         while (pq.TryDequeue(out var cur, out var pri))
         {
             if (pri.Item1 > dist[cur]) continue;
-            bool guarded = cur != h.Pos && GuardStops(cur, h);
+            bool guarded = cur != h.Pos && !passGuards && GuardStops(cur, h);
             if (cur != h.Pos && ((guarded && !attacks) || !Passable(h, cur, new Tile(-1, -1, cur.Floor)))) continue;
             foreach (var (dx, dy) in Dirs)
             {
                 var nx = cur.Offset(dx, dy);
                 if (guarded && MonsterAt(nx) == null && !EnemyGuardHeroAt(nx, cur, h)) continue;
+                if (passGuards && (MonsterAt(nx) != null || HeroAt(nx, h.Id) != null)) continue;
                 if (!Passable(h, nx, nx)) continue;
                 int nd = guarded ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
                 if (nd > limit) continue;
@@ -183,7 +189,7 @@ public sealed partial class Adventure
 
         // 1. Heroes: max daily movement plus the largest movement bonus.
         foreach (var h in S.Heroes.Where(h => h.Alive && Playing(h.Owner)))
-            if (Mark(h.Owner, ReachableCosts(h, SimultaneousAreaLimit(h)).Keys) is { } c) return c;
+            if (Mark(h.Owner, ReachableCosts(h, SimultaneousAreaLimit(h), passGuards: true).Keys) is { } c) return c;
 
         // 2. Towns: a hero hired there could move as far as the fastest hero of the pool.
         // TODO(exe): FUN_00ce78c0 reads CWorld+0x40's hero list; taken to be the hero pool.
@@ -204,7 +210,7 @@ public sealed partial class Adventure
                     }
                 probe ??= new HeroState { Owner = t.Owner, Pos = entrance, Town = t.Type };
                 probe.Pos = entrance;
-                if (Mark(t.Owner, ReachableCosts(probe, limit).Keys) is { } c) return c;
+                if (Mark(t.Owner, ReachableCosts(probe, limit, passGuards: true).Keys) is { } c) return c;
             }
         }
         finally { S.NextHeroId = savedId; }

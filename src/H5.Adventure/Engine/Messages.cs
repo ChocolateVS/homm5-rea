@@ -75,7 +75,15 @@ public abstract record AdvCommand
 }
 
 /// <summary>Move a hero towards a tile along the cheapest path, as far as movement points allow.</summary>
-public sealed record MoveHeroCmd(int HeroId, Tile To) : AdvCommand;
+public sealed record MoveHeroCmd(int HeroId, Tile To) : AdvCommand
+{
+    /// <summary>
+    /// The route to walk (start … <see cref="To"/>, one cell per step), as the AI's move command carries its search route
+    /// (0086b6d0 / 00868f70); null: the engine's own path. The walk ends where the exe's does: at a guard (the fight),
+    /// at the first cell of another boat state (boarding / landing), on the target.
+    /// </summary>
+    public IReadOnlyList<Tile>? Route { get; init; }
+}
 public sealed record EndTurnCmd : AdvCommand;
 public sealed record BuildCmd(int TownObject, string Building) : AdvCommand;
 /// <summary>

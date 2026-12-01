@@ -93,23 +93,40 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>
     /// Slipways where the player can have a ship built now (boat provider vf 0 = 00bcbd80 on the cell's +0x20 object):
-    /// a map shipyard, or a town of the player with TB_SHIPYARD built, whose slipway is free water, and a purse that
-    /// pays a ship (resources / cost ≥ 1.0, 009d0500).
-    /// GAP-details: a town without TB_SHIPYARD (00bcbd80 then adds the building's cost and needs vf 0x9c false;
-    /// 0086b6d0 builds it with CUpgradeTownBuildingCmd first) is left out; the map shipyard's cost is our ship cost.
+    /// a map shipyard, or a town of the player, whose slipway is free water, and a purse that pays the cost (resources /
+    /// cost ≥ 1.0, 009d0500). The cost is a ship's; a town whose TB_SHIPYARD record (town vf 0x30) is below level 1 adds
+    /// the building's next level (00cd4180) and is left out while its build period runs (town vf 0x9c = 00cce4e0); the
+    /// step then builds it first (0086b6d0, CUpgradeTownBuildingCmd 005e91f0).
+    /// GAP-detail: the ship's price is our ship cost (town vf 0x30 / 004341f0 not decoded).
     /// </summary>
-    static Dictionary<Tile, int> Slipways(Engine.Adventure g, int me)
+    public static Dictionary<Tile, int> Slipways(Engine.Adventure g, int me)
     {
         var r = new Dictionary<Tile, int>();
-        if (g.Player(me) is not { } p || p.Purse[Purse.Gold] < Engine.Adventure.ShipCostGold || p.Purse[Purse.Wood] < Engine.Adventure.ShipCostWood) return r;
+        if (g.Player(me) is not { } p) return r;
         foreach (var o in g.Map.Objects)
         {
-            if (o.Kind == ObjectKind.Town ? g.S.Town(o.Index) is not { } t || t.Owner != me || t.Level("TB_SHIPYARD") <= 0 : o.Kind != ObjectKind.Shipyard) continue;
+            var need = new Purse();
+            need[Purse.Gold] = Engine.Adventure.ShipCostGold;
+            need[Purse.Wood] = Engine.Adventure.ShipCostWood;
+            if (o.Kind == ObjectKind.Town)
+            {
+                if (g.S.Town(o.Index) is not { } t || t.Owner != me) continue;
+                if (t.MaxLevel.ContainsKey(ShipyardBuilding) && t.Level(ShipyardBuilding) < 1)
+                {
+                    if (g.BuildPeriodRunning(t)) continue;
+                    var c = NextLevelCost(g, t, ShipyardBuilding);
+                    for (int i = 0; i < 7; i++) need[i] += c[i];
+                }
+            }
+            else if (o.Kind != ObjectKind.Shipyard) continue;
             if (g.S.Objects.TryGetValue(o.Index, out var os) && os.Removed) continue;
+            if (Affordable(p.Purse, need) < 1.0f) continue;
             if (g.ShipyardStatus(o.Index) == "ok" && g.SlipwayOf(o.Index) is { } s) r.TryAdd(s, o.Index);
         }
         return r;
     }
+
+    const string ShipyardBuilding = "TB_SHIPYARD";
 
     /// <summary>
     /// One attempt's destinations and choice (00a7af80 per destination, 00a7b630); the result lands in
