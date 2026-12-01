@@ -216,18 +216,35 @@ H5_SOAK="A1M2:4:14,A2M1:3:12:adj,A2M2:4:10:simul,A1M9:3:8:seq" H5_TARGET=stock  
 ```
 `H5_SOAK` items are `map:players:days[:mode...]`; modes: `pest` (default: simultaneous turns, PEST policy),
 `simul` (stock break policy), `seq`, `ghost`, `quick` (quick combat), `adj` (two humans start side by side, so
-human-versus-human battles run beside the neutral ones), `fast` (hash check only). `H5_SOAK_SEED` picks the bots'
+human-versus-human battles run beside the neutral ones), `scripts` (MMH55 `ScriptsOnEveryMap`: the host runs the
+scripts on maps without a map script too), `fast` (hash check only). Besides the views, every update compares each
+client's map objects and blocked tiles with the host's (`MapSync.Fingerprint`), and on day 2 the first client's copy
+is corrupted on purpose (view, a map object, a blocked tile) and must be repaired by an in-place resync. `H5_SOAK_SEED` picks the bots'
 seed; `H5_TARGET=stock|mmh55` the data set. `H5_SOAK_SERVER=host:port` plays on a running dedicated server instead
 (`h5server --port 27715 --bind 127.0.0.1 --no-lan`, same `H5_TARGET`): the replicas' hash checks still run, the
 per-update view comparison and the save / reload step need the in-process server. The report lists each client's update count and the commands its bot sent,
 battles and the most that ran at once.
 
-Known gaps (not covered by the soak's checks):
-* Map changes made by map scripts (objects created, moved or removed, dwellings replaced: `AdventureScripting.World`)
-  are not sent to the clients, so on scripted maps (scenario maps, MMH55 `ScriptsOnEveryMap`) a client's map objects
-  and blocked tiles can differ from the host's; the game state and the views still match.
-* A replica that does desync has no in-place resync: only a reconnect that lost its state (LastSeq -1) rebuilds it
-  from the setup and the per-side log.
+### Map changes and resync
+* **Map changes** (`src/H5.AdvNet/MapSync.cs`): the host's static map changes after the load (random towns and
+  dwellings resolved at the start, map scripts creating / moving / rotating / removing objects and replacing dwellings,
+  spawned monsters). Each update carries `"mapEdits"`: per changed object the fields that differ from what the clients
+  have (whole objects for new ones) and the tiles whose blocked flags changed; the first delta is against the map as
+  loaded, which every client loads too. The Godot client redraws the map objects afterwards (as after a local script).
+* **Resync** (`AdvNetCommands.Resync`, `{"$t":"resync"}`): a client whose copy desynced asks for the whole state again
+  without reconnecting; the host's next update for it carries the full view (a reset patch), the map against the map
+  as loaded (`"reset"`) and the running battle's state, marked `"resync"`. The Godot client asks once per desync and
+  shows "getting the whole state from the host again" on the combat screen. The exe has no such path: its checksum
+  test only runs with the console variables `mp_check_crc` / `mp_check_object_crc` (off by default, 007cb230) and then
+  only logs "Multiplayer get out of sync", optionally lists the differing objects and writes one `async_N_M.sav`
+  (007c9410).
+
+## Network triple duel
+The Create Game dialog's `triple_heroes` box (the exe's `duel_triple_heroes_default`, remembered in
+`user://net_settings.json`) creates a room of mode `triple` (`H5.Duel.TripleDuelSessionFactory`, also on `h5server`).
+Each player arranges its own page of three heroes on UI/MPDMWait (`TripleDuelWaitScreen`: host page
+`tripleView_host`, guest page `tripleView_client`), sent as its player options `{"triple":[{"preset","random"}×3]}`;
+the host's start builds the battle of the three pairs as the hot seat does.
 
 ## Tests
 `tests/H5.Net.Tests` (plus `tests/H5.Tests`):
