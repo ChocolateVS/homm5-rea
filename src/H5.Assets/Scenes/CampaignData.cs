@@ -59,6 +59,13 @@ public sealed class CampaignDef
     public List<CampaignMission> Missions = new();
     public string? AdventureMusic, WinMissionMusic, LoseMissionMusic, Icon;
     public bool UserCampaign;
+    /// <summary>
+    /// UseCustomHallOfFameResults (+0xb9) / CustomHallOfFameResults (+0xbc, items NameFileRef + PointCount; serializer
+    /// 00c49eb0): when set and not empty, 0068d810 gives the campaign's Hall of Fame entry these default results instead
+    /// of UIGameRoot's CampaignDefaultResults (stock A2C0; A2C3 sets the flag with an empty list).
+    /// </summary>
+    public bool UseCustomHallOfFameResults;
+    public List<(string Name, int PointCount)> CustomHallOfFameResults = new();
 
     /// <summary>
     /// The campaign and 0-based mission a HeroesPool entry of this campaign carries its hero to, or
@@ -132,7 +139,10 @@ public static class CampaignLoader
             LoseMissionMusic = Href(r.Element("LoseMissionMusic"), path),
             Icon = Href(r.Element("Icon"), path),
             UserCampaign = (string?)r.Element("UserCampaign") == "true",
+            UseCustomHallOfFameResults = (string?)r.Element("UseCustomHallOfFameResults") == "true",
         };
+        foreach (var it in r.Element("CustomHallOfFameResults")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+            c.CustomHallOfFameResults.Add((T(it.Element("NameFileRef")), int.TryParse((string?)it.Element("PointCount"), out var pc) ? pc : 0));
         foreach (var d in r.Element("DependentCampaigns")?.Elements("Item") ?? Enumerable.Empty<XElement>())
             if (Href(d, path) is { } dp) c.DependentCampaigns.Add(dp);
         int index = 0;

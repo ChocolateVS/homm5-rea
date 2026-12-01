@@ -134,14 +134,35 @@ public sealed class HallOfFame
     /// and, for equal points, the lower insertion number (+0x3c, the Hall of Fame's counter +0x10 at 0068d9e0) first: a
     /// new result goes after the ones with the same points; ranks +0 are renumbered 1.. (0068d8e0).
     /// </summary>
-    public static int Record(Entry entry)
+    /// <remarks>
+    /// An entry starts with its default results (0068dc10, run when the entry is made and by Clear through 0068e180 /
+    /// 0068e240): <paramref name="defaults"/> from <see cref="DefaultResults"/>, seeded here when the entry holds no
+    /// result yet, ahead of the new one (equal points keep the defaults first).
+    /// </remarks>
+    public static int Record(Entry entry, IEnumerable<Entry>? defaults = null)
     {
         var list = Results().Where(e => !e.Default).ToList();
         bool Same(Entry e) => e.Campaign == entry.Campaign && LabelOf(e) == LabelOf(entry);
-        var group = list.Where(Same).Append(entry).OrderByDescending(e => e.Points).Take(MaxEntries).ToList();
+        var seeded = list.Any(Same) ? Enumerable.Empty<Entry>() : defaults ?? Enumerable.Empty<Entry>();
+        var group = list.Where(Same).Concat(seeded).Append(entry).OrderByDescending(e => e.Points).Take(MaxEntries).ToList();
         Save(list.Where(e => !Same(e)).Concat(group).ToList());
         return group.IndexOf(entry);
     }
+
+    /// <summary>
+    /// An entry's default results (0068dc10): per item of <paramref name="items"/> (UIGameRoot Single / CampaignDefaultResults,
+    /// or a campaign's CustomHallOfFameResults — 0068d810), named by its NameFileRef, points = PointCount · maps, days =
+    /// the sum over the entry's maps of <see cref="H5.Adventure.Engine.HallOfFameScore.DefaultDays"/> with the map size's
+    /// PointFactor (UIGameRoot MapSizes, 1 when missing).
+    /// </summary>
+    public IEnumerable<Entry> DefaultResults(IReadOnlyList<(string Name, int Points)> items, IReadOnlyList<int> sizes, bool campaign, string info, string scenario) =>
+        items.Select(d => new Entry
+        {
+            Name = d.Name, Campaign = campaign, Info = info, Scenario = scenario,
+            Points = d.Points * sizes.Count,
+            Days = sizes.Sum(sz => H5.Adventure.Engine.HallOfFameScore.DefaultDays(d.Points,
+                sz >= 0 && sz < SizeEnums.Length && MapSizes.TryGetValue(SizeEnums[sz], out var f) ? f.Factor : 1f)),
+        }).ToList();
 
     public static void Clear() => Save(new List<Entry>());
 

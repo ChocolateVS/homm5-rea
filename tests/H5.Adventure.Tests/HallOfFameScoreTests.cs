@@ -16,6 +16,16 @@ public class HallOfFameScoreTests
     public void PointsFollowTheExeFormula(int days, float size, float difficulty, int expected) =>
         Assert.Equal(expected, HallOfFameScore.Points(days, size, difficulty));
 
+    /// <summary>0068d260: a default result's days on one map, (10^(size · 50 / P) − 1) · 500 truncated, at least 1.</summary>
+    [Theory]
+    [InlineData(4500, 1f, 12)]
+    [InlineData(100, 1f, 1081)]
+    [InlineData(1000, 1.5f, 94)]
+    [InlineData(1, 1f, 1)]     // overflows: the integer indefinite, clamped to 1
+    [InlineData(0, 1f, 1)]
+    public void DefaultDaysInvertThePointsFormula(int points, float size, int expected) =>
+        Assert.Equal(expected, HallOfFameScore.DefaultDays(points, size));
+
     static readonly (int, int)[] Table = { (0, 72), (1, 96), (2, 136), (3, 176), (4, 216), (5, 256), (6, 320) };
 
     [Theory]

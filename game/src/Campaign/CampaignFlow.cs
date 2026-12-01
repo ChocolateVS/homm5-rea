@@ -239,6 +239,7 @@ public static class CampaignFlow
     {
         var hof = HallOfFame.Data;
         int points = 0, days = 0;
+        var sizes = new List<int>();
         foreach (var m in c.Missions)
         {
             if (!p.IsCompleted(c.InternalName, m.Index) || m.MapTag.Length == 0 || !Game.Instance.Fs.Exists(m.MapTag)) return false;
@@ -246,7 +247,8 @@ public static class CampaignFlow
             int tx = int.TryParse((string?)tag?.Element("TileX"), out var x) ? x : 0, ty = int.TryParse((string?)tag?.Element("TileY"), out var y) ? y : 0;
             // A missing record reads as 0 days, world difficulty 0 (00a33780: UI normal).
             var r = p.MissionRecords.GetValueOrDefault(CampaignProfile.CarryKey(c.InternalName, m.Index)) ?? new CampaignProfile.MissionRecord { Difficulty = 1 };
-            points += hof.Points(r.Days, hof.SizeOf(tx, ty), r.Difficulty);
+            sizes.Add(hof.SizeOf(tx, ty));
+            points += hof.Points(r.Days, sizes[^1], r.Difficulty);
             days += r.Days;
         }
         var entry = new HallOfFame.Entry
@@ -254,7 +256,11 @@ public static class CampaignFlow
             Name = Profiles.ProfileManager.CurrentName, Days = days, Points = points, Campaign = true,
             Info = c.UserCampaign ? hof.UserCampaignPrefix : hof.CampaignPrefix, Scenario = c.Name,
         };
-        if (HallOfFame.Record(entry) is not (var rank and >= 0)) return false;
+        // The entry's default results: the campaign's own when UseCustomHallOfFameResults is set and its list is not
+        // empty (0068e180 → 0068d810), else UIGameRoot's CampaignDefaultResults; the entry's maps are taken as the missions'.
+        var items = c.UseCustomHallOfFameResults && c.CustomHallOfFameResults.Count > 0 ? c.CustomHallOfFameResults : hof.CampaignDefaults;
+        var defaults = hof.DefaultResults(items, sizes, true, entry.Info, entry.Scenario);
+        if (HallOfFame.Record(entry, defaults) is not (var rank and >= 0)) return false;
         HallOfFame.Pending = (true, HallOfFame.LabelOf(entry), rank);
         return true;
     }

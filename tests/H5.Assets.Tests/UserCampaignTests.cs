@@ -54,4 +54,23 @@ public class UserCampaignTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    /// <summary>
+    /// SCampaign +0xb9 UseCustomHallOfFameResults / +0xbc CustomHallOfFameResults (serializer 00c49eb0): A2C0 brings its
+    /// own ten default results, A2C3 sets the flag with none (both data sets ship the same lists).
+    /// </summary>
+    [Fact]
+    public void CampaignsReadTheirCustomHallOfFameResults()
+    {
+        var xdb = new XdbLoader(PakFileSystem.OpenInstall(GameInstall.Locate()));
+        var set = CampaignLoader.LoadStandardSet(xdb);
+        var a2c0 = set.First(c => c.Path.EndsWith("A2C0.(Campaign).xdb", StringComparison.OrdinalIgnoreCase));
+        Assert.True(a2c0.UseCustomHallOfFameResults);
+        Assert.Equal(4500, a2c0.CustomHallOfFameResults[0].PointCount);
+        Assert.All(a2c0.CustomHallOfFameResults, r => Assert.NotEqual("", r.Name));
+        var a2c3 = set.First(c => c.Path.EndsWith("A2C3.(Campaign).xdb", StringComparison.OrdinalIgnoreCase));
+        Assert.True(a2c3.UseCustomHallOfFameResults);
+        Assert.Empty(a2c3.CustomHallOfFameResults);
+        Assert.False(set.First(c => c.Path.EndsWith("A2C1.(Campaign).xdb", StringComparison.OrdinalIgnoreCase)).UseCustomHallOfFameResults);
+    }
 }
