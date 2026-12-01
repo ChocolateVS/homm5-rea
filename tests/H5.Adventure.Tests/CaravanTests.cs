@@ -342,6 +342,12 @@ public class AbandonedMineTests(Fixture f)
                 os.Owner = -1;
                 Assert.True(g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Ok);
                 Assert.Equal(6, os.ResourceKind);
+                // An ally's mine is left as it is (00a85030 in 008b5a80).
+                var ally = g.S.Players.First(p => p.Index != h.Owner);
+                ally.Team = g.S.Players.First(p => p.Index == h.Owner).Team;
+                os.Owner = ally.Index;
+                Assert.True(g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Ok);
+                Assert.Equal(ally.Index, os.Owner);
             }
             finally { mine.AbanMineWeights = saved; }
             return;

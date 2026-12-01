@@ -75,9 +75,9 @@ public sealed partial class Adventure
             {
                 // The owner's visit opens the garrison screen (CGarrisonDialogLogEntry, 005a5d90 case 0x1c) to leave guards.
                 bool own = os.Owner == p.Index;
-                // CAdvMapMine 00b08d40 / CAdvMapMineBase (and the Warren) 00ce3310: a mine of an allied player
-                // (00a85030: the old and new owners' teams, world vf 0x68 → vf 0x14) is left as it is.
-                if (!own && o.Kind != ObjectKind.AbandonedMine && Allied(os.Owner, p.Index)) break;
+                // CAdvMapMine 00b08d40 / CAdvMapMineBase (and the Warren) 00ce3310 / CAdvMapAbanMine 008b5a80: a mine of an
+                // allied player (00a85030: the old and new owners' teams, world vf 0x68 → vf 0x14) is left as it is.
+                if (!own && Allied(os.Owner, p.Index)) break;
                 Capture(o, os, p);
                 if (own) Emit(new ObjectVisited(h.Id, o.Index, "garrison"));
                 else HauntMine(h, o, os);

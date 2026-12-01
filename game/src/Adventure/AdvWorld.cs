@@ -1092,9 +1092,13 @@ public partial class AdvWorld : Node3D
     /// (TownTypesInfo plotting): Point* along the way, Target* at the end; Available (green)
     /// for steps reachable this turn, Gray for later days, Contested (red) when the target is a fight.
     /// </summary>
+    /// <summary>The shown route markers with their tiles, in route order (for <see cref="PassPath"/>).</summary>
+    readonly List<(Tile Tile, Node3D Node)> _pathNodes = new();
+
     public void ShowPath(string townType, IReadOnlyList<(Tile Tile, Marker Kind)> steps)
     {
         foreach (var c in _pathRoot.GetChildren()) c.QueueFree();
+        _pathNodes.Clear();
         for (int i = 0; i < steps.Count; i++)
         {
             bool last = i == steps.Count - 1;
@@ -1111,12 +1115,27 @@ public partial class AdvWorld : Node3D
                 node.Rotation = new Vector3(0, Mathf.Atan2(next.Y - tile.Y, next.X - tile.X), 0);
             }
             _pathRoot.AddChild(node);
+            _pathNodes.Add((tile, node));
         }
     }
 
     public void ClearPath()
     {
         foreach (var c in _pathRoot.GetChildren()) c.QueueFree();
+        _pathNodes.Clear();
+    }
+
+    /// <summary>
+    /// The walk passes a route cell: its marker (the first shown one on that cell) goes. The route display 005b08e0 skips
+    /// the route entries whose arrival time (IAdvMapMovable vfunc 0x14(i)) is earlier than now + 200 ms (display +0xc8).
+    /// </summary>
+    public void PassPath(Tile t)
+    {
+        int i = _pathNodes.FindIndex(e => e.Tile == t);
+        if (i < 0) return;
+        var n = _pathNodes[i].Node;
+        _pathNodes.RemoveAt(i);
+        if (IsInstanceValid(n)) n.QueueFree();
     }
 
     (ArrayMesh Mesh, ModelAsset Model)? PlotMesh(string townType, bool target, Marker kind)

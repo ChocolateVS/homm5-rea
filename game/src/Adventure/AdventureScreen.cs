@@ -627,11 +627,12 @@ public partial class AdventureScreen : Control
 
     void SendMove(HeroState hero, Tile dest)
     {
-        World.ClearPath();
+        // The markers stay while the hero walks and vanish as he reaches them (AnimateMove → PassPath, 005b08e0).
         _plotted = null;
         Session.Apply(new MoveHeroCmd(hero.Id, dest));
         // The rest of the route stays with the hero (shown again once the move has played).
-        if (hero.Alive && hero.Pos != dest) _routeDirty = true; else _routes.Remove(hero.Id);
+        if (!(hero.Alive && hero.Pos != dest)) _routes.Remove(hero.Id);
+        _routeDirty = true;
     }
 
     void UpdateHover()
@@ -716,6 +717,7 @@ public partial class AdventureScreen : Control
         if (_routeDirty && !InputLocked)
         {
             _routeDirty = false;
+            if (_plotted == null) World.ClearPath();
             if (Selected is { } rh && _plotted == null) ShowKeptRoute(rh);
         }
         // Idle: drive whoever is to move.
@@ -1076,8 +1078,9 @@ public partial class AdventureScreen : Control
             case ObjectCaptured oc:
                 World.SyncObject(oc.Object);
                 Hud.UpdateMinimap();
-                // Mines and Dwarven Warrens carry their capture flyoff (messagesFileRef[2] FLYOFF_Captured).
-                if (HumanCaused(player) && Session.Map.Objects[oc.Object].Kind is ObjectKind.Mine or ObjectKind.DwarvenWarren
+                // Mines, Dwarven Warrens and abandoned mines carry their capture flyoff (messagesFileRef[2]: FLYOFF_Captured;
+                // the abandoned mine's FirstVisit, 008b5a80 → 00ce14d0(2) → 009c90e0 at every capture).
+                if (HumanCaused(player) && Session.Map.Objects[oc.Object].Kind is ObjectKind.Mine or ObjectKind.DwarvenWarren or ObjectKind.AbandonedMine
                     && ObjectMessage(oc.Object, 2) is { Length: > 0 } flyoff)
                     FlyText(oc.Object, flyoff);
                 break;
@@ -1283,6 +1286,28 @@ public partial class AdventureScreen : Control
             }
         }
 
+        // 005b08e0: a route marker is dropped once the hero's arrival at its cell is less than 200 ms away. The cells'
+        // distances along the walk are taken from the straight legs, scaled to the rounded curve's length.
+        bool own = human && m.HeroId == SelectedHeroId;
+        var reach = new List<(Tile Tile, float S)>();
+        if (own)
+        {
+            float acc = 0, straight = 0;
+            for (int i = 1; i < pts.Count; i++) straight += pts[i].DistanceTo(pts[i - 1]);
+            int k = 0;
+            foreach (var t in m.Path)
+            {
+                var c = new Vector2(t.X + 0.5f, t.Y + 0.5f);
+                while (k + 1 < pts.Count && c.DistanceSquaredTo(pts[k]) >= 1e-4f) { k++; acc += pts[k].DistanceTo(pts[k - 1]); }
+                reach.Add((t, straight > 0 ? acc / straight * total : 0));
+            }
+        }
+        int passed = 0;
+        void Pass(float at, float tilesPerSec)
+        {
+            while (passed < reach.Count && reach[passed].S - at < tilesPerSec * 0.2f) World.PassPath(reach[passed++].Tile);
+        }
+
         float s = 0;
         while (s < total)
         {
@@ -1291,6 +1316,7 @@ public partial class AdventureScreen : Control
             float dt = (float)GetProcessDeltaTime();
             // The route is in tiles, the clip's ground speed in world units (AdvWorld.Unit per tile).
             s = Math.Min(total, s + speed * dt / AdvWorld.Unit);
+            if (own) Pass(s, speed / AdvWorld.Unit);
             var p = curve.SampleBaked(s, true);
             // Floor of the leg being walked (a subterranean gate changes floor at a path tile).
             int leg = Math.Clamp((int)(s / total * (pts.Count - 1)) + 1, 1, pts.Count - 1);
