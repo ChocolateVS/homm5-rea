@@ -52,6 +52,9 @@ ChangeProfile panel in UI/MainMenu2; first run (`ID_SET_FIRST_PROFILE_NAME_SCREE
 
 ## Hall of Fame
 `UI/UIGameRoot.(UIGameRoot).xdb → HallOfFame`: default results (names + points), rank creature per
-score (`Ranks`: Single/CampaignMinPointCount), `MapSizes` and `uiDifficulties` point factors. The
-base score before those factors is **not recovered** yet; `HallOfFame.Score(base, size, difficulty)`
-applies the data factors and recording a finished game needs the adventure end-of-game hook.
+score (`Ranks`: Single/CampaignMinPointCount), `MapSizes` and `uiDifficulties` point factors, campaign
+prefixes. Points (H5_Game.exe 0068d3e0, `H5.Adventure.Engine.HallOfFameScore`): days = the world's 0-based
+day counter; none below 1; else trunc(difficultyFactor · sizeFactor · 50 / log10(days · 0.002 + 1)) in float
+steps. Single wins (007760e0 → 0068ed10) score once per map entry ("<size short> - <map>"), campaigns
+(00693370 → 0068e970) sum their missions (see AUDIT_CAMPAIGN). Each entry keeps its best ten (0068d8e0);
+a kept result opens the Hall of Fame on its entry after the game (CCreateHallOfFameScreen).
