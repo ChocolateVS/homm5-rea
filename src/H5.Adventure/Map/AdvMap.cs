@@ -25,6 +25,9 @@ public enum TerrainClass { Grass, Dirt, Sand, Lava, Snow, Taiga, Subterranean, D
 public sealed class AdvMap
 {
     public string Id = "";
+    /// <summary>The descriptor's resource path (e.g. "Maps/Multiplayer/A2M5/map.xdb"): the file part of the map's
+    /// inline items' DBIDs (<see cref="MapObject.DbidText"/>); "" for a map made in memory.</summary>
+    public string XdbPath = "";
     public string Source = "";
     public string Name = "";
     public string Description = "";
@@ -115,6 +118,8 @@ public sealed class MapObject
     public ObjectKind Kind;
     public string Tag = "";
     public Tile Pos;
+    /// <summary>The record's Pos x / y as stored (floats; <see cref="Pos"/> is rounded).</summary>
+    public float RawX, RawY;
     public float Rot;
     /// <summary>Script name (the "Name" field), empty if none.</summary>
     public string Name = "";

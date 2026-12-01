@@ -108,4 +108,39 @@ public class RandomTownDwellingTests(Fixture f)
         }
         Assert.True(kinds.Count > 1);
     }
+
+    [Fact]
+    public void RandomRacesAreDrawnFromTheRecordsDbidHash()
+    {
+        // 00bf69a0: h = h·5 + T[c], T folding '\' to '/' and upper to lower case (009eab10).
+        Assert.Equal(Engine.ExeHashRandom.DbidHash("maps/a.xdb"), Engine.ExeHashRandom.DbidHash(@"Maps\A.XDB"));
+        Assert.Equal(('a' * 5 + '/') * 5 + 'b', Engine.ExeHashRandom.DbidHash("A/b"));
+        int towns = 0, dwellings = 0;
+        foreach (var id in new[] { "A1M4", "A1M5", "A2M1", "A2M2", "A2M3", "A2M4" })
+        {
+            Engine.Adventure g;
+            try { g = f.NewGame(id, seed: 3); } catch { continue; }
+            foreach (var o in g.Map.Objects)
+            {
+                // Only the objects whose race comes from the draw: unowned, RND_NONE / RND_OWN (0041b450 / 0041b9f0).
+                int d = Engine.ExeHashRandom.DbidHash($"{g.Map.XdbPath}#xpointer(id({o.Uid})/{o.Tag})");
+                if (o.Kind == ObjectKind.Town && o.PlacedTownType == "TOWN_RANDOM_TYPE" && o.Owner < 0 && o.RndSource is 0 or 3)
+                {
+                    // 0041b54a..0041b5b9: H(world seed, trunc Pos.x, trunc Pos.y, D) (008e7a40), 008e7840(0, 7), idx + 3.
+                    int r = Engine.ExeHashRandom.Range(Engine.ExeHashRandom.Hash(g.S.WorldSeed, (int)o.RawX, (int)o.RawY, d), 0, 7);
+                    Assert.Equal(Races[r], g.S.Towns.First(x => x.Object == o.Index).Type);
+                    towns++;
+                }
+                if (o.Kind == ObjectKind.Dwelling && o.RndSource == 3 && g.S.RandomObjects.TryGetValue(o.Index, out var v))
+                {
+                    // 0041ba8a..0041bab4: H(world seed, D) (008e7860).
+                    int r = Engine.ExeHashRandom.Range(Engine.ExeHashRandom.Hash(g.S.WorldSeed, d), 0, 7);
+                    var group = g.Db.DwellingGroup(Races[r]);
+                    Assert.Contains(v[..v.IndexOf('|')], group, StringComparer.OrdinalIgnoreCase);
+                    dwellings++;
+                }
+            }
+        }
+        Assert.True(towns + dwellings > 0, "no random race drawn on the test maps");
+    }
 }

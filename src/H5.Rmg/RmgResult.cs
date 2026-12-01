@@ -72,7 +72,7 @@ public sealed class RmgResult
             var mo = new MapObject
             {
                 Index = index, Uid = UidOf(index++, o), Kind = kind, Tag = o.Def.Tag.Replace("Shared", ""),
-                Pos = new Tile(o.X, o.Y, o.Floor), Rot = o.Rot, SharedPath = o.Shared, Shared = o.Def, Owner = o.Owner,
+                Pos = new Tile(o.X, o.Y, o.Floor), RawX = o.X, RawY = o.Y, Rot = o.Rot, SharedPath = o.Shared, Shared = o.Def, Owner = o.Owner,
             };
             mo.ShipTile = o.ShipTile;
             mo.PointLights.AddRange(o.PointLights.Select(l => new MapPointLight(l.X, l.Y, l.Z, l.Radius, l.Color)));

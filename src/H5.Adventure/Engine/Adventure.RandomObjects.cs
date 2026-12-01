@@ -13,11 +13,21 @@ public sealed partial class Adventure
     const string RandomTownType = "TOWN_RANDOM_TYPE";
 
     /// <summary>
-    /// The exe's draw: FUN_008e7840(0, 8 − 1) on the object's own stream (world vf 0x124 + 008e7860 over the object id),
-    /// mapped by 00af10f0 to race idx + 3 (TOWN_HEAVEN .. TOWN_STRONGHOLD, the order of <see cref="PlayableRaces"/>).
-    /// TODO(exe): the per-object stream is not reproduced; the game RNG draws in map order instead.
+    /// The exe's draw of a random race: 008e7840(0, 8 − 1) (00af10b0 = 8) mapped by 00af10f0 to race idx + 3
+    /// (TOWN_HEAVEN .. TOWN_STRONGHOLD, the order of <see cref="PlayableRaces"/>), on a seed hashed from the map record:
+    /// a town (0041b54a..0041b5b9) H(world seed, trunc Pos.x, trunc Pos.y, D) (008e7a40; Pos +0x44 / +0x48 chopped by
+    /// FISTP under OR AH,0xc), a dwelling (0041ba8a..0041bab4) H(world seed, D) (008e7860), where D = 00bf6d60(record
+    /// +0xc) is the hash of the record's DBID text (<see cref="ExeHashRandom.DbidHash"/>). A map's inline item is named
+    /// "&lt;map.xdb path&gt;#xpointer(id(&lt;item id&gt;)/&lt;Type&gt;)" (00b9d3a0 on href "#n:inline(Type)" → 009156e0), the
+    /// path in the resource database's spelling (no leading '/': 009eb500 strips it; case and '\' fold in the hash).
     /// </summary>
-    string RandomRace() => PlayableRaces[S.Rng.Next(PlayableRaces.Length)];
+    string RandomRace(MapObject o, bool town)
+    {
+        int d = ExeHashRandom.DbidHash($"{Map.XdbPath}#xpointer(id({o.Uid})/{o.Tag})");
+        int seed = town ? ExeHashRandom.Hash(S.WorldSeed, (int)o.RawX, (int)o.RawY, d) : ExeHashRandom.Hash(S.WorldSeed, d);
+        return PlayableRaces[ExeHashRandom.Range(seed, 0, PlayableRaces.Length - 1)];
+    }
+
 
     /// <summary>Resolves every random town and dwelling in map order (as 0041d360 creates them) into <see cref="AdvState.RandomObjects"/>.</summary>
     void ResolveRandomObjects()
@@ -160,7 +170,7 @@ public sealed partial class Adventure
             else if (o.Owner < Map.Players.Count && Map.Players[o.Owner].MainTownUid == o.Uid) race = PlayerRace(o.Owner);
             else if (o.RndSource == 2 && LinkedTown(o) is { } l) race = TownRace(l, depth + 1);
         }
-        if (race == null || !PlayableRaces.Contains(race)) race = RandomRace();
+        if (race == null || !PlayableRaces.Contains(race)) race = RandomRace(o, true);
         if (S.RandomObjects.TryGetValue(o.Index, out known)) return known;   // resolved meanwhile through a link cycle
         S.RandomObjects[o.Index] = race;
         return race;
@@ -191,7 +201,7 @@ public sealed partial class Adventure
             2 => LinkedTown(o) is { } l ? TownRace(l, 0) : null,
             _ => null,
         };
-        if (race == null || !PlayableRaces.Contains(race)) race = RandomRace();
+        if (race == null || !PlayableRaces.Contains(race)) race = RandomRace(o, false);
         int type = RandomDwellingType(o);
         var (link, tier) = type switch { 1 => (0, 1), 2 => (1, 2), 3 => (2, 3), 8 => (3, -1), _ => (3, type) };
         var group = Db.DwellingGroup(race);

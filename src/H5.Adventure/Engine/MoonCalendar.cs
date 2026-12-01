@@ -22,6 +22,22 @@ public static class ExeHashRandom
     /// <summary>008e7840: a value in [lo, hi] from a copy of the seed (lo when hi &lt; lo + 1).</summary>
     public static int Range(int seed, int lo, int hi) => Next(ref seed, lo, hi);
 
+    /// <summary>
+    /// 00bf6d60 → 00bf69a0: a DBID's hash, h = h·5 + T[c] over every byte of its text (signed char), where T (010c4ca0,
+    /// filled at start-up by 00dda690 with 009eab10(i)) maps '\' to '/' and 'A'..'Z' to lower case.
+    /// </summary>
+    public static int DbidHash(string text)
+    {
+        int h = 0;
+        foreach (byte b in System.Text.Encoding.UTF8.GetBytes(text))
+        {
+            int c = b == 0x5c ? 0x2f : b;
+            if (c >= 0x41 && c <= 0x5a) c += 0x20;
+            h = unchecked(h * 5 + (sbyte)(byte)c);
+        }
+        return h;
+    }
+
     /// <summary>008e77e0: a value in [lo, hi] drawn from the state, which advances two LCG steps (left as it is when hi &lt; lo + 1).</summary>
     public static int Next(ref int state, int lo, int hi)
     {

@@ -38,7 +38,7 @@ public sealed class MapLoader
         var root = files.LoadXml(path).Root ?? throw new InvalidDataException($"{path}: empty");
         var m = new AdvMap
         {
-            Id = files.MapDir, Source = files.Source,
+            Id = files.MapDir, XdbPath = files.MapXdbPath, Source = files.Source,
             Version = root.Int("Version"), TilesX = root.Int("TileX"), TilesY = root.Int("TileY"),
             HasSurface = root.Bool("HasSurface", true), HasUnderground = root.Bool("HasUnderground"),
             BorderSize = Math.Clamp(root.Int("BorderSize", 1), 1, 20),
@@ -311,6 +311,7 @@ public sealed class MapLoader
         {
             Tag = tag, Kind = KindOf(tag), Name = e.Str("Name"),
             Pos = new Tile(TileCoord(pos, "x"), TileCoord(pos, "y"), Math.Clamp(e.Int("Floor"), 0, 1)),
+            RawX = (float)pos.Dbl("x"), RawY = (float)pos.Dbl("y"),
             Rot = (float)e.Dbl("Rot"),
             Owner = PlayerIndex(e.Str("PlayerID")),
         };
