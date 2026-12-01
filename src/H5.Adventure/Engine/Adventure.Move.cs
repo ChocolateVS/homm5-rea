@@ -476,9 +476,10 @@ public sealed partial class Adventure
         for (int i = 1; i < path.Count; i++)
         {
             var next = path[i];
-            int cost = StepCost(h, h.Pos, next, h.MovePoints);
-            if (h.MovePoints < cost) break;
             bool isTarget = i == path.Count - 1;
+            // 008da460: the route's last step is free (no cost, no affordability test) when 00b4ec00 says so (Snatch).
+            int cost = isTarget && SnatchFreeStep(h, next) ? 0 : StepCost(h, h.Pos, next, h.MovePoints);
+            if (h.MovePoints < cost) break;
 
             // Blocking interactions on the target tile happen without moving onto it.
             if (isTarget && (HeroAt(next, h.Id) is { } other))
@@ -531,6 +532,29 @@ public sealed partial class Adventure
         if (walked.Count == 1) return "not enough movement points";
         MoveStep(h, walked);
         return null;
+    }
+
+    /// <summary>
+    /// H5_Game.exe 00b4ec00, tested by the step 008da460 (CAdvMapHero vf 0x20) before the cost when the route has one
+    /// step left: with Snatch (hero vf 0x174(0xa8) &gt; 0) the step is free when the destination holds (00cea350: a
+    /// movable standing there, else the map cell's object) something that is not a garrison (vf 0x50) or a tent
+    /// (vf 0x58, keymaster and border guard) and is interactive (vf 0x28: every building, treasure, artifact,
+    /// monster, town…), a hero (vf 0x2c) or a ship (vf 0x38) — a caravan answers none; with nothing there, when the
+    /// hero sails (IAdvMapHero vf 0x24, the ship +0x174) and the tile is land (00bcc310 +8 = 1).
+    /// </summary>
+    bool SnatchFreeStep(HeroState h, Tile to)
+    {
+        if (!h.HasPerk(SnatchPerk)) return false;
+        if (HeroAt(to, h.Id) != null || BoatAt(to) != null) return true;
+        if (CaravanAt(to) != null) return false;
+        if (ActiveAt(to) is { } l)
+            foreach (int i in l)
+            {
+                if (S.Objects.TryGetValue(i, out var os) && os.Removed) continue;
+                var o = O(i);
+                return o.Kind is not (ObjectKind.Garrison or ObjectKind.Tent or ObjectKind.Static or ObjectKind.Stand);
+            }
+        return h.InBoat && !IsWaterTile(to);
     }
 
     void MoveStep(HeroState h, List<Tile> walked)

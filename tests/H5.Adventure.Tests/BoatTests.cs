@@ -164,20 +164,31 @@ public class BoatTests(Fixture f)
     }
 
     [Fact]
-    public void SnatchBoardsForFreeAndLandsForOneStep()
+    public void SnatchBoardsAndLandsForFree()
     {
+        // H5_Game.exe 00b4ec00: with Snatch the route's last step onto a ship, or from a ship onto empty land, costs
+        // nothing (and is taken whatever the points), and 00b4b380 keeps the movement.
         var (g, h, b, shore) = HeroAtShipyard(snatch: true);
+        h.MovePoints = 40;
         Assert.True(Do(g, new MoveHeroCmd(h.Id, b.Pos)).Ok);
-        Assert.Equal(2000, h.MovePoints);
+        Assert.Equal(40, h.MovePoints);
         Assert.True(h.InBoat);
-        bool diag = shore.X != b.Pos.X && shore.Y != b.Pos.Y;
         var r = Do(g, new MoveHeroCmd(h.Id, shore));
         Assert.True(r.Ok, r.Error);
         Assert.False(h.InBoat);
         Assert.Equal(shore, h.Pos);
-        Assert.Equal(2000 - (diag ? 141 : 100), h.MovePoints);
+        Assert.Equal(40, h.MovePoints);
         Assert.Equal(-1, b.HeroId);
         Assert.Contains(r.Events, e => e is HeroDisembarked);
+    }
+
+    [Fact]
+    public void WithoutSnatchBoardingNeedsTheStepsCost()
+    {
+        var (g, h, b, _) = HeroAtShipyard(snatch: false);
+        h.MovePoints = 40;
+        Assert.False(Do(g, new MoveHeroCmd(h.Id, b.Pos)).Ok);
+        Assert.False(h.InBoat);
     }
 
     [Fact]

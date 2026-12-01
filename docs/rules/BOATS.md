@@ -29,10 +29,12 @@ make a tile impassable whatever lies under it. (Before: levels 0 or the mask ≥
   ship on visit (`PendingChoice "shipyard"`); towns use `BuildShipCmd(townObject)`.
   The exe's `CBuildShipCmd` (vtable 00e0dbf8, execute `FUN_0042de80`) and `CShipsPool` show no pool limit.
 
-## Boarding, sailing, landing (fan manual p.123, p.301)
+## Boarding, sailing, landing (H5_Game.exe 008dce20, 008e0d40, 008e0ed0, 00b4b380, 00b4ec00)
 
-* Boarding/landing take the rest of the day's movement; with Snatch (`HERO_SKILL_SNATCH`) boarding
-  costs nothing and landing a standard step (100/141).
+* The step onto the ship (land cost of its water cell) or onto the shore (sea cost 100/141) is paid like
+  any step; boarding (008e0d40) and landing (008dbfc0 → 008e0ed0) then set the movement to 0 (00b4b380)
+  unless the hero has Snatch (`HERO_SKILL_SNATCH`, 0xa8). With Snatch the route's last step onto a ship,
+  or from a ship onto empty land, is free and taken whatever the points (00b4ec00).
 * Land heroes may only step onto water to board an empty ship or attack a sailing hero; ships block
   paths like heroes. The ship follows its hero (moves, whirlpools, Instant Travel).
 * Sea movement points (exe `FUN_00b4dd40`): base (after a movement speciality) → Week of Flame or Winds

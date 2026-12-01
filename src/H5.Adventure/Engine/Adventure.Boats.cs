@@ -12,8 +12,11 @@ namespace H5.Adventure.Engine;
 //    offset from the object's position, not rotated: 57/64 stock slipways land on water that way).
 //    Cost 1000 gold + 10 wood (Text/Interface/Shipyard/description_text). States from the stock texts:
 //    deserted (the slipway is not water) and blocked (a ship or hero is on the slipway).
-//  * Boarding and landing (fan manual p.123, p.301): take the rest of the day's movement; with Snatch
-//    boarding costs nothing and landing a standard step (100 or 141).
+//  * Boarding and landing: the step is paid like any other (land cost onto the ship's tile, sea cost 100 / 141
+//    onto the shore), then IAdvMapHero vf 0x28 (board, 008e0d40) / vf 0x30 (land, 008e0ed0, from the arrival
+//    008dce20 → 008dbfc0 on an empty non-water cell) call hero vf 0x11c = 00b4b380, which sets the movement to 0
+//    unless the hero has Snatch (0xa8). With Snatch the last step onto a ship or onto empty land is also free
+//    (00b4ec00, `SnatchFreeStep`).
 //  * Vessel of Shalassa / Summon Boat (exe FUN_008656e0 case 0x31, FUN_008652f0, FUN_00864f00,
 //    FUN_00865230, FUN_00864920): the hero must be on land with a free water tile next to him; the
 //    nearest empty ship on the same floor (squared distance, later ships win ties) is moved there.
@@ -128,7 +131,7 @@ public sealed partial class Adventure
         {
             var from = h.Pos;
             MoveStep(h, walked);
-            // Boarding takes the rest of the day (p.301); with Snatch it costs nothing (p.123).
+            // 008e0d40 → 00b4b380: the rest of the day unless Snatch (the step itself is free then, 00b4ec00).
             if (!h.HasPerk(SnatchPerk)) h.MovePoints = 0;
             h.Pos = next;
             h.InTown = -1;
@@ -142,7 +145,8 @@ public sealed partial class Adventure
             var from = h.Pos;
             var b = BoatOf(h);
             MoveStep(h, walked);
-            // Landing takes the rest of the day; with Snatch a standard step (100 or 141).
+            // 008dbfc0 → 008e0ed0 → 00b4b380: the rest of the day unless Snatch; with Snatch the step onto empty
+            // land was free (00b4ec00, stepCost 0 here).
             h.MovePoints = h.HasPerk(SnatchPerk) ? Math.Max(0, h.MovePoints - stepCost) : 0;
             h.Pos = next;
             if (b != null) LeaveBoat(h, b);
