@@ -341,7 +341,7 @@ public static class CombatLogText
             case "HERO_SKILL_CRITICAL_STRIKE":
                 return null;   // the strike's damage entry uses the text (CombatScreen)
             default:
-                return FillEntry(s, t[0], a.UnitId, a.Target, null, 0, 0);
+                return FillEntry(s, t[0], a.UnitId, a.Target, null, a.Value, a.Dead);
         }
     }
 

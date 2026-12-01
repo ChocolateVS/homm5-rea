@@ -113,8 +113,15 @@ public sealed partial class Battle
     /// <summary>FUN_00a34610: a spell-list entry of school SPECIAL (7) or the entry 0x43 is an ability, not a castable spell.</summary>
     internal static bool IsAbilityEntry(H5.Core.Data.SpellDef sp) => sp.School == "MAGIC_SCHOOL_SPECIAL";
 
+    /// <summary>
+    /// Targets of an ability. Leap keeps only the enemies its application check accepts (exe 0097f610 case 0x140 →
+    /// FUN_00979930: a landing cell within the jump range, ExeLeapLanding), as the cursor test does — not every visible enemy.
+    /// </summary>
     List<int> AbilityTargets(AbilityInfo ab, int side, Unit? user) => ab.Targeting switch
     {
+        AbilityTargeting.Enemy when ab.Id == Ab.Leap && user != null =>
+            S.Living.Where(u => !u.OffField && Controller(u) != side && !u.IsObject && !u.HasEffect(H5.Combat.Fx.Invisible)
+                                && ExeLeapLanding(user, u) != null).Select(u => u.Id).ToList(),
         AbilityTargeting.Friend => S.Living.Where(u => !u.OffField && Controller(u) == side && !u.IsObject && (user == null || !ab.NeedsAdjacency || AreAdjacent(user, u)) && u.Id != user?.Id).Select(u => u.Id).ToList(),
         AbilityTargeting.Enemy => S.Living.Where(u => !u.OffField && Controller(u) != side && !u.IsObject && !u.HasEffect(H5.Combat.Fx.Invisible) && (user == null || !ab.NeedsAdjacency || AreAdjacent(user, u))).Select(u => u.Id).ToList(),
         AbilityTargeting.Any => S.Living.Where(u => !u.OffField && !u.IsObject && u.Id != user?.Id).Select(u => u.Id).ToList(),

@@ -45,6 +45,8 @@ public sealed partial class Battle
         else if (luck < 0) RollPercent(-luck * 10);   // the bad-luck roll is made; its multiplier (< 1) is discarded
         if (result <= 1) return 1;
         Emit(new LuckProc(Actor.Hero(h.Side), true));
+        // 00983ad4..00983b43: a luck factor above 1 logs SkillTexts HERO_SKILL_LUCKY_SPELLS (0x8e) "Good luck for <source>!".
+        Emit(new AbilityTriggered(Actor.Hero(h.Side), Sk.WarlocksLuck));
         return result;
     }
 

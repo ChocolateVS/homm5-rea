@@ -127,7 +127,12 @@ public sealed partial class Battle
             ApplyEffectSpell(actor, h.Side, suf, HeroMastery(h, suf), HeroSpellPower(h, suf), t, h.Level, h);
         LionsMark(h, t);
         // ATB setter vf 0x18c → FUN_00a2d6a0: min(x, 1.25) (FUN_00465610), no lower bound.
-        if (h.HasPerk(Sk.StunningBlow)) AddAtb(t.Id, -Stats.Get("combat/HeroSkills/Barbarian/StunningBlow_ATBDrop", 0.1), cap: 1.25);
+        if (h.HasPerk(Sk.StunningBlow))
+        {
+            AddAtb(t.Id, -Stats.Get("combat/HeroSkills/Barbarian/StunningBlow_ATBDrop", 0.1), cap: 1.25);
+            // 008cfaac..008cfadf: then the log entry SkillTexts HERO_SKILL_STUNNING_BLOW (0xb4), source the hero, target the stack.
+            Emit(new AbilityTriggered(Actor.Hero(h.Side), Sk.StunningBlow, t.Id));
+        }
     }
 
     // ------------------------------------------------------------------ hero linked abilities
@@ -254,6 +259,9 @@ public sealed partial class Battle
                     ExplodeCorpse(h, c.Side, corpse);
                     CheckEnd();
                 }
+                // 0097bbbf..0097bbf8: after the explosion (which alone needs HasSkill 0x5d), every consumption logs SkillTexts
+                // HERO_SKILL_EXPLODING_CORPSES (0x5d): source the hero, target the dead stack, damage the mana.
+                Emit(new AbilityTriggered(actor, "HERO_SKILL_EXPLODING_CORPSES", corpse.Id, mana));
                 break;
             }
         }

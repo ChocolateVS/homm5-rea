@@ -255,7 +255,7 @@ Counts after G4 / G5 / G7: PASS 218, WARN 0, FAIL 1, SKIP 5. Earlier: PASS 214, 
 
 | Case | Result | Detail |
 |---|---|---|
-| `ability:ABILITY_LEAP` | PASS | was FAIL (set-up: no enemy in jump range with MMH55's Leap_JumpDistanceMin / Max). The runner now moves the first enemy to the nearest cell where the engine accepts the leap (`MoveIntoAbilityRange`; the legal-action list is coarse for Leap — every visible enemy — the cast checks the range, ExeLeapLanding); stock and MMH55 PASS (2026-12-02) |
+| `ability:ABILITY_LEAP` | PASS | was FAIL (set-up: no enemy in jump range with MMH55's Leap_JumpDistanceMin / Max). The runner now moves the first enemy to the nearest cell where the engine accepts the leap (`MoveIntoAbilityRange`; the legal-action list now keeps only the enemies Leap's application check accepts — 0097f610 case 0x140 → 00979930, ExeLeapLanding — as the cursor; it listed every visible enemy before (combatgap2, CombatLogSkillTests.LeapListsOnlyTheEnemiesItCanJumpAt; MMH55 duel-5v6-s11-greedy re-recorded)); stock and MMH55 PASS (2026-12-02) |
 | `ability:ABILITY_DEFILE_MAGIC` | SKIP | no MMH55 creature has the ability |
 | `heroability:IMBUE_ARROW:SPELL_MAGIC_ARROW` | PASS | after G7 (was SKIP: the engine's old Destructive-only filter did not offer Magic Arrow with MMH55 data) |
 | `spell:SPELL_WARCRY_FEAR_MY_ROAR`, `spell:SPELL_WARCRY_RALLING_CRY` | SKIP | not offered to the preset hero (level) |

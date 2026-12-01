@@ -125,7 +125,9 @@ public sealed record EffectAdded(int UnitId, string Effect, double Duration, dou
 public sealed record EffectRemoved(int UnitId, string Effect) : BattleEvent;
 /// <summary>A siege building (SiegeState.Buildings id) lost hit points; Destroyed once it falls.</summary>
 public sealed record BuildingDamaged(int Building, int Damage, int Health, bool Destroyed, string By) : BattleEvent;
-public sealed record AbilityTriggered(int UnitId, string Ability, int? Target = null) : BattleEvent;
+/// <summary>An ability / skill fired. <paramref name="Value"/> / <paramref name="Dead"/>: the amounts a hero skill's log entry
+/// carries (CCombatLogHeroUsesSkill damage / dead fields: Tap Runes' mana, Consume Corpse's mana).</summary>
+public sealed record AbilityTriggered(int UnitId, string Ability, int? Target = null, int Value = 0, int Dead = 0) : BattleEvent;
 public sealed record AtbChanged(int Actor, double Atb) : BattleEvent;
 public sealed record ManaChanged(int Actor, int Mana) : BattleEvent;
 public sealed record Waited(int Actor) : BattleEvent;

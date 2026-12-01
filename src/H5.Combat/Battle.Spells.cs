@@ -516,7 +516,11 @@ public sealed partial class Battle
         if (!h.HasPerk(Sk.TapRunes)) return;
         // exe FUN_00419730 (ability 0x9d): trunc(chop(knowledge · TapRunes_ManaRestorePerKnowledge)) — a plain FISTP under the
         // chop control word — capped at the maximum.
-        h.Mana = Math.Min(h.MaxMana, h.Mana + (int)X87.Mul(h.Knowledge, (float)Stats.Get("combat/HeroSkills/Runemage/TapRunes_ManaRestorePerKnowledge", 0.5)));
+        // The amount actually added is logged (CCombatLogHeroUsesSkill, skill 0x9d, damage = mana; 0041990f), only when > 0.
+        int added = Math.Min(Math.Max(0, h.MaxMana - h.Mana), (int)X87.Mul(h.Knowledge, (float)Stats.Get("combat/HeroSkills/Runemage/TapRunes_ManaRestorePerKnowledge", 0.5)));
+        if (added <= 0) return;
+        Emit(new AbilityTriggered(Actor.Hero(h.Side), Sk.TapRunes, null, added));
+        h.Mana += added;
         Emit(new ManaChanged(Actor.Hero(h.Side), h.Mana));
     }
 
