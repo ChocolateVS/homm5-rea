@@ -345,6 +345,9 @@ public sealed partial class Battle
         if (info == null) return "ability not available";
         var t = c.TargetId is int tid ? S.Unit(tid) : null;
         if (TargetError(info, Controller(u), t) is { } te) return te;
+        // The application check FUN_00982010 refuses an ability entry (FUN_00a34610) aimed at its own caster, with no
+        // reason text (0098247f: caster == target → false), for every ability (Lay Hands, Wheel of Fortune, Random Blessing …).
+        if (t != null && t.Id == u.Id) return "cannot target itself";
         if (info.NeedsAdjacency && t != null && !AreAdjacent(u, t)) return "target must be adjacent";
         if (info.Targeting == AbilityTargeting.Cell && (c.Cell is not Cell cc || !S.InBounds(cc))) return "needs a target cell";
         if (c.Ability == Ab.Gating && GatingCellRefusal(u, c.Cell!.Value) is { } ge) return ge;

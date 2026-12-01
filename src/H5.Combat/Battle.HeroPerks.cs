@@ -26,9 +26,24 @@ public sealed partial class Battle
         // Imbuing takes no turn, so it may be changed at most once per hero turn.
         if (h.HasPerk(Sk.ImbueArrow) && h.AbilityUses.GetValueOrDefault("IMBUE_TURN", -1) != S.TurnCounter)
             foreach (var s in HeroSpells(h).Where(s => s != h.ImbuedSpell))
-                if (Db.Spell(s) is { } sp && sp.Target == "TARGET_HOSTILE" && !IsMass(s) && TargetingOf(sp) == SpellTargeting.Unit
-                    && sp.School is "MAGIC_SCHOOL_DESTRUCTIVE" or "MAGIC_SCHOOL_DARK")
+                if (Db.Spell(s) is { } sp && Imbuable(sp))
                     yield return new("IMBUE_ARROW:" + s, AbilityTargeting.None);
+    }
+
+    /// <summary>
+    /// The spells Imbue Arrow may take — FUN_00a34a50(0x3e, spell), the book listener's enable test while Imbue Arrow is
+    /// pending (0053ded0): a castable spell (FUN_00a349f0: school +0x88 runic 5 / warcries 6, or not the entry 0x43 and not
+    /// SPECIAL 7 / NONE 8), not Land Mine 0x26 nor 0x11a..0x11c (Arcane Crystal … Blade Barrier), aimed (+0xcc) and either
+    /// an area spell (+0xcd) whose Target (+0xd0) is HOSTILE (1) or any spell whose Target is not FRIEND (0) — so every
+    /// aimed hostile or neutral spell, area ones included (Fireball …). The engine allowed only single-target
+    /// hostile Destructive / Dark spells. A missing MagicSchool / Target is the enum's 0 (Destructive / FRIEND).
+    /// </summary>
+    internal static bool Imbuable(SpellDef sp)
+    {
+        if (sp.Index == 0x43 || sp.School is "MAGIC_SCHOOL_SPECIAL" or "MAGIC_SCHOOL_NONE") return false;
+        if (sp.Index == 0x26 || sp.Index is >= 0x11a and <= 0x11c || !sp.IsAimed) return false;
+        bool hostile = sp.Target == "TARGET_HOSTILE";
+        return (sp.IsAreaAttack && hostile) || sp.Target is not ("" or "TARGET_FRIEND");
     }
 
     /// <summary>Returns true when the hero ability was one of these; sets the ATB reset.</summary>
@@ -80,7 +95,9 @@ public sealed partial class Battle
         if (h.Mana < cost) return;
         h.Mana -= cost;
         Emit(new ManaChanged(Actor.Hero(h.Side), h.Mana));
-        ResolveSpell(Actor.Hero(h.Side), h.Side, sp, HeroMastery(h, sp), HeroSpellPower(h, sp), target, null, fromHero: true);
+        // FUN_0097ea20 aims the cast at the struck stack and its position (target vf 0x40 → FUN_004e6570), so an area
+        // spell (Fireball …) is centred on it. GAP: which cell of a 2×2 stack vf 0x40 gives; its Pos stands in.
+        ResolveSpell(Actor.Hero(h.Side), h.Side, sp, HeroMastery(h, sp), HeroSpellPower(h, sp), target, target.Pos, fromHero: true);
     }
 
     /// <summary>

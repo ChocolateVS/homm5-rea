@@ -605,27 +605,8 @@ public partial class CombatHud : Control
         if (known.Count == 0 && abilities.Count == 0) { Log.AddLine("<body>No spells can be cast now."); return; }
         var book = new SpellBook3D(known, la.Spells, mana, maxMana, warcries, casterKey: casterKey, heroCaster: la.IsHero, abilities: abilities);
         book.Chosen += _screen.ChooseSpell;
-        book.AbilityChosen += ab =>
-        {
-            if (ab.Ability.StartsWith("IMBUE_ARROW:")) OpenImbueChoice(la, mana, maxMana);
-            else _screen.ChooseAbility(ab);
-        };
-        book.Closed += () => _spellPanel = null;
-        _spellPanel = book;
-        AddChild(book);
-    }
-
-    /// <summary>
-    /// Imbue Arrow (entry SPELL_IMBUE_ARROW, 0x3e): the spell to imbue is chosen from a second book listing the spells
-    /// the engine offers for it. GAP: how the exe asks for the imbued spell is not traced.
-    /// </summary>
-    void OpenImbueChoice(LegalActions la, int mana, int maxMana)
-    {
-        var opts = la.Abilities.Where(a => a.Ability.StartsWith("IMBUE_ARROW:")).ToDictionary(a => a.Ability["IMBUE_ARROW:".Length..]);
-        var choices = opts.Keys.Select(sp => la.Spells.Find(o => o.Spell == sp)
-            ?? new SpellOption { Spell = sp, ManaCost = Game.Instance.Db.Spell(sp)?.ManaCost ?? 0 }).ToList();
-        var book = new SpellBook3D(opts.Keys.ToList(), choices, mana, maxMana, false, heroCaster: false) { ImbueChoice = true };
-        book.Chosen += sp => _screen.ChooseAbility(opts[sp.Spell]);
+        // Imbue Arrow: the book itself asks for the spell (SpellBook3D.ImbueChoice) and reports the chosen option.
+        book.AbilityChosen += _screen.ChooseAbility;
         book.Closed += () => _spellPanel = null;
         _spellPanel = book;
         AddChild(book);

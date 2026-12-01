@@ -31,8 +31,17 @@ public partial class SpellBook3D : Control
     public event Action<SpellOption>? Chosen;
     /// <summary>An ability entry (school SPECIAL, FUN_00a34610) was picked.</summary>
     public event Action<AbilityOption>? AbilityChosen;
-    /// <summary>Set by the opener when this book is the spell choice of Imbue Arrow (E2E).</summary>
+    /// <summary>
+    /// Imbue Arrow is pending: its entry was picked and the book stayed open for the spell to imbue (E2E reads it).
+    /// The combat screen's book listener (screen +0x174, vtable 00e1da6c): vf 0 = 00542f40 on a pick stores the spell
+    /// as the armed one; a pick of SPELL_IMBUE_ARROW (FUN_00a34280: 0x3e) moves it to the second slot (screen +0x3a4),
+    /// clears the armed one and returns false (the book stays open); with the second slot set the next pick swaps them
+    /// (armed = Imbue Arrow, second = the picked spell) and casts (00542420: the second slot becomes the cast's param,
+    /// 0054e5e0 +0x3c → 00984a00 arg 5 → case 0x3e). vf 1 = 0053ded0 enables, while it is set, only the spells
+    /// FUN_00a34a50 accepts (Battle.Imbuable).
+    /// </summary>
     public bool ImbueChoice;
+    readonly Dictionary<string, AbilityOption> _imbue = new();
     public event Action? Closed;
 
     sealed record Desc(string Model, string AnimSet, string? Light, int[] First, int[] Second, int[] Schools,
@@ -100,6 +109,7 @@ public partial class SpellBook3D : Control
         // SPELL_IMBUE_ARROW and the opener asks for the spell).
         foreach (var ab in abilities ?? Array.Empty<AbilityOption>())
         {
+            if (ab.Ability.StartsWith("IMBUE_ARROW:")) _imbue[ab.Ability["IMBUE_ARROW:".Length..]] = ab;
             if (!AbilityBook.IsBookAbility(ab.Ability) || AbilityBook.EntryFor(ab.Ability) is not { } entry) continue;
             if (_all.Find(e => e.Spell == entry) is { } have) { have.Ability ??= ab; continue; }
             _all.Add(new Entry { Spell = entry, Ability = ab, Cost = Game.Instance.Db.Spell(entry)!.ManaCost });
@@ -511,7 +521,7 @@ public partial class SpellBook3D : Control
                 var iconHref = (string?)Game.Instance.Xdb.Load(def.SourcePath).Root?.Element("Texture")?.Attribute("href");
                 var icon = iconHref != null ? UiResources.Instance.Texture(XdbRef.Parse(iconHref, def.SourcePath).Path) : null;
                 var cost = (Text("mana") ?? "Mana: <value=cost>").Replace("<value=cost>", e.Cost.ToString());
-                var markup = (Text(e.Usable ? "SpellInBookCanCast" : "SpellInBookCanNotCast") ?? "<center><value=spell_name><br><value=spell_cost>")
+                var markup = (Text(IsUsable(e) ? "SpellInBookCanCast" : "SpellInBookCanNotCast") ?? "<center><value=spell_name><br><value=spell_cost>")
                     .Replace("<value=spell_name>", CombatLogText.Escape(def.Name)).Replace("<value=spell_cost>", cost);
                 tex = Outline(icon, markup);
             }
@@ -738,7 +748,7 @@ public partial class SpellBook3D : Control
             {
                 if (_hoverPart is int old && _slots.TryGetValue(old, out var o)) BookLit.SetGlow(o.Mat, null);
                 _hoverPart = hover;
-                if (hover is int h && _slots.TryGetValue(h, out var s) && s.E?.Usable == true)
+                if (hover is int h && _slots.TryGetValue(h, out var s) && s.E is { } he && IsUsable(he))
                 {
                     BookLit.SetGlow(s.Mat, _d.Highlight, _d.OverBright * 0.15f);
                 }
@@ -760,13 +770,29 @@ public partial class SpellBook3D : Control
             if (_orcs) _ = OrcTurn(bm); else SelectBookmark(bm);
             return;
         }
-        if (PartAt(pos, SpellParts) is int slotPart && _slots.TryGetValue(slotPart, out var slot) && slot.E is { Usable: true } picked)
+        if (PartAt(pos, SpellParts) is int slotPart && _slots.TryGetValue(slotPart, out var slot) && slot.E is { } picked && IsUsable(picked))
         {
+            if (ImbueChoice)
+            {
+                Close();
+                AbilityChosen?.Invoke(_imbue[picked.Spell]);
+                return;
+            }
+            if (picked.Option == null && picked.Ability!.Ability.StartsWith("IMBUE_ARROW:"))
+            {
+                // 00542f40: the pick of Imbue Arrow returns false — the book stays open for the spell to imbue.
+                ImbueChoice = true;
+                RefreshPage();
+                return;
+            }
             Close();
             if (picked.Option is { } option) Chosen?.Invoke(option);
             else AbilityChosen?.Invoke(picked.Ability!);
         }
     }
+
+    /// <summary>Whether an entry can be picked: while Imbue Arrow is pending only the imbuable spells (0053ded0).</summary>
+    bool IsUsable(Entry e) => ImbueChoice ? _imbue.ContainsKey(e.Spell) : e.Usable;
 
     /// <summary>The parts showing spells at rest: the static pages; for the orc book the side its idle shows (bookmark 0:
     /// PartSpellsFirstPage, 1: PartSpellsSecondPage — the two sides lie over each other on screen).</summary>

@@ -1624,6 +1624,15 @@ public partial class CombatScreen : Control
     /// <summary>A command the player would issue by clicking, with a description for the prediction box.</summary>
     sealed record PlannedAction(BattleCommand Command, string Kind, int? Target, CombatPredictions.Prediction? Pred = null);
 
+    /// <summary>
+    /// The corpse 00b3db60 reports for a cell (hover +8): a dead stack (vf 0x5c) that is no war machine (vf 0x84 = 0) and
+    /// occupies the cell, the one with the largest vf 0x20 when several lie there. GAP: vf 0x20 of a dead stack is not
+    /// decoded; the largest initial count · power stands in (as for Guardian Angel).
+    /// </summary>
+    static Unit? CorpseAt(BattleState s, Cell cell) => s.Units
+        .Where(u => !u.Alive && !u.Removed && !u.OffField && !u.IsWarMachine && u.Kind == UnitKind.Creature && u.Occupies(cell))
+        .OrderByDescending(u => (double)u.InitialCount * u.Power).FirstOrDefault();
+
     PlannedAction? Resolve(Vector2I? hoverCell, Vector2 mouse, out CombatCursor cursor, out List<(Cell Low, int Size, CellMark Kind)> hl)
     {
         cursor = CombatCursor.Default;
@@ -1667,6 +1676,11 @@ public partial class CombatScreen : Control
             {
                 case Battle.SpellTargeting.Unit:
                 case Battle.SpellTargeting.UnitAndCell:
+                    // The target is the hover state's stack (00544230 → 00b3db60: the living stack on the cell, hover +0);
+                    // only when there is none and the spell may select the dead (record +0xce, FUN_00a34650) does
+                    // 00548270 take hover +8, the corpse on the cell — 00b3db60 clears it whenever a living stack stands
+                    // there, so a corpse under a living stack cannot be aimed at (the living stack is tested and refused).
+                    if (occupant == null && Game.Instance.Db.Spell(sp.Spell) is { CanSelectDead: true }) occupant = CorpseAt(s, cell);
                     // A refused target shows the reason in the box with the can't-cast cursor (exe FUN_00982010),
                     // including immune stacks, which the original never lets you pick.
                     string? refusal = occupant == null ? null : b.SpellTargetRefusalKey(la.Actor, side, sp.Spell, sp.Mastery, occupant.Id);
