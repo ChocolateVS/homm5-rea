@@ -1,0 +1,49 @@
+using Xunit.Abstractions;
+
+namespace H5.AdvNet.Tests.Soak;
+
+/// <summary>
+/// Headless multiplayer soak (see SoakRun). The facts are short; a long run:
+///   H5_SOAK=Maps/Multiplayer/A2M1:2:21,Maps/Multiplayer/X:4:14 dotnet test tests/H5.AdvNet.Tests --filter FullyQualifiedName~Soak.SoakTests.Configured
+/// (map:players:days[:mode...], comma-separated; modes pest (default), simul (stock policy), seq, ghost, quick, adj, fast; H5_SOAK_SEED picks the bot seed).
+/// </summary>
+[Collection("netsave")]
+public class SoakTests(ITestOutputHelper output)
+{
+    async Task Run(SoakPlan plan)
+    {
+        await using var run = new SoakRun(plan);
+        try { await run.RunAsync(); }
+        finally { output.WriteLine(run.Report()); }
+        Assert.True(run.Problems.Count == 0, string.Join("\n", run.Problems.Take(40)));
+    }
+
+    [Fact]
+    public Task TwoPlayersSimultaneousPest() => Run(new SoakPlan(Env.TestMap, 2, 5));
+
+    [Fact]
+    public async Task Configured()
+    {
+        var spec = Environment.GetEnvironmentVariable("H5_SOAK");
+        if (string.IsNullOrWhiteSpace(spec)) return;
+        ulong seed = ulong.TryParse(Environment.GetEnvironmentVariable("H5_SOAK_SEED"), out var s) ? s : 1;
+        foreach (var item in spec.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = item.Split(':');
+            var plan = new SoakPlan(p[0], int.Parse(p[1]), int.Parse(p[2])) { Seed = seed, SaveDay = 4, DisconnectDay = 3 };
+            foreach (var mode in p.Skip(3))
+                plan = mode switch
+                {
+                    "pest" => plan,
+                    "simul" => plan with { Pest = false },
+                    "seq" => plan with { Simultaneous = false, Pest = false },
+                    "ghost" => plan with { Simultaneous = false, Pest = false, Ghost = true },
+                    "quick" => plan with { QuickCombat = true },
+                    "adj" => plan with { StartAdjacent = true },
+                    "fast" => plan with { DeepCheck = false },
+                    _ => throw new ArgumentException($"unknown soak mode {mode}"),
+                };
+            await Run(plan);
+        }
+    }
+}

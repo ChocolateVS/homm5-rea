@@ -150,7 +150,7 @@ standard turn based mode now." (`UI/AdventureScreen/EnemyTurnBox/Texts.(WindowRe
 | 26 | Break during the computer phase restarts the humans' turns in the exe (`0098f7a0` unconditionally) | GAP | we only clear the flag then; restarting a finished human phase mid-AI turn is not reproduced |
 | 27 | Ghost mode during the phase (ended humans become ghosts, state 2) | GAP | ghosts only act in sequential turns |
 | 28 | Console command `break_simultaneous_turns` | GAP | dev console not built |
-| 29 | Saves keep the broken state; load restarts turns + 20 s | GAP | network games cannot be saved yet |
+| 29 | Saves keep the broken state; load restarts turns + 20 s | FIXED | the simultaneous flag and phase are saved (`NetSave.Simul`); saves are written when the turn has passed, so the restart (`0098f7a0`: every alive human current, or the first human in sequential turns) gives the saved state; `00997f60` then moves the turn start times `CWorld+0x104`/`+0x108` 20000 ms later (network game, settings `+0x88`): `NetRobustnessTests.LoadedGameStartsTheTurnTimer20SecondsLate` |
 | 30 | `CWorld+0x84` suppression during multi-step operations | MATCH | our commands are atomic; checks run after each command |
 | 31 | General sequential turn order "humans first" in non-simultaneous games | GAP | engine still uses map player order there |
 | 32 | PEST exe (5.5 target): simultaneous turns never break; no area check at any trigger | FIXED | §7, `PestSimultaneousPolicy` |
@@ -171,13 +171,13 @@ standard turn based mode now." (`UI/AdventureScreen/EnemyTurnBox/Texts.(WindowRe
 | 47 | Second combat reference `CPlayer` vf `+0x90` (`CPlayer+0x28`, set by vf `+0x94`) | GAP | identity not resolved (quick-combat result screen likely); the gate uses running battles only |
 | 48 | `00423d00`: attack refused when the target's (or attacker's) object state vf `+0x6c` is 2 or 3 | GAP | state meaning not identified |
 | 49 | Reconnect / resume mid-battle | FIXED | the replayed side updates carry the battle start and every battle update; the rebuilt replica matches the host (`ReconnectingClientRebuildsTheRunningBattle`) |
-| 50 | The tick does nothing while `CWorld+0x54` (vf `+0xc` `0098c490`) is set or a player of the `CWorld+0xec` list has status vf `+0x6c` == 2 (`0098e150`; `0098e010` walks the same list's heroes) | GAP | neither the flag nor the status is identified (a paused / reconnecting player is likely); not reproduced |
+| 50 | The tick does nothing while `CWorld+0x54` (vf `+0xc` `0098c490`) is set or a player of the `CWorld+0xec` list has status vf `+0x6c` == 2 (`0098e150`; `0098e010` walks the same list's heroes) | GAP | the status is the player's game result `CPlayer+0x7c` (vf `+0x6c` `00c61a70`, setter vf `+0x70` `004fb6a0`): 1 playing, 2 / 3 written for losers / winners by `CSetWinnersOrLosersAndCheckEndGameCmd` (execute `004275f0`), so it is not a connection state; the same tick ends the turn of a current player whose status is not 1. The `+0xec` list and the `+0x54` flag stay unidentified; not reproduced |
 | 51 | What other clients show of a hero in a combat (marker, animation) | GAP | not traced; the view shows it unchanged (#43) |
 | 52 | Combat credit details: where the credit is reset, `CWorld+0x12c` identity, tactics phase, `CCloseCombat` timing | GAP | reset at each turn start; "this turn" = the current turn/phase; tactics time counts for nobody (no active army); credited at the battle end, the exe credits when each human closes its result screen (`CCloseCombat+0x10` player) |
 
 | 53 | PEST behaviour on the stock 3.1 target (H5Reborn option "Uninterrupted simultaneous turns", default on) | EXT | user-requested deviation, not exe behaviour: the unpatched 3.1 exe breaks (#32 is the 5.5 target), §7.4 |
 
-Counts: MATCH 8, FIXED 28, GAP 16, EXT 1 (53 items; EXT = user-requested extension, not original behaviour).
+Counts: MATCH 8, FIXED 29, GAP 15, EXT 1 (53 items; EXT = user-requested extension, not original behaviour).
 
 ## 7. H5_Game_PEST.exe, "permanent endless simultaneous turns" (the 5.5 target)
 

@@ -1,0 +1,70 @@
+using H5.Net;
+
+namespace H5.AdvNet.Tests;
+
+/// <summary>Network problems found by the multiplayer soak (tests/H5.AdvNet.Tests/Soak), each fixed at its root.</summary>
+public class NetRobustnessTests
+{
+    [Fact]
+    public void MapCheckUsesTheMapAsLoadedNotAfterRandomObjectsAreResolved()
+    {
+        // Was: the host hashed its map after the game start had resolved the random towns / dwellings, whose new
+        // footprints change blocked tiles, so every client refused the map ("differs from the host's copy") on such maps.
+        var fresh = MapHash.Of(Env.Maps.Load(new AdvNetSettings { Map = "A2M5" }).Map);
+        var session = new AdventureNetSession(Env.Maps, Env.GhostData, () => 0);
+        var setups = session.Start(new[] { Env.Player(0, "P0"), Env.Player(1, "P1") }, Env.Settings(s => s.Map = "A2M5"), 7);
+        Assert.NotEqual(fresh, MapHash.Of(session.Map));   // the start did change the host's map
+        Assert.All(setups, s => Assert.Equal(fresh, (string?)s["map"]!["hash"]));
+        var replicas = setups.Select((s, i) => new AdventureNetReplica(Env.Maps, new GameStarted(i, s))).ToArray();
+        Assert.All(replicas, r => Assert.False(r.Desynced));
+        // The replicas resolve the same random objects from their views, so they path over the same blocked tiles.
+        Assert.All(replicas, r => Assert.Equal(MapHash.Of(session.Map), MapHash.Of(r.Map.Map)));
+    }
+
+    [Fact]
+    public void LoadedGameStartsTheTurnTimer20SecondsLate() // 00997f60: +0x104 / +0x108 += 20000 after 0098f7a0
+    {
+        var h = new Harness(2, s => s.TimeLimitMinutes = 1);
+        var net = h.Session.Capture();
+        var id = NetSaveLoads.Register(net);
+        try
+        {
+            long now = 1000;
+            var session = new AdventureNetSession(Env.Maps, Env.GhostData, () => now);
+            session.Start(new[] { Env.Player(0, "P0"), Env.Player(1, "P1") }, NetSaveLoads.RoomSettings(net, id), 5);
+            long MsLeft()
+            {
+                var r = (SessionResult.AcceptedPerSide)session.Apply(0, AdvNetCommands.Chat("hi"));
+                return (long)r.EventsBySide[0]["turn"]!["msLeft"]!;
+            }
+            now += 15_000;
+            Assert.Equal(60_000, MsLeft());
+            now += 15_000;
+            Assert.Equal(50_000, MsLeft());
+        }
+        finally { NetSaveLoads.Forget(id); }
+    }
+
+    [Fact]
+    public void ReloadedGameRunsItsScriptsAsANetworkGame()
+    {
+        // Was: a reloaded network game rebuilt its map scripts as a single-player host (no multiplayer flag, no
+        // IsPlayerInGhostMode answer, no MMH55 options) and dropped them altogether on a map whose script is empty.
+        var h = new Harness(2, s => { s.Map = "Maps/Scenario/A2C0M0"; s.GhostMode = true; });
+        Assert.NotNull(h.Session.Scripts);
+        var net = h.Session.Capture();
+        Assert.NotNull(net.Scripts);
+        var id = NetSaveLoads.Register(net);
+        try
+        {
+            var session = new AdventureNetSession(Env.Maps, Env.GhostData, () => 0);
+            session.Start(new[] { Env.Player(0, "P0"), Env.Player(1, "P1") }, NetSaveLoads.RoomSettings(net, id), 5);
+            var scripts = session.Scripts;
+            Assert.NotNull(scripts);
+            Assert.True(scripts!.Multiplayer);
+            Assert.True(scripts.AutoAnswerUi);
+            Assert.NotNull(scripts.PlayerInGhostMode);
+        }
+        finally { NetSaveLoads.Forget(id); }
+    }
+}

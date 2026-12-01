@@ -170,6 +170,7 @@ public sealed partial class AdventureNetSession
         _seed = save.Seed;
         _battleSeq = save.BattleSeq;
         _lm = _src.Load(_set);
+        _mapHash = MapHash.Of(_lm.Map);
         var state = AdvState.Deserialize(save.State);
         _g = new H5.Adventure.Engine.Adventure(_lm.Db, _lm.Map, state);
 
@@ -187,13 +188,13 @@ public sealed partial class AdventureNetSession
         foreach (var mp in saved) _humanPlayers.Add(mp);
         foreach (var p in _g.S.Players) p.Human = _humanPlayers.Contains(p.Index);
 
-        if (_lm.Files != null && !string.IsNullOrEmpty(_lm.Map.ScriptSource) && save.Scripts != null)
+        // The saved game ran map scripts: the same host comes back (configured as in a new network game: multiplayer,
+        // ghost-mode query, the host's MMH55 options), restored instead of started.
+        if (_lm.Files != null && save.Scripts != null)
         {
             try
             {
-                var fs = _src.Fs;
-                _scripts = AdventureScripting.Create(_g, _lm.Files, new EnumTables(fs), new H5.Adventure.Map.SharedCatalog(new H5.Core.Xdb.XdbLoader(fs)));
-                _scripts.AutoAnswerUi = true;
+                _scripts = CreateScripts();
                 _scripts.Load(save.Scripts);
             }
             catch (Exception) { _scripts = null; }

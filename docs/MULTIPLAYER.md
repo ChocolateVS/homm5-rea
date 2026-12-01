@@ -38,7 +38,12 @@ after each update (see `src/H5.Duel/DuelSession.cs`).
 * **Reconnects** – `Welcome` carries a resume token. If a connection drops during a game the
   server holds the seat for 90 s (`ReconnectGrace`); `NetClient` redials with the same
   connector and the server replays the missed `GameUpdate`s (or the whole game if the client
-  lost its state). Commands that were in flight are simply re-issued by the player.
+  lost its state). Commands that were in flight are simply re-issued by the player. A redial that drops
+  or gets no answer within 10 s is retried until `ReconnectWindow` (75 s) runs out; when the server no longer
+  holds the seat (grace expired, game over, server restarted) it answers with a new player id and the client
+  reports the disconnect instead of waiting. A connection on which nothing arrives for `IdleTimeout` (60 s; the
+  client pings every 3 s) is treated as dead, so a host that vanished without closing the socket also starts a
+  reconnect.
 * **Version/data checks** – `Hello` carries the protocol version and a fingerprint of the
   game archives and mods; mismatches are refused with an explanatory message box.
 
@@ -194,6 +199,25 @@ its own profile when the turn has passed (no battle running). To continue, the h
 Create game → Load*, picks the save and creates the room; the other players join and take the saved human
 slots (a player gets the slot saved under its name when it picks none). The game starts once every saved human
 slot is taken. Dedicated servers cannot store saves.
+
+## Multiplayer soak
+`tests/H5.AdvNet.Tests/Soak` plays whole network games headlessly: one `LobbyServer` on loopback (the dedicated
+server's code path), 2-4 `NetClient`s (one of them over WebSocket, as the browser joins) each keeping an
+`AdventureNetReplica`, and bots that only use their replica (move, attack neutrals, build, hire, trade at the market,
+meet their own heroes and swap troops / artifacts, fight their battles, answer choices and level-ups). During the run
+one client's connection is cut (it resumes with its token) and a save is ordered, written, every player leaves and
+the game is reloaded from it. After **every** update each replica's hash and its whole view (canonical JSON) are
+compared with what the host computed for that side at that sequence number; gaps, server exceptions and hangs
+(no progress for `H5_SOAK_STALL` seconds, default 120) fail the run.
+```
+dotnet test tests/H5.AdvNet.Tests --filter FullyQualifiedName~Soak            # short run (A2M1, 2 players, PEST)
+H5_SOAK="A1M2:4:14,A2M1:3:12:adj,A2M2:4:10:simul,A1M9:3:8:seq" H5_TARGET=stock   dotnet test tests/H5.AdvNet.Tests --filter FullyQualifiedName~Soak.SoakTests.Configured   --logger "console;verbosity=detailed"
+```
+`H5_SOAK` items are `map:players:days[:mode...]`; modes: `pest` (default: simultaneous turns, PEST policy),
+`simul` (stock break policy), `seq`, `ghost`, `quick` (quick combat), `adj` (two humans start side by side, so
+human-versus-human battles run beside the neutral ones), `fast` (hash check only). `H5_SOAK_SEED` picks the bots'
+seed; `H5_TARGET=stock|mmh55` the data set. The report lists each client's update count and the commands its bot sent,
+battles and the most that ran at once.
 
 ## Tests
 `tests/H5.Net.Tests` (plus `tests/H5.Tests`):

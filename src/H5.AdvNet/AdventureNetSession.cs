@@ -65,6 +65,11 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
 
     AdvNetSettings _set = new();
     LoadedMap _lm = null!;
+    /// <summary>
+    /// The map as loaded, before the game start resolves random objects (their new footprints change the blocked tiles):
+    /// the clients check their own fresh load against it (AdventureNetReplica).
+    /// </summary>
+    string _mapHash = "";
     H5.Adventure.Engine.Adventure _g = null!;
     AdventureScripting? _scripts;
     GhostMode? _ghosts;
@@ -179,6 +184,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         _seed = seed;
         if (_set.Rmg is { Seed: 0 } r) r.Seed = (int)(seed % int.MaxValue) | 1;
         _lm = _src.Load(_set);
+        _mapHash = MapHash.Of(_lm.Map);
         var map = _lm.Map;
         if (_set.NetSetup && _set.Setup != null)
         {
@@ -253,13 +259,16 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         foreach (var e in opening) _events.Add((e, -1));
         _lastTickMs = _clock();
         Continue();
+        // Loading a network save restarts the turns (00997f60 -> 0098f7a0) and then moves both turn start times
+        // (CWorld +0x104 / +0x108) 20000 ms later in a network game: the time limit only starts to run 20 s after the load.
+        if (loaded != null) _turnStartMs += 20_000;
 
         // Setup payload: the map to load, the initial view and whatever happened already.
         var mapInfo = new JsonObject
         {
             ["id"] = map.Id,
             ["name"] = map.Name,
-            ["hash"] = MapHash.Of(map),
+            ["hash"] = _mapHash,
         };
         if (_lm.UserMapBytes is { Length: <= 16 * 1024 * 1024 } bytes) mapInfo["userMap"] = Convert.ToBase64String(bytes);
         var players = new JsonArray();
@@ -316,19 +325,29 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         if (_lm.Files == null || !AdventureScripting.StartupRuns(_lm.Map.ScriptPath != null, multiplayer: true, hotseat: false, _set.ScriptsOnEveryMap)) return;
         try
         {
-            var fs = _src.Fs;
-            _scripts = AdventureScripting.Create(_g, _lm.Files, new EnumTables(fs), new SharedCatalog(new H5.Core.Xdb.XdbLoader(fs)));
-            // Map-script dialogs cannot block a shared game: they are answered on the host and
-            // their texts are passed on as messages.
-            _scripts.AutoAnswerUi = true;
-            _scripts.Multiplayer = true;
-            _scripts.RunWithoutMapScript = _set.ScriptsOnEveryMap;
-            _scripts.PlayerInGhostMode = InGhostMode;
-            _scripts.SettingOverrides = _set.ScriptSettings;
+            _scripts = CreateScripts();
             _scripts.Start(_lm.Map.ScriptPath, _lm.Map.ScriptSource);
         }
         catch (Exception) { _scripts = null; }
     }
+
+    /// <summary>The map's script host as a network game runs it, for a new game and a reloaded one alike.</summary>
+    AdventureScripting CreateScripts()
+    {
+        var fs = _src.Fs;
+        var scripts = AdventureScripting.Create(_g, _lm.Files!, new EnumTables(fs), new SharedCatalog(new H5.Core.Xdb.XdbLoader(fs)));
+        // Map-script dialogs cannot block a shared game: they are answered on the host and
+        // their texts are passed on as messages.
+        scripts.AutoAnswerUi = true;
+        scripts.Multiplayer = true;
+        scripts.RunWithoutMapScript = _set.ScriptsOnEveryMap;
+        scripts.PlayerInGhostMode = InGhostMode;
+        scripts.SettingOverrides = _set.ScriptSettings;
+        return scripts;
+    }
+
+    /// <summary>The map's script host (null when the map runs none). For tests and tools.</summary>
+    public AdventureScripting? Scripts => _scripts;
 
     // ------------------------------------------------------------------ commands
 
