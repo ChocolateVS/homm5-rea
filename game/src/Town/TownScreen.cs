@@ -155,7 +155,7 @@ public partial class TownScreen : Control
         _hud.SetVisible("dndicon", false);
 
         // 0061720f: the town screen opens the creature info with dismiss allowed and the stack controllable (1 / 1).
-        _army = new ArmySlots(_dialogLayer, () => ApplyArmyMove) { InfoRules = _ => (true, true) };
+        _army = new ArmySlots(_dialogLayer, () => ApplyArmyMove) { InfoRules = _ => (true, true), UpgradeTown = _ => Town.Object, Engine = () => Session.Game };
         _army.Changed += Refresh;
         for (int k = 1; k <= 7; k++)
         {

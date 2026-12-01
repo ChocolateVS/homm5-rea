@@ -122,7 +122,7 @@ public partial class HeroScreen
         var stack = _hero.Army[slot]!;
         var (allowed, controllable) = InfoRules(_hero.Id);
         var ctx = _preview ? null : new Interaction.CreatureInfoWindow.ArmyContext(_adv.Session.S, _hero.Id, -1, slot, allowed, controllable,
-            cmd => Apply(cmd));
+            cmd => Apply(cmd)) { UpgradeTown = UpgradeTown(_hero.Id), Engine = _adv.Session.Game };
         Interaction.CreatureInfoWindow.Show(this, stack.Creature, stack.Count, _hero, ctx);
     }
 
@@ -131,6 +131,15 @@ public partial class HeroScreen
     /// without the DAT_00fdf0b4 cheat; not reachable here); the stack is controllable (+0x1ca, 0x80000001) when it is in
     /// the shown hero's army (+0x1b0) or the second hero (+0x1b4) has the same owner (006c1b90).
     /// </summary>
+    /// <summary>
+    /// The creature info provider's upgrader (0078b340): the hero screen passes none (006c6ee8: ECX = 0), so the provider
+    /// takes the player's selected town (player vf 0x90 = +0xc, set by vf 0x94) when the shown army is that town's
+    /// visiting or garrison hero (town vf 0(0) / vf 0(1)), as its IAdvMapUpgrader (town vf 4). Ours keeps no map
+    /// selection of towns: the town is the one whose screen this hero screen was opened from.
+    /// </summary>
+    int UpgradeTown(int heroId) =>
+        _town != null && _adv.Session.S.Hero(heroId) is { } h && h.InTown == _town.Town.Object ? _town.Town.Object : -1;
+
     (bool DismissAllowed, bool Controllable) InfoRules(int heroId)
     {
         bool controllable = heroId == _hero.Id || (_meet is { } m && _adv.Session.S.Hero(heroId) is { } o && o.Owner == _hero.Owner);

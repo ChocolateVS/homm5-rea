@@ -89,7 +89,9 @@ public static class DevArgs
 
     /// <summary>
     /// Starts the `--click=` / `--wheel=` / `--press=` / `--release=` / `--move=` timers once, relative to now:
-    /// from the main menu, or once the adventure map is up when the run starts there (`--adventure=`).
+    /// from the main menu, or once the adventure map is up when the run starts there (`--adventure=`: ten frames after
+    /// the map has loaded, so `@seconds` counts from then, not from the process start that `--screenshot-after` uses;
+    /// an input timed before a screen opened by another switch, e.g. `--adventure-open=hero`, lands on the map).
     /// </summary>
     public static void ScheduleInput(SceneTree tree, bool fromMenu = false)
     {
@@ -140,5 +142,9 @@ public static class DevArgs
                 Input.ParseInputEvent(new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = false });
                 break;
         }
+        // Which control the event reached (input is flushed first): tells a missed target from a handler that ignored it.
+        Input.FlushBufferedEvents();
+        if (Engine.GetMainLoop() is SceneTree t && t.Root.GuiGetHoveredControl() is { } hit)
+            GD.Print($"[H5] dev input {op} reached {hit.GetPath()}");
     }
 }

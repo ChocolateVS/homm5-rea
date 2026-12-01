@@ -110,6 +110,10 @@ public sealed class ArmySlots
     /// controllable +0x1ca); null: no jog dial.
     /// </summary>
     public Func<ArmySlotView, (bool DismissAllowed, bool Controllable)>? InfoRules;
+    /// <summary>The creature info screen's upgrade provider for a slot (0078b340 +0x14: a town object, or -1).</summary>
+    public Func<ArmySlotView, int>? UpgradeTown;
+    /// <summary>The engine the creature info screen asks for upgrade checks and prices.</summary>
+    public Func<H5.Adventure.Engine.Adventure?>? Engine;
 
     public ArmySlots(Control overlay, Func<AdvCommandSink> sink)
     {
@@ -156,7 +160,7 @@ public sealed class ArmySlots
                 Changed?.Invoke();
                 var ctx = InfoRules != null && v.Snapshot == null && InfoRules(v) is var (allowed, controllable)
                     ? new H5Reborn.Interaction.CreatureInfoWindow.ArmyContext(_infoState, v.Hero, v.Hero >= 0 ? -1 : v.Town, v.Slot, allowed, controllable,
-                        cmd => { bool ok = _sink()(cmd); Changed?.Invoke(); return ok; })
+                        cmd => { bool ok = _sink()(cmd); Changed?.Invoke(); return ok; }) { UpgradeTown = UpgradeTown?.Invoke(v) ?? -1, Engine = Engine?.Invoke() }
                     : null;
                 H5Reborn.Interaction.CreatureInfoWindow.Show(_overlay, st.Creature, st.Count, v.Snapshot ?? (v.Hero >= 0 ? _infoState.Hero(v.Hero) : null), ctx);
                 return;

@@ -147,6 +147,8 @@ public partial class HeroScreen : Control
             // 006bd5b0: the screen's player (+0x2c) against the hero's owner.
             IsForeignHero = id => _adv.Session.S.Hero(id) is { } fh && fh.Owner != _adv.Session.Human.Index,
             InfoRules = v => InfoRules(v.Hero),
+            UpgradeTown = v => UpgradeTown(v.Hero),
+            Engine = () => _adv.Session.Game,
         };
         _army.Changed += Refresh;
         foreach (var p in _panels)
@@ -312,22 +314,8 @@ public partial class HeroScreen : Control
         // Paper doll and backpack.
         RefreshArtifacts(panel);
 
-        // Skills table (6 cells) and racial / specialisation row.
+        FillSkillsTable(panel, h);
         var skills = h.Skills.Where(s => s.Mastery > Mastery.None).ToList();
-        for (int i = 0; i < 6; i++)
-        {
-            if (Find(panel, $"Skills/Cell_{i + 1}") is not { } cell) continue;
-            var s = i < skills.Count ? skills[i] : null;
-            cell.Visible = true;
-            TownUi.SetPicture(cell.FindChild("Icon", true, false) as Control, s != null ? AdvDialogs.SkillIcon(s.SkillId, (int)s.Mastery) : null);
-            (cell.FindChild("Desc", true, false) as UiNode)?.SetText(s != null ? $"<body_bright>{AdvDialogs.SkillName(s.SkillId, (int)s.Mastery)}" : "");
-        }
-        if (Find(panel, "Skills/Racial_1") is { } racial)
-        {
-            racial.Visible = true;
-            TownUi.SetPicture(racial.FindChild("Icon", true, false) as Control, SpecializationIcon(h));
-        }
-        Find(panel, "Skills/Racial_Desc")?.SetText($"<body_bright>{SpecializationName(h)}");
 
         // Abilities: each learned skill with up to three of its perks.
         var perkDefs = _adv.Session.Db.Perks;
@@ -420,7 +408,13 @@ public partial class HeroScreen : Control
     void OpenSpellbook()
     {
         if (_meet != null || _preview) return;
-        _adv.OpenSpellbookFor(_hero, this).Closed += Refresh;
+        var book = _adv.OpenSpellbookFor(_hero, this);
+        book.Closed += Refresh;
+        // The screen's ISelectSpellNotify (+0x17c, vtable 00e3581c) slot 0 = 006c2610: the pick goes on to the screen's
+        // notify target (+0x1ac) or, without one, to the screen below it (008384d0 cast to ISelectSpellNotify: the
+        // adventure screen, which casts), then the hero screen closes (006d0960, as its exit button), whatever the cast
+        // did. Here the adventure screen's own Chosen handler (subscribed first) casts; this one then closes the screen.
+        book.Chosen += _ => CloseHeroScreen();
     }
 
     internal static string ClassName(string cls)
@@ -442,6 +436,99 @@ public partial class HeroScreen : Control
 
     static string SpecializationName(HeroState h) =>
         Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) ? def.SpecializationName : "";
+
+    /// <summary>What each skills-table window shows now (its clicking tooltip reads it when the right button goes down).</summary>
+    readonly Dictionary<Control, (string Id, int Level, HeroState Hero)> _skillTips = new();
+
+    /// <summary>
+    /// The skills table (006c7a70 binds Cell_1..6 with their Icon / Desc, Racial_1..5, Racial_Desc, table_selection and
+    /// small_selection; 006c99e0 refills it through 006c74a0(table, hero, mode == 6)):
+    /// cells = the hero's basic skills with a mastery, in the hero's list order (hero vf 0x17c = 00b4f020 over +0x90), at
+    /// most six: Icon = the skill's icon at the mastery of vf 0x174 (00b4d150, the Pendant of Mastery's +1 included;
+    /// 00876400), Desc = its name at that mastery (008755e0), the clicking tooltip SHeroSkillTooltip(skill, mastery, hero)
+    /// (00a33960 → 006b7c80), shown; the cells left over are hidden (vf 0x44(0)). Racial_1 = the specialisation: Icon =
+    /// hero vf 0x280, tooltip = an SObjCommonTooltip (00585cb0) with the name (vf 0x278) and description (vf 0x27c), shown.
+    /// Racial_2..5 = the perks of the first listed skill (vf 0x180 = 00b4f0d0: the hero's perks of that skill, list
+    /// order) with a mastery (vf 0x174 &gt; 0), each through 006c3680: shown, its icon, tooltip SHeroSkillTooltip(perk, 0,
+    /// hero); the rest hidden. Racial_Desc is never written (its text string is Racial_Desc_Format, "&lt;body_bright&gt;").
+    /// Mode 6 (a duel screen, not reachable here) also dims the icons of skills the hero cannot forget (006c06b0 /
+    /// 006c0670: tint 0x4b) — not ported.
+    /// </summary>
+    void FillSkillsTable(Panel panel, HeroState h)
+    {
+        int Eff(string id) => H5.Adventure.Engine.Adventure.EffectiveMastery(h, id);
+        var listed = h.Skills.Where(s => s.Mastery > Mastery.None).Select(s => s.SkillId).ToList();
+        for (int i = 0; i < 6; i++)
+        {
+            if (Find(panel, $"Skills/Cell_{i + 1}") is not { } cell) continue;
+            bool shown = i < listed.Count;
+            cell.Visible = cell.Window.Visible = shown;
+            if (!shown) { _skillTips.Remove(cell); continue; }
+            int m = Eff(listed[i]);
+            TownUi.SetPicture(cell.FindChild("Icon", true, false) as Control, AdvDialogs.SkillIcon(listed[i], m));
+            (cell.FindChild("Desc", true, false) as UiNode)?.SetText($"<body_bright>{AdvDialogs.SkillName(listed[i], m)}");
+            SkillTip(cell, (listed[i], m, h));
+        }
+        if (Find(panel, "Skills/Racial_1") is { } racial)
+        {
+            racial.Visible = racial.Window.Visible = true;
+            TownUi.SetPicture(racial.FindChild("Icon", true, false) as Control, SpecializationIcon(h));
+            if (!racial.HasMeta("h5_spec_tip"))
+            {
+                racial.SetMeta("h5_spec_tip", true);
+                SpecTooltip(racial, () => panel.Hero);
+            }
+        }
+        var perks = listed.Count == 0 ? new List<string>()
+            : h.Perks.Where(p => _adv.Session.Db.Perks.TryGetValue(p, out var pd) && pd.BasicSkill == listed[0] && Eff(p) > 0).ToList();
+        for (int k = 2; k <= 5; k++)
+        {
+            if (Find(panel, $"Skills/Racial_{k}") is not { } slot) continue;
+            bool shown = k - 2 < perks.Count;
+            slot.Visible = slot.Window.Visible = shown;
+            if (!shown) { _skillTips.Remove(slot); continue; }
+            TownUi.SetPicture(slot.FindChild("Icon", true, false) as Control, AdvDialogs.SkillIcon(perks[k - 2], Eff(perks[k - 2])));
+            SkillTip(slot, (perks[k - 2], 0, h));
+        }
+    }
+
+    void SkillTip(Control node, (string Id, int Level, HeroState Hero) what)
+    {
+        bool first = !_skillTips.ContainsKey(node) && !node.HasMeta("h5_skill_tip");
+        _skillTips[node] = what;
+        if (!first) return;
+        node.SetMeta("h5_skill_tip", true);
+        HeroSkillTooltip.Attach(node, () => _skillTips.TryGetValue(node, out var w) ? w : ("", 0, what.Hero));
+    }
+
+    /// <summary>The specialisation's SObjCommonTooltip in the clicking tooltip creator (as <see cref="ArtifactTooltip"/>).</summary>
+    void SpecTooltip(Control node, Func<HeroState> hero)
+    {
+        Control? shown = null;
+        void Clear() { shown?.QueueFree(); shown = null; }
+        node.GuiInput += e =>
+        {
+            if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
+            Clear();
+            if (!mb.Pressed || !Game.Instance.Db.Heroes.TryGetValue(hero().DefId, out var def)) return;
+            const string Common = "UI/Tooltips/CommonAdvObjTooltip/";
+            var title = (UiResources.Instance.Text(Common + "name.txt") ?? "").Replace("<value=name>", def.SpecializationName.Trim()).Trim();
+            var desc = def.SpecializationDescription.Trim();
+            var info = desc.Length == 0 ? "" : (UiGameRoot.Text("TOOLTIP_COMMON_OBJ_INFO_TEXT") ?? "")
+                .Replace("<value=object_info>", desc).Replace("<value=visited_text>", "").Trim();
+            Node host = node.GetCanvasLayerNode() is { } layer ? layer : node.GetTree().Root;
+            shown = Interaction.AdvTooltip.CommonObjectWindow(title, info, _ui.UiScale);
+            shown.ZIndex = 100;
+            shown.TopLevel = true;
+            host.AddChild(shown);
+            var vp = host.GetViewport().GetVisibleRect().Size;
+            var at = node.GetGlobalTransformWithCanvas() * mb.Position + new Vector2(16, 16);
+            var size = shown.CustomMinimumSize;
+            shown.Position = new Vector2(Math.Max(0, Math.Min(at.X, vp.X - size.X)), Math.Max(0, Math.Min(at.Y, vp.Y - size.Y)));
+        };
+        node.MouseExited += Clear;
+        node.TreeExiting += Clear;
+    }
 
     const string ArtifactTable = "GameMechanics/RefTables/Artifacts.xdb";
 

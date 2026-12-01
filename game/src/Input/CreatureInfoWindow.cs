@@ -25,7 +25,13 @@ public static class CreatureInfoWindow
     /// same player's" (006c6c70).
     /// </summary>
     public sealed record ArmyContext(H5.Adventure.State.AdvState State, int Hero, int Town, int Slot, bool DismissAllowed,
-        bool Controllable, Func<H5.Adventure.Engine.AdvCommand, bool> Apply);
+        bool Controllable, Func<H5.Adventure.Engine.AdvCommand, bool> Apply)
+    {
+        /// <summary>The provider's upgrader (+0x14, IAdvMapUpgrader): a town object, or -1 for none.</summary>
+        public int UpgradeTown { get; init; } = -1;
+        /// <summary>The engine asked for the upgrader's checks and prices.</summary>
+        public H5.Adventure.Engine.Adventure? Engine { get; init; }
+    }
 
     /// <summary>Dev (screenshots): the last screen shown.</summary>
     public static UiScreen? Last;
@@ -99,7 +105,7 @@ public static class CreatureInfoWindow
     /// The jog dial (+0x194) outside a duel (007896a0, enable states 007890e0, clicks 0078a6b0): 1 CreaturePrev /
     /// 3 CreatureNext (tooltip_creature_prev / _next), enabled while the army holds two or more stacks (provider vf
     /// 0x10 = 0078b000, 0045a320 &gt; 1); a click moves to the previous / next stack with creatures, wrapping (0078b5d0);
-    /// 2 CreatureUpgrade (not built here: off); 4 CreatureDismiss (tooltip_creature_dismiss), enabled when +0x1ca, the
+    /// 2 CreatureUpgrade / CreatureRegrade (<see cref="UpgradeButton"/>); 4 CreatureDismiss (tooltip_creature_dismiss), enabled when +0x1ca, the
     /// provider's vf 0x1c (0078b240 → army vf 0x18: a hero needs two stacks, a town garrison none) and not masked
     /// (+0x1a4 &amp; 4); a click asks dismiss_header / dismiss_text (00679150 type 1), Yes (answer 0 of 00788960) sends
     /// CDismissCreatureCmd (00663590) and closes the screen (00ac3590 → 00838c10); 0 exit (root 00783710
@@ -123,7 +129,10 @@ public static class CreatureInfoWindow
         Set("button_0", $"ExitWithDay_{(a.State.Day - 1) % 7 + 1}", null, true);
         Set("button_1", "CreaturePrev", T("tooltip_creature_prev"), stacks > 1);
         Set("button_3", "CreatureNext", T("tooltip_creature_next"), stacks > 1);
-        Set("button_2", "CreatureUpgrade", null, false);
+        var up = UpgradeState(a);
+        Set("button_2", up.Regrade ? "CreatureRegrade" : "CreatureUpgrade", null, a.Controllable && (up.CanUpgrade || up.CanRegrade));
+        if (jog.Find("button_2") is { } b2) b2.TooltipFactory = () => UpgradeTooltip(up, b2.Enabled, b2.Screen?.UiScale ?? 1f);
+        info.Bus.On("jd_button_2_reaction", () => UpgradeClick(parent, info, a, hero, up));
         bool dismiss = a.Controllable && a.DismissAllowed && H5.Adventure.Engine.Adventure.CanDismissCreature(a.State, a.Hero, a.Town, a.Slot);
         Set("button_4", "CreatureDismiss", T("tooltip_creature_dismiss"), dismiss);
         info.Bus.On("jd_button_0_reaction", info.QueueFree);
@@ -152,6 +161,156 @@ public static class CreatureInfoWindow
                 info.QueueFree();
             });
         });
+    }
+
+    /// <summary>The provider's upgrade answers for the shown stack (0078b030 / 0078b110, priced by the upgrader).</summary>
+    sealed record Upgrade(bool Regrade, bool CanUpgrade, bool CanRegrade, int RegradeIndex, H5.Core.Data.Resources Cost,
+        H5.Adventure.State.Purse? Purse, string Creature, int Count);
+
+    /// <summary>
+    /// 007890e0 button 2: the look is CreatureRegrade when the stack's creature is itself an upgrade (004babd0: record
+    /// +0x100 BaseCreature set), else CreatureUpgrade; enabled when +0x1ca (controllable), the provider's vf 0x14 (upgrade)
+    /// or vf 0x18 (regrade) answers yes, and the mask bit 8 is clear (both openers pass 1: town 00789f60, hero 006c6fcb).
+    /// vf 0x14 = 0078b030: an upgrader (+0x14) and a player (+0x18), a stack whose creature has an upgrade list
+    /// (004babc0 non-empty); the cost = upgrader vf 4(stack, 1, week) (the town: 004bb570 when vf 0 allows, else 0); then
+    /// 00afa3d0(player, upgrader, stack, 1): the upgrader's owner is the player (its vbase vf 4 against player vf 0x2c),
+    /// upgrader vf 0(stack, 1) allows it and the purse (player vf 0xd8) covers the cost (009d0500 ≥ 1). Only the first
+    /// upgrade is asked. vf 0x18 = 0078b110: an upgraded creature (004babd0), ok1 / ok2 = 00afa4f0 (as above with the
+    /// regrade slots vf 8 / vf 0xc) for upgrades 1 and 2; the cost of upgrade 2 − ok1 (vf 0xc); yes when either.
+    /// The upgrader is the town (CAdvMapTown +0x360: <see cref="H5.Adventure.Engine.Adventure.TownCanUpgrade"/>, prices
+    /// <see cref="H5.Adventure.Engine.Adventure.UpgradeQuote"/>); the player is the army's owner.
+    /// </summary>
+    static Upgrade UpgradeState(ArmyContext a)
+    {
+        var st = a.State;
+        var army = a.Hero >= 0 ? st.Hero(a.Hero)?.Army : st.Town(a.Town)?.Garrison;
+        var stack = army != null && a.Slot >= 0 && a.Slot < army.Length ? army[a.Slot] : null;
+        var none = new H5.Core.Data.Resources(0, 0, 0, 0, 0, 0, 0);
+        if (stack is not { Count: > 0 } || !Game.Instance.Db.Creatures.TryGetValue(stack.Creature, out var def))
+            return new Upgrade(false, false, false, 1, none, null, "", 0);
+        bool regrade = def.BaseCreature is { Length: > 0 } bc && bc != "CREATURE_UNKNOWN";   // enum 0
+        int owner = a.Hero >= 0 ? st.Hero(a.Hero)?.Owner ?? -1 : st.Town(a.Town)?.Owner ?? -1;
+        var player = st.Players.FirstOrDefault(p => p.Index == owner);
+        var town = a.UpgradeTown >= 0 ? st.Town(a.UpgradeTown) : null;
+        var g = a.Engine;
+        if (town == null || g == null || player == null)
+            return new Upgrade(regrade, false, false, 1, none, player?.Purse, stack.Creature, stack.Count);
+        bool Allowed(int i) => town.Owner == player.Index && g.TownCanUpgrade(town, stack.Creature, i);
+        H5.Core.Data.Resources Price(int i) => Allowed(i) ? g.UpgradeQuote(stack.Creature, i, stack.Count, false).Cost : none;
+        bool Ok(int i) => Allowed(i) && player.Purse.CanAfford(Price(i));
+        if (!regrade)
+        {
+            if (def.Upgrades.Count == 0) return new Upgrade(false, false, false, 1, none, player.Purse, stack.Creature, stack.Count);
+            return new Upgrade(false, Ok(1), false, 1, Price(1), player.Purse, stack.Creature, stack.Count);
+        }
+        bool ok1 = Ok(1), ok2 = Ok(2);
+        int idx = ok1 ? 1 : 2;
+        return new Upgrade(true, false, ok1 || ok2, idx, Price(idx), player.Purse, stack.Creature, stack.Count);
+    }
+
+    /// <summary>
+    /// Button 2's tooltip, the screen's upgrade_tooltip gathering (UI/CreatureInfo/Tooltips/Upgrade, set as the button's
+    /// tooltip by 007896a0 and refilled by 007890e0): labeled-money (006575b0: label = the related text upgrade_cost or
+    /// regrade_cost, the money strip 007804e0 with the cost against the purse (provider vf 0x20 → player vf 0xd8); a
+    /// zero cost shows "free"), the header row "regrade" or "upgrade" shown and the other hidden, and "addition" (value =
+    /// the related text upgrade_disabled) shown only while the button is disabled; then the gathering's vf 0x1c.
+    /// The rows' order follows the vf 0 indices (header 0, labeled-money 2; addition's index is not traced: last).
+    /// </summary>
+    static Control UpgradeTooltip(Upgrade u, bool enabled, float uiScale)
+    {
+        var screen = new UiScreen("UI/CreatureInfo/Tooltips/Upgrade.(WindowGathering).xdb")
+        { AnchorRight = 0, AnchorBottom = 0, MouseFilter = Control.MouseFilterEnum.Ignore, ScaleOverride = uiScale };
+        string T(string name) => UiGameRoot.RelatedTextAt(ScreenTexts, name) ?? "";
+        var children = screen.Root.Children;
+        var order = new List<H5.Core.Ui.UiWindow>();
+        void Take(string name) { if (children.Find(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) is { } w) order.Add(w); }
+        Take(u.Regrade ? "regrade" : "upgrade"); Take("labeled-money"); Take("addition");
+        foreach (var c in children) if (!order.Contains(c)) order.Add(c);
+        children.Clear();
+        children.AddRange(order);
+        void Show(string name, bool shown) { if (screen.Find(name) is { } n) n.Visible = n.Window.Visible = shown; }
+        Show("regrade", u.Regrade);
+        Show("upgrade", !u.Regrade);
+        Show("addition", !enabled);
+        screen.Find("addition")?.SetValue("value", T("upgrade_disabled"));
+        if (screen.Find("labeled-money") is { } lm)
+        {
+            // 006575b0: vf 0 shows labeled-money (index 2) and within it label (0) and money (1).
+            lm.Visible = lm.Window.Visible = true;
+            foreach (var part in new[] { "label", "money" })
+                if (lm.Window.Find(part) is { } pw && screen.NodeOf(pw) is { } pn) pn.Visible = pw.Visible = true;
+            if (lm.Window.Find("label") is { } lw && screen.NodeOf(lw) is { } ln) ln.SetValue("label", T(u.Regrade ? "regrade_cost" : "upgrade_cost"));
+            int[] cost = { u.Cost.Wood, u.Cost.Ore, u.Cost.Mercury, u.Cost.Crystal, u.Cost.Sulfur, u.Cost.Gem, u.Cost.Gold };
+            string[] keys = { "wood", "ore", "mercury", "crystal", "sulfur", "gem", "gold" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (lm.Window.Find(keys[i]) is not { } rw || screen.NodeOf(rw) is not { } r) continue;
+                r.Visible = rw.Visible = cost[i] > 0;
+                if (rw.Find("value") is { } vw && screen.NodeOf(vw) is { } v)
+                {
+                    bool red = u.Purse != null && u.Purse[i] < cost[i];
+                    v.SetValue(red ? "valuered" : "value", cost[i].ToString());
+                    v.SetValue(red ? "value" : "valuered", "");
+                }
+            }
+            if (lm.Window.Find("Free") is { } fw && screen.NodeOf(fw) is { } free) free.Visible = fw.Visible = cost.All(c => c == 0);
+        }
+        screen.Size = new Vector2(1024, 768);
+        screen.Relayout();
+        var rect = screen.Root.Rect;
+        var holder = new Control { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(rect.W, rect.H) * uiScale };
+        screen.Position = new Vector2(-rect.X, -rect.Y) * uiScale;
+        holder.AddChild(screen);
+        return holder;
+    }
+
+    /// <summary>
+    /// Button 2 click (0078a6b0 case 2 → 00788960(1)). An upgraded creature (004babd0): the question box 0077fcc0 with
+    /// regrade_header / regrade_text (current_creature = the stack's creature, target_creature = upgrade 2 − ok1 of its
+    /// base, 004bb6c0) and the regrade cost (provider vf 0x18) against the purse; Yes (00788960(2)) sends
+    /// CRegradeCreatureCmd (00662890) with that index and plays FORTHILL_UPGRADE_CREATURES_SOUND. Otherwise 00787af0 opens
+    /// the choose-upgrade box 00787490 (box type 3, N_BOX2P2): ID_CHOOSE_UPGRADE_BOX_TEXTS TITLE_TEXT / HEADER_TEXT /
+    /// DESCRIPTION_TEXT, the stack's icon as the face, the price of upgrade 1 (upgrader vf 4) against the purse, the left
+    /// choice = upgrade 1 and the right = upgrade 2 (004bb540(1) / (2): icon and name, 00675de0), both enabled, OK
+    /// disabled until one is picked, Cancel enabled (00675760); TITLE_TOOLTIP / PICTURE_TOOLTIP. OK (007872e0): choice
+    /// +0x108 = 1 (left) → CUpgradeCreatureCmd (00660680) with upgrade 1, else upgrade 2; FORTHILL_UPGRADE_CREATURES_SOUND.
+    /// Ours then shows the screen again for the same slot (the exe's own refresh path is not traced).
+    /// </summary>
+    static void UpgradeClick(Control parent, UiScreen info, ArmyContext a, H5.Adventure.State.HeroState? hero, Upgrade u)
+    {
+        if (!a.Controllable || !(u.CanUpgrade || u.CanRegrade)) return;
+        string T(string name) => UiGameRoot.RelatedTextAt(ScreenTexts, name) ?? "";
+        var db = Game.Instance.Db;
+        string Name(string id) => db.Creatures.TryGetValue(id, out var d) ? CombatLogText.Escape(d.Name) : id;
+        var def = db.Creatures[u.Creature];
+        void Send(int index)
+        {
+            int town = a.UpgradeTown;
+            var cmd = new H5.Adventure.Engine.UpgradeCreatureCmd(a.Hero, town, a.Slot, index);
+            if (!a.Apply(cmd)) return;
+            Audio.AudioSystem.PlayNamed("FORTHILL_UPGRADE_CREATURES_SOUND");
+            var army = a.Hero >= 0 ? a.State.Hero(a.Hero)?.Army : a.State.Town(a.Town)?.Garrison;
+            if (info.IsInsideTree()) info.QueueFree();
+            if (army?[a.Slot] is { Count: > 0 } st) Show(parent, st.Creature, st.Count, hero, a);
+        }
+        if (u.Regrade)
+        {
+            var baseDef = db.Creatures.GetValueOrDefault(def.BaseCreature);
+            string target = baseDef != null && u.RegradeIndex <= baseDef.Upgrades.Count ? baseDef.Upgrades[u.RegradeIndex - 1] : "";
+            var text = T("regrade_text").Replace("<value=current_creature>", Name(u.Creature)).Replace("<value=target_creature>", Name(target));
+            H5Reborn.Adventure.AdvDialogs.YesNo(info, T("regrade_header"), $"{text}<br>{H5Reborn.Adventure.MapBuildingScreen.CostText(u.Cost)}", null,
+                yes => { if (yes) Send(u.RegradeIndex); });
+            return;
+        }
+        const string Box = "ID_CHOOSE_UPGRADE_BOX_TEXTS";
+        string B(string name) => UiGameRoot.RelatedText(Box, name) ?? "";
+        (Texture2D?, string) Choice(int i) => i <= def.Upgrades.Count
+            ? (CombatIcons.Creature(def.Upgrades[i - 1], true) is { } path ? UiResources.Instance.Texture(path) : null, Name(def.Upgrades[i - 1]))
+            : (null, "");
+        var face = CombatIcons.Creature(u.Creature, true) is { } fp ? UiResources.Instance.Texture(fp) : null;
+        H5Reborn.Adventure.AdvDialogs.Choose2(info, B("TITLE_TEXT"), $"{B("DESCRIPTION_TEXT")}<br>{H5Reborn.Adventure.MapBuildingScreen.CostText(u.Cost)}", face,
+            Choice(1), Choice(2), pick => { if (pick >= 0) Send(pick + 1); }, header: B("HEADER_TEXT"),
+            tooltips: (B("TITLE_TOOLTIP"), null, null), box: H5Reborn.Adventure.AdvDialogs.Box2p2);
     }
 
     static string Single(int v, int baseV) => Fmt("single_value",

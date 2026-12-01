@@ -16,6 +16,8 @@ public static partial class AdvDialogs
     public const string Box0p = "UI/CommonBoxes/box0p_windowsimple.xdb";
     public const string Box0p2 = "UI/CommonBoxes/box0p2_windowsimple.xdb";
     public const string Box2p = "UI/CommonBoxes/Box2p_WindowSimple.xdb";
+    /// <summary>N_BOX2P2_WINDOW_ID (box type 3): the two-choice box with a Cancel button.</summary>
+    public const string Box2p2 = "UI/CommonBoxes/box2p2_windowsimple.xdb";
     public const string LevelUpBox = "UI/LevelUPBox/LevelUpBox.(WindowSimple).xdb";
 
     /// <summary>Hosts a box window: blocker + centred UiScreen. Returns the screen.</summary>
@@ -91,10 +93,10 @@ public static partial class AdvDialogs
     public static void Choose2(Control parent, string title, string text, Texture2D? face,
         (Texture2D? Icon, string Text) left, (Texture2D? Icon, string Text) right, Action<int> picked, string? header = null,
         bool choicesEnabled = true, bool okEnabled = false, (string? Title, string? Left, string? Right) tooltips = default,
-        int initial = -1, Action? escape = null)
+        int initial = -1, Action? escape = null, string box = Box2p)
     {
         Control? blocker = null;
-        var s = Open(parent, Box2p, b => blocker = b);
+        var s = Open(parent, box, b => blocker = b);
         s.Find("Title")?.SetText($"<h3_header><center>{title}");
         if (header != null) s.Find("HeaderMain")?.SetText($"<center>{header}");
         s.Find("MsgText")?.SetValue("text", text);
@@ -133,7 +135,15 @@ public static partial class AdvDialogs
         s.Bus.On("left_force", () => { choice = 0; Done(); });
         s.Bus.On("right_force", () => { choice = 1; Done(); });
         s.Bus.On("confirm", Done);
-        Bind(s, Done, escape == null ? Done : () => { if (closed) return; closed = true; blocker?.QueueFree(); escape(); });
+        if (box == Box2p2)
+        {
+            // Type 3 also shows ButtonCancel (00675760(3, 1)): it, and Esc, close the box with no choice (-1).
+            void Cancel() { if (closed) return; closed = true; blocker?.QueueFree(); picked(-1); }
+            EnableButtons(s, "ButtonCancel");
+            s.Bus.On("cancel", Cancel);
+            Bind(s, Done, Cancel);
+        }
+        else Bind(s, Done, escape == null ? Done : () => { if (closed) return; closed = true; blocker?.QueueFree(); escape(); });
         // H5Reborn callers may preselect a side (the startup target prompt); the exe's boxes always start unpicked.
         if (initial is 0 or 1 && choicesEnabled) Pick(initial);
     }
