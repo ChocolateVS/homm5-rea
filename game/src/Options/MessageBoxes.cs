@@ -17,6 +17,7 @@ public static class MessageBoxes
     public static void YesNo(Control screen, string title, string text, Action<bool> answer) =>
         Adventure.AdvDialogs.YesNo(Host(screen), title, text, null, answer);
 
-    public static void Message(Control screen, string title, string text, Action? onClose = null) =>
-        Adventure.AdvDialogs.Message(Host(screen), title, text, null, onClose);
+    /// <summary>A message box; <paramref name="warning"/> = 00679150's warning flag (ID_WARNING_ICO instead of ID_MESSAGE_ICO).</summary>
+    public static void Message(Control screen, string title, string text, Action? onClose = null, bool warning = false) =>
+        Adventure.AdvDialogs.Message(Host(screen), title, text, null, onClose, warning);
 }

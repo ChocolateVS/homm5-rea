@@ -190,7 +190,8 @@ public partial class SaveLoadScreen : UiScreen
     {
         if (SaveManager.Save(_game!, name, _thumbnail) is { } error)
         {
-            MessageBoxes.Message(this, SaveManager.Text("UI/SaveLoad/SaveErrorTitle.txt", "Cannot create a save"), error);
+            // 007f6af0: the save error box is 00679150(0, 1) — a warning (ID_WARNING_ICO).
+            MessageBoxes.Message(this, SaveManager.Text("UI/SaveLoad/SaveErrorTitle.txt", "Cannot create a save"), error, warning: true);
             return;
         }
         _close();

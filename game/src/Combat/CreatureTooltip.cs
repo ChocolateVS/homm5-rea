@@ -44,6 +44,44 @@ public partial class CreatureTooltip : Control
 
     string? Prediction;
 
+    /// <summary>
+    /// The same CommonInfo window over an SCreatureInfoTooltip built outside combat (004bd5d0, converter 00575590 →
+    /// 00575430): a stack of <paramref name="count"/> <paramref name="creatureId"/> with no hero — the creature's own
+    /// attack, defence, damage, health (shown as health / health, +0x5c = +0x60), speed, initiative, shots and mana.
+    /// </summary>
+    public static CreatureTooltip? BuildStack(string creatureId, int count)
+    {
+        if (Game.Instance.Db.Creatures.GetValueOrDefault(creatureId) is not { } def) return null;
+        var t = new CreatureTooltip(Dir + "CommonInfo.(WindowGathering).xdb");
+        string name = CombatLogText.Escape(def.Name is { Length: > 0 } n ? n : creatureId);
+        var nameTpl = (UiResources.Instance.Text(Dir + "creature_name.txt") ?? "<value=name>").Trim();
+        foreach (var nv in t._screen.FindAll("NameTextView")) nv.SetText(nameTpl.Replace("<value=name>", $"{name} ({count})"));
+        t.Row("Attack", def.Attack, def.Attack);
+        t.Row("Defense", def.Defence, def.Defence);
+        t.Row("Damage", def.MinDamage, def.MinDamage, "Separator2", def.MaxDamage, def.MaxDamage);
+        t.Row("Hitpoints", def.Health, def.Health, "Separator1", def.Health, def.Health);
+        t.Row("Speed", def.Speed, def.Speed);
+        t.Row("Initiative", def.Initiative, def.Initiative);
+        if (def.Shots > 0) t.Row("ShootsLeft", def.Shots, def.Shots); else t.Row("ShootsLeft", -1, -1);
+        if (def.SpellPoints > 0) t.Row("Mana", def.SpellPoints, def.SpellPoints, "Separator1", def.SpellPoints, def.SpellPoints); else t.Row("Mana", -1, -1);
+        t.Row("Morale", 0, 0);
+        t.Row("Luck", 0, 0);
+        t.Hide("Range");
+        t.Hide("RagePointsInfo"); t.Hide("RagePointsInfoTextView");
+        t.Hide("SkillChainInfo");
+        t.Hide("MiniArtifactInfo");
+        t.Hide("status");
+        var abilities = def.Abilities.Select(a => Game.Instance.Db.Abilities.GetValueOrDefault(a)?.Name).Where(x => !string.IsNullOrEmpty(x)).ToList();
+        if (abilities.Count > 0 && t._screen.Find("Abilities") is { } ab)
+        {
+            string sep = Text(t._root, "Separator3") is { Length: > 0 } s3 ? s3 : ",";
+            ab.SetText((UiResources.Instance.Text(Dir + "abilities.txt") ?? "<value=abilities>").Trim()
+                .Replace("<value=abilities>", CombatLogText.Escape(string.Join(sep + " ", abilities))));
+        }
+        else t.Hide("Abilities");
+        return t;
+    }
+
     void Fill(Battle b, Unit u, bool effects)
     {
         var def = Game.Instance.Db.Creatures.GetValueOrDefault(u.CreatureId);

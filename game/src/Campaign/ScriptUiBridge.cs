@@ -245,7 +245,9 @@ public partial class ScriptUiBridge : Node
             case "tutorial_message":
                 // Tutorial boxes play UIGameRoot TUTORIAL_SOUND as they open (00770df0).
                 if (req.Kind == "tutorial_message") Audio.AudioSystem.PlayNamed("TUTORIAL_SOUND");
-                AdvDialogs.Message(Screen.DialogLayer, "", req.Text.Length > 0 ? req.Text.Trim() : ResolveText(req.Resource, req.Values), null, () => answer(true));
+                // 00770df0 opens the tutorial box as 00679150(0, 1): a warning (ID_WARNING_ICO); MessageBox a plain message.
+                AdvDialogs.Message(Screen.DialogLayer, "", req.Text.Length > 0 ? req.Text.Trim() : ResolveText(req.Resource, req.Values), null, () => answer(true),
+                    warning: req.Kind == "tutorial_message");
                 break;
             case "talk_box":
                 AdvDialogs.Message(Screen.DialogLayer, ResolveText(req.Values.GetValueOrDefault("title", ""), req.Values),

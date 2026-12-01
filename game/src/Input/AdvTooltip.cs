@@ -335,6 +335,18 @@ public partial class AdvTooltip : Control
     }
 
     /// <summary>
+    /// The full monster window outside the map: the join and flee boxes give their face a clicking tooltip creator over the
+    /// monster's own record (006ad750 → 00675d30 with monster vf 0x28 = 004efc30 for the visiting hero) when it has several stacks.
+    /// </summary>
+    public static Control MonsterWindow(AdventureScreen adv, MapObject m)
+    {
+        var tip = new AdvTooltip(adv);
+        var content = tip.MonsterContent(m, true);
+        tip.QueueFree();
+        return content is UiScreen ? content : Frame(Common + "MainWnd.(WindowGathering).xdb", content);
+    }
+
+    /// <summary>
     /// The hero window (CHeroTooltipInfo over SAdvMapHeroTooltip, 00b58170 / 00b584f0; layout 005f87c0 / 005f6680): Info —
     /// Name (the hero's name), HeroFace (FaceTextureSmall, else FaceTexture: hero vf 0x294(2) = 00b53f50), ObjectInfo
     /// (object_info = the class name, 00b4d640 → HeroClass table 00ad5af0; for an ally TOOLTIP_HERO_LEVEL_TEXT is appended

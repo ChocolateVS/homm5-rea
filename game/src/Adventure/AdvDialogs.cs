@@ -51,14 +51,22 @@ public static partial class AdvDialogs
         });
     }
 
-    /// <summary>A message with an OK button.</summary>
-    public static void Message(Control parent, string title, string text, Texture2D? face, Action? onClose = null)
+    /// <summary>
+    /// The picture a box opened the standard way gets (00679150 → 00677d80): a question (+0x138) shows UIGameRoot
+    /// ID_CONFIRM_ICO, else a warning (its fourth argument) ID_WARNING_ICO, else ID_MESSAGE_ICO. Callers that pass a picture
+    /// of their own go through 00679380 / 006ad750 instead (00675cf0 with the given texture).
+    /// </summary>
+    public static Texture2D? DefaultIcon(bool question, bool warning = false) =>
+        UiResources.Instance.Texture(UiGameRoot.Texture(question ? "ID_CONFIRM_ICO" : warning ? "ID_WARNING_ICO" : "ID_MESSAGE_ICO"));
+
+    /// <summary>A message with an OK button; with no <paramref name="face"/> it shows the standard message (or warning) icon.</summary>
+    public static void Message(Control parent, string title, string text, Texture2D? face, Action? onClose = null, bool warning = false)
     {
         Control? blocker = null;
         var s = Open(parent, Box0p, b => blocker = b);
         s.Find("Title")?.SetText($"<h3_header><center>{title}");
         s.Find("MsgText")?.SetValue("text", text);
-        SetFace(s, "Face", face);
+        SetFace(s, "Face", face ?? DefaultIcon(false, warning));
         EnableButtons(s, "ButtonOk");
         bool closed = false;
         void Close() { if (closed) return; closed = true; blocker?.QueueFree(); onClose?.Invoke(); }
@@ -81,7 +89,8 @@ public static partial class AdvDialogs
         EnableButtons(s, "ButtonOk", "ButtonCancel");
         s.Find("Title")?.SetText($"<h3_header><center>{title}");
         s.Find("MsgText")?.SetValue("text", text);
-        SetFace(s, "Face", face);
+        // 00677d80: a question box with no picture of its own shows ID_CONFIRM_ICO.
+        SetFace(s, "Face", face ?? DefaultIcon(true));
         bool closed = false;
         void Done(bool yes) { if (closed) return; closed = true; blocker?.QueueFree(); answer(yes); }
         s.Bus.On("confirm", () => Done(true));
@@ -89,11 +98,11 @@ public static partial class AdvDialogs
         Bind(s, () => Done(true), escape == null ? () => Done(false) : () => { if (closed) return; closed = true; blocker?.QueueFree(); escape(); });
     }
 
-    /// <summary>Pick one of two options (left/right buttons with icon and caption), then OK.</summary>
-    public static void Choose2(Control parent, string title, string text, Texture2D? face,
+    /// <summary>Pick one of two options (left/right buttons with icon and caption), then OK. Returns the box.</summary>
+    public static UiScreen Choose2(Control parent, string title, string text, Texture2D? face,
         (Texture2D? Icon, string Text) left, (Texture2D? Icon, string Text) right, Action<int> picked, string? header = null,
         bool choicesEnabled = true, bool okEnabled = false, (string? Title, string? Left, string? Right) tooltips = default,
-        int initial = -1, Action? escape = null, string box = Box2p)
+        int initial = -1, Action? escape = null, string box = Box2p, bool leftEnabled = true)
     {
         Control? blocker = null;
         var s = Open(parent, box, b => blocker = b);
@@ -115,6 +124,8 @@ public static partial class AdvDialogs
         // Callers may disable both choices and enable OK up front (CTreeOfKnowledgeBox 006ac530 via 00675760);
         // OK then closes with no choice (-1).
         if (!choicesEnabled) { if (lb != null) lb.Enabled = false; if (rb != null) rb.Enabled = false; }
+        // 00675760(0, x): the join box disables its left choice when the price cannot be paid (006ad9e0).
+        if (!leftEnabled && lb != null) lb.Enabled = false;
         if (ok != null) ok.Enabled = okEnabled;
         if (tooltips.Title != null) s.Find("Title")?.SetTooltip(tooltips.Title);
         if (tooltips.Left != null) lb?.SetTooltip(tooltips.Left);
@@ -146,7 +157,54 @@ public static partial class AdvDialogs
         else Bind(s, Done, escape == null ? Done : () => { if (closed) return; closed = true; blocker?.QueueFree(); escape(); });
         // H5Reborn callers may preselect a side (the startup target prompt); the exe's boxes always start unpicked.
         if (initial is 0 or 1 && choicesEnabled) Pick(initial);
+        return s;
     }
+
+    /// <summary>
+    /// A clicking tooltip creator on a box window (00675d30: the Face window's vf 0x74 ← 006b7c80 = NUI::CClickingTooltipCreator
+    /// 006b7a90): the window built by <paramref name="build"/> is shown while the right button is held on <paramref name="node"/>.
+    /// </summary>
+    public static void HoldTooltip(Control node, Func<Control?> build)
+    {
+        Control? shown = null;
+        node.MouseFilter = Control.MouseFilterEnum.Stop;
+        void Drop() { shown?.QueueFree(); shown = null; }
+        node.GuiInput += e =>
+        {
+            if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
+            Drop();
+            if (!mb.Pressed || build() is not { } c) return;
+            var host = node.GetTree().Root;
+            var mouse = host.GetViewport().GetMousePosition();
+            // A press not from the mouse over the window (dev runs) anchors at the window's centre.
+            if (!node.GetGlobalRect().HasPoint(mouse)) mouse = node.GetGlobalRect().GetCenter();
+            var holder = new Control { MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100 };
+            holder.AddChild(c);
+            host.AddChild(holder);
+            shown = holder;
+            Callable.From(() =>
+            {
+                if (!GodotObject.IsInstanceValid(c)) return;
+                var size = c is UiScreen ui ? new Vector2(ui.Root.Rect.W, ui.Root.Rect.H) * ui.UiScale
+                    : c.Size.X > 0 ? c.Size : c.GetCombinedMinimumSize();
+                var vp = host.GetViewport().GetVisibleRect().Size;
+                var p = mouse + new Vector2(16, 20);
+                if (p.X + size.X > vp.X) p.X = mouse.X - size.X - 4;
+                if (p.Y + size.Y > vp.Y) p.Y = mouse.Y - size.Y - 4;
+                holder.Position = new Vector2(Math.Max(0, p.X), Math.Max(0, p.Y));
+            }).CallDeferred();
+        };
+        node.MouseExited += Drop;
+        node.TreeExiting += Drop;
+    }
+
+    /// <summary>
+    /// 006ae0d0 / 006ad9e0 end with the box's vf 0x8c (00a515b0: add a child window) over UIGameRoot <paramref name="id"/>
+    /// (TUTORIAL_HINT_FLEE_UNIQUE_ID / TUTORIAL_HINT_JOIN_UNIQUE_ID): an empty, zero-sized WindowSimple that only a tutorial
+    /// script's hints (NTutorialScript, ActivateTutorialHint) point at; no stock map or script refers to it, so nothing is drawn.
+    /// </summary>
+    public static void AddTutorialHintMarker(UiScreen box, string id) =>
+        box.AddChild(new Control { Name = id, MouseFilter = Control.MouseFilterEnum.Ignore, Size = Vector2.Zero });
 
     /// <summary>
     /// The level-up box: the gained attribute, up to two skills and two perks to choose from. <paramref name="relearn"/>:

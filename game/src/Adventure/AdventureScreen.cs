@@ -1496,7 +1496,7 @@ public partial class AdventureScreen : Control
                 case "monster_flee" when Session.S.Choice?.Creatures is { Count: > 0 } fleeing:
                 {
                     int pick = -1;
-                    await Dialog(done => FleeBox(fleeing, p => { pick = p; done(); }));
+                    await Dialog(done => FleeBox(c.Object, fleeing, p => { pick = p; done(); }));
                     if (pick < 0) option = -1;
                     else accept = pick == 0;
                     break;
@@ -1508,14 +1508,16 @@ public partial class AdventureScreen : Control
                     await Dialog(done => AdvDialogs.YesNo(_dialogLayer, "", AdvTexts.Get("UI/AdventureScreen-heavy/EnterSanctuary.txt"),
                         UiResources.Instance.Texture(UiGameRoot.Texture("ID_CONFIRM_ICO")), y => { accept = y; done(); }));
                     break;
-                case "join_free":
-                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), AdvTexts.Get(AdvTexts.CreaturesJoin), null, y => { accept = y; done(); }, () => { option = -1; done(); }));
+                case "join_free" or "join_paid":
+                {
+                    int pick = -1;
+                    await Dialog(done => JoinBox(c, p => { pick = p; done(); }));
+                    if (pick < 0) option = -1;
+                    else accept = pick == 0;
                     break;
+                }
                 case "shipyard":
                     await Dialog(done => AdvDialogs.Shipyard(_dialogLayer, Session.S.Players.First(p => p.Index == Session.S.Hero(c.Hero)!.Owner), Session.Game.ShipyardStatus(c.Object), y => { accept = y; done(); }));
-                    break;
-                case "join_paid":
-                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), AdvTexts.Get(AdvTexts.CreaturesJoinMoney) + $"<br>{c.Gold}", null, y => { accept = y; done(); }, () => { option = -1; done(); }));
                     break;
                 default:
                     await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), c.Kind.Replace('_', ' '), null, y => { accept = y; done(); }));
@@ -1525,37 +1527,122 @@ public partial class AdventureScreen : Control
         Session.Apply(new AnswerChoiceCmd(accept, option));
     }
 
+    /// <summary>
+    /// The monster part of the join and flee boxes (006ad750 over the stack of monster vf 0x14 — 004eed60: the live stack with
+    /// the largest Power × count, first on a tie): face = that creature's icon (004bcca0); one live stack (0045a320 ≤ 1) →
+    /// name = its creature, count = its count; several → RPGRoot MONSTERS_ARMY_NAME and an empty count. The face gets a
+    /// clicking tooltip creator (00675d30): one stack → the SCreatureInfoTooltip of that stack (004bd5d0, drawn by the
+    /// creature tooltip 00575590 → 00575430), several → the monster's own map tooltip (vf 0x28 = 004efc30, the
+    /// MONSTER_TOOLTIP_WND_ID window).
+    /// </summary>
+    (Stack Main, bool Several, Texture2D? Face, string Desc) MonsterPart(List<Stack> stacks, string text)
+    {
+        var live = stacks.Where(f => f.Count > 0).ToList();
+        var main = live.OrderByDescending(f => (long)(Game.Instance.Db.Creatures.GetValueOrDefault(f.Creature)?.Power ?? 0) * f.Count)
+            .FirstOrDefault() ?? stacks[0];
+        bool several = live.Count > 1;
+        string desc = text.Replace("<value=count>", several ? "" : main.Count.ToString())
+            .Replace("<value=name>", several ? AdvTexts.Rpg("MONSTERS_ARMY_NAME") : CreatureName(main.Creature));
+        return (main, several, H5Reborn.Town.TownUi.CreatureIcon(main.Creature), desc);
+    }
+
+    void AttachMonsterFaceInfo(UiScreen box, int monster, Stack main, bool several)
+    {
+        if (box.Find("Face") is not { } face) return;
+        AdvDialogs.HoldTooltip(face, () => several
+            ? (monster >= 0 && monster < Session.Map.Objects.Count ? Interaction.AdvTooltip.MonsterWindow(this, Session.Map.Objects[monster]) : null)
+            : CreatureTooltip.BuildStack(main.Creature, main.Count));
+    }
+
+    static Texture2D? RootTex(string id) => UiResources.Instance.Texture(UiGameRoot.Texture(id));
+
     /// <summary>The Pursue! / Leave them box over the fleeing stacks: <paramref name="picked"/> 0 pursue, 1 leave, −1 cancel.</summary>
-    void FleeBox(List<Stack> fleeing, Action<int> picked)
+    UiScreen FleeBox(int monster, List<Stack> fleeing, Action<int> picked)
     {
         // CFleeFightNotify → 006aeec0 → 006ae0d0: Box2p (00676290(0)) with ID_MONSTER_FLEE_BOX's related texts —
         // title ID_FLEE_TITLE, header ID_HEADER_TEXT, title_tooltip; the description ID_FLEE_DESC through 006ad750
-        // over the stack of monster vf 0x14 (004eed60: the live stack with the largest Power × count, first on a
-        // tie): face = that creature's icon (004bcca0); one live stack (0045a320 ≤ 1) → name = its creature,
-        // count = its count; several → RPGRoot MONSTERS_ARMY_NAME and an empty count. Choice +0x10c (left) =
-        // JOIN_PURSUE_TEXTURE / ID_PURSUE_TEXT / PURSUE_TOOLTIP, +0x110 (right) = JOIN_LEAVE_TEXTURE / ID_LEAVE_TEXT /
-        // LEAVE_TOOLTIP, both enabled (vf 0x3c(1)), OK disabled (00675760(2, 0)) until a side is picked.
+        // (MonsterPart). Choice +0x10c (left) = JOIN_PURSUE_TEXTURE / ID_PURSUE_TEXT / PURSUE_TOOLTIP, +0x110 (right) =
+        // JOIN_LEAVE_TEXTURE / ID_LEAVE_TEXT / LEAVE_TOOLTIP, both enabled (vf 0x3c(1)), OK disabled (00675760(2, 0)) until
+        // a side is picked; last the tutorial hint marker TUTORIAL_HINT_FLEE_UNIQUE_ID (vf 0x8c).
         // Slot 0 Pursue! → the fight, slot 1 Leave them → CMonsterFleeCmd; Escape → slot 2, the cancel (−1).
-        var live = fleeing.Where(f => f.Count > 0).ToList();
-        var main = live.OrderByDescending(f => (long)(Game.Instance.Db.Creatures.GetValueOrDefault(f.Creature)?.Power ?? 0) * f.Count)
-            .FirstOrDefault() ?? fleeing[0];
-        bool several = live.Count > 1;
         string Fb(string id) => UiGameRoot.RelatedText("ID_MONSTER_FLEE_BOX", id) ?? "";
-        Texture2D? RootTex(string id) => UiResources.Instance.Texture(UiGameRoot.Texture(id));
-        string desc = Fb("ID_FLEE_DESC").Replace("<value=count>", several ? "" : main.Count.ToString())
-            .Replace("<value=name>", several ? AdvTexts.Rpg("MONSTERS_ARMY_NAME") : CreatureName(main.Creature));
-        AdvDialogs.Choose2(_dialogLayer, Fb("ID_FLEE_TITLE"), desc, H5Reborn.Town.TownUi.CreatureIcon(main.Creature),
+        var (main, several, face, desc) = MonsterPart(fleeing, Fb("ID_FLEE_DESC"));
+        var box = AdvDialogs.Choose2(_dialogLayer, Fb("ID_FLEE_TITLE"), desc, face,
             (RootTex("JOIN_PURSUE_TEXTURE"), Fb("ID_PURSUE_TEXT")), (RootTex("JOIN_LEAVE_TEXTURE"), Fb("ID_LEAVE_TEXT")),
             picked, Fb("ID_HEADER_TEXT"),
             tooltips: (Fb("title_tooltip"), UiGameRoot.Text("PURSUE_TOOLTIP"), UiGameRoot.Text("LEAVE_TOOLTIP")),
             escape: () => picked(-1));
+        AttachMonsterFaceInfo(box, monster, main, several);
+        AdvDialogs.AddTutorialHintMarker(box, "TUTORIAL_HINT_FLEE_UNIQUE_ID");
+        return box;
     }
 
-    /// <summary>Dev (`--adventure-open=flee`): the flee box over the first wandering monster's stacks, answered with nothing.</summary>
-    public void DevFleeBox()
+    /// <summary>The join box, free or for money: <paramref name="picked"/> 0 join, 1 refuse, −1 cancel.</summary>
+    UiScreen JoinBox(PendingChoice c, Action<int> picked)
     {
-        var m = Session.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Monster && Session.S.Objects.TryGetValue(o.Index, out var st) && st.Guards.Any(g => g is { Count: > 0 }));
-        if (m != null) FleeBox(Session.S.Objects[m.Index].Guards.Where(g => g != null).ToList(), _ => { });
+        // CFleeJoinNotify (005a5d90 case 7) → 006ad9e0: Box2p (00676290(0)) with ID_MONSTER_JOIN_BOX's related texts; the
+        // tutorial hint marker TUTORIAL_HINT_JOIN_UNIQUE_ID (vf 0x8c) first; title = "title", header = "header"; the
+        // description "description" = <value=jointext><value=undead>: jointext = free_join or money_join (009d04a0: the
+        // free flag) with cost = the price (offer +0x18 of +0x1c); undead = convert_to_undead with undead_name and
+        // undead_number when the offer names a converted creature (Herald of Death) — the stock text reads
+        // <value=undead_count>, which the exe never sets, so that value stays empty. Then 006ad750 (MonsterPart) over
+        // the monster's own stacks. Right choice (slot 1) enabled: JOIN_DECLINE_TEXTURE / ID_DECLINE_TEXT /
+        // REFUSE_TOOLTIP; left (slot 0) enabled when the join is free or the player's gold covers the price:
+        // JOIN_ACCEPT_TEXTURE / ID_ACCEPT_TEXT (ID_NOGOLD_TEXT when not) / JOIN_TOOLTIP; OK disabled; title_tooltip.
+        string Jb(string id) => UiGameRoot.RelatedText("ID_MONSTER_JOIN_BOX", id) ?? "";
+        bool free = c.Kind == "join_free";
+        var own = Session.S.Obj(c.Object).Guards.Where(g => g != null).Select(g => g!).ToList();
+        if (own.Count == 0) own = c.Creatures;
+        string join = Jb(free ? "free_join" : "money_join").Replace("<value=cost>", c.Gold.ToString());
+        var converted = c.Creatures.FirstOrDefault(o => own.All(g => g.Creature != o.Creature));
+        string undead = converted == null ? "" : Jb("convert_to_undead").Replace("<value=undead_name>", CreatureName(converted.Creature))
+            .Replace("<value=undead_number>", converted.Count.ToString());
+        var (main, several, face, desc) = MonsterPart(own, Jb("description").Replace("<value=jointext>", join).Replace("<value=undead>", undead));
+        int gold = Session.S.Hero(c.Hero) is { } h ? Session.S.Players.FirstOrDefault(p => p.Index == h.Owner)?.Purse[Purse.Gold] ?? 0 : 0;
+        bool canPay = free || gold >= c.Gold;
+        var box = AdvDialogs.Choose2(_dialogLayer, Jb("title"), desc, face,
+            (RootTex("JOIN_ACCEPT_TEXTURE"), Jb(canPay ? "ID_ACCEPT_TEXT" : "ID_NOGOLD_TEXT")), (RootTex("JOIN_DECLINE_TEXTURE"), Jb("ID_DECLINE_TEXT")),
+            picked, Jb("header"),
+            tooltips: (Jb("title_tooltip"), UiGameRoot.Text("JOIN_TOOLTIP"), UiGameRoot.Text("REFUSE_TOOLTIP")),
+            escape: () => picked(-1), leftEnabled: canPay);
+        AdvDialogs.AddTutorialHintMarker(box, "TUTORIAL_HINT_JOIN_UNIQUE_ID");
+        AttachMonsterFaceInfo(box, c.Object, main, several);
+        return box;
+    }
+
+    /// <summary>Dev (`--adventure-open=message|warning|question`): a standard box with no picture of its own (default icon check).</summary>
+    public void DevStandardBox(string kind)
+    {
+        string text = AdvTexts.Get("UI/AdventureScreen-heavy/EnterSanctuary.txt");
+        if (kind == "question") AdvDialogs.YesNo(_dialogLayer, "", text, null, _ => { });
+        else AdvDialogs.Message(_dialogLayer, "", text, null, null, warning: kind == "warning");
+    }
+
+    /// <summary>
+    /// Dev (`--adventure-open=flee|join|joinpaid`, `+info` = with the face's right button held, `+army` = over the first
+    /// monster with several stacks): the flee or join box over the first wandering monster, answered with nothing.
+    /// </summary>
+    public void DevFleeBox(string kind = "flee")
+    {
+        bool info = kind.EndsWith("+info"), army = kind.Contains("+army");
+        kind = kind.Split('+')[0];
+        var m = Session.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Monster && Session.S.Objects.TryGetValue(o.Index, out var st)
+            && st.Guards.Count(g => g is { Count: > 0 }) is var n && (army ? n > 1 : n > 0))
+            ?? Session.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Monster && Session.S.Objects.TryGetValue(o.Index, out var st) && st.Guards.Any(g => g is { Count: > 1 }));
+        if (m == null) return;
+        // `+army` on a map whose monsters all have one stack: the dev run splits the first one in two.
+        if (army && Session.S.Objects[m.Index].Guards is { Count: 1 } one && one[0].Count > 1)
+        {
+            int half = one[0].Count / 2;
+            one[0].Count -= half;
+            one.Add(new Stack(one[0].Creature, half));
+        }
+        var stacks = Session.S.Objects[m.Index].Guards.Where(g => g != null).Select(g => g!).ToList();
+        var box = kind == "flee" ? FleeBox(m.Index, stacks, _ => { })
+            : JoinBox(new PendingChoice { Kind = kind == "join" ? "join_free" : "join_paid", Hero = MyHeroes().FirstOrDefault()?.Id ?? -1, Object = m.Index,
+            Gold = kind == "join" ? 0 : stacks.Sum(g => (Game.Instance.Db.Creatures.GetValueOrDefault(g.Creature)?.Cost.Gold ?? 0) * g.Count) * 3, Creatures = stacks }, _ => { });
+        if (info && box.Find("Face") is { } face)
+            Callable.From(() => face.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true })).CallDeferred();
     }
 
     // ---------------------------------------------------------------- battles
