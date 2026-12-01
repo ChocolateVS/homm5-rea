@@ -170,6 +170,9 @@ public class AiSimulationTests(Fixture f)
         var enemy = g.S.Players.First(p => p.Alive && p.Team != g.S.Players.First(x => x.Index == me).Team);
         var eh = g.S.Heroes.First(h => h.Alive && h.Owner == enemy.Index && !h.Garrisoned);
         var gate = g.EntranceOf(town);
+        // An own hero visiting the town would guard the cells around the gate (00c27d20: radius 1), so the enemy's
+        // flood would stop there: keep the town's heroes in its garrison, off the map.
+        foreach (var own in g.S.Heroes.Where(h => h.Alive && h.Owner == me && h.Pos == gate)) { own.InTown = town.Object; own.Garrisoned = true; }
         var spot = Enumerable.Range(-3, 7).SelectMany(dx => Enumerable.Range(-3, 7).Select(dy => gate.Offset(dx, dy)))
             .First(t => t != gate && g.FindPath(new HeroState { Id = eh.Id, Owner = eh.Owner, Pos = t, MovePoints = 5000, MaxMovePoints = 5000 }, gate) != null
                         && !g.S.Heroes.Any(h => h.Alive && h.Pos == t));

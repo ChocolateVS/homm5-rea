@@ -91,13 +91,13 @@ public sealed partial class Adventure
             {
                 if (pri.Item1 > fs.Dist[ci]) continue;
                 var cur = new Tile(ci % w, ci / w, fl);
-                bool guarded = ci != start && fs.Guarded(ci, this, cur);
+                bool guarded = ci != start && fs.Guarded(ci, this, h, cur);
                 if (ci != start && ((guarded && !attacks) || !fs.Cross(ci, this, h, cur))) continue;
                 foreach (var (dx, dy) in Dirs)
                 {
                     var nx = cur.Offset(dx, dy);
                     if (!f.InBounds(nx.X, nx.Y)) continue;
-                    if (guarded && MonsterAt(nx) == null) continue;
+                    if (guarded && MonsterAt(nx) == null && !EnemyGuardHeroAt(nx, cur, h)) continue;
                     int ni = nx.Y * w + nx.X;
                     if (!fs.Enter(ni, this, h, nx, nx)) continue;
                     // An attack from a guarded tile: the move ends there and the fight starts (DoMove), so the
@@ -130,12 +130,12 @@ public sealed partial class Adventure
         while (pq.TryDequeue(out var cur, out var pri))
         {
             if (pri.Item1 > dist[cur]) continue;
-            bool guarded = cur != h.Pos && GuardingMonster(cur) != null;
+            bool guarded = cur != h.Pos && GuardStops(cur, h);
             if (cur != h.Pos && ((guarded && !attacks) || !Passable(h, cur, new Tile(-1, -1, cur.Floor)))) continue;
             foreach (var (dx, dy) in Dirs)
             {
                 var nx = cur.Offset(dx, dy);
-                if (guarded && MonsterAt(nx) == null) continue;
+                if (guarded && MonsterAt(nx) == null && !EnemyGuardHeroAt(nx, cur, h)) continue;
                 if (!Passable(h, nx, nx)) continue;
                 int nd = guarded ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
                 if (nd > limit) continue;

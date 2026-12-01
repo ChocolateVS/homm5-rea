@@ -140,16 +140,113 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// Neutral monsters guard the eight tiles around them: stepping next to one starts a fight.
-    /// TODO(exe): confirm H5's guard-zone rule (inherited from earlier Heroes games).
+    /// Neutral monsters guard the eight tiles around them: stepping next to one starts a fight (00c27d20: radius 1 for an
+    /// object whose vf 0x1c is set; 00c27e60 / 00c27c80 below).
     /// </summary>
     public MapObject? GuardingMonster(Tile t)
     {
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++)
-                if (MonsterAt(t.Offset(dx, dy)) is { } m) return m;
+                if (MonsterAt(t.Offset(dx, dy)) is { } m && InGuardZone(m.Pos, 1, t)) return m;
         return null;
     }
+
+    /// <summary>A guard over a tile: a neutral stack, an enemy hero or an enemy garrison (00ceab70's answer).</summary>
+    public readonly record struct Guard(MapObject? Object, HeroState? Hero)
+    {
+        public Tile Pos => Hero?.Pos ?? Object!.Pos;
+    }
+
+    /// <summary>
+    /// H5_Game.exe 00c27e60 / 00c27c80: tile <paramref name="t"/> lies in the zone of radius <paramref name="radius"/>
+    /// around <paramref name="guard"/> when both are on the map, on the same floor, at Chebyshev distance ≤ the radius,
+    /// and <paramref name="t"/> is not the entrance (cell type 2) of a garrison (object vf 0x50) unless it is the guard's own
+    /// tile (00423bd0 = the tiles differ).
+    /// </summary>
+    bool InGuardZone(Tile guard, int radius, Tile t)
+    {
+        if (radius < 0 || guard.Floor != t.Floor) return false;
+        if (Math.Max(Math.Abs(guard.X - t.X), Math.Abs(guard.Y - t.Y)) > radius) return false;
+        var f = Map.Floor(t.Floor);
+        if (f == null || !f.InBounds(t.X, t.Y) || !f.InBounds(guard.X, guard.Y)) return false;
+        if (t != guard && ActiveAt(t) is { } l)
+            foreach (int i in l)
+                if (!(S.Objects.TryGetValue(i, out var os) && os.Removed) && O(i).Kind == ObjectKind.Garrison) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// H5_Game.exe 00c27d20 for a hero seen by player <paramref name="viewer"/> (−1: none): an ally of the viewer guards
+    /// nothing (−1); a hero held by a map garrison (RPG hero vf 0x218 = +0x1d4, a CAdvMapGarrison whose holder interface
+    /// vf 0xc is 00412bd0 = true) or in a boat (IAdvMapHero vf 0x24 = 008e5170: +0x174 alive, the script's IsHeroInBoat)
+    /// guards only his own tile (0); any other hero the eight tiles around him (1). Ours: heroes are never held by a map
+    /// garrison.
+    /// </summary>
+    int HeroGuardRadius(HeroState g, int viewer)
+    {
+        if (viewer >= 0 && Allied(g.Owner, viewer)) return -1;
+        return g.InBoat ? 0 : 1;
+    }
+
+    /// <summary>The heroes standing on the map (a town's garrison hero is not met there, as in <see cref="HeroAt"/>).</summary>
+    static bool OnMap(HeroState h) => h.Alive && !(h.InTown >= 0 && h.Garrisoned);
+
+    /// <summary>
+    /// H5_Game.exe 00ceab70(tile, world, mover, the mover's player): the first floor object not owned by the mover's player
+    /// (vf 0x100) and not the mover whose guard zone (00c27e60) holds the tile, else the tile's type-2 garrison when it
+    /// guards it. Radius (00c27d20): neutral stacks 1; enemy heroes <see cref="HeroGuardRadius"/>; a garrison (vf 0x50)
+    /// with creatures (0045a320 &gt; 0) not allied to the viewer (00a85030) 0; anything else none. The floor list's order
+    /// between kinds is not traced: ours asks the stacks first, then the heroes, then the garrisons.
+    /// </summary>
+    public Guard? GuardAt(Tile t, HeroState? mover)
+    {
+        if (GuardingMonster(t) is { } m) return new Guard(m, null);
+        int viewer = mover?.Owner ?? -1;
+        foreach (var o in S.Heroes)
+        {
+            if (!OnMap(o) || (mover != null && o.Id == mover.Id) || (viewer >= 0 && o.Owner == viewer)) continue;
+            if (InGuardZone(o.Pos, HeroGuardRadius(o, viewer), t)) return new Guard(null, o);
+        }
+        if (GarrisonGuard(t, viewer) is { } gar) return new Guard(gar, null);
+        return null;
+    }
+
+    /// <summary>00c27d20's garrison case: an enemy garrison with creatures guards its own tile only.</summary>
+    MapObject? GarrisonGuard(Tile t, int viewer)
+    {
+        foreach (var o in _garrisons ??= Map.Objects.Where(o => o.Kind == ObjectKind.Garrison).ToList())
+        {
+            if (o.Pos != t) continue;
+            if (!S.Objects.TryGetValue(o.Index, out var os) || os.Removed) continue;
+            int owner = os.Owner >= 0 ? os.Owner : o.Owner;
+            if (viewer >= 0 && (owner == viewer || Allied(owner, viewer))) continue;
+            if (os.Army.Live().Any()) return o;
+        }
+        return null;
+    }
+
+    List<MapObject>? _garrisons;
+
+    /// <summary>
+    /// The pathfinder's guard map (0045d910 → 0045d8a0 / 0045d7c0 → 00c27fc0; asked by 00c09690 through the object map's
+    /// vf 4 = 0045d600): the cells of every zone of radius ≥ 1 except the guard's own cell, for the mover's player (objects
+    /// he owns skipped, the mover himself left out). A path stops on such a cell. Radius ≥ 1: neutral stacks and enemy
+    /// heroes not in a boat.
+    /// </summary>
+    internal bool GuardStops(Tile t, HeroState mover)
+    {
+        if (GuardingMonster(t) != null) return true;
+        foreach (var o in S.Heroes)
+        {
+            if (!OnMap(o) || o.Id == mover.Id || o.Owner == mover.Owner || o.Pos == t) continue;
+            if (HeroGuardRadius(o, mover.Owner) >= 1 && InGuardZone(o.Pos, 1, t)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>An enemy hero of the mover's whose guard zone of radius ≥ 1 holds <paramref name="zone"/>, standing on <paramref name="t"/>.</summary>
+    bool EnemyGuardHeroAt(Tile t, Tile zone, HeroState mover) =>
+        HeroAt(t, mover.Id) is { } o && o.Owner != mover.Owner && HeroGuardRadius(o, mover.Owner) >= 1 && InGuardZone(o.Pos, 1, zone);
 
     // ------------------------------------------------------------------ movement costs (Adventure.StepCost.cs)
 
@@ -200,7 +297,7 @@ public sealed partial class Adventure
                 var cur = new Tile(ci % w, ci / w, fl);
                 // Stepping into a guarded tile ends the move there: don't route through it
                 // (except onto the target itself, e.g. the monster being attacked).
-                bool guarded = ci != start && fs.Guarded(ci, this, cur);
+                bool guarded = ci != start && fs.Guarded(ci, this, h, cur);
                 foreach (var (dx, dy) in Dirs)
                 {
                     var nx = cur.Offset(dx, dy);
@@ -243,7 +340,7 @@ public sealed partial class Adventure
             if (pri.Item1 > dist[cur]) continue;
             // Stepping into a guarded tile ends the move there: don't route through it
             // (except onto the target itself, e.g. the monster being attacked).
-            bool guarded = cur != h.Pos && GuardingMonster(cur) != null;
+            bool guarded = cur != h.Pos && GuardStops(cur, h);
             foreach (var (dx, dy) in Dirs)
             {
                 var nx = cur.Offset(dx, dy);
@@ -351,12 +448,12 @@ public sealed partial class Adventure
             return r;
         }
 
-        /// <summary><c>GuardingMonster(t) != null</c>, memoised.</summary>
-        public bool Guarded(int i, Adventure g, Tile t)
+        /// <summary><c>GuardStops(t, h)</c> (the guard map), memoised.</summary>
+        public bool Guarded(int i, Adventure g, HeroState h, Tile t)
         {
             byte m = Memo(i);
             if ((m & 16) != 0) return (m & 32) != 0;
-            bool r = g.GuardingMonster(t) != null;
+            bool r = g.GuardStops(t, h);
             _memo[i] = (byte)(m | 16 | (r ? 32 : 0));
             return r;
         }
@@ -411,10 +508,13 @@ public sealed partial class Adventure
                 MoveStep(h, walked);
                 return null;
             }
-            if (GuardingMonster(next) is { } guard)
+            // 008dce20: where the move ends, the guard over the cell (00ceab70) is met first: a neutral stack's fight, or an
+            // enemy hero's (a garrison guards only its own cell, the visit below).
+            if (GuardAt(next, h) is { } guard && (guard.Hero != null || guard.Object!.Kind == ObjectKind.Monster))
             {
                 MoveStep(h, walked);
-                StartNeutralEncounter(h, guard);
+                if (guard.Hero is { } enemy) return MeetHero(h, enemy);
+                StartNeutralEncounter(h, guard.Object!);
                 return null;
             }
             if (isTarget)

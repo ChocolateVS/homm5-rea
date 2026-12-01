@@ -588,7 +588,7 @@ public partial class AdventureScreen : Control
         bool fight = fightAtEnd ?? IsFight(hero, dest);
         _routes[hero.Id] = (dest, fight);
         // 005b0c10 / 005b08e0: Gray from today's end, Contested from the first guarded cell, else Available.
-        var kinds = Session.Game.RouteMarkers(hero, path, fight && Session.Game.GuardingMonster(dest) == null);
+        var kinds = Session.Game.RouteMarkers(hero, path);
         var tiles = path.Where(t => t != hero.Pos).ToList();
         var steps = new List<(Tile, AdvWorld.Marker)>();
         for (int i = 0; i < tiles.Count; i++)
@@ -603,7 +603,7 @@ public partial class AdventureScreen : Control
     {
         var s = Session.S;
         if (s.Heroes.Any(h => h.Alive && !h.Garrisoned && h.Pos == dest && h.Owner != hero.Owner)) return true;
-        if (Session.Game.GuardingMonster(dest) != null) return true;
+        if (Session.Game.GuardAt(dest, hero) != null) return true;
         if (Session.Game.TownAt(dest) is { } t && t.Owner != hero.Owner && t.Garrison.StackCount() > 0) return true;
         return false;
     }

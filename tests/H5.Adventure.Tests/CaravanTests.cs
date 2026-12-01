@@ -306,7 +306,7 @@ public class CaravanTests(Fixture f)
     }
 }
 
-/// <summary>Abandoned mine resource (H5_Game.exe 008b59d0 → 008b5840 at capture; income 008b54a0).</summary>
+/// <summary>Abandoned mine resource (H5_Game.exe visit 008b5a80 at the first capture; income 008b54a0).</summary>
 [Collection("adv")]
 public class AbandonedMineTests(Fixture f)
 {
@@ -329,7 +329,21 @@ public class AbandonedMineTests(Fixture f)
             Assert.True(g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Ok);
             Assert.Equal(h.Owner, os.Owner);
             Assert.InRange(os.ResourceKind, 0, 6);
-            Assert.True(mine.AbanMineWeights![os.ResourceKind] > 0);    // only a weighted resource is drawn
+            Assert.True(mine.AbanMineWeights![os.ResourceKind] != 0);    // only a listed resource is drawn
+            // 008b5a80: no listed resource → gold; a mine that has its resource keeps it at a later capture.
+            var saved = mine.AbanMineWeights;
+            try
+            {
+                mine.AbanMineWeights = new int[7];
+                os.Owner = -1; os.ResourceKind = -1;
+                Assert.True(g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Ok);
+                Assert.Equal(6, os.ResourceKind);
+                mine.AbanMineWeights = new[] { 0, 0, 1, 0, 0, 0, 0 };
+                os.Owner = -1;
+                Assert.True(g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Ok);
+                Assert.Equal(6, os.ResourceKind);
+            }
+            finally { mine.AbanMineWeights = saved; }
             return;
         }
         Assert.Fail("no abandoned mine with resource weights on the test maps");

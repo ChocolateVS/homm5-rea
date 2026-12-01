@@ -5,20 +5,21 @@ namespace H5.Adventure.Engine;
 public sealed partial class Adventure
 {
     /// <summary>
-    /// The abandoned mine's resource, chosen when it is captured: the flagged interface's vf 0 (008b59d0, after the
-    /// mine's 00b081d0) calls 008b5840 — a weighted draw over the mine's resource entries (weight clamped to ≥ 0; world
-    /// random vf 0x98 → vf 0x20 modulo the total; none when the total is 0), stored by 00b08450. The weights are the map
-    /// instance's &lt;AvailableResources&gt; by resource index (the entry list is reached through SAdvMapAbanMine +0x7c →
-    /// 004a4e20 → +0xec; that it is this list is UNVERIFIED, entries past the 7th are ignored); our RNG stream.
+    /// The abandoned mine's resource (flagged part +0x50 = object +0x118, −1 from the constructors 008b5d60 / 008b6530),
+    /// set by the visit 008b5a80 when a player who is neither the owner nor his ally (00a85030) comes and it is still −1:
+    /// the candidates are the indices i of the instance's &lt;AvailableResources&gt; (the SAdvMapAbanMine at +0x110 through
+    /// 008b62f0, list +0x84..+0x88) whose entry is not 0, each once whatever its value, mapped by 009d0960 (0..6 → itself,
+    /// anything else → 0); none → gold (6); one is drawn uniformly by 008e7840(0, n − 1) on the mine's stream (world
+    /// vf 0x124 → 008e7860; ours the game RNG), then the capture 004522a0 follows. A later capture keeps the resource.
     /// </summary>
     int AbandonedMineResource(MapObject o)
     {
-        var w = (o.AbanMineWeights ?? Array.Empty<int>()).Take(7).Select(x => Math.Max(0, x)).ToArray();
-        int total = w.Sum();
-        if (total <= 0) return -1;
-        int r = S.Rng.Next(total), acc = 0;
-        for (int i = 0; i < w.Length; i++) { acc += w[i]; if (r < acc) return i; }
-        return -1;
+        var cand = new List<int>();
+        var w = o.AbanMineWeights ?? Array.Empty<int>();
+        for (int i = 0; i < w.Length; i++)
+            if (w[i] != 0) cand.Add(i is >= 0 and <= 6 ? i : 0);
+        if (cand.Count == 0) cand.Add(6);
+        return cand[S.Rng.Next(cand.Count)];
     }
 
     /// <summary>008b54a0 (jump table 008b55e4): 2 mercury 1, 3 crystal 1, 4 sulfur 1, 5 gems 1, 6 gold 1000; else none.</summary>

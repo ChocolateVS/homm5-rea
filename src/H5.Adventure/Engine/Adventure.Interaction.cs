@@ -127,8 +127,9 @@ public sealed partial class Adventure
                 return Approach(hero, act, picked, tile);
             }
         }
-        // Plain tile: a monster guarding it turns the step into a fight.
-        if (GuardingMonster(tile) is { } guard) return Routed(hero, AdvAction.Attack, tile, tile, guard.Index, -1);
+        // Plain tile: a guard over it (00ceab70: a neutral stack or an enemy hero) turns the step into a fight.
+        if (GuardAt(tile, hero) is { } guard && (guard.Hero != null || guard.Object!.Kind == ObjectKind.Monster))
+            return Routed(hero, AdvAction.Attack, tile, tile, guard.Object?.Index ?? -1, guard.Hero?.Id ?? -1);
         var plain = !hero.InBoat
             ? (IsWaterTile(tile) && BoatAt(tile) is { HeroId: -1 } ? AdvAction.BoardShip : AdvAction.Move)
             : (IsWaterTile(tile) ? AdvAction.ShipMove : AdvAction.UnboardShip);
@@ -211,10 +212,10 @@ public sealed partial class Adventure
     /// stored at display +0x20; no such cell → today + 1) are Contested; the rest Available. The last step
     /// takes the Target variant of the same kind. Gray wins over Contested.
     /// </summary>
-    /// <param name="fightAtEnd">The route ends in a fight with something other than a neutral stack (enemy hero,
-    /// town or guarded object): the end step counts as guarded. The guard radius 00c27d20 gives those objects is
-    /// not traced, so only the end step is taken.</param>
-    public List<RouteMarker> RouteMarkers(HeroState hero, IReadOnlyList<Tile> path, bool fightAtEnd = false)
+    /// <remarks>00ceab70 is asked with the hero and his player: neutral stacks and enemy heroes guard the cells around
+    /// them (a hero in a boat only his own), an enemy garrison with creatures its own cell; towns and guarded objects
+    /// guard nothing, so a route onto them stays Available.</remarks>
+    public List<RouteMarker> RouteMarkers(HeroState hero, IReadOnlyList<Tile> path)
     {
         var steps = path.Where(t => t != hero.Pos).ToList();
         int today = steps.Count, guard = int.MaxValue, mp = hero.MovePoints;
@@ -224,10 +225,9 @@ public sealed partial class Adventure
             int cost = StepCost(hero, from, steps[i], mp);
             if (today == steps.Count && cost > mp) today = i;
             if (today == steps.Count) mp -= cost;
-            if (guard == int.MaxValue && GuardingMonster(steps[i]) != null) guard = i;
+            if (guard == int.MaxValue && GuardAt(steps[i], hero) != null) guard = i;
             from = steps[i];
         }
-        if (fightAtEnd && steps.Count > 0) guard = Math.Min(guard, steps.Count - 1);
         return steps.Select((_, i) => i >= today ? RouteMarker.Gray : i >= guard ? RouteMarker.Contested : RouteMarker.Available).ToList();
     }
 }

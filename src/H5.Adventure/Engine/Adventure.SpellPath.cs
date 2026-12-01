@@ -448,10 +448,10 @@ public sealed partial class Adventure
 
         public bool Guarded(Tile t)
         {
-            if (!_f.InBounds(t.X, t.Y)) return _g.GuardingMonster(t) != null;
+            if (!_f.InBounds(t.X, t.Y)) return _g.GuardStops(t, _h);
             int i = t.Y * _w + t.X;
             if (Known(_b2[i], 1, out bool v)) return v;
-            v = _g.GuardingMonster(t) != null;
+            v = _g.GuardStops(t, _h);   // the guard map (0045d910): neutral stacks and enemy heroes
             _b2[i] = Put(_b2[i], 1, v);
             return v;
         }
