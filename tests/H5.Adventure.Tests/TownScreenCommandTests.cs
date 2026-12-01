@@ -39,6 +39,24 @@ public class TownScreenCommandTests(Fixture f)
         Assert.False(r.Ok);
     }
 
+    /// <summary>CSwapCreaturesCmd 00431d10 exchanges the slots even for the same creature (merging is the screens' other command).</summary>
+    [Fact]
+    public void SwapExchangesStacksOfTheSameCreature()
+    {
+        var (g, h) = HeroOfCurrent(f);
+        var t = g.S.Towns.First(x => x.Owner == h.Owner);
+        h.Pos = g.EntranceOf(t);
+        int slot = Array.FindIndex(h.Army, s => s is { Count: > 0 });
+        var mine = h.Army[slot]!;
+        Array.Fill(t.Garrison, null);
+        var theirs = new Stack(mine.Creature, mine.Count + 5);
+        t.Garrison[2] = theirs;
+        var r = g.Apply(new SwapStacksCmd(h.Id, -1, slot, -1, t.Object, 2) { Player = g.Current.Index });
+        Assert.True(r.Ok, r.Error);
+        Assert.Same(theirs, h.Army[slot]);
+        Assert.Same(mine, t.Garrison[2]);
+    }
+
     [Fact]
     public void GarrisoningMergesTheTownGarrisonIntoTheHerosArmy()
     {

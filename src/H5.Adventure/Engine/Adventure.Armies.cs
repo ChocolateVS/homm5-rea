@@ -51,11 +51,9 @@ public sealed partial class Adventure
         var x = from[c.FromSlot];
         var y = to[c.ToSlot];
         if (x is not { Count: > 0 } && y is not { Count: > 0 }) return "both slots are empty";
-        // Same creature in different armies merges instead (the stock drag-and-drop behaviour).
-        if (!ReferenceEquals(from, to) && x is { Count: > 0 } && y is { Count: > 0 } && x.Creature == y.Creature)
-            return DoTransfer(new TransferStackCmd(c.FromHero, c.FromTown, c.FromSlot, c.ToHero, c.ToTown, c.ToSlot, x.Count)
-                { Player = c.Player, FromCaravan = c.FromCaravan, ToCaravan = c.ToCaravan });
-        // A hero must keep at least one stack.
+        // CSwapCreaturesCmd (execute 00431d10) only exchanges the two slots, the same creature included (the screens send
+        // the merge command 0061f970 for a drop on the same creature, ArmySplit.Drop); both armies' validity test (vf 0)
+        // then reverts the exchange: a hero must keep at least one stack.
         if (!ReferenceEquals(from, to))
         {
             if (c.FromHero >= 0 && y is not { Count: > 0 } && from.StackCount() == 1) return "a hero cannot be left without troops";
