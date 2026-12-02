@@ -20,17 +20,34 @@ public class AiExchangeTests(Fixture f)
         return (g, a, b);
     }
 
-    /// <summary>A plain weapon with an attack bonus (no spells, no set).</summary>
-    static string Weapon(Engine.Adventure g, int nth = 0) =>
-        g.Core.Artifacts.Values.Where(d => d.Stock && d.Id.StartsWith("ARTIFACT_") && d.Slot == "PRIMARY" && d.Attack > 0 && d.Defence == 0 && d.Knowledge == 0 && d.SpellPower == 0 && d.Morale == 0 && d.Luck == 0)
-            .Select(d => d.Id).OrderBy(x => x, StringComparer.Ordinal).Skip(nth).First();
+    /// <summary>
+    /// The first weapon (by id) whose wearing raises <paramref name="h"/>'s estimate over carrying it in the bag (the
+    /// estimate's army part reads the worn artifacts too, so a weapon's attack alone does not decide it; the data sets differ).
+    /// </summary>
+    static string Weapon(Engine.Adventure g, HeroState h)
+    {
+        var ai = new OriginalAdventureAI();
+        var st = AdventureAiStats.Load(g.Core);
+        foreach (var id in g.Core.Artifacts.Values.Where(d => d.Stock && d.Id.StartsWith("ARTIFACT_") && d.Slot == "PRIMARY")
+                     .Select(d => d.Id).OrderBy(x => x, StringComparer.Ordinal))
+        {
+            Engine.Adventure.BagAdd(h, id);
+            long carried = ai.HeroEstimate(g, st, h);
+            Engine.Adventure.BagRemove(h, id);
+            h.Artifacts.Add(id);
+            long worn = ai.HeroEstimate(g, st, h);
+            h.Artifacts.Remove(id);
+            if (worn > carried) return id;
+        }
+        throw new InvalidOperationException("no weapon raises the estimate");
+    }
 
     [Fact]
     public void A_carried_weapon_is_worn_when_it_raises_the_estimate()
     {
         // Round d = 5 (Weapon): the bag entry is tried at the empty paper-doll position and kept (gain > 0.0).
         var (g, a, _) = TwoHeroes(f);
-        string w = Weapon(g);
+        string w = Weapon(g, a);
         Engine.Adventure.BagAdd(a, w);
         var ai = new OriginalAdventureAI();
         ai.ExchangeArtifacts(g, AdventureAiStats.Load(g.Core), a, null, real: true);
@@ -48,7 +65,7 @@ public class AiExchangeTests(Fixture f)
         var ai = new OriginalAdventureAI();
         ai.SetRole(com.Id, HeroRole.Commander, sup.Id);
         ai.SetRole(sup.Id, HeroRole.Supplier, com.Id);
-        string w = Weapon(g);
+        string w = Weapon(g, com);
         sup.Artifacts.Add(w);
         long supBefore = ai.HeroEstimate(g, st, sup);
         ai.ExchangeArtifacts(g, st, sup, com, real: true);   // the supplier keeps it: taking it from itself gains nothing
