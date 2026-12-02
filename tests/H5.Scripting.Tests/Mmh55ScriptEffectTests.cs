@@ -123,9 +123,9 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
         .Where(e => !(e.StartsWith("callback ") && e.Contains("')") && e.Contains("attempt to call a nil value"))).ToList();
 
     /// <summary>The player's walk onto the object: hero on its entrance, MoveHeroCmd to his own tile (OBJECT_TOUCH).</summary>
-    static void Visit(Adventure.Engine.Adventure g, AdventureScripting host, HeroState h, string handler)
+    static void Visit(Adventure.Engine.Adventure g, AdventureScripting host, HeroState h, string handler, string? name = null)
     {
-        var name = host.World.Triggers.First(t => t.Key.StartsWith("4|") && t.Value == handler).Key[2..];
+        name ??= host.World.Triggers.First(t => t.Key.StartsWith("4|") && t.Value == handler).Key[2..];
         var obj = g.ObjectByName(name)!;
         var at = obj.ActiveTiles.FirstOrDefault(obj.Pos);
         host.L.DoString($"SetObjectPosition(\"{h.DefId}\", {at.X}, {at.Y}, {at.Floor});", "test");
@@ -226,5 +226,42 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
         host.Tick(5);
         Assert.Empty(Mmh55Install.OwnErrors(host));
         Assert.Equal(before, Stats(host, h.DefId));
+    }
+
+    /// <summary>
+    /// Dimension Doors (H55_MagiHutVisit / H55_MagiHutAccept / H55_InterfaceNow, H55-AdvMap.lua 2123–2255): on a map whose
+    /// script sets H55_DimensionDoorsOnThisMap = 1 (H55-Settings.lua 24: "copy this variable on a personal map"; no map
+    /// in the install does, and the 5.5 RMG preset table never places RMGDimensionDoor) H55_ContinuesEvent gives the Huts
+    /// of Magi this handler (H55-Core.lua 7573). Visiting one with no enemy hero within 8 tiles and answering "yes" refills
+    /// the hero's mana and opens his own town by "interfacing" (H55_InterfacingStatus = 1, town remembered).
+    /// </summary>
+    [Fact]
+    public void HutOfMagiDimensionDoorInterfacesWithTheOwnTown()
+    {
+        if (!m.Present) return;
+        // The variable as a map would set it: in force before the scripts' one-time setup (H55_DelayedVariables).
+        var (g, host) = m.Start("Maps/Multiplayer/A1M9", new() { ["H55_DimensionDoorsOnThisMap"] = "1" }, noMapScriptCheck: true);
+        host.AutoAnswerUi = true;
+        var h = HumanHero(g);
+        string hero = h.DefId;
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        var huts = host.World.Triggers.Where(t => t.Key.StartsWith("4|") && t.Value == "H55_MagiHutVisit").Select(t => t.Key[2..]).ToList();
+        Assert.Equal(g.Map.Objects.Count(o => o.Shared?.Type == "BUILDING_HUT_OF_MAGI"), huts.Count);
+        host.L.DoString($"ChangeHeroStat(\"{hero}\", STAT_MANA_POINTS, -GetHeroStat(\"{hero}\", STAT_MANA_POINTS));", "test");
+        // A hut with no enemy hero within 8 tiles (H55_IsEnemyNearby, else "enemy hero nearby").
+        double Nearest(string n)
+        {
+            host.L.DoString($"H55T_M = 999; for i, e in H55_GetAllHeroes() do if GetObjectOwner(e) ~= {h.Owner + 1} and H55_GetDistance(\"{n}\", e) < H55T_M then H55T_M = H55_GetDistance(\"{n}\", e) end; end;", "test");
+            return host.L.GetGlobal("H55T_M").N;
+        }
+        var hut = huts.OrderByDescending(Nearest).First();
+        Assert.True(Nearest(hut) >= 8);
+        Visit(g, host, h, "H55_MagiHutVisit", hut);
+        host.Tick(20);
+        var errors = VisitErrors(host);
+        Assert.True(errors.Count == 0, string.Join(" | ", errors));
+        Assert.Equal(1, Num(host, $"H55_InterfacingStatus[\"{hero}\"]"));
+        Assert.Equal(h.Owner + 1, Num(host, $"GetObjectOwner(H55_InterfacingTown[\"{hero}\"])"));
+        Assert.Equal(Num(host, $"H55_GetMaxMana(\"{hero}\")"), Num(host, $"GetHeroStat(\"{hero}\", STAT_MANA_POINTS)"));
     }
 }
