@@ -93,8 +93,10 @@ public sealed partial class WalkersHutScreen : TownSubScreen
         int level = _selected + 1;
         if (!Row(level).Enabled) return;
         var cost = Game.TalismanQuoteFor(Owner.Town, _hero, _hero.TalismanLevel + 1, level).Cost;
-        AdvDialogs.YesNo(this, UiResources.StripMarkup(T("CONFIRM_CAPTION")), $"{T("CONFIRM_TEXT")}<br>{MapBuildingScreen.CostText(cost)}", null,
-            yes => { if (yes) Apply(new UpgradeTalismanCmd(Owner.Town.Object, _hero.Id, level) { Player = Me.Index }); });
+        // 007bd8e0 → 0077fcc0: the question box (00677d80) with the money strip of the cost against the purse (player
+        // vf 0xd8) under the text (0077f340 → 007808c0 / 00675730).
+        AdvDialogs.YesNo(this, UiResources.StripMarkup(T("CONFIRM_CAPTION")), T("CONFIRM_TEXT"), null,
+            yes => { if (yes) Apply(new UpgradeTalismanCmd(Owner.Town.Object, _hero.Id, level) { Player = Me.Index }); }, null, cost, Me.Purse);
     }
 
     public override void Refresh()

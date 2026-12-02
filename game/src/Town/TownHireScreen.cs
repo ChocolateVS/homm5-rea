@@ -196,11 +196,13 @@ public sealed partial class TownHireScreen : TownSubScreen
         var total = new Purse();
         foreach (var (_, _, creature, n) in plan) total.Add(Game.Instance.Db.Creatures[creature].Cost, n);
         var cost = new H5.Core.Data.Resources(total[0], total[1], total[2], total[3], total[4], total[5], total[6]);
-        var text = TownUi.Text("UI/HireCreatures/buy_all_text_format.txt", "") + " " + MapBuildingScreen.CostText(cost);
+        // 006e3050 → 0077fcc0: the text, then the money strip of the total (007808c0); the strip is given the total as
+        // both cost and purse (the same pointer twice, 006e31c3 / 006e31c6), so it is never red.
+        var text = TownUi.Text("UI/HireCreatures/buy_all_text_format.txt", "");
         AdvDialogs.YesNo(this, TownUi.Text("UI/HireCreatures/buy_all_header.txt", ""), text, null, yes =>
         {
             if (yes && Apply(new HireAllCmd(Owner.Town.Object, Selection()))) SetCount(MaxCount());
-        });
+        }, null, cost, new H5.Adventure.State.Purse(cost));
     }
 
     public override void Refresh()
