@@ -13,7 +13,8 @@ namespace H5Reborn.Combat;
 /// <item>The dial (+0x2c, −1 = the storage's current army) puts army (k + dial) % count on icon_k with the hero's portrait
 /// (hero vf 0x28c; 0057eb20); icon 0 is unfaded, the others take the console value triple_heroes_fade_value (150) unless
 /// highlighted (vf 0x40), an army that is not alive triple_heroes_dead_fade_value (63) (0057f3e0, vf 0x11c with the value
-/// four times; read here as the icon's brightness value / 255, 0 = unchanged: UNVERIFIED).</item>
+/// four times: the button's backgrounds' colour = ARGB(v, v, v, v) (00b94f80 → 00b91a70 → 00a4ca60 per CBackground, +0x20); a
+/// colour of 0 is redrawn with the data colour (00cb83d0 → 00cb8850), so 0 = unchanged).</item>
 /// <item>Messages (0057f190), only for a side this client controls (+0x30) that may switch (storage vf 0x40) or has a
 /// pending choice: triple_rotate_left (icon_2) / _right (icon_1) turn the dial by (dial + 2) % 3 / (dial + 4) % 3 and
 /// choose that army (0057f110: CSetCurDuelArmy); triple_start_flee (0057ef80): with a pending choice, the first living
@@ -109,7 +110,7 @@ public partial class TripleRotator : Control
             float v = k == 0 ? 0 : FadeValue;
             if (!B.DuelArmyAlive(_side, i)) v = DeadFadeValue;
             float m = v > 0 ? v / 255f : 1f;
-            _faces[k].Modulate = new Color(m, m, m, 1);
+            _faces[k].Modulate = new Color(m, m, m, m);
         }
         int state = State;
         if (_ui.Find("flee_start") is { } button)
