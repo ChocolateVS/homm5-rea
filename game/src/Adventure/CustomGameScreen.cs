@@ -26,7 +26,9 @@ public partial class CustomGameScreen : UiScreen
     readonly List<MapEntry> _all;
     readonly Control _list;
     readonly CustomMapList.SortState _sort = new();
-    readonly UiScrollerView _timeBar = new(), _diffBar = new();
+    // 00774f80: the difficulty bar (+0x19c) gets SetRange(0, 100, 1), the difficulty count (008478d0) as special
+    // positions and the current difficulty (00a33770) as index.
+    readonly UiScrollerView _timeBar = new(), _diffBar = new() { RangeHigh = 100 };
     readonly UiScrollableContainer? _maps, _info;
     List<MapEntry> _visible = new();
     readonly ThumbnailSlideshow _slides;

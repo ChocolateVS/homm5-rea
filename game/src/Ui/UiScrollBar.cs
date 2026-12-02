@@ -118,10 +118,11 @@ public partial class UiScrollBar : UiNode
     /// Discrete bars driven by code (value sliders such as the market amount or the custom-game time limit):
     /// <paramref name="count"/> special positions over a range with a page of one (0..count-1 scrollable).
     /// </summary>
-    public void Setup(int count, int position)
+    public void Setup(int count, int position, float? rangeHigh = null)
     {
         count = Math.Max(1, count);
-        Model.SetRange(0, count, 1);
+        // rangeHigh: the exe's own SetRange(0, high, 1) where traced (the game options scrollers: 0..100, 00763460).
+        Model.SetRange(0, rangeHigh ?? count, 1);
         Model.SetSpecialPositions(count);
         if (count < 2) Model.SetPos(0); else Model.SetIndex(Math.Clamp(position, 0, count - 1));
         UpdateParts();

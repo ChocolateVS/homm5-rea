@@ -218,7 +218,8 @@ public partial class GameOptionsScreen : UiScreen
         var bar = Child(row, "ScrollBar");
         var markers = Child(row, "MarkersBlock");
         if (Child(row, "MarkerTemplate") is { } mt) mt.Visible = false;
-        var scroller = new UiScrollerView();
+        // 00763460: the row's slider gets SetRange(0, 100, 1) (vf 4) and the item count as special positions (vf 0x20).
+        var scroller = new UiScrollerView { RangeHigh = 100 };
         bar?.AddChild(scroller);
         var marks = new MarkersView();
         markers?.AddChild(marks);

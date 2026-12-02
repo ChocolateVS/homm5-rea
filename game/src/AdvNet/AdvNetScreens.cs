@@ -96,7 +96,9 @@ public partial class AdvSetupScreen : UiScreen
         // starting at 1, as on the custom game screen (CustomGameOptions).
         Bar("timelimitscroll", CustomGameOptions.TimeLimitMax - CustomGameOptions.TimeLimitMin + 1, CustomGameOptions.TimeLimitDefault - CustomGameOptions.TimeLimitMin,
             p => _set.TimeLimitMinutes = CustomGameOptions.Minutes(p + CustomGameOptions.TimeLimitMin));
-        Bar("difficultyscroll", CustomGameOptions.DifficultyCount, CustomGameOptions.DifficultyDefault, p => _set.Difficulty = p);
+        // 0070862c (+0x28) / 0077a010 (+0x14): the difficulty bar is SetRange(0, 100, 1) with the difficulty count as
+        // special positions.
+        Bar("difficultyscroll", CustomGameOptions.DifficultyCount, CustomGameOptions.DifficultyDefault, p => _set.Difficulty = p, 100);
         Cycle("animationspeed_text", "animationspeedscroll", () => _set.AnimationSpeed = (_set.AnimationSpeed + 1) % 3);
         Cycle("combatturnspeed_text", "combatturnspeedscroll", () => _set.DynamicBattles = (_set.DynamicBattles + 1) % 4);
 
@@ -125,10 +127,10 @@ public partial class AdvSetupScreen : UiScreen
         }
     }
 
-    void Bar(string bar, int count, int start, Action<int> changed)
+    void Bar(string bar, int count, int start, Action<int> changed, float? rangeHigh = null)
     {
         if (Find(bar) is not { } node) return;
-        var view = new H5Reborn.Options.UiScrollerView();
+        var view = new H5Reborn.Options.UiScrollerView { RangeHigh = rangeHigh };
         node.AddChild(view);
         view.Setup(count, start);
         changed(start);

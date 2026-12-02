@@ -18,6 +18,8 @@ public partial class UiScrollerView : Control
     int _pressed; // -1 lower, 1 greater, 0 none
 
     public event Action<int>? PositionChanged;
+    /// <summary>The slider range's upper end when the exe sets one (SetRange(0, high, 1)); null = 0..count.</summary>
+    public float? RangeHigh { get; init; }
     public int Position => _bar?.Position ?? _pos;
     UiScrollBar? _bar;
 
@@ -26,7 +28,7 @@ public partial class UiScrollerView : Control
         if (_bar != null || GetParent() is not UiScrollBar bar) return;
         _bar = bar;
         MouseFilter = MouseFilterEnum.Ignore;
-        bar.Setup(_count, _pos);
+        bar.Setup(_count, _pos, RangeHigh);
         bar.Enabled = _enabled;
         bar.PositionChanged += p => { _pos = p; PositionChanged?.Invoke(p); };
         QueueRedraw();
@@ -54,7 +56,7 @@ public partial class UiScrollerView : Control
     {
         _count = Math.Max(1, count);
         _pos = Math.Clamp(position, 0, _count - 1);
-        _bar?.Setup(_count, _pos);
+        _bar?.Setup(_count, _pos, RangeHigh);
         QueueRedraw();
     }
 
