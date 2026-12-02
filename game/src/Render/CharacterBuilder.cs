@@ -95,6 +95,14 @@ public static class CharacterBuilder
         foreach (var p in Anims.BinaryPaths(modelPath, setPath)) yield return p;
     }
 
+    /// <summary>The pak entries a <see cref="Build"/> of this Character xdb reads in bulk (see <see cref="ReadAheadPaths"/>).</summary>
+    public static IEnumerable<string> CharacterReadAheadPaths(string characterXdbPath, bool adventureMap = false)
+    {
+        var (modelPath, arenaSet, advSet) = Anims.ReadCharacter(characterXdbPath);
+        if (modelPath == null) return Enumerable.Empty<string>();
+        return ReadAheadPaths(modelPath, adventureMap ? advSet ?? arenaSet : arenaSet ?? advSet);
+    }
+
     /// <summary>The pak entries a model's mesh is built from: its geometry and the textures not loaded yet.</summary>
     public static IEnumerable<string> ModelReadAheadPaths(string modelPath)
     {

@@ -182,7 +182,7 @@ void fragment() {
 
     Node3D BuildModel(ArenaScene arena)
     {
-        string? characterPath = IsWarMachine ? WarMachineCharacter(CreatureId) : CreatureModels.CharacterPathFor(CreatureId);
+        string? characterPath = CharacterPathOf(CreatureId, IsWarMachine);
         if (characterPath != null && Game.Instance.Fs.Exists(characterPath))
         {
             try { return CharacterBuilder.Build(characterPath); }
@@ -190,6 +190,10 @@ void fragment() {
         }
         return new Node3D();
     }
+
+    /// <summary>The Character xdb a stack of this creature is drawn with (null: none).</summary>
+    public static string? CharacterPathOf(string creatureId, bool warMachine) =>
+        warMachine ? WarMachineCharacter(creatureId) : CreatureModels.CharacterPathFor(creatureId);
 
     static string? WarMachineCharacter(string id)
     {

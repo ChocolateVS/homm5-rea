@@ -31,6 +31,18 @@ public partial class ArenaScene : Node3D
         return scene;
     }
 
+    /// <summary>
+    /// An empty arena and the steps that build it (terrain, each scenery model, lighting, grid, camera): the same scene as
+    /// <see cref="Create(ArenaDefinition)"/>, for a screen built over several frames (CombatScreen.Staged). A step that
+    /// yields 1 added something drawn with a new mesh: the caller ends the frame there, so the renderer prepares (compiles)
+    /// the new materials a few at a time instead of all in one frame.
+    /// </summary>
+    public static (ArenaScene Scene, IEnumerable<int> Steps) CreateStaged(ArenaDefinition definition)
+    {
+        var scene = new ArenaScene { Name = "Arena" };
+        return (scene, scene.BuildSteps(definition));
+    }
+
     public static ArenaScene Create(string arenaNameOrPath)
     {
         var scene = new ArenaScene { Name = "Arena" };
@@ -40,11 +52,17 @@ public partial class ArenaScene : Node3D
 
     void Build(ArenaDefinition def)
     {
+        foreach (var _ in BuildSteps(def)) { }
+    }
+
+    IEnumerable<int> BuildSteps(ArenaDefinition def)
+    {
         Definition = def;
         Grid = new ArenaGrid(def);
 
         AddChild(TerrainBuilder.Build(def.Terrain, def.LayerTextures, def.AdditionalHeight));
-        BuildStatics();
+        yield return 1;
+        foreach (var step in BuildStatics()) yield return step;
         BuildLighting(def.Light);
 
         Overlay = new GridOverlay(Grid) { Name = "GridOverlay" };
@@ -96,13 +114,14 @@ public partial class ArenaScene : Node3D
 
     // ---- scenery -------------------------------------------------------------------------
 
-    void BuildStatics()
+    IEnumerable<int> BuildStatics()
     {
         var root = new Node3D { Name = "Scenery" };
         AddChild(root);
         var loader = new ModelLoader(Game.Instance.Xdb);
         foreach (var s in Definition.Statics)
         {
+            bool fresh = !_meshCache.ContainsKey(s.ModelPath);
             if (GetMesh(loader, s.ModelPath) is not { } entry) continue;
             // An object's origin sits at the centre of map tile floor(Pos) (docs/formats/arena.md).
             float mx = s.X + 0.5f, my = s.Y + 0.5f;
@@ -111,6 +130,7 @@ public partial class ArenaScene : Node3D
             // Rotation about map +Z maps to rotation about Godot +Y by the same angle.
             node.Rotation = new Vector3(0, s.Rot, 0);
             root.AddChild(node);
+            yield return fresh ? 1 : 0;
         }
     }
 

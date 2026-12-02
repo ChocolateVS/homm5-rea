@@ -66,12 +66,53 @@ public partial class CombatScreen : Control
         tree.CurrentScene = screen;
     }
 
+    /// <summary>
+    /// Browser build: the arena, the stacks, the heroes and the HUD are built over several frames (<see cref="BuildBudgetMs"/>
+    /// of work per frame, one piece per step) behind a black cover instead of in one frame that held the page for seconds
+    /// (no sound, no picture). Nothing of the battle runs until the screen is complete (input, playback, the session's
+    /// ticks and the AI wait), so the battle is the same. The desktop builds it in one step as before.
+    /// </summary>
+    public static bool Staged => OperatingSystem.IsBrowser();
+    const double BuildBudgetMs = 40;
+    IEnumerator<int>? _build;
+    CanvasLayer? _cover;
+    int _coverFrames;
+
+    /// <summary>True once the whole screen is built (at once in <see cref="_Ready"/> when not <see cref="Staged"/>).</summary>
+    public bool IsBuilt => _build == null;
+
     public override void _Ready()
     {
         // Like the front end, the original HUD is laid out in real pixels.
         H5Reborn.Settings.VideoSettings.ApplyScaling();
         Audio.CombatAudio.Attach(this);
+        _build = Build().GetEnumerator();
+        if (!Staged) { StepBuild(double.PositiveInfinity); return; }
+        _cover = new CanvasLayer { Name = "LoadingCover", Layer = 128 };
+        _cover.AddChild(new ColorRect { Color = Colors.Black, AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Stop });
+        AddChild(_cover);
+        Dev.LoadTrace.Begin("combat screen");
+    }
 
+    void StepBuild(double budgetMs)
+    {
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (_build != null && System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < budgetMs)
+        {
+            if (_build.MoveNext())
+            {
+                // 1: something with new materials was added; the frame ends so they are compiled with few others.
+                if (_build.Current == 1 && Staged) break;
+                continue;
+            }
+            _build.Dispose();
+            _build = null;
+        }
+    }
+
+    /// <summary>The build: yields 0 between pieces, 1 after a piece drawn with new materials (see <see cref="StepBuild"/>).</summary>
+    IEnumerable<int> Build()
+    {
         // The authoritative battle state names its arena (engine-picked, seeded); older states
         // without one fall back to the duel rule below.
         var stateArena = Session.Battle.State.Arena;
@@ -82,9 +123,28 @@ public partial class CombatScreen : Control
         else
             definition = !string.IsNullOrEmpty(stateArena) ? ArenaDefinition.Load(stateArena) : ArenaDefinition.Load(PickArena(Session.Seed));
         GD.Print($"[H5] combat arena: {definition.ScenePath} mount ({definition.MountX},{definition.MountY})");
-        Arena = ArenaScene.Create(definition);
-        AddChild(Arena);
+        // Staged (browser): the pak entries of the stacks' and heroes' characters are read in the background while the
+        // arena is built (H5.Core.IO.RandomAccessSources.ReadAhead; the bytes are the same either way).
+        if (Staged && H5.Core.IO.RandomAccessSources.ReadAhead != null) HintCharacterReads();
+        if (Staged)
+        {
+            // The lighting's global shader parameters exist before the first material is drawn (frames come while building).
+            H5Lighting.EnsureRegistered();
+            var (arena, steps) = ArenaScene.CreateStaged(definition);
+            Arena = arena;
+            AddChild(Arena);
+            foreach (var step in steps) yield return step;
+        }
+        else
+        {
+            Arena = ArenaScene.Create(definition);
+            AddChild(Arena);
+        }
+        Dev.LoadTrace.Mark("combat arena");
+        yield return 0;
         PlaceObstacles();
+        Dev.LoadTrace.Mark("combat obstacles");
+        yield return 1;
         if (st.Siege != null) { _siege = new SiegeView(Arena, st); Arena.AddChild(_siege); }
         _camera = new CombatCamera(Arena);
         _cine = new CinematicCameras(_camera, definition.CamerasSet);
@@ -110,10 +170,16 @@ public partial class CombatScreen : Control
                 }
                 // A stack gating in (placement state 1) is off the field: only its gating mark shows.
                 if (u.OffField) GatingIn(uv, u);
+                yield return 1;
             }
-        for (int side = 0; side < 2; side++) AddHeroView(side);
+        Dev.LoadTrace.Mark("combat stacks");
+        for (int side = 0; side < 2; side++) { AddHeroView(side); yield return 1; }
+        Dev.LoadTrace.Mark("combat heroes");
+
+        if (Staged) H5.Core.IO.RandomAccessSources.ReadAheadDone?.Invoke();
 
         Hud = new CombatHud(this);
+        Dev.LoadTrace.Mark("combat hud");
         AddChild(Hud);
         // Triple duel: one army switcher per side (TRIPLE_ROTATOR_LEFT / _RIGHT, 008272c0..0082738a).
         if (Session.Battle.IsTripleDuel)
@@ -147,6 +213,7 @@ public partial class CombatScreen : Control
             _fakeCursor = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ZIndex = 100 };
             AddChild(_fakeCursor);
         }
+        if (Staged) Dev.LoadTrace.Mark("combat screen built");
     }
 
     TextureRect? _fakeCursor;
@@ -210,6 +277,31 @@ public partial class CombatScreen : Control
     }
 
     // ---------------------------------------------------------------- scene setup
+
+    void HintCharacterReads()
+    {
+        var paths = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string? character)
+        {
+            if (character == null || !seen.Add(character) || !Game.Instance.Fs.Exists(character)) return;
+            try { paths.AddRange(CharacterBuilder.CharacterReadAheadPaths(character)); }
+            catch (Exception) { /* reported when built */ }
+        }
+        foreach (var u in Session.Battle.State.Units)
+            if (!u.IsObject && !IsTowerUnit(u) && (u.Alive || u.IsWarMachine))
+                try { Add(UnitView.CharacterPathOf(u.CreatureId, u.IsWarMachine)); } catch (Exception) { /* reported when built */ }
+        for (int side = 0; side < 2; side++) Add(HeroCharacterPath(side));
+        Game.Instance.Fs.HintReadAhead(paths);
+    }
+
+    string? HeroCharacterPath(int side)
+    {
+        var h = Session.Battle.State.Heroes[side];
+        if (!h.Present || !Game.Instance.Db.Heroes.TryGetValue(h.HeroId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
+        var r = H5.Core.Xdb.XdbRef.Parse((string?)Game.Instance.Xdb.Load(def.SourcePath).Root!.Element("HeroCharacterArena")?.Attribute("href"), def.SourcePath);
+        return r.IsEmpty ? null : r.Path;
+    }
 
     void PlaceObstacles()
     {
@@ -353,6 +445,9 @@ public partial class CombatScreen : Control
 
     public override void _Process(double delta)
     {
+        if (_build != null) { StepBuild(BuildBudgetMs); return; }
+        // The cover goes a few frames after the last piece, once the renderer has drawn the whole scene.
+        if (_cover != null && ++_coverFrames >= 3) { _cover.QueueFree(); _cover = null; }
         AiThinking.Frame();
         _camera.Process(delta, GetViewport().GuiGetFocusOwner() is not LineEdit);
         _cine.Process(delta);
@@ -1921,6 +2016,7 @@ public partial class CombatScreen : Control
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (_build != null) return;
         if (e is InputEventKey key && HandleKey(key)) { GetViewport().SetInputAsHandled(); return; }
         // Camera mouse controls (wheel, right-drag rotate/pitch, middle or CTRL+right-drag pan): CombatCamera.
         if (_camera.HandleInput(e)) { GetViewport().SetInputAsHandled(); return; }
@@ -2130,6 +2226,7 @@ public partial class CombatScreen : Control
 
     public override void _Input(InputEvent e)
     {
+        if (_build != null) return;
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb || _playing) return;
         if (Session.Battle.State.Phase != BattlePhase.Tactics || MySideToAct() is not int side) return;
         var slot = Hud.BarSlotAt(mb.Position);
@@ -2303,5 +2400,10 @@ public partial class CombatScreen : Control
         GetTree().ChangeSceneToFile("res://scenes/MainMenu.tscn");
     }
 
-    public override void _ExitTree() => CombatCursors.Reset();
+    public override void _ExitTree()
+    {
+        CombatCursors.Reset();
+        _build?.Dispose();
+        _build = null;
+    }
 }
