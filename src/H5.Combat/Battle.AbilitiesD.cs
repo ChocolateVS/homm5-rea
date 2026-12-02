@@ -12,7 +12,7 @@ public sealed partial class Battle
     /// A stack's cell as the exe stores it (vf 0x40): the footprint's maximum corner — a 2×2 stack covers pos−1 … pos
     /// (FUN_00b3d3f0 / FUN_00b3d4e0 test pos − size … pos; every 2×2 PatternAttack ring is centred on (−0.5, −0.5)).
     /// </summary>
-    static Cell ExePos(Unit u) => new(u.Pos.X + u.Size - 1, u.Pos.Y + u.Size - 1);
+    internal static Cell ExePos(Unit u) => new(u.Pos.X + u.Size - 1, u.Pos.Y + u.Size - 1);
 
     /// <summary>
     /// The PatternAttack a strike uses — creature vf 0xb8 = FUN_008aa990(ranged, cells walked, acid-blood flag):

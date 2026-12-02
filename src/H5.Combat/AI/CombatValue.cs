@@ -185,13 +185,12 @@ public sealed class CombatValue
     /// 0097d8c7), else ×1.25; then the Blood Rage addend (<see cref="Battle.AiBloodRageHealth"/>, FUN_00a5b780; was: not
     /// applied). Categories: only the catapult (vf 0x7c record +0x1c = 2) is left out, so a First Aid Tent or Ammo Cart is
     /// a walker (was: every war machine that cannot shoot); [8] / a3 take creatures whose unit vf 0x58 (008ae200, the
-    /// constructor's copy flag +0xd8) is false — ours: not a war machine and not a Phantom copy.
+    /// constructor's copy flag +0xd8, <see cref="Unit.CopyFlag"/>) is false — ours: not a war machine.
     /// Which units count (00bfbf18..00bfbfeb, <see cref="CountsFor"/>; was: the units <see cref="Battle.Controller"/> gives the
     /// side): the hypnotize timing rule (effect 0x14), the berserk target rule (effect 0x12, FUN_00bbbbc0), then owner (vf 0xc)
     /// or controller (vf 0x18) is the valued army. Expected damage carries the think's chance-to-act multiplier
     /// (<see cref="ChanceToAct"/>, FUN_00bfb880 → FUN_00a314c0; was: not applied).
-    /// GAP-details (not ported): the copy flag +0xd8 is also set for Conjure Phoenix / Summon Elementals stacks
-    /// (008abad0) and the Guardian Angel summon — ours tests Phantom copies only; X's field damage is the stored damage
+    /// GAP-details (not ported): X's field damage is the stored damage
     /// (FUN_0097d600's caster bonuses 00976db0 and its resistance step are not re-applied).
     /// </summary>
     static SideValue Fill(Battle b, int side) => Fill(b, side, null, null);
@@ -245,7 +244,7 @@ public sealed class CombatValue
             int def2 = u.HasEffect(H5.Combat.Fx.Invisible) ? Fistp(def + (double)def) : def;
             health += hp;
             a2 += (long)(def2 + 1) * hp;
-            if (!u.IsWarMachine && !u.IsClone)   // [8]: a creature (vf 0 = 1) whose unit vf 0x58 (the copy flag +0xd8) is false
+            if (!u.IsWarMachine && !u.CopyFlag)   // [8]: a creature (vf 0 = 1) whose unit vf 0x58 (the copy flag +0xd8) is false
             {
                 troops += hp;
                 a3 += (long)(def + 1) * hp;

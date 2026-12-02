@@ -71,11 +71,10 @@ public sealed partial class Battle
     /// <summary>
     /// CDuelArmy vf 0 (00862ef0, on the interface at +0x1c: its +8 / +0xc is the object's +0x24 capture list): an army is
     /// alive while its records are not yet placed (+0x34 ≠ +0x38) or one of its captured units is a creature (vf 0 == 1)
-    /// that is not dead (vf 0x5c) and whose vf 0x58 (008ae200, the constructor's copy flag +0xd8: 1 for a Phantom copy made by
-    /// 008609b0 → 00c56750 → 008ab890 and for the Guardian Angel summon 00988860) is false. For the army on the field the
+    /// that is not dead (vf 0x5c) and whose vf 0x58 (008ae200, the constructor's copy flag +0xd8: <see cref="Unit.CopyFlag"/>) is false. For the army on the field the
     /// captured units are looked up on the field (was: every unit of the side, so a later summon kept a beaten army
-    /// "alive"); a Phantom copy never keeps an army alive (was: it did, so the forced switch 00af23f0 re-chose such an army
-    /// at every step).
+    /// "alive"); a copy-flagged stack (<see cref="Unit.CopyFlag"/>: Phantom copies and the combat summons but Howl's) never
+    /// keeps an army alive (was: a Phantom copy did, so the forced switch 00af23f0 re-chose such an army at every step).
     /// </summary>
     public bool DuelArmyAlive(int side, int i)
     {
@@ -84,7 +83,7 @@ public sealed partial class Battle
         var a = t.Armies[i];
         if (!a.Placed) return true;
         var units = i == t.Current ? a.Captured.Select(id => S.Unit(id)).OfType<Unit>() : a.Units;
-        return units.Any(u => u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed && !u.IsClone);
+        return units.Any(u => u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed && !u.CopyFlag);
     }
 
     /// <summary>The capture 00863640's filter: war machines (vf 0x7c) and creatures that are not dead (vf 0x5c) and not

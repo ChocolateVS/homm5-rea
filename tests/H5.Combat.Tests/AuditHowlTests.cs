@@ -29,6 +29,7 @@ public class AuditHowlTests(GameDataFixture f)
         var s = Assert.Single(r.Events.OfType<UnitSummoned>(), e => e.By == Ab.Howl);
         Assert.Equal(("CREATURE_WOLF", 10, wolves.Side), (s.CreatureId, s.Count, s.Side));
         var w = b.State.Unit(s.UnitId)!;
+        Assert.False(w.CopyFlag);   // 00a5cd4b: FUN_00c56750's copy-flag argument 0
         int dx = w.Pos.X - peasants.Pos.X, dy = w.Pos.Y - peasants.Pos.Y;
         Assert.Equal(1, dx * dx + dy * dy);
         Assert.InRange(r.Events.OfType<AtbChanged>().First(e => e.Actor == w.Id).Atb, 0, f.Db.Stats.Get("combat/Creatures/Neutral/HowlMaxATBValueAtStart", 0.5));

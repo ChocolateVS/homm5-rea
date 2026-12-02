@@ -270,7 +270,7 @@ public static class BattleSetup
             Abilities = c.Abilities.OrderBy(a => a, StringComparer.Ordinal).ToList(),
             Spells = c.KnownSpells.Select(k => new KnownSpell { Spell = k.Spell, Mastery = k.Mastery }).ToList(),
             Mana = c.SpellPoints, MaxMana = c.SpellPoints, Element1 = c.Element1, Element2 = c.Element2,
-            Count = count, InitialCount = count, Pos = pos, StartPos = pos, Summoned = summoned,
+            Count = count, InitialCount = count, Pos = pos, StartPos = pos, Summoned = summoned, CopyFlag = summoned,
         };
         MicroArtifacts.ApplyToBase(u, micro);
         if (h.Present)

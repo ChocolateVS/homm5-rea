@@ -388,16 +388,16 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         // Guard / block moves (FUN_008d64e0 head): only when the combat is not short (think +0x1b7 = settings +0xa3, the
         // combat length evaluation FUN_00b393a0 below 3) and while WE out-shoot the enemy (FUN_00bf9eb0 on the start value:
         // our FUN_00bf9d30 above the enemy's), and for an actor whose unit vf 0x58 (008ae200, CCombatCreature +0xd8) is false:
-        // the flag the creature constructor 008ab890 takes as its 7th argument, 1 only for a Phantom copy (008609b0 → 00c56750)
-        // and the Guardian Angel summon (00988860) — ours: a Phantom copy (`IsClone`); the engine makes no summoned angel.
+        // the flag the creature constructor 008ab890 takes as its 7th argument (`Unit.CopyFlag`: Phantom copies and the summons
+        // of FUN_00c56750 / FUN_00c56820 but Howl's; the Guardian Angel caster, which the engine does not create).
         bool shortCombat = ShortCombat(b, side, start);
         // Think +0x1bc (settings +0xa8 = FUN_00a2f180): FUN_008d4330 and the shooter block FUN_008d4500 take only enemies
         // FUN_00b3e1c0 lets through (inside the town); think +0x1bd (settings +0xa9 = FUN_00a2fa20(actor, 1)): the actor guards a shooter.
-        var targets = InsideTownOnly(b, side, start) ? enemies.Where(e => b.InsideTown(e.Pos)).ToList() : enemies;
+        var targets = InsideTownOnly(b, side, start) ? enemies.Where(e => b.InsideTown(Battle.ExePos(e))).ToList() : enemies;
         bool guard = GuardsShooter(b, u, true);
         IEnumerable<bool> GuardAndBlock()
         {
-            if (u.IsClone || !SideValue.OutShoots(start.My, start.Enemy)) yield break;
+            if (u.CopyFlag || !SideValue.OutShoots(start.My, start.Enemy)) yield break;
             if (diff.UseDefendShootersMoves) foreach (var c in DefendShooterMoves(b, u, side, reach, guard)) { list.Add(c); yield return false; }
             // The block pass needs the actor's unit vf 0x1a0 ≠ 0: 008ae680 → 008a1010 = CCombatCreature +0xb8, the shots left
             // (set from the record's Shots +0x4c by 008aaec0, spent by 008a0ab0 unless the army has an ammo cart).
@@ -440,13 +440,14 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
     /// <summary>
     /// Think +0x1bc = settings +0xa8 = FUN_00a2f180: settings +0xa5 (FUN_00a30460: combat vf 0x58 ≠ 2 and the army is not the
     /// attacker, i.e. the siege defender), FUN_00af3cc0 false (always), army vf 0x12c = 004dade0 false (every creature of the army,
-    /// vf 0x6c, inside the town: FUN_00b3e1c0 = FUN_00b3de90 on its cell, <see cref="Battle.InsideTown(Cell)"/>), then — the
+    /// vf 0x6c, inside the town: FUN_00b3e1c0 = FUN_00b3de90 on its vf 0x40 cell — the footprint's maximum corner,
+    /// <see cref="Battle.ExePos"/> — <see cref="Battle.InsideTown(Cell)"/>), then — the
     /// cross-product branch needs our half's [0] &gt; 0, never here — FUN_00bf9eb0: we out-shoot the enemy. Set, the attack /
     /// approach scan FUN_008d4330 and the shooter block FUN_008d4500 skip enemies outside the town.
     /// </summary>
     internal static bool InsideTownOnly(Battle b, int side, CombatValue start) =>
         b.State.Siege is { } sg && sg.Town != "TOWN_NO_TYPE" && side == 1
-        && b.State.Living.Where(u => u.Side == side && !u.IsObject && !u.IsWarMachine && !u.HasEffect(Fx.Invisible)).All(u => b.InsideTown(u.Pos))
+        && b.State.Living.Where(u => u.Side == side && !u.IsObject && !u.IsWarMachine && !u.HasEffect(Fx.Invisible)).All(u => b.InsideTown(Battle.ExePos(u)))
         && SideValue.OutShoots(start.My, start.Enemy);
 
     /// <summary>

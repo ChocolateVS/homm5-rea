@@ -490,7 +490,7 @@ public class AiCombatGapTests(GameDataFixture f)
         var u = b.State.Units[0];
         var e = b.State.Units[1];
         Assert.False(OriginalBattleAI.ShortCombatSkip(b, u, e, true, true));    // a plain creature is never skipped
-        e.IsClone = true;                                                       // a Phantom copy: vf 0x58 set
+        e.IsClone = e.CopyFlag = true;                                          // a Phantom copy: vf 0x58 set
         Assert.True(OriginalBattleAI.ShortCombatSkip(b, u, e, true, true));
         Assert.True(OriginalBattleAI.ShortCombatSkip(b, u, e, true, false));
         Assert.False(OriginalBattleAI.ShortCombatSkip(b, u, e, false, true));  // only while the combat is short
@@ -570,7 +570,7 @@ public class AiCombatGapTests(GameDataFixture f)
     {
         var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
         var v0 = CombatValue.Of(b, 0).My;
-        b.State.Units[0].IsClone = true;
+        b.State.Units[0].IsClone = b.State.Units[0].CopyFlag = true;
         var v1 = CombatValue.Of(b, 0).My;
         Assert.Equal(0, v1.TroopsHealth);
         Assert.Equal(1, v1.Health);
@@ -960,5 +960,22 @@ public class AiCombatGapTests(GameDataFixture f)
         peasant.Count = n * 4;
         Assert.Equal(1f, ChanceToAct.Build(b, 1).Of(peasant));
         Assert.Single(ChanceToAct.Build(b, 1).Multipliers);
+    }
+    // Unit vf 0x58 (CCombatCreature +0xd8): the ctor 008ab890's 7th argument — FUN_00c56750 passes 1 for Phantom, Summon
+    // Elementals, Gating, Balors and the death summons, 008abad0 (Conjure Phoenix, Avatar of Death) always 1. A copy-flagged
+    // stack's health stays out of the troop health [8] (00bfba50) while it still counts in [6].
+    [Fact]
+    public void CopyFlagFollowsTheSummonConstructors()
+    {
+        var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
+        var before = CombatValue.Of(b, 0).My;
+        var el = BattleSetup.AddCreature(f.Db, b.State, 0, "CREATURE_FIRE_ELEMENTAL", 5, new Cell(2, 8), summoned: true);
+        Assert.True(el.CopyFlag);
+        Assert.False(el.IsClone);
+        var after = CombatValue.Of(b, 0).My;
+        Assert.Equal(before.TroopsHealth, after.TroopsHealth);
+        Assert.True(after.Health > before.Health);
+        el.CopyFlag = false;
+        Assert.True(CombatValue.Of(b, 0).My.TroopsHealth > before.TroopsHealth);
     }
 }

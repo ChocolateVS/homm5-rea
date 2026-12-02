@@ -84,6 +84,17 @@ public sealed class Unit
     public bool Defending;
     public bool Summoned;
     public bool IsClone;
+    /// <summary>
+    /// The exe's creature copy flag (unit vf 0x58 = 008ae200 → CCombatCreature +0xd8): the creature ctor 008ab890's 7th
+    /// argument, which FUN_00c56750 passes from its 6th stack argument — 1 for Phantom copies (008609b0), Summon Elementals
+    /// (00861500), Gating (00861840), Pit Lord Balors (00861d30), Master of Elements / Soulhunter death summons (00a5a5a0 /
+    /// 00a5b440 from 00a61310) and the Guardian Angel caster (00988860), 0 for Howl (00a5cbc0) and the Guard Post (00853f90);
+    /// the spell-summon ctor 008abad0 (FUN_00c56820: Conjure Phoenix 00861340, Avatar of Death 00862570) sets it always.
+    /// Read by the combat AI (00bfba50 [8], guard / block 008d64e0, short-combat skip 008d0440) and the triple-duel army
+    /// test 00862ef0. (Not written when false, so battles without summons keep their state and hashes.)
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CopyFlag;
     public int CellsWalked;
     /// <summary>Agility (exe SPELL_ABILITY_AGILITY): -1 until the creature's first turn (worth its speed, FUN_008aaec0),
     /// then 0 at each of its turn starts (FUN_008a6c40) and the cells walked after a move (FUN_00a66050).</summary>

@@ -70,7 +70,11 @@ public sealed class SiegeState
     public int MoatDamage;
     /// <summary>Academy moat: cells whose land mine has already exploded.</summary>
     public List<Cell> SpentMines = new();
-    /// <summary>Per row, the easternmost fortification column; cells east of it are inside the town.</summary>
+    /// <summary>
+    /// Per row, the column from which a cell is inside the town (exe FUN_00b3de90): the x of the first blocked tile on that
+    /// row of the first building in list order that has one, the central tower and the moat left out; int.MaxValue for a
+    /// row no building reaches.
+    /// </summary>
     public int[] FortLine = Array.Empty<int>();
     public int NextBuildingId;
 
@@ -137,24 +141,21 @@ public static class SiegeBuilder
             sg.Buildings.Add(b);
         }
 
-        // Fortification line used by "inside the town" (walls, gate and side towers; not the central tower or moat).
+        // "Inside the town" (exe FUN_00b3de90): over the town's buildings in list order (combat vf 0x84(0) → vf 0x74), skipping
+        // types 4 BIG_TOWER and 5 MOAT (vf 0 = the def's +0x74 ArenaBuildingType), the first one whose tile list (vf 0x18 =
+        // FUN_00bfe210: the def's blockedTiles, whatever the building's state) has a tile on the row decides with that tile:
+        // inside when tile.x <= x. No such building → outside.
         sg.FortLine = new int[s.Height];
         for (int y = 0; y < s.Height; y++)
         {
-            var xs = sg.Buildings.Where(b => b.Type is "WALL" or "GATE" or "LEFT_TOWER" or "RIGHT_TOWER")
-                .SelectMany(b => b.Blocked).Where(c => c.Y == y).Select(c => c.X).ToList();
-            sg.FortLine[y] = xs.Count > 0 ? xs.Max() : -1;
-        }
-        for (int y = 0; y < s.Height; y++)
-            if (sg.FortLine[y] < 0)
+            sg.FortLine[y] = int.MaxValue;
+            foreach (var b in sg.Buildings)
             {
-                // Rows without a fortification tile take the nearest row's line.
-                for (int d = 1; d < s.Height; d++)
-                {
-                    if (y - d >= 0 && sg.FortLine[y - d] >= 0) { sg.FortLine[y] = sg.FortLine[y - d]; break; }
-                    if (y + d < s.Height && sg.FortLine[y + d] >= 0) { sg.FortLine[y] = sg.FortLine[y + d]; break; }
-                }
+                if (b.Type is "BIG_TOWER" or "MOAT") continue;
+                var hit = layout.Buildings[b.DefIndex].BlockedTiles.Select(F).Where(c => c.Y == y).Take(1).ToList();
+                if (hit.Count > 0) { sg.FortLine[y] = hit[0].X; break; }
             }
+        }
 
         RebuildObstacles(s);
 
@@ -229,11 +230,14 @@ public sealed partial class Battle
         S.Siege?.Gate is { Destroyed: false } g && g.Blocked.Contains(c) && mover.Side == 0;
 
     /// <summary>
-    /// Inside the town: on the defenders' side of the fortification line (exe 00b3de90, which ignores the
-    /// central tower and moat), within the field's inner rows.
+    /// Inside the town (exe FUN_00b3de90): a siege (combat vf 0x50) of a town with a fort (town vf 0x34(1) ≥ 1 — ours: no
+    /// siege without one), a row strictly inside the arena (0 &lt; y &lt; height − 1 in the exe's grid, whose cells are the
+    /// layout's raw tiles: our field is that grid less <see cref="SiegeState.OffsetY"/> = 1 margin row on each side, so
+    /// every field row passes), and the cell at or beyond <see cref="SiegeState.FortLine"/> on its row. Was: strictly
+    /// beyond the easternmost wall, gate or side-tower tile, rows without one taking the nearest row's line.
     /// </summary>
     public bool InsideTown(Cell c) =>
-        S.Siege is { } sg && c.Y >= 0 && c.Y < sg.FortLine.Length && c.X > sg.FortLine[c.Y];
+        S.Siege is { } sg && c.Y >= 0 && c.Y < sg.FortLine.Length && c.X >= sg.FortLine[c.Y];
 
     public bool InsideTown(Unit u) => u.Cells().Any(InsideTown);
 

@@ -77,7 +77,7 @@ public class TripleDuelAiTests(GameDataFixture f)
         var mine = s.Units.Where(u => u.Side == 0 && u.Kind == UnitKind.Creature).ToList();
         foreach (var u in mine.Skip(1)) u.Count = 0;
         Assert.True(b.DuelArmyAlive(0, 0));
-        mine[0].IsClone = true;
+        mine[0].IsClone = mine[0].CopyFlag = true;
         Assert.False(b.DuelArmyAlive(0, 0));
     }
 }

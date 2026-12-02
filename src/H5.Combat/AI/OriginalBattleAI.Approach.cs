@@ -52,13 +52,13 @@ public sealed partial class OriginalBattleAI
     /// while the combat is short (think +0x1b7, <see cref="ShortCombat"/>) an enemy not adjacent to the actor (FUN_00b3d3f0)
     /// is left out when FUN_008d0440(enemy) holds — no vf 0x90 object of id 0x11a (vf 0x90 is null on creatures and war
     /// machines, 008ae290 / 00a76cf0 → 00c98940) and no vf 0x70 object (creature 008ae280: its creature part; war machine
-    /// 00a76cf0: none) whose unit vf 0x58 (008ae200, the copy flag +0xd8) is false: so a war machine or a Phantom copy — unless,
+    /// 00a76cf0: none) whose unit vf 0x58 (008ae200, the copy flag +0xd8) is false: so a war machine or a copy-flagged stack (<see cref="Unit.CopyFlag"/>) — unless,
     /// in the attack pass, the actor has ability 1 (shooter) and vf 0x21c(1) (008ae790 → 008a15b0: unit −0x5c bit 1, the
     /// "next to an enemy" aura flag of 008a4b70; ours: <see cref="Battle.NextToEnemy"/>).
     /// </summary>
     internal static bool ShortCombatSkip(Battle b, Unit u, Unit e, bool shortCombat, bool attackPass) =>
         shortCombat && !(attackPass && !u.IsWarMachine && u.MaxShots > 0 && b.NextToEnemy(u))
-        && !Battle.AreAdjacent(u, e) && (e.IsWarMachine || e.IsClone);
+        && !Battle.AreAdjacent(u, e) && (e.IsWarMachine || e.CopyFlag);
 
     /// <summary>
     /// The whole-path map think +0xfc (FUN_008d0720(map, 0, 1, 0), built when its size fields are not set): the actor's
