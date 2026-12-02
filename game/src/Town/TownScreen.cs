@@ -509,6 +509,9 @@ public partial class TownScreen : Control
     /// <summary>
     /// Screen of a special building double-clicked in the 3D town (FUN_0061b760: the building's town ability
     /// from the table at 00f7c998 → handler; abilities without a screen show the building's info box).
+    /// The handled abilities are 0 (training, info box when it cannot open), 9, 10 / 0xb, 0x12, 0x16, 0x17 / 0x1d, 0x1c,
+    /// 0x27..0x29 (guild), 0x2b (Walker's Hut) and 0x2d; the Fortress Runic Shrine (0x20) is not among them, so it
+    /// shows its info box (the rune page opens from enter_special only).
     /// </summary>
     static string? SpecialBuildingKey(string townType, string building) => (townType, building) switch
     {
@@ -520,7 +523,6 @@ public partial class TownScreen : Control
         ("TOWN_STRONGHOLD", "TB_SPECIAL_5") => "special",
         ("TOWN_STRONGHOLD", "TB_SPECIAL_3") => "artifacts",   // town ability 0x2b, the Walker's Hut (00618920)
         ("TOWN_STRONGHOLD", "TB_SPECIAL_1") => "guild",   // abilities 0x27..0x29 → FUN_00619d70 (the guild screen)
-        ("TOWN_FORTRESS", "TB_SPECIAL_1") => "special",
         ("TOWN_ACADEMY", "TB_SPECIAL_2") => "special",   // town ability 0x16, the Arcane Forge
         ("TOWN_ACADEMY", "TB_SPECIAL_3") => "artifacts", // 0061b760 cases 0x17 / 0x1d → 00618a90 (artifact merchant)
         ("TOWN_DUNGEON", "TB_SPECIAL_4") => "artifacts",
@@ -706,7 +708,11 @@ public partial class TownScreen : Control
         key ??= SpecialBuildingKey(Town.Type, view.Def.Type);
         // Ability 0 (Training Grounds): when the screen cannot open, the building's info box (FUN_0061b760 default).
         if (key == "training" && !HavenTrainingScreen.CanOpen(this)) key = null;
-        if (view.Def.Type == "TB_SHIPYARD") OpenShipyard();
+        // Ability 0x2b (Walker's Hut): without a Barbarian in the town (00614c60 → 00613c60) a message box with
+        // T_TRAVELLER_SHELTER_TITLE and traveller_shelter_anavaliable (00679150), no screen.
+        if (key == "artifacts" && Town.Type == "TOWN_STRONGHOLD" && !BarbarianInTown())
+            Notice(HudText("T_TRAVELLER_SHELTER_TITLE"), HudText("traveller_shelter_anavaliable"));
+        else if (view.Def.Type == "TB_SHIPYARD") OpenShipyard();
         else if (key != null) OpenSub(key);
         else Notice(view.Name, view.Description);
     }

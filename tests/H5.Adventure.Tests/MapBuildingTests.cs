@@ -638,7 +638,7 @@ public class SphinxTests(Fixture f)
     [InlineData(true, 1)]
     [InlineData(true, 2)]
     [InlineData(false, 0)]
-    public void AnswerRewardsOrFailsAndUsesTheSphinx(bool right, int reward)
+    public void AnswerRewardsOrFailsAndOnlyAWrongAnswerUsesTheSphinx(bool right, int reward)
     {
         var g = f.NewGame("A2M7");
         var p = g.Current;
@@ -658,14 +658,40 @@ public class SphinxTests(Fixture f)
         int answer = right ? r.Correct : (r.Correct + 1) % 3;
         var res = g.Apply(new AnswerSphinxCmd(h.Id, sx.Index, answer, reward) { Player = p.Index });
         Assert.True(res.Ok, res.Error);
-        Assert.True(g.S.Obj(sx.Index).SphinxUsed);
+        // Only the beaten Sphinx (wrong answer, battle) is marked used (009cb000 from the combat end 00af6680).
+        Assert.Equal(!right, g.S.Obj(sx.Index).SphinxUsed);
         if (!right) { Assert.Equal(gold, p.Purse[Purse.Gold]); Assert.Equal(exp, h.Experience); }
         else if (reward == 0) Assert.Equal(gold + riddle.Gold, p.Purse[Purse.Gold]);
         else if (reward == 1) Assert.Contains(riddle.Artifact!, h.Artifacts);
         else Assert.True(h.Experience > exp);
+        if (right)
+        {
+            // After a right answer the next visit poses the next riddle from the pool.
+            g.InteractWithObject(h, sx.Index);
+            var next = g.S.Obj(sx.Index).Riddle;
+            Assert.NotNull(next);
+            Assert.NotEqual(r.Question, next!.Question);
+            Assert.Equal(28, g.S.RiddlePool.Count);
+            return;
+        }
         // A used Sphinx poses no riddle.
         g.InteractWithObject(h, sx.Index);
         Assert.Null(g.S.Obj(sx.Index).Riddle);
         Assert.False(g.Apply(new AnswerSphinxCmd(h.Id, sx.Index, 0, 0) { Player = p.Index }).Ok);
+    }
+}
+
+/// <summary>The map player's end texts (record +0x68 / +0x74, reader 00a007f0; game start 00c9fa80).</summary>
+[Collection("adv")]
+public class MapPlayerTextTests(Fixture f)
+{
+    [Fact]
+    public void StockMapsLeaveTheEndMessagesToTheDefaults()
+    {
+        // Every stock map writes <VictoryMessageRef href=""/> and <DefeatMessageRef href=""/>: empty, so the exe
+        // substitutes RPGRoot DEFAULT_VICTORY_MESSAGE / DEFAULT_DEFEAT_MESSAGE.
+        var g = f.NewGame("A2M7");
+        Assert.NotEmpty(g.Map.Players);
+        Assert.All(g.Map.Players, p => { Assert.Null(p.VictoryMessage); Assert.Null(p.DefeatMessage); });
     }
 }

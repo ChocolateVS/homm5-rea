@@ -870,7 +870,9 @@ public partial class AdvWorld : Node3D
     /// (008c0910: TownType − 3 for TOWN_HEAVEN..TOWN_STRONGHOLD, else 8; no owner → item 0 of the neutral scheme,
     /// _BuildingFree_S), played at the object's position plus its shared PossessionMarkerTile (+0x84/+0x88, read by
     /// 009ff010) turned by the object's rotation (vf 0xa8), at the object's height, with the object's angle (004b6170).
-    /// Not ported: the FLAGGED_CHANGEOWNER sound the same function plays on a change of owner.
+    /// On a change of owner (its 4th argument) 00452320 also plays RPGRoot's FLAGGED_CHANGEOWNER effect (00bcb530:
+    /// Effects/_(Effect)/Buildings/Capture/Start_dust_S, a dust burst) through the same 004b6170 with a zero offset —
+    /// at the object's own position and angle.
     /// </summary>
     void SyncMarker(int index, MapObject o, ObjState? os, Node3D? node)
     {
@@ -885,8 +887,10 @@ public partial class AdvWorld : Node3D
             if (schemes.TryGetValue(player?.Colour is { Length: > 0 } c ? c : "PCOLOR_NEUTRAL", out var list) && race < list.Count)
                 href = list[race] is { Length: > 0 } m ? m : null;
         }
+        bool ownerChanged = false;
         if (_markers.TryGetValue(index, out var cur))
         {
+            ownerChanged = cur.Href != null && href != null && cur.Href != href;
             if (cur.Href == href && cur.Fx != null && IsInstanceValid(cur.Fx)) return;
             if (cur.Fx != null && IsInstanceValid(cur.Fx)) cur.Fx.QueueFree();
             _markers.Remove(index);
@@ -900,6 +904,8 @@ public partial class AdvWorld : Node3D
         var fx = Effects.EffectPlayer.PlayAt(href, _floors[o.Pos.Floor], pos, o.Rot);
         if (fx != null) fx.AutoFree = false;
         _markers[index] = (href, fx);
+        if (ownerChanged && AdvTexts.RpgEffect("FLAGGED_CHANGEOWNER") is { } dust)
+            Effects.EffectPlayer.PlayAt(dust, _floors[o.Pos.Floor], origin, o.Rot);
     }
 
     static readonly string[] TownTypes =

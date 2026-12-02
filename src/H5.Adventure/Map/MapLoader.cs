@@ -59,7 +59,7 @@ public sealed class MapLoader
                 .Where(r => r.Text.Length > 0).ToList(),
         };
 
-        ReadPlayers(root, m);
+        ReadPlayers(root, m, files);
         foreach (var r in root.Items("regions"))
         {
             var rect = r.Element("Rect");
@@ -101,7 +101,7 @@ public sealed class MapLoader
     static string? UidFromHref(string? href) =>
         href == null ? null : XPointerId.Match(href) is { Success: true } mt ? mt.Groups[1].Value : null;
 
-    static void ReadPlayers(XElement root, AdvMap m)
+    static void ReadPlayers(XElement root, AdvMap m, MapFiles files)
     {
         int i = 0;
         foreach (var p in root.Items("players"))
@@ -118,9 +118,15 @@ public sealed class MapLoader
                 ReserveHeroes = p.Items("ReserveHeroes").Select(x => x.Value.Trim()).Where(s => s.Length > 0).ToList(),
                 BannedHeroes = tf.StrItems("BannedHeroes"), AllowedHeroes = tf.StrItems("AllowedHeroes"),
                 BannedHeroRaces = tf.StrItems("BannedHeroesRaces"),
+                // Player record +0x68 / +0x74 (reader 00a007f0); 00c9fa80 hands both texts to the player (004ff2a0 →
+                // player +0x170 / +0x17c), an empty one replaced by RPGRoot DEFAULT_VICTORY_MESSAGE / _DEFEAT_MESSAGE.
+                VictoryMessage = EndText(files.ReadText(p.Href("VictoryMessageRef"))),
+                DefeatMessage = EndText(files.ReadText(p.Href("DefeatMessageRef"))),
             });
         }
     }
+
+    static string? EndText(string? t) => t?.Replace("\r", "").Replace("\\n", "\n").TrimEnd('\n') is { Length: > 0 } x ? x : null;
 
     static void ReadObjectives(XElement root, AdvMap m, MapFiles files)
     {

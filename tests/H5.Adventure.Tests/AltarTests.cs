@@ -27,9 +27,13 @@ public class AltarTests(Fixture f)
         // Basic Learning: +5 % through hero +0x19c (FUN_00b4bbb0), unlike the Inferno pit.
         h.Skills.Add(new SkillEntry("HERO_SKILL_LEARNING", Mastery.Basic));
         long before = h.Experience;
+        int luck = h.NextBattleLuck;
         var r = g.Apply(new SacrificeCreatureOnAltarCmd(h.Id, altar.Index, 0, 6) { Player = g.Current.Index });
         Assert.True(r.Ok, r.Error);
         Assert.Equal(4, h.Army[0]!.Count);
+        // The altar's first sacrifice ever: 00af9a10 with morale 0, luck 2 (until the next battle), then +0xe8 set.
+        Assert.Equal(luck + 2, h.NextBattleLuck);
+        Assert.True(g.S.Obj(altar.Index).AltarBlessed);
         int exp = hp * 6 * 3;
         Assert.Equal(before + exp * 5 / 100 + exp, h.Experience);
         Assert.False(g.Apply(new SacrificeCreatureOnAltarCmd(h.Id, altar.Index, 1, 5) { Player = g.Current.Index }).Ok);
@@ -37,6 +41,7 @@ public class AltarTests(Fixture f)
         Assert.True(g.Apply(new SacrificeCreatureOnAltarCmd(h.Id, altar.Index, 1, 4) { Player = g.Current.Index }).Ok);
         Assert.True(g.Apply(new SacrificeCreatureOnAltarCmd(h.Id, altar.Index, 0, 4) { Player = g.Current.Index }).Ok);
         Assert.Equal(0, h.Army.StackCount());
+        Assert.Equal(luck + 2, h.NextBattleLuck);   // later sacrifices give no luck
         // Artifact: trunc(gold cost × SacrificialAltar_ArtifactCostOfGoldToExpCoef): stock 0.5, MMH55 0.250001 (a float).
         var art = f.Core.Artifacts.Values.First(a => a.CostOfGold > 1000);
         global::H5.Adventure.Engine.Adventure.BagAdd(h, art.Id);
@@ -47,5 +52,25 @@ public class AltarTests(Fixture f)
         var other = g.Map.Objects.First(o => o.Shared.Type != Engine.Adventure.SacrificialAltar);
         h.Army[0] = new Stack("CREATURE_PEASANT", 1);
         Assert.False(g.Apply(new SacrificeCreatureOnAltarCmd(h.Id, other.Index, 0, 1) { Player = g.Current.Index }).Ok);
+    }
+
+    [Fact]
+    public void AnAltarBlessesOnlyItsFirstSacrificeEvenForAnotherHero()
+    {
+        var g = f.NewGame("A2M13");
+        var altar = g.Map.Objects.First(o => o.Shared.Type == Engine.Adventure.SacrificialAltar);
+        var heroes = g.S.Heroes.Where(x => x.Alive && x.Owner == g.Current.Index).Take(2).ToList();
+        foreach (var x in heroes) x.Army[0] = new Stack("CREATURE_PEASANT", 5);
+        var a = heroes[0];
+        a.VisitedSinceBattle.Add(altar.Index);   // already holds an effect of the altar's key: nothing added …
+        int la = a.NextBattleLuck;
+        Assert.True(g.Apply(new SacrificeCreatureOnAltarCmd(a.Id, altar.Index, 0, 1) { Player = g.Current.Index }).Ok);
+        Assert.Equal(la, a.NextBattleLuck);
+        Assert.True(g.S.Obj(altar.Index).AltarBlessed);   // … but the altar's flag is set all the same
+        if (heroes.Count < 2) return;
+        var b = heroes[1];
+        int lb = b.NextBattleLuck;
+        Assert.True(g.Apply(new SacrificeCreatureOnAltarCmd(b.Id, altar.Index, 0, 1) { Player = g.Current.Index }).Ok);
+        Assert.Equal(lb, b.NextBattleLuck);
     }
 }

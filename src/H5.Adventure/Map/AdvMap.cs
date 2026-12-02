@@ -90,6 +90,8 @@ public sealed class MapPlayer
     /// <summary>Editor-defined reserve heroes (DeployReserveHero puts them on the map).</summary>
     public List<HeroInstance> ReserveHeroInstances = new();
     public List<string> BannedHeroes = new(), AllowedHeroes = new(), BannedHeroRaces = new();
+    /// <summary>The map's VictoryMessageRef / DefeatMessageRef texts (null when empty: the RPGRoot defaults apply).</summary>
+    public string? VictoryMessage, DefeatMessage;
 }
 
 public sealed class MapObjective

@@ -1297,12 +1297,19 @@ public partial class AdventureScreen : Control
     bool IsCampaignMission => Campaign.CampaignFlow.Active is { } a && a.Session == Session;
 
     /// <summary>
-    /// The mission-end window (005a5d90 case 0xd → UI/MissionResults) with the default victory / defeat message;
-    /// Close returns to the main menu. (The log entry's message is the player's vf 0x84 text, not traced: the stock
-    /// default messages stand in.)
+    /// The mission-end window (005a5d90 case 0xd → UI/MissionResults); Close returns to the main menu. The message is the
+    /// log entry's +0x14: the player's vf 0x84 text (player +0x170) for a winner, +0xc further (+0x17c) for a loser
+    /// (009958bc / 00995948) — the map player's VictoryMessageRef / DefeatMessageRef, an empty one replaced at the game's
+    /// start (00c9fa80) by RPGRoot DEFAULT_VICTORY_MESSAGE / DEFAULT_DEFEAT_MESSAGE.
     /// </summary>
     Task MissionEnd(bool won) => Dialog(done => _dialogLayer.AddChild(new Campaign.MissionResultsScreen(won,
-        AdvTexts.Get(won ? AdvTexts.Victory : AdvTexts.Defeat), () => { done(); ReturnToMainMenu(); }, Session.Game.Summary(Session.Human.Index)) { Adventure = this }));
+        EndMessage(won), () => { done(); ReturnToMainMenu(); }, Session.Game.Summary(Session.Human.Index)) { Adventure = this }));
+
+    string EndMessage(bool won)
+    {
+        var mp = Session.Game.Map.Players.ElementAtOrDefault(Session.Human.Index);
+        return (won ? mp?.VictoryMessage : mp?.DefeatMessage) ?? AdvTexts.Get(won ? AdvTexts.Victory : AdvTexts.Defeat);
+    }
 
     Task Dialog(Action<Action> open)
     {

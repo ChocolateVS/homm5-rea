@@ -45,6 +45,23 @@ public sealed partial class Adventure
         return (int)Math.Truncate(gold * (double)coef);
     }
 
+    /// <summary>
+    /// The altar's first sacrifice ever (00b00ffe / 00b01333: building byte +0xe8 clear) calls the visit-effect helper
+    /// 00af9a10(ECX, hero, 0, key = the building's vf 0 (00454770, no arguments), building +0xec, morale 0, luck 2) — the
+    /// pushes 2 / 0 / +0xec meant for it stay on the stack across the key call — then sets +0xe8 for good. 00af9a10 adds
+    /// luck +2 until the next battle with an ICON_LUCK flyoff unless the hero already holds an effect of that key (vf 0x1fc),
+    /// in which case nothing is shown; the flag is set either way.
+    /// </summary>
+    void AltarFirstSacrifice(HeroState h, int obj)
+    {
+        var os = S.Obj(obj);
+        if (os.AltarBlessed) return;
+        os.AltarBlessed = true;
+        if (!h.VisitedSinceBattle.Add(obj)) return;
+        h.NextBattleLuck += 2;
+        Emit(new ObjectVisited(h.Id, obj, "battlebonus:0=2"));
+    }
+
     string? AltarHero(int heroId, int obj, out HeroState h)
     {
         h = S.Hero(heroId)!;
@@ -64,6 +81,7 @@ public sealed partial class Adventure
         Emit(new ArmyChanged(h.Id, -1));
         // hero +0x19c (experience modifiers, FUN_00b4bbb0) then +0x198 (add).
         GainExperience(h, exp);
+        AltarFirstSacrifice(h, c.Object);
         return null;
     }
 
@@ -77,6 +95,7 @@ public sealed partial class Adventure
         TakeInstance(h, c.Artifact, !c.FromBackpack);
         Emit(new ArtifactSacrificed(h.Id, c.Artifact, exp));
         GainExperience(h, exp);
+        AltarFirstSacrifice(h, c.Object);
         return null;
     }
 }

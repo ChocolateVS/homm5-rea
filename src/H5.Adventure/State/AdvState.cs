@@ -481,6 +481,8 @@ public sealed class ObjState
     public bool Removed;
     /// <summary>Prison: its hero has been freed (CAdvMapPrison +0x30 cleared, 00455860); the prison stays.</summary>
     public bool PrisonerFreed;
+    /// <summary>Sacrificial Altar: its first sacrifice has been made (building +0xe8; set by 00b00e30 / 00b01120, cleared only by the ctor 00b06640).</summary>
+    public bool AltarBlessed;
     /// <summary>A RandomHero prison's prisoner (drawn at the game start, 0041ad90 → 004557b0) and the army he got (hero vf 0x1f0(true)).</summary>
     public string? PrisonerDef;
     public Stack?[]? PrisonerArmy;

@@ -69,6 +69,22 @@ public static class AdvTexts
         return _rpgIcons.TryGetValue(id, out var h) ? Game.Instance.LoadTexture(h) : null;
     }
 
+    static Dictionary<string, string>? _rpgEffects;
+
+    /// <summary>An RPGRoot.xdb effect href by ID (e.g. FLAGGED_CHANGEOWNER; looked up by 00bcb530), or null.</summary>
+    public static string? RpgEffect(string id)
+    {
+        if (_rpgEffects == null)
+        {
+            _rpgEffects = new(StringComparer.Ordinal);
+            const string root = "GameMechanics/RPGStats/RPGRoot.xdb";
+            foreach (var item in Game.Instance.Xdb.Load(root).Descendants("Item"))
+                if ((string?)item.Element("ID") is { } key && (string?)item.Element("Effect")?.Attribute("href") is { Length: > 0 } href)
+                    _rpgEffects.TryAdd(key, href);
+        }
+        return _rpgEffects.TryGetValue(id, out var h) ? h : null;
+    }
+
     /// <summary>The text file behind an RPGRoot.xdb text id, or "".</summary>
     public static string RpgPath(string id)
     {

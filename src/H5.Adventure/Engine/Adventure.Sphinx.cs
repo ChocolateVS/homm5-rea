@@ -101,12 +101,16 @@ public sealed partial class Adventure
         if (os.Riddle is not { } r || r.Hero != h.Id || os.SphinxUsed) return "no riddle posed";
         if (c.Answer is < 0 or > 2 || c.Reward is < 0 or > 2) return "bad choice";
         os.Riddle = null;
-        // TODO(exe): the used flag (009cb000) is set from the screen's callback; set here for both outcomes.
-        os.SphinxUsed = true;
+        // The used flag +0xd0 has one writer, 009cb000 (IAdvMapGuarded vf 0xc), called only by the combat end 00af6680
+        // for the beaten guarded side. The right-answer handler 006ebe20 sends the reward command and closes the screen
+        // (vf 0 of screen +0x184, the dialog queue); the Sphinx itself (screen +0x18c) is passed only to CFightSphinxCmd
+        // (006ebd20). So a right answer leaves the Sphinx unused: the next visit draws the next riddle from the pool.
         if (c.Answer != r.Correct)
         {
-            // Wrong answer: the exe starts a battle (CFightSphinxCmd, CCombatHeroVsSphinxArenaAndOpponentsLoader);
-            // its opponents are not traced, so no battle is fought (GAP in docs/rules/AUDIT_ADVENTURE.md).
+            // Wrong answer: the exe starts a battle (CFightSphinxCmd, CCombatHeroVsSphinxArenaAndOpponentsLoader) and the
+            // Sphinx is marked used when it is beaten; its opponents are not traced, so no battle is fought and the Sphinx
+            // is taken as beaten (GAP in docs/rules/AUDIT_ADVENTURE.md).
+            os.SphinxUsed = true;
             Emit(new ObjectVisited(h.Id, c.Sphinx, "sphinx:wrong"));
             return null;
         }
