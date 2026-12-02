@@ -14,7 +14,18 @@
 (function () {
   'use strict';
   const params = new URLSearchParams(location.search);
-  const IN_FLIGHT = 6;
+  // Programs compiled at once. The browser's GPU process compiles them on a pool of threads: 6 took 24 s for the 124
+  // programs on an 8-core desktop, 40 took 9 s (docs/WEB_BUILD.md, Shaders). ?shaderflight=N to compare.
+  const IN_FLIGHT = Number(params.get('shaderflight')) || 40;
+  const PER_TICK = Number(params.get('shadertick')) || 3;
+  // Until the player has picked the game folder the page does nothing else; then the game's download, start-up and
+  // compiles need the machine too (40 at a time held the engine start up by ~5 s), so only a few at a time from then on.
+  const IN_FLIGHT_GAME = Number(params.get('shaderflightgame')) || 6;
+  let gameStarting = false, watching = false;
+  const limit = () => {
+    if (!watching && globalThis.h5data?.waitReady) { watching = true; globalThis.h5data.waitReady().then(() => { gameStarting = true; }); }
+    return gameStarting ? IN_FLIGHT_GAME : IN_FLIGHT;
+  };
 
   // ---- recording ----------------------------------------------------------------------------------------------------
   const recording = params.has('recordshaders') || globalThis.H5_RECORD_SHADERS;
@@ -66,13 +77,18 @@
     const live = [];
     await new Promise((resolve) => {
       const step = () => {
-        while (live.length && gl.getProgramParameter(live[0].p, 0x91B1 /* COMPLETION_STATUS_KHR */)) {
-          const x = live.shift();
+        // Any finished program frees its slot (not only the oldest: one slow program must not hold the others' slots).
+        for (let i = live.length - 1; i >= 0; i--) {
+          const x = live[i];
+          if (!gl.getProgramParameter(x.p, 0x91B1 /* COMPLETION_STATUS_KHR */)) continue;
+          live.splice(i, 1);
           gl.getProgramParameter(x.p, gl.LINK_STATUS);
           gl.deleteProgram(x.p); x.s.forEach((s) => gl.deleteShader(s));
           warmed++;
         }
-        while (next < programs.length && live.length < IN_FLIGHT) {
+        // A few new ones per tick: handing a program over costs the page's main thread time (its sources are copied),
+        // and the page must keep answering (the folder pick, the engine start).
+        for (let n = 0; n < PER_TICK && next < programs.length && live.length < limit(); n++) {
           const e = programs[next++];
           const p = gl.createProgram();
           const s = e.shaders.map(([t, text]) => { const sh = gl.createShader(t); gl.shaderSource(sh, text); gl.compileShader(sh); gl.attachShader(p, sh); return sh; });
@@ -80,7 +96,7 @@
           gl.linkProgram(p);
           live.push({ p, s });
         }
-        if (live.length) setTimeout(step, 100); else resolve();
+        if (live.length) setTimeout(step, 25); else resolve();
       };
       step();
     });

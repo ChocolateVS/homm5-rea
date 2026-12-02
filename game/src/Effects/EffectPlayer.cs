@@ -35,7 +35,8 @@ public partial class EffectPlayer : Node3D
     /// <summary>Spawns an effect under <paramref name="parent"/> at the given local transform.</summary>
     public static EffectPlayer? Play(string effectHref, Node3D parent, Transform3D? local = null)
     {
-        var def = EffectAssets.Loader.LoadEffect(effectHref);
+        EffectDef? def;
+        using (H5Reborn.Dev.LoadTrace.Time("fx def")) def = EffectAssets.Loader.LoadEffect(effectHref);
         if (def == null) { GD.PushWarning($"[H5] effect not found: {effectHref}"); return null; }
         var player = new EffectPlayer { Def = def, Name = System.IO.Path.GetFileNameWithoutExtension(def.Path) };
         parent.AddChild(player);
@@ -51,8 +52,9 @@ public partial class EffectPlayer : Node3D
     void Build()
     {
         foreach (var p in Def.Particles)
-            if (EffectAssets.Loader.LoadBake(p.BakeUid) is { Particles.Length: > 0 } bake)
+            if (LoadBake(p.BakeUid) is { Particles.Length: > 0 } bake)
             {
+                using var _ = H5Reborn.Dev.LoadTrace.Time("fx particle node");
                 var node = new ParticleInstanceNode(p, bake);
                 AddChild(node);
                 _instances.Add(node);
@@ -72,6 +74,12 @@ public partial class EffectPlayer : Node3D
                 _instances.Add(node);
             }
         Update(0f);
+    }
+
+    static H5.Assets.Effects.ParticleBake? LoadBake(string? uid)
+    {
+        using var _ = H5Reborn.Dev.LoadTrace.Time("fx bake");
+        return EffectAssets.Loader.LoadBake(uid);
     }
 
     /// <summary>Stops emitting: running particles finish, looping instances end.</summary>

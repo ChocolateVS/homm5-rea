@@ -96,11 +96,14 @@ public static class EffectAssets
     {
         if (_premulTextures.TryGetValue(textureXdb, out var cached)) return cached;
         ImageTexture? tex = null;
-        if (LoadImage(textureXdb, out _) is { } img)
-        {
-            img.GenerateMipmaps();
-            tex = ImageTexture.CreateFromImage(img);
-        }
+        Image? img;
+        using (H5Reborn.Dev.LoadTrace.Time("fx texture decode")) img = LoadImage(textureXdb, out _);
+        if (img != null)
+            using (H5Reborn.Dev.LoadTrace.Time("fx texture mipmaps + upload"))
+            {
+                img.GenerateMipmaps();
+                tex = ImageTexture.CreateFromImage(img);
+            }
         _premulTextures[textureXdb] = tex;
         return tex;
     }
@@ -131,7 +134,9 @@ public static class EffectAssets
             }
         }
         else if (!path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)) return null;
-        if (dds == null || !fs.TryReadAllBytes(dds, out var bytes)) return null;
+        byte[]? bytes;
+        using (H5Reborn.Dev.LoadTrace.Time("fx texture read"))
+            if (dds == null || !fs.TryReadAllBytes(dds, out bytes)) return null;
         try
         {
             var rgba = DdsDecoder.Decode(bytes);
