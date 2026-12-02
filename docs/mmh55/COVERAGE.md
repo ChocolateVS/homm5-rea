@@ -14,15 +14,15 @@ Evidence: **T** test (name), **P** `h5tool mmh55-touch` probe (below), **S** `sc
 | Area | OK | PART | GAP | N/A |
 |---|---|---|---|---|
 | Startup / options | 4 | 0 | 0 | 4 |
-| Data (rules, creatures, spells, artifacts, heroes, towns, RMG, UI) | 9 | 1 | 1 | 0 |
-| Script host and Lua engine | 7 | 1 | 2 | 1 |
-| Scripted adventure objects (H55-AdvMap handlers) | 35 | 5 | 0 | 0 |
-| Script systems (H55-Core / H55-Combat) | 8 | 6 | 1 | 0 |
-| AI | 2 | 1 | 1 | 1 |
-| Multiplayer | 4 | 0 | 2 | 1 |
-| **Total** | **69** | **14** | **7** | **7** |
+| Data (rules, creatures, spells, artifacts, heroes, towns, RMG, UI) | 10 | 1 | 0 | 0 |
+| Script host and Lua engine | 8 | 2 | 0 | 1 |
+| Scripted adventure objects (H55-AdvMap handlers) | 40 | 0 | 0 | 0 |
+| Script systems (H55-Core / H55-Combat) | 11 | 4 | 0 | 0 |
+| AI | 4 | 0 | 1 | 1 |
+| Multiplayer | 6 | 0 | 0 | 1 |
+| **Total** | **83** | **7** | **1** | **7** |
 
-Fixed in this pass: (1) every object MMH55 takes over and then hands back to the engine (dwellings, Hill Forts,
+Second pass (2026-12-02, was 69 / 14 / 7 / 7 — the multiplayer GAPs there were already fixed by 2b961b9): DDS headers, console cheats, the five unreached handlers, duel mode, artifact sets, script skills and the AI cheat bonus now tested or fixed; Script host PART = script time, the callback numbers (below). First pass — fixed: (1) every object MMH55 takes over and then hands back to the engine (dwellings, Hill Forts,
 markets, Spell Shops, Sacrificial Altars, Astrologers, Memory Mentors, mines, banks' default visits…) opened no window
 and showed no message in the game client — the script-made visit was played as "nobody's"; (2) an optional
 "MMH 5.5 scripts on every map" switch (MMH55_Utility's RemoveMapScriptCheck) for hot-seat and network games;
@@ -55,7 +55,7 @@ and showed no message in the game client — the script-made visit was played as
 | Campaign / single-mission maps, dialogs, cutscenes | Cam/SPMaps h5u | OK | map-sweep: 117 maps, no crash/hang/stuck |
 | UI (805 files), Skillwheel/Creaturepedia docs, HD textures, texts | paks | OK (load and render) | W1 §7 smoke; G dwelling window uses MMH55's HireCreatures layout |
 | Data errors MMH55 ships (Kujin.xdb, AdventureScreen-Heavy) | — | OK (tolerant reader) | INVENTORY §5 |
-| One DDS texture rejected by Godot | — | GAP (not identified) | W1_DATA §6 |
+| DDS textures rejected by Godot | — | OK — **fixed**: four MMH55-Data.pak textures (Jhora 0.dds and Body/0.dds, Anwen Hands/0.dds, Spell_MyTownPortal.dds; DXT1/DXT3 128×128) set DDSD_LINEARSIZE with size 0, which D3DX ignores and Godot refused (they fell back to the slow software decoder); the header is corrected before Godot reads it | T `FixesAWrongLinearSizeInACompressedHeader`, `EveryCompressedHeaderPassesGodotsLinearSizeCheckAfterTheFix` |
 
 ## 3. Script host and Lua engine
 
@@ -67,11 +67,11 @@ and showed no message in the game client — the script-made visit was played as
 | Lua 4 VM quirks (hash order, nil keys, GC timing, CONCAT) | exe VM | OK | SCRIPTS §2 |
 | Natives MMH55 calls (213), 16 formerly missing AI/hiring natives | stock natives | OK (24 MATCH, 182 FIXED, 11 GAP-only rows) | SCRIPTS §6 |
 | Script time (200 ms segments), AI-turn segments | scheduler | PART (AI turn wall-clock not reproducible) | SCRIPTS §3 |
-| Script dialogs (MessageBox/QuestionBox, flying signs) | natives → IAdventureMap vf 0x2c / 0x30 → world 00993210 (CScriptDialogEntry_QuestionBox 0099b450) → 00a7d2c0 | OK single player; network: **fixed** — each box goes to the human players its filter names (0098f440: bit mask, −1 − team, 0 = all), computer players drop it (004e6d30), each answer runs the callback on the host (CRunScriptCallbackCmd 0060d130 / 0042a7a0), the others keep playing | ScriptUiBridge; `ScriptDialogRouter`, T `ScriptDialogTests` |
+| Script dialogs (MessageBox/QuestionBox, flying signs) | natives → IAdventureMap vf 0x2c / 0x30 → world 00993210 (CScriptDialogEntry_QuestionBox 0099b450) → 00a7d2c0 | PART (callbacks get no arguments, §8.1); OK single player; network: **fixed** — each box goes to the human players its filter names (0098f440: bit mask, −1 − team, 0 = all), computer players drop it (004e6d30), each answer runs the callback on the host (CRunScriptCallbackCmd 0060d130 / 0042a7a0), the others keep playing | ScriptUiBridge; `ScriptDialogRouter`, T `ScriptDialogTests` |
 | Script-made visits (`MakeHeroInteractWithObject`) show the object's windows for the hero's owner | hero vf 0x74 interaction (0x005d2220) | OK — **fixed in this pass** | T `ScriptedDwellingVisitIsPlayedForTheHerosOwner`; G dwelling recruit window on 5.5 (before: none) |
 | `OverrideObjectTooltipNameAndDescription` (Casino, Mana Observatory, Potion Shop, supply-network owner) | native 005e74e0 → COverrideObjectTooltipNameAndDescriptionCmd (005e9ea0, execute 0042a710: object vf 0x138 / 0x13c → +0x94 / +0xa0), read by the tooltip name 00ce1730 / description 00ce1820 | OK — **fixed**: kept in the game state (saves, every peer's view), shown by the map tooltip; producers with their own description (abandoned mine, garrison, captured warren) keep it | SCRIPTS §6, T `ScriptTooltipOverrideIsShownAndSaved` |
 | Town screen script (town-startup.lua) | CTownScreen engine | N/A for MMH55 (its HeroHired/CreatureHired are no-ops) | SCRIPTS §1 |
-| Console commands (`@H55_FixAI()`, `H55_NoFog`, `H55_Log` …) | dev console: action show_console (0x00669f50; no stock key: bind one, e.g. ``bind show_console '`'`` in input_a2.cfg) while dev_console_password = schwinge-des-todes (MMH55 sets it at start, "disabled" on maps with 2+ humans) | OK — **added**: `Ui.ConsoleWindow` (UI/Console xdb colours, 240 px slide in 100 ms, history / scroll keys of input_a2.cfg), `GameConsole`: '@' → the map script (stream 1), '#' / '$' streams (not identified: no effect), setvar / alias / help / bind / unbind / bindsection, variables print `NAME string = '…' float = '…'`, unknown names the exe's message; autoexec_a2.cfg setvar lines read at start; script prints in the buffer; game_writelog → console.txt (user dir). GAP: the exe's other registered commands (cheats such as enable_cheats, add_gold …, the help text format) are not ported — they answer "Unknown command name"; the output window's layout (no data file) | T `GameConsoleTests`, `FixAiFromTheConsole` |
+| Console commands (`@H55_FixAI()`, `H55_NoFog`, `H55_Log` …) | dev console: action show_console (0x00669f50; no stock key: bind one, e.g. ``bind show_console '`'`` in input_a2.cfg) while dev_console_password = schwinge-des-todes (MMH55 sets it at start, "disabled" on maps with 2+ humans) | OK — **added**: `Ui.ConsoleWindow` (UI/Console xdb colours, 240 px slide in 100 ms, history / scroll keys of input_a2.cfg), `GameConsole`: '@' → the map script (stream 1), '#' / '$' streams (not identified: no effect), setvar / alias / help / bind / unbind / bindsection, variables print `NAME string = '…' float = '…'`, unknown names the exe's message; autoexec_a2.cfg setvar lines read at start; script prints in the buffer; game_writelog → console.txt (user dir). **Cheats added** (e93cb35): the adventure screen's commands of 0059c580 while an adventure screen is up — enable_cheats (banned in network / hot-seat), add_army, add_money / add_gold / clear_money (set the purse, as the exe), advance_time, add_exp, show_player_money, add_skill, add_all_spells, set_hero_luck_morale, add_energy — as engine commands, with the exe's texts and colours. '#' / '$' traced: nothing in the exe reads streams 0 / 0x15 (only 1 and 3), so no effect is the faithful result as far as traced. Remaining: show_hero_mp and the UI-internal commands (unlearn_skill, caravan, ghost_* …) | T `GameConsoleTests`, `FixAiFromTheConsole`, `GameConsoleCheatsTests` (10) |
 
 ## 4. Scripted adventure objects (H55-AdvMap.lua, OBJECT_TOUCH handlers)
 
@@ -100,7 +100,7 @@ Spell Shop / Sacrificial Altar / Memory Mentor offers, which then fall back to t
 | H55_SphinxVisit | RMG | experience, attributes |
 | H55_MermaidVisit / H55_SummonTempleVisit | A2S1, RMG | dialogs, army |
 | H55_HillFortVisit / H55_SpellShopVisit / H55_AstrologerVisit / H55_BlackMarketVisit / H55_SacrificialAltarVisit / H55_MemoryMentorVisit / H55_TradingPostVisit | MP, RMG, SP | stock window via the script visit (fixed client side) |
-| Not reached on these maps: H55_MagiHutVisit (Dimension Doors: needs RMG Dimension Door objects, a MMH55_Utility RMG patch), H55_TavernVisit (Casino: RMG map with a tavern), H55_IllegalVisit / H55_WitchVisitDuel / H55_AbandonedMineVisitDuel (ARMG duel template) | — | PART (5 handlers): not observed |
+| H55_MagiHutVisit (Dimension Doors), H55_TavernVisit (Casino), H55_IllegalVisit / H55_WitchVisitDuel / H55_AbandonedMineVisitDuel (ARMG duel) | A1M9 with H55_DimensionDoorsOnThisMap = 1 (no shipped map sets it, the 5.5 RMG never places RMGDimensionDoor); RMG maps generated from 2P-Mini-Tu (tavern) and 2P-Duel-T | mana refill + town interface; bet won / lost, depleted; duel level once, 16 artifacts once, booster refused — T `HutOfMagiDimensionDoorInterfacesWithTheOwnTown`, `CasinoTavernBetsTheGold`, `DuelWitchHutGivesTheDuelLevelOnce`, `DuelAbandonedMineGivesTheDuelArtifactsOnce`, `DuelBoosterIsRefused` |
 
 ## 5. Script systems (H55-Core.lua, H55-Combat.lua)
 
@@ -112,11 +112,11 @@ Spell Shop / Sacrificial Altar / Memory Mentor offers, which then fall back to t
 | Mixed neutral stacks, NeutralStackSize, power rating | OK (start-up mix only via ForceMixedStacks: traced scheduler) | T NeutralStackSizeAndMixedStacks… |
 | LowResGame, NoArtifactMerchantsInTowns, CompetitiveARMGTowns, BuildTowns | OK | T, S |
 | Start army swap (H55_MakeStartArmy) | OK (2 maps exe-equivalent errors) | SCRIPTS §5 |
-| Script-side skills (Wisdom extras, Insights, Secrets, Runelore, Necro leadership, Mentoring …) | OK for Wisdom and Insights (tested: level-scaled Spell Power given and taken back); the rest run by sweeps (same H55_ContinuesEvent pattern) | T Mmh55Wisdom…, `InsightsAddsSpellPowerByLevel`, S |
-| Artifact sets (Legion, Dragonish, Sar-Issus, Moon Disc, Tomes, Guardian, Cornucopia) | OK for Dragonish (tested: half-set and full-set +2 / +2, losing a piece removes the full part); others: handlers run (P) | T `DragonishSetGivesHalfAndFullSetBonuses`, P |
+| Script-side skills (Wisdom extras, Insights, Secrets, Runelore, Necro leadership, Mentoring …) | OK: Wisdom, Insights, Secrets of Destruction, Bodybuilding + Statboost, Caster Certificate given and taken back; Necromancer leadership, Mentoring and the Runelore power are commented out in the 5.5 scripts (no effect exists) | T Mmh55Wisdom…, `InsightsAddsSpellPowerByLevel`, `LevelScaledScriptSkillIsGivenAndTakenBack` |
+| Artifact sets (Legion, Dragonish, Sar-Issus, Moon Disc, Tomes, Guardian, Cornucopia, Necro, Pirate, Dwarven, Monk, Lion, Archer) | OK: set bonuses given and taken back, complete-set exchanges at Spell Shop / Memory Mentor / Astrologer / Black Market, Legion weekly recruits | T `DragonishSetGivesHalfAndFullSetBonuses`, `ArtifactSetBonusIsGivenAndTakenBack`, `BuildingExchangesACompleteSet`, `LegionAddsWeeklyRecruitsToTheHerosArmy` |
 | Governors' bonuses | OK for the appointment bonuses (tested: Academy fort → Defence, altar → Knowledge 2, guild → Spell Power, all taken back on resigning); weekly growth: sweep only | T `GovernorGetsTheTownBonusesAndLosesThemOnResigning`, S |
-| AICheatMode / auto teams (Nightmare/Savage) | PART: path runs; on < 8-player maps H55_GameMode stays 0 like the exe | OPTIONS §4 |
-| Duel mode (ARMG duel template) | GAP: no such map in the install; not run | OPTIONS §4 |
+| AICheatMode / auto teams (Nightmare/Savage) | PART: the cheat bonus itself is tested (§6); auto teams: path runs; on < 8-player maps H55_GameMode stays 0 like the exe | OPTIONS §4 |
+| Duel mode (ARMG duel template) | OK: a map generated from 2P-Duel-T (MMH55-Templates.pak) is detected as a duel (H55_ARMG_Duel = 1) and huts / mines / boosters get the duel handlers | T `DuelTemplateMapIsDetectedAsADuel` |
 | Prisons / potions / resurrection / mana regeneration | PART (sweep only) | S |
 | H55-Combat first-turn free spells / summons / mines, caster mana | OK for casts (T ScriptCastsNeedNotBeTheCastersTurn), others PART | S combat scripts on battles with a human |
 | Weekly reinforcements, resource payouts per player | OK | S |
@@ -130,7 +130,7 @@ Spell Shop / Sacrificial Altar / Memory Mentor offers, which then fall back to t
 | Script AI natives (EnableHeroAI, attractors, flee, hiring filters) | OK | SCRIPTS §6 |
 | `setvar ai_time_limit` | GAP (wall clock; not reproducible in lockstep) | SCRIPTS §3 |
 | `setvar max_heroes_per_ai` (console) | OK: 0098de60 caps a computer player at it when 1..8 (hiring, prisons, SetPlayerHeroesCountNotForHire) | T `MaxHeroesPerAiCapsComputerPlayersOnly` |
-| AI cheat bonuses via scripts | PART (see §5) | |
+| AI cheat bonuses via scripts | OK: a computer player's week adds the cheat gold to its payout and creatures to its built dwellings, a human's does not (the H55_GameMode gate itself: §5) | T `ComputerPlayersGetTheWeeklyCheatGoldAndCreatures` |
 | Quantomas AI (MMH55.exe) | N/A | PLAN W9 |
 
 ## 7. Multiplayer
@@ -146,7 +146,8 @@ Spell Shop / Sacrificial Altar / Memory Mentor offers, which then fall back to t
 | PEST simultaneous turns | OK | SIMULTANEOUS.md |
 
 ## 8. Remaining gaps, by player impact
-1. Console: the exe's cheat / developer commands beyond setvar, alias, help, bind and script lines are not ported.
-2. Network script dialogs: the two numbers CRunScriptCallbackCmd carries with the callback name (+0x1c / +0x20, run by world vf 0x204 — not traced) are not passed (the callback runs as name(), as in single player); cut scenes / dialog scenes / map dialogs are still answered on the host.
-3. Duel template, Governors' weekly growth and the other artifact sets / script skills are run by sweeps only (one of each kind is now tested).
-4. DLL / QAI features (EE_* lobby options, MMH55Stats.xml groups, Quantomas AI) remain out of scope.
+1. Script callbacks get no arguments: the exe runs every MessageBox / QuestionBox callback as "%s(%d,%d)" — name(X, n) / name(X, -1) — single player and network alike (CScriptConfirmCallback 0060d220, CScriptYesNoCallback 0060d4b0, CRunScriptCallbackCmd +0x1c / +0x20); X (CAdventureController +0x3c vf 0x2c) is not identified, so we run name() (SCRIPTS.md MessageBox row). Cut scenes / dialog scenes / map dialogs are still answered on the host.
+2. Console: show_hero_mp and the UI-internal adventure commands; the "CHEATER" tag's readers (SCRIPTS.md).
+3. OverrideObjectTooltipNameAndDescription "is not valid" (a destroyed but referenced object) is reported as "does not exist" (registry class not identified).
+4. Governors' weekly growth, Town Management appointment by bots, prisons / potions / resurrection / mana regeneration and H55-Combat summons / mines: sweeps only.
+5. Not reproducible in lockstep: `ai_time_limit`, AI-turn wall clock. Out of scope: DLL / QAI features (EE_* lobby options, MMH55Stats.xml groups, Quantomas AI). New spells / artifacts / classes beyond the stock tables: no faithful behaviour exists (PART by nature).
