@@ -452,8 +452,12 @@ on Direct3D) a big scene program takes 1–2 s, and the first menu frames need ~
 more, so a first visit froze for tens of seconds. Browsers keep compiled programs in their GPU cache and find them
 again for an identical program in a context with the same extensions enabled. `wwwroot/h5shaders.js` compiles the
 programs listed in `wwwroot/h5shaders.json` in a hidden WebGL 2 context (the game context's extensions, from the list)
-with `KHR_parallel_shader_compile`, six at a time without waiting, from the moment the page opens (while the player
-picks the folder and the engine boots); Godot's own compiles of the same programs then come from the cache. It never
+with `KHR_parallel_shader_compile`, without waiting, from the moment the page opens (while the player picks the folder
+and the engine boots); Godot's own compiles of the same programs then come from the cache. Until the folder is picked
+40 programs are in flight (the GPU process compiles them on a pool of threads; three new ones per 25 ms tick so the page
+keeps answering, any finished program frees its slot), then 6 (the game's download, start-up and own compiles need the
+machine: 40 in flight after the pick held the engine start up by ~5 s). `?shaderflight=N` / `?shaderflightgame=N`
+override the two limits. It never
 changes what is drawn; without `KHR_parallel_shader_compile` it does nothing (it would block the page); `?noshaderwarm`
 turns it off. It runs on every visit (a program already cached links in milliseconds).
 
@@ -469,6 +473,13 @@ Godot as before.
 | … then A2M1 | 19.4 s | 0.26 s |
 | 111 programs compiled in the background | – | 6 s (no frame longer than 0.4 s meanwhile) |
 | longest frame gap up to the main menu | ~20 s | 8 s (engine start + menu scene load) |
+
+December 2026, 124 programs, folder picked 30 s after the page opened (`--pick-delay 30`): 6 in flight 24.0 s, 16 in
+flight 15.0 s, 40 in flight 8.8 s, 40 with the slot / tick changes above 5.8 s. A first visit whose warm-up has finished
+starts the engine in ~0.2 s (Godot's start-up programs come from the cache; with the warm-up still busy 3–4 s, without
+any warm-up 6.2 s) and builds the menu's effects without a frame over 0.6 s (with the warm-up still busy: one frame of
+2.6 s; without warm-up 12.4 s of effects with frames up to 6.7 s): on a first visit the engine start and the menu effects
+wait for shader compiles, so the earlier the warm-up is done, the less they wait.
 
 ### Frame rate
 
@@ -538,11 +549,44 @@ each frame's requestAnimationFrame callbacks):
 | start-up (page → menu / → A2M1 on screen) | 9.1–9.7 s / 16–18 s | 10.5 s / 18.2 s (unchanged within noise) |
 | wasm heap peak: menu / A2M1 / duel | 256 / 821 / 369 MB | 256–307 / 821 / 369–443 MB |
 
-Still open (measured, not changed): a dev-arg duel or a battle from the map builds the arena and all stacks in one frame
-(3–5 s, `smoke.mjs --only perf-combat-revisit`; fetching the characters from the decoded store first saved only ~0.3 s, so
-it was not kept); computer turns spend ~12 % in `StateCopy` (its per-type copiers are compiled expression trees, which the
-browser's .NET runs in the interpreter); the main menu's effects take ~3 s to load (one effect per frame); the engine start
-(Godot's renderer start and the pak mount) is one 2–6 s frame.
+**December 2026, second pass** (the items the first pass left open):
+
+8. **Entering a battle** built the arena, every stack, the heroes and the HUD in one frame (3–5 s; 7–17 s with the engine
+   start of a dev-arg duel). In the browser `CombatScreen` now builds over frames behind a black cover (`CombatScreen.Staged`,
+   40 ms of work per frame): the arena terrain, each scenery model (`ArenaScene.CreateStaged`), the obstacles, one stack
+   or hero per frame, then the HUD; a piece drawn with new materials ends its frame, so their shaders are compiled a few
+   per frame. The stacks' and heroes' character files are announced to the read-ahead when the build starts and arrive in
+   the background. Input, playback, the session's ticks and the AI wait until the screen is complete, so the battle is the
+   same; the cover goes three frames after the last piece. The desktop builds it in one step as before.
+9. **`StateCopy`** (the computer players' simulated visits copy the adventure state) used compiled expression trees and
+   reflection-made generic methods, which the browser's .NET runs in its interpreter. The copiers are now plain generated
+   code (`StateCopy.Generated.cs`, written from the state types by `StateCopyGeneratedTests` with `H5_REGEN_STATECOPY=1`; the
+   test fails when a state type changes without regenerating), compiled ahead of time like the rest. Same fields, same
+   order, same copy; determinism scenario 15 / 15.
+10. **Engine start and menu effects on a first visit** waited for shader compiles (with the warm-up finished: engine start
+   0.2 s, effects without a frame over 0.6 s; see *Shaders*). The warm-up now compiles 40 programs at a time until the folder
+   is picked (all 124 in ~6 s instead of 24 s), then 6. The effects' load stages are in the `--load-trace` buckets
+   (`fx def`, `fx bake`, `fx particle node`, `fx texture …`).
+
+Before / after (AOT builds, headless Chromium on the GPU, stock install, folder picked at once; before = the first pass's
+AOT build of 590bc7f + its changes, after = 99c8362 + these changes; the machine ran other work):
+
+| | before | after |
+|---|---|---|
+| main menu: page → engine started / first frame / menu on screen | 10.1 / 12.3 / 16.9 s | 3.5 / 4.1 / 6.8 s |
+| main menu: longest frame up to the menu / menu effects stage | 5.2 s / 2.2 s | 2.4 s / 1.1 s |
+| duel (`perf-combat-revisit`), first visit: longest frame | 17.5 s (the whole build) | 4.9 s (first arena frame, shaders still compiling) |
+| duel, second visit: longest frame / longest frame after the first | 7.4 s (engine start + build) / – | 5.6 s (engine start + database) / 0.9 s |
+| computer turns (A2M1): fps / work per frame mean, p95 | 12 / 76 ms, 136 ms | 14.3 / 65 ms, 95 ms |
+| computer turns: `StateCopy` in the profile | 11.8 % | 4.8 % |
+| shader warm-up, 124 programs (folder picked after 30 s) | 24 s | 5.8 s |
+
+Same machine, `--interp` builds of 67e6631 and of these changes: the second visit's duel build went from one 12 s frame to
+frames of at most 1.4 s after the first one.
+
+Still open: a first visit whose shader warm-up has not finished compiles the arena's programs in its first arena frame
+(4.9 s above); computer turns still spend ~58 % (inclusive) under `mono_interp_exec_method` (managed code reached through
+paths the AOT compiler did not cover, mostly Godot's script-call bridge); the pak mount at engine start (~1 s).
 
 ### Multiplayer (joining from the browser)
 
@@ -732,7 +776,8 @@ deprecated" (Emscripten 3.1.56 emits the legacy exception-handling instructions;
 1. **Performance (CPU).** The adventure map runs at ~50 fps headless (was ~10: see *Frame rate*); map loading is
    spread over frames behind the loading picture, shaders are compiled ahead on a first visit (*Shaders*) and decoded
    characters are kept between visits (*Loading an adventure map*); the reads of a load are announced and read in the
-   background (*Read-ahead*); the main menu's backdrop is built over frames (*Main menu*). Still open: a first visit's
+   background (*Read-ahead*); the main menu's backdrop and the battle screen are built over frames (*Main menu*,
+   *Performance*). Still open: a first visit's
    object pass is CPU-bound (Granny decode, clip conversion, mesh building); the engine start (Godot's renderer start,
    pak mount) and a dev-arg map launch (`?args=--adventure=`: database, map parse, new game and the first terrain step
    run before the first frame) are still single long frames.
