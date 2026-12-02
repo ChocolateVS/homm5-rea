@@ -264,4 +264,52 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
         Assert.Equal(h.Owner + 1, Num(host, $"GetObjectOwner(H55_InterfacingTown[\"{hero}\"])"));
         Assert.Equal(Num(host, $"H55_GetMaxMana(\"{hero}\")"), Num(host, $"GetHeroStat(\"{hero}\", STAT_MANA_POINTS)"));
     }
+
+    /// <summary>
+    /// RPG potions (H55_RPGPotions = 1; H55_DailyEvents "Potions", H55-Core.lua 7025–7040, and H55_ContinuesEvent
+    /// "Movepotion", 8504): a worn mana potion is drunk at the day's start (mana +999, capped by ChangeHeroStat) and
+    /// removed; a worn move potion is removed and marks the hero, who then gets 2800 movement (clamped at his maximum)
+    /// once his movement is at most 100.
+    /// </summary>
+    [Fact]
+    public void RpgPotionsAreDrunkAtTheDaysStart()
+    {
+        if (!m.Present) return;
+        var (g, host) = m.Start(Map, new() { ["H55_RPGPotions"] = "1" }, noMapScriptCheck: true);
+        var h = HumanHero(g);
+        int player = h.Owner + 1;
+        string hero = h.DefId;
+        Strip(host, hero);
+        // Both potions use the same slot: one at a time.
+        host.L.DoString($"GiveArtefact(\"{hero}\", ARTIFACT_POTION01); ChangeHeroStat(\"{hero}\", STAT_MANA_POINTS, -GetHeroStat(\"{hero}\", STAT_MANA_POINTS));", "test");
+        Assert.Equal(1, Num(host, $"HasArtefact(\"{hero}\", ARTIFACT_POTION01, 1) and 1 or 0"));
+        Assert.Equal(0, h.Mana);
+        host.L.DoString($"H55_DailyEvents({player});", "test");
+        host.Tick(5);
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        Assert.Equal(0, Num(host, $"HasArtefact(\"{hero}\", ARTIFACT_POTION01, 0) and 1 or 0"));
+        Assert.Equal(Math.Min(999, g.ScriptMaxMana(h)), h.Mana);
+        host.L.DoString($"GiveArtefact(\"{hero}\", ARTIFACT_POTION02);", "test");
+        Assert.Equal(1, Num(host, $"HasArtefact(\"{hero}\", ARTIFACT_POTION02, 1) and 1 or 0"));
+        host.L.DoString($"H55_DailyEvents({player});", "test");
+        host.Tick(5);
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        Assert.Equal(0, Num(host, $"HasArtefact(\"{hero}\", ARTIFACT_POTION02, 0) and 1 or 0"));
+        Assert.Equal(1, Num(host, $"H55_MovePotionDrinkers[\"{hero}\"]"));
+        // The same pass without the mark first: what the rest of H55_ContinuesEvent does to movement.
+        host.L.DoString($"H55_MovePotionDrinkers[\"{hero}\"] = 0;", "test");
+        h.MovePoints = 50;
+        host.L.DoString($"H55_ContinuesEvent({player});", "test");
+        host.Tick(5);
+        int rest = h.MovePoints - 50;
+        host.L.DoString($"H55_MovePotionDrinkers[\"{hero}\"] = 1;", "test");
+        h.MovePoints = 50;
+        host.L.DoString($"H55_ContinuesEvent({player});", "test");
+        host.Tick(5);
+        Assert.Empty(Mmh55Install.OwnErrors(host));
+        Assert.Equal(0, rest);
+        // ChangeHeroStat clamps movement at the hero's maximum (0x005c3620 wrapper).
+        Assert.Equal(Math.Min(h.MaxMovePoints, 50 + 2800), h.MovePoints);
+        Assert.Equal(0, Num(host, $"H55_MovePotionDrinkers[\"{hero}\"]"));
+    }
 }
