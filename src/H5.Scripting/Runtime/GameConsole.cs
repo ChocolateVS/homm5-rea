@@ -8,14 +8,14 @@ namespace H5.Scripting.Runtime;
 ///
 /// A typed line (CWindowConsole run, 0x00d06a80) is routed by its first character: '@' sends the rest to buffer stream
 /// 1 (the adventure-map script engine: MMH55's "@H55_FixAI()"), '#' to stream 0 and '$' to stream 0x15 (other script
-/// contexts, not identified), anything else is a console command (0x00c125f0): the words (0x00c10f00; a word "//" ends
+/// contexts: no reader found — see Run), anything else is a console command (0x00c125f0): the words (0x00c10f00; a word "//" ends
 /// the line), alias expansion, then the command / variable table (0x00bd1150). An unknown name prints
 /// "Unknown command name'NAME'" and "Type 'help' to list available commands."; a command runs its handlers; a variable
 /// without a value prints "NAME string = 'S' float = 'F'" (0x00c11fa0) and with one takes the first word.
 /// Every line and every script print goes to the buffer (0x00bcec90), which also writes console.txt while
 /// game_writelog is on.
 /// </summary>
-public static class GameConsole
+public static partial class GameConsole
 {
     /// <summary>The console buffer's lines, oldest first (capped like a scroll-back).</summary>
     public static readonly List<string> Lines = new();
@@ -59,7 +59,10 @@ public static class GameConsole
                 return;
             case '#':
             case '$':
-                // Streams 0 / 0x15: their listeners are not identified (no effect here).
+                // Streams 0 / 0x15 (00bcf150 → 00bcedf0: the line is queued on the stream and handed to the stream's
+                // listener objects, vf 0x1c). The only queue readers (pop 00bcef10) are on stream 1 (0054ad10,
+                // 00603790, 0061d960, 006a4270) and stream 3 (00bcf010 from the console window 00d07a50); none reads
+                // 0 or 0x15; where listener objects are added to a stream was not traced (GAP): no effect here.
                 Print(line);
                 return;
         }
@@ -88,6 +91,7 @@ public static class GameConsole
                 return;
             case "help":
                 foreach (var c in Commands) Print(c);
+                if (Adventure != null) foreach (var c in AdventureCommands) Print(c);
                 return;
             case "exec":
                 return;
@@ -97,6 +101,8 @@ public static class GameConsole
                 BindingCommand?.Invoke(line);
                 return;
         }
+        // The adventure screen's developer / cheat commands (GameConsole.Cheats.cs).
+        if (AdventureCommand(name.ToLowerInvariant(), words.Skip(1).ToList())) return;
         var value = BaseLibrary.ConsoleVar(name);
         if (value == null)
         {

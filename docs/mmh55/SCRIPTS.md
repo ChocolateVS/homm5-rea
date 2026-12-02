@@ -106,6 +106,48 @@ registration table and which AdvMapTown field vf 0xd0 returns are not traced (ob
   180|1800|180000` (int at 0x00f440d0, ms, AI turn wall-clock limit compared at 0x0086de8e), `bindsection`, `bind
   enter_pressed 'Z'`, `game_writelog 1`, `console_size 999`. `setvar` is stored (`BaseLibrary.ConsoleVars`); the others are
   input/log/UI. GAP: our AI ignores `ai_time_limit` (exe 0x0086de82: wall clock since the AI turn started > limit → end turn; not reproducible in lockstep play, AUDIT_AI.md); the console tokenizer FUN_00c10f00 is not traced.
+- Developer console, adventure-screen commands (`GameConsole.Cheats.cs`, wired by `AdventureScreen.Console.cs`; T
+  `GameConsoleCheatsTests`). The adventure screen constructor 0059c580 registers them, so they exist only while an
+  adventure screen is up. Output: console stream 0xff540c, colour tag of FUN_008c9750 (0 white … 9 orange,
+  `<color=NAME>` kept in the line; the console window renders it), "\n" line ends (a lone one is an empty line).
+  The game functions test the controller's cheat flag +0x74 (cleared by every new controller 006089a0, not saved) and
+  post engine commands (006043a0 → 00b0f550), now `AdvCommand`s through the session (saved / sent like any command):
+  - `enable_cheats` 0058ca00 + 00601c30: multiplayer (world vf 0x14 byte +0x88 network or +0x89 hot-seat) → red
+    "Cheating is banned in multiplayer!"; else green "Cheats enabled.", yellow "Playing with cheats is a perfect way to
+    skip much fun of gameplay!", flag on. The console variable `cheats` (DAT_00fd719d, 005a00a0) runs it at the
+    screen start (00598f90 at 0059983e).
+  - `add_army nTownID nUpgrade [nCreatures]` 0058e310 → 00602060: 7 × CSetHeroCreatureCmd (slot emptied), then a free
+    CHireCreaturesCmd (004f4dd0, +0x24 = 1) per creature of town 1..8 → TOWN_HEAVEN…TOWN_STRONGHOLD (else TOWN_NO_TYPE),
+    base (0) / first upgrade (1) / second upgrade (2), count < 2 → 1, default 100; no hero → red "Select a hero to add
+    the army".
+  - `add_money` / `add_gold <gold>` / `clear_money` (00602ad0 / 00602b30 / 00602b80 → 006029c0): CClearPlayerMoneyCmd
+    then CAddPlayerMoneyCmd — the purse is **set** to 100 × 6 + 100000 gold / 0 … 0 + gold / 0 (as the exe, although
+    add_gold's help says "Add").
+  - `advance_time nMonth nWeek nDay` 0058eaf0 → 00602bc0: 28m + 7w + d CEndOfTurn (`EndTurnCmd`); after the first the
+    others are refused unless the turn is back with the player (world vf 0xd0 = 00998760 acts only at turn state 0).
+  - `add_exp nExp` 0058e620 → 00602c90: CTakeChestCmd(hero, 0, nExp) → hero +0x198 (`TakeChestCmd`).
+  - `show_player_money nPlayer` 0058ec30 → 00601870: blue "Player money: " + 009d1020 ("N wood, …" / "no money").
+  - `add_skill id|name` 0058e8e0 (parse 0058e740: number → id ≥ 1 else red "invalid skill ID x"; name →
+    "HERO_SKILL_" + upper, unknown → red "unknown skill x") → 00602570 → CGiveSkillCmd → 00b57ab0 (new = mastery 1,
+    skill + 1 up to 3, perk without its basic skill: "CHEAT:Adding perk without basic skill. Teach NAME first").
+  - `add_all_spells [1]` 0058d2f0 → 00602510: CAddHeroSpellCmd for spells 1..0x160 allowed by 00a349f0.
+  - `set_hero_luck_morale nLuck nMorale` 0058e9e0 → 00602df0: CSetHeroLuckMoraleCmd (hero +0x40 / +0x44 =
+    `ScriptLuck` / `ScriptMorale`).
+  - `add_energy nEnergy` 0058eda0: usage / red "Invalid energy value, must be positive integer"; the CGhostAddEnergy
+    (00601b10) needs a ghost (network ghost mode, where cheats are banned): nothing is posted.
+  GAP: `show_hero_mp` 0058cb60 → 00601940 (its "Can move" flag, hero sub-object vf 0x44, and the path MP pair, hero
+  vf 0x18, are not identified: not registered); controller +0x44 (00603360, tested by most game functions) taken as 0;
+  006047a0 (advance_time drops controller +0x58); the "CHEATER" key 00601c30 puts in the controller's key/value set
+  (+0x8c, vf 8; the constructor refills it from its argument list) and DAT_00fd9e28's reader 00559d00 are not
+  traced; CAddHeroSpellCmd's flag (00b545a0's second list) is not modelled (the TeachHeroSpell path); add_skill ids
+  past Skills.xdb (passed on by the exe) are ignored; the handlers' third argument (1 for a typed line) for bound keys.
+  Not ported (UI-internal, out of scope): the constructor's other commands (unlearn_skill, caravan, play_dialog_scene,
+  ghost_*, show_ping …).
+- Console lines starting '#' (stream 0) and '$' (stream 0x15) (router 0x00d06a80 → 00bcf150 → 00bcedf0: queued on
+  the stream and handed to its listener objects, vf 0x1c): the only queue readers (pop 00bcef10) read stream 1
+  (0054ad10, 00603790, 0061d960, 006a4270 — the '@' script lines) and stream 3 (00bcf010 from the console window
+  00d07a50); none reads 0 or 0x15. GAP: where listener objects are added to a stream is not traced; the lines have no
+  effect here.
 - **Determinism (inherent, as the exe).** Because script time is real time, a local game is not a function of its
   commands and seed alone: where a script thread's change falls between two commands depends on the frame timing, and so do the AI's later
   decisions. Two game autoplays of MMH55 A2M1 (seed 1, 7 days) differed from command 37 on: in one run a real-time tick right

@@ -202,6 +202,14 @@ public sealed partial class Adventure
             BuyMultipleToCaravanCmd c => DoBuyMultipleToCaravan(c),
             DismissCaravanCmd c => DoDismissCaravan(c),
             DismissCreatureCmd c => DoDismissCreature(c),
+            SetHeroCreatureCmd c => DoSetHeroCreature(c),
+            HireCreaturesFreeCmd c => DoHireCreaturesFree(c),
+            TakeChestCmd c => DoTakeChest(c),
+            GiveSkillCmd c => DoGiveSkill(c),
+            SetHeroLuckMoraleCmd c => DoSetHeroLuckMorale(c),
+            ClearPlayerMoneyCmd c => DoClearPlayerMoney(c),
+            AddPlayerMoneyCmd c => DoAddPlayerMoney(c),
+            AddHeroSpellCmd c => DoAddHeroSpell(c),
             _ => "unknown command",
         };
         if (err == null) SyncArtifactInstances();

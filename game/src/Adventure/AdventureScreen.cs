@@ -204,6 +204,8 @@ public partial class AdventureScreen : Control
         // Map scripts and their UI (messages, dialog scenes, objectives); idempotent, campaigns attach too.
         // Map scripts run where the game is simulated: never on a network client (the host runs them).
         if (!Session.IsRemote) Campaign.ScriptUiBridge.Attach(this);
+        // The developer console's adventure / cheat commands act on this screen (AdventureScreen.Console.cs).
+        AttachConsole();
         // Quicksave/quickload, save/load keys and autosave (game/src/Save).
         Save.SaveHotkeys.Attach(this);
         // 00598f90 → 0060ecf0: the turn timer view exists only when the world has a time limit (local games).

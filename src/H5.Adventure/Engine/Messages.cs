@@ -68,6 +68,14 @@ namespace H5.Adventure.Engine;
 [JsonDerivedType(typeof(BuyMultipleToCaravanCmd), "buy_multiple_to_caravan")]
 [JsonDerivedType(typeof(DismissCaravanCmd), "dismiss_caravan")]
 [JsonDerivedType(typeof(DismissCreatureCmd), "dismiss_creature")]
+[JsonDerivedType(typeof(SetHeroCreatureCmd), "set_hero_creature")]
+[JsonDerivedType(typeof(HireCreaturesFreeCmd), "hire_creatures_free")]
+[JsonDerivedType(typeof(TakeChestCmd), "take_chest")]
+[JsonDerivedType(typeof(GiveSkillCmd), "give_skill")]
+[JsonDerivedType(typeof(SetHeroLuckMoraleCmd), "set_hero_luck_morale")]
+[JsonDerivedType(typeof(ClearPlayerMoneyCmd), "clear_player_money")]
+[JsonDerivedType(typeof(AddPlayerMoneyCmd), "add_player_money")]
+[JsonDerivedType(typeof(AddHeroSpellCmd), "add_hero_spell")]
 public abstract record AdvCommand
 {
     /// <summary>Issuing player; the session layer fills it from the connection.</summary>

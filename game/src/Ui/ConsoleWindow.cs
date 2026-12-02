@@ -28,7 +28,7 @@ public partial class ConsoleWindow : CanvasLayer
 
     Control _root = null!;
     LineEdit _edit = null!;
-    Label _output = null!;
+    RichTextLabel _output = null!;
     readonly List<string> _history = new();
     int _historyPos;
     int _scroll;   // lines scrolled up from the newest
@@ -59,8 +59,8 @@ public partial class ConsoleWindow : CanvasLayer
         _edit.AddThemeColorOverride("selection_color", new Color(0x6A51FFFF));
         _edit.TextSubmitted += Submit;
         _root.AddChild(_edit);
-        _output = new Label { Position = new Vector2(4, 32), Size = new Vector2(1016, Height - 34), ClipText = true, VerticalAlignment = VerticalAlignment.Bottom };
-        _output.AddThemeColorOverride("font_color", Colors.Black);
+        _output = new RichTextLabel { Position = new Vector2(4, 32), Size = new Vector2(1016, Height - 34), BbcodeEnabled = true, ScrollActive = false, ScrollFollowing = true, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _output.AddThemeColorOverride("default_color", Colors.Black);
         _root.AddChild(_output);
         GameConsole.LineAdded += _ => Callable.From(Refresh).CallDeferred();
         GameConsole.BindingCommand = Interaction.KeyBindings.ConsoleCommand;
@@ -146,6 +146,34 @@ public partial class ConsoleWindow : CanvasLayer
         _edit.CaretColumn = _edit.Text.Length;
     }
 
+    /// <summary>
+    /// The buffer's colour tags as BBCode: FUN_008c9750 writes "&lt;color=NAME&gt;" (white red green blue pink grey cyan
+    /// yellow brown orange) and FUN_008c9850 "&lt;green&gt;true&lt;white&gt;" / "&lt;red&gt;false&lt;white&gt;".
+    /// </summary>
+    static string Markup(string line)
+    {
+        var sb = new System.Text.StringBuilder();
+        int open = 0;
+        for (int i = 0; i < line.Length; i++)
+        {
+            if (line[i] == '<' && line.IndexOf('>', i) is var e and > 0)
+            {
+                var tag = line[(i + 1)..e];
+                var name = tag.StartsWith("color=") ? tag[6..] : tag;
+                if (name is "white" or "red" or "green" or "blue" or "pink" or "grey" or "cyan" or "yellow" or "brown" or "orange")
+                {
+                    sb.Append("[color=").Append(name == "grey" ? "gray" : name).Append(']');
+                    open++;
+                    i = e;
+                    continue;
+                }
+            }
+            sb.Append(line[i] == '[' ? "[lb]" : line[i].ToString());
+        }
+        for (; open > 0; open--) sb.Append("[/color]");
+        return sb.ToString();
+    }
+
     void Refresh()
     {
         if (!_open) return;
@@ -154,6 +182,6 @@ public partial class ConsoleWindow : CanvasLayer
         lock (GameConsole.Lines) lines = GameConsole.Lines.ToArray();
         _scroll = Math.Clamp(_scroll, 0, Math.Max(0, lines.Length - rows));
         int end = lines.Length - _scroll, start = Math.Max(0, end - rows);
-        _output.Text = string.Join('\n', lines[start..end]);
+        _output.Text = string.Join('\n', lines[start..end].Select(Markup));
     }
 }
