@@ -15,12 +15,21 @@ public partial class MainMenuScreen : UiScreen
     public MainMenuScreen(string panel = "Main") : base("UI/MainMenu2.(WindowScreen).xdb")
     {
         ShowOnly(panel, Panels);
+        // 00694860: a menu built in state 2 (back from the multiplayer screens) plays the multiplayer theme.
+        if (panel == "MultiPlayer") Audio.MenuAudio.SwitchMenuMusic("MP_MAIN_MENU_MUSIC_ID");
         SetVisible("SinglePlayer/ChangeProfile", false);
         Find("Version")?.SetValue("version", "3.1");
 
         Bus.On("single", () => ShowOnly("SinglePlayer", Panels));
-        Bus.On("multi", () => ShowOnly("MultiPlayer", Panels));
-        Bus.On("back", () => ShowOnly("Main", Panels));
+        // 00695290: state 2 (MultiPlayer) switches the menu's music to MP_MAIN_MENU_MUSIC_ID (006938c0); state 0 (Main)
+        // entered from the MultiPlayer panel restores it (00693340).
+        Bus.On("multi", () => { ShowOnly("MultiPlayer", Panels); Audio.MenuAudio.SwitchMenuMusic("MP_MAIN_MENU_MUSIC_ID"); });
+        Bus.On("back", () =>
+        {
+            bool fromMulti = Find("MultiPlayer")?.Visible == true;
+            ShowOnly("Main", Panels);
+            if (fromMulti) Audio.MenuAudio.SwitchMenuMusic("MAIN_MENU_MUSIC_ID");
+        });
         Bus.On("lan", () => UiNavigator.Goto("lobby"));
         Bus.On("ubi_com", () => UiNavigator.Goto("lobby"));
         Bus.On("options", () => UiNavigator.Goto("options"));

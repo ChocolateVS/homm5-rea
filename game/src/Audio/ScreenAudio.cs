@@ -37,6 +37,17 @@ public partial class MenuAudio : Node
     }
 
     public override void _ExitTree() => MusicManager.Pop(_handle);
+
+    /// <summary>
+    /// The main menu's own player changes its music in place (00695290): entering the MultiPlayer panel (state 2, and at
+    /// start-up in that state, 00694860) takes MP_MAIN_MENU_MUSIC_ID (006938c0: player vf 0x1c with the new calculator);
+    /// going back to Main from it restores the player's own music (00693340: vf 0x20).
+    /// </summary>
+    public static void SwitchMenuMusic(string musicId)
+    {
+        AudioSystem.EnsureInstalled();
+        MusicManager.SetRoot(musicId, new ConstantMusicCalculator(AudioSystem.Data.UiMusic(musicId)));
+    }
 }
 
 /// <summary>
