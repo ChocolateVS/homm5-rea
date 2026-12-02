@@ -113,11 +113,13 @@ public sealed partial class Adventure
     /// 004fcf90 second flag), rough otherwise (mode 1); a hero with Disguise and Reckon (skill 0x70) shows rough counts
     /// to a Scouting viewer and otherwise every stack as its <see cref="DisguiseCreature"/> with unknown counts (mode 3).
     /// The threat level (004ea880) is set for a non-ally hero against the viewer's selected hero, not in mode 3.
-    /// GAP: the viewer kind 2 test (player vf 0x44 == 2 → mode 3) is not reproduced.
+    /// A viewer of kind 2 (player vf 0x44 == 2: in ghost mode, <paramref name="ghostViewer"/>) sees a non-ally hero in
+    /// mode 3 and gets no threat level (00b584f0: bVar9 set, the exact flag cleared; the threat only when vf 0x44 ≠ 2).
     /// </summary>
-    public (bool Ally, ArmyDetail Detail, int? Danger) HeroTooltipFacts(int viewer, HeroState h, HeroState? selected)
+    public (bool Ally, ArmyDetail Detail, int? Danger) HeroTooltipFacts(int viewer, HeroState h, HeroState? selected, bool ghostViewer = false)
     {
         if (h.Owner >= 0 && SameTeam(viewer, h.Owner)) return (true, ArmyDetail.Exact, null);
+        if (ghostViewer) return (false, ArmyDetail.Disguised, null);
         bool exact = h.Owner == viewer || MonsterInsight(viewer, h.Pos).ExactCounts;
         if (h.HasPerk("HERO_SKILL_DISGUISE_AND_RECKON") && !exact) return (false, ArmyDetail.Disguised, null);
         var detail = exact && !h.HasPerk("HERO_SKILL_DISGUISE_AND_RECKON") ? ArmyDetail.Exact : ArmyDetail.Rough;
@@ -130,15 +132,16 @@ public sealed partial class Adventure
     /// when known — an ally's town or one a Scouting hero of the viewer reaches (004fcf90 second flag); the army is the
     /// garrison hero's when one stands there, else the garrison, exact when known, rough otherwise (00b496d0 mode 0 / 1);
     /// the threat level of a non-ally town for the selected hero: 004ea880 against the garrison hero, else 004ea7a0
-    /// against the garrison (<see cref="MonsterDanger"/>). GAP: the viewer kind 2 test (player vf 0x44 == 2 → mode 3).
+    /// against the garrison (<see cref="MonsterDanger"/>). A viewer of kind 2 (ghost mode) gets no threat level (00cd57f0 computes
+    /// it only when vf 0x44 ≠ 2); the army mode stays 0 / 1 (no mode 3 for towns).
     /// </summary>
-    public (bool Known, ArmyDetail Detail, Stack?[] Army, HeroState? GarrisonHero, int? Danger) TownTooltipFacts(int viewer, TownState t, HeroState? selected)
+    public (bool Known, ArmyDetail Detail, Stack?[] Army, HeroState? GarrisonHero, int? Danger) TownTooltipFacts(int viewer, TownState t, HeroState? selected, bool ghostViewer = false)
     {
         bool ally = t.Owner >= 0 && SameTeam(viewer, t.Owner);
         bool known = ally || MonsterInsight(viewer, t.Pos).ExactCounts;
         var gh = S.Heroes.FirstOrDefault(h => h.Alive && h.Garrisoned && h.InTown == t.Object);
         int? danger = null;
-        if (!ally && selected != null && selected.Alive)
+        if (!ally && !ghostViewer && selected != null && selected.Alive)
             danger = gh != null ? HeroDanger(selected, gh) : MonsterDanger(selected, t.Garrison.Live());
         return (known, known ? ArmyDetail.Exact : ArmyDetail.Rough, gh?.Army ?? t.Garrison, gh, danger);
     }

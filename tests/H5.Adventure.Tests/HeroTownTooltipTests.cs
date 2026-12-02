@@ -81,6 +81,25 @@ public class HeroTownTooltipTests(Fixture f)
     }
 
     [Fact]
+    public void GhostViewerSeesNonAlliesDisguisedWithoutThreat()
+    {
+        // 00b584f0 / 00cd57f0: a viewer of kind 2 (ghost mode, player vf 0x44 == 2) → hero army mode 3 and no threat level.
+        var (g, mine, other) = Setup(f);
+        other.Team = g.S.Players.First(p => p.Index == mine.Owner).Team + 1;
+        var e = Enemy(g, mine, other.Index);
+        var (ally, detail, danger) = g.HeroTooltipFacts(mine.Owner, e, mine, ghostViewer: true);
+        Assert.False(ally);
+        Assert.Equal(ArmyDetail.Disguised, detail);
+        Assert.Null(danger);
+        Assert.True(g.HeroTooltipFacts(mine.Owner, mine, mine, ghostViewer: true).Ally);
+        var t = g.S.Towns.First();
+        t.Owner = other.Index;
+        var town = g.TownTooltipFacts(mine.Owner, t, mine, ghostViewer: true);
+        Assert.Null(town.Danger);
+        Assert.NotEqual(ArmyDetail.Disguised, town.Detail);
+    }
+
+    [Fact]
     public void DisguiseCreaturePrefersTheUpgradeOnATie()
     {
         var (g, _, _) = Setup(f);

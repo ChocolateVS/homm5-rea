@@ -357,7 +357,19 @@ public sealed partial class MissionBoxScreen : Control
         Callable.From(() => town.OpenSub(sub)).CallDeferred();
     }
 
-    internal static string TownTitle(TownState t)
+    /// <summary>
+    /// The town's name as the town tooltip record takes it (town vf 0x94 = 00cd9030 → 00cd2480): the town's own name
+    /// text, else its STownSpecialization's text (004a63b0, +0x44), else L"Undefined".
+    /// </summary>
+    internal static string TownName(TownState t)
+    {
+        var title = TownTitle(t, typeFallback: false);
+        return title.Length > 0 ? title : "Undefined";
+    }
+
+    internal static string TownTitle(TownState t) => TownTitle(t, typeFallback: true);
+
+    static string TownTitle(TownState t, bool typeFallback)
     {
         if (t.Name.Length > 0) return t.Name;
         if (!string.IsNullOrEmpty(t.Specialization) && Game.Instance.Fs.Exists(t.Specialization))
@@ -366,6 +378,7 @@ public sealed partial class MissionBoxScreen : Control
             var n = Game.Instance.Xdb.ReadText((string?)root?.Element("NameFileRef")?.Attribute("href"), t.Specialization)?.Trim();
             if (!string.IsNullOrEmpty(n)) return n;
         }
+        if (!typeFallback) return "";
         return TownUi.Text($"Text/Game/Towns/Types/{t.Type.Replace("TOWN_", "").ToLowerInvariant()}.txt", t.Type);
     }
 

@@ -370,7 +370,7 @@ public partial class AdvTooltip : Control
     Control HeroContent(HeroState h, bool full)
     {
         var g = _adv.Session.Game;
-        var (ally, detail, danger) = g.HeroTooltipFacts(_adv.Session.Human.Index, h, SelectedOwnHero());
+        var (ally, detail, danger) = g.HeroTooltipFacts(_adv.Session.Human.Index, h, SelectedOwnHero(), _adv.InGhostMode);
         var w = new StockWindow(Common + "MainWnd.(WindowGathering).xdb");
         w.Show("Info", true);
         w.Value("Info/Name", "name", Esc(h.Name));
@@ -419,10 +419,10 @@ public partial class AdvTooltip : Control
     Control TownContent(TownState t, bool full)
     {
         var g = _adv.Session.Game;
-        var f = g.TownTooltipFacts(_adv.Session.Human.Index, t, SelectedOwnHero());
+        var f = g.TownTooltipFacts(_adv.Session.Human.Index, t, SelectedOwnHero(), _adv.InGhostMode);
         var w = new StockWindow(Common + "MainWnd.(WindowGathering).xdb");
         w.Show("Info", true);
-        w.Value("Info/Name", "name", Esc(MissionBoxScreen.TownTitle(t)));
+        w.Value("Info/Name", "name", Esc(MissionBoxScreen.TownName(t)));
         w.Show("Info/HeroFace", false);
         var typeInfo = TownTypeTexts(t.Type);
         w.Value("Info/ObjectInfo", "object_info", typeInfo.Type);
