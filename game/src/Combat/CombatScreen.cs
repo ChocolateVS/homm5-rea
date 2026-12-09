@@ -45,6 +45,8 @@ public partial class CombatScreen : Control
     AbilityOption? _pendingAbility;
     int? _deploySelected;
     bool _resultsShown;
+    /// <summary>The battle's playback has finished and the results window is up.</summary>
+    internal bool ResultsShown => _resultsShown;
 
     enum InputMode { Normal, Spell, Ability }
 

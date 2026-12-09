@@ -13,12 +13,14 @@ namespace H5Reborn.Dev
 /// heroes (level, experience, skills) are printed at each map start ("[H5] flow: …") to check the carry-over. A Hall of
 /// Fame screen or the main menu reached afterwards is captured too (`lose`: the first mission is lost with Loose()).
 /// Run with APPDATA pointing at a scratch folder: the campaign progress is written to the profile.
+/// `play` instead of `lose` (WINS 0): the mission is neither won nor quit; with `--adventure-autoplay` the AI plays it
+/// (a long campaign soak test; `--adventure-quit-when-done` ends the run).
 /// </summary>
 public partial class CampaignFlowCheck : Node
 {
     static string _campaign = "", _dir = "";
     static int _mission, _wins;
-    static bool _lose;
+    static bool _lose, _play;
     int _pwls, _maps, _results;
     double _wait;
     Node? _seen;
@@ -33,6 +35,7 @@ public partial class CampaignFlowCheck : Node
         _wins = int.Parse(p[2]);
         _dir = p[3];
         _lose = p.Length > 4 && p[4] == "lose";
+        _play = p.Length > 4 && p[4] == "play";
         Callable.From(() =>
         {
             var tree = (SceneTree)Engine.GetMainLoop();
@@ -114,6 +117,7 @@ public partial class CampaignFlowCheck : Node
                     GD.Print($"[H5] flow:   hero {h.DefId} level {h.Level} exp {h.Experience} skills {h.Skills.Count}"
                              + $" perks {h.Perks.Count} spells {h.Spells.Count} artifacts {h.Artifacts.Count(x => x != null)}");
                 Shot($"map_{_maps}");
+                if (_play) return;
                 if (_maps > _wins && !(_lose && _maps == 1)) { GetTree().Quit(); return; }
                 if (adv.GetNodeOrNull<ScriptUiBridge>("ScriptUiBridge")?.Host is { } host)
                 {

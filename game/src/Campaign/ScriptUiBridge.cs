@@ -77,7 +77,11 @@ public partial class ScriptUiBridge : Node
             // Optional MMH55_Utility mode: hot-seat games run the scripts on maps without a map script too.
             host.RunWithoutMapScript = Options.GameOptionsScreen.Mmh55ScriptsOnEveryMap;
             // Loading a save restores the Lua heap and threads instead of starting the script (game/src/Save).
-            if (Save.SaveManager.TakePendingScripts(session) is { } saved) host.Load(saved);
+            if (Save.SaveManager.TakePendingScripts(session) is { } saved)
+            {
+                host.Load(saved);
+                if (Dev.AutoplayWatch.SaveLoadDays > 0) GD.Print($"[H5] autoplay: script hash after load {host.ComputeHash()}");
+            }
             else
             {
                 string? src = map.ScriptPath != null && session.Files.TryReadAllBytes(map.ScriptPath, out var b) ? ScriptText.FromBytes(b) : null;

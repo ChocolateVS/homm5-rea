@@ -105,6 +105,7 @@ public partial class Game : Node
             else if (Effects.EffectViewer.HandleArg(arg)) { }
             else if (Dev.DeterminismCheck.HandleArg(arg)) { }
             else if (Dev.CampaignFlowCheck.HandleArg(arg)) { }
+            else if (Dev.AutoplayWatch.HandleArg(arg)) { }
             else if (Dev.UiSweep.HandleArg(arg)) { }
             else if (Dev.UiScript.HandleArg(arg)) { }
             else if (Combat.CombatLauncher.HandleArg(arg)) { }

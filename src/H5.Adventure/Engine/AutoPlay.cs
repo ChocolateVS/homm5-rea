@@ -81,8 +81,25 @@ public sealed class SimpleAdventureBot
 
     public void PlayTurn(Adventure g, ulong battleSeedBase)
     {
+        foreach (var _ in PlayTurnSteps(g, battleSeedBase, leaveBattles: false)) { }
+    }
+
+    /// <summary>
+    /// <see cref="PlayTurn"/> one action at a time: the turn goes on with each enumeration step (the game client's autoplay
+    /// takes one step per idle frame, so the map scripts and the screen see the moves in game time). With
+    /// <paramref name="leaveBattles"/> a pending battle is left to the caller (the client shows it on the combat screen)
+    /// and the steps wait until it is resolved; otherwise battles are quick-combated as in <see cref="PlayTurn"/>.
+    /// </summary>
+    public IEnumerable<bool> PlayTurnSteps(Adventure g, ulong battleSeedBase, bool leaveBattles)
+    {
         var me = g.Current.Index;
         int actions = 0;
+        IEnumerable<bool> Pending(ulong seed)
+        {
+            if (leaveBattles)
+                while (g.S.Battle != null && !g.S.Finished) yield return true;
+            ResolvePending(g, seed);
+        }
         foreach (var t in g.S.Towns.Where(t => t.Owner == me).ToList())
         {
             TryBuild(g, t);
@@ -92,20 +109,21 @@ public sealed class SimpleAdventureBot
         {
             for (int step = 0; step < 6 && actions < MaxActionsPerTurn && h.Alive && !g.S.Finished; step++)
             {
-                ResolvePending(g, battleSeedBase + (ulong)actions);
+                foreach (var w in Pending(battleSeedBase + (ulong)actions)) yield return w;
                 while (h.PendingLevelUps.Count > 0 && Send(g, new ChooseLevelUpCmd(h.Id, 0) { Player = me }).Ok) { }
                 var target = PickTarget(g, h);
                 if (target == null) break;
                 var r = Send(g, new MoveHeroCmd(h.Id, target.Value) { Player = me });
                 actions++;
                 if (!r.Ok) break;
-                ResolvePending(g, battleSeedBase + (ulong)actions);
+                yield return true;
+                foreach (var w in Pending(battleSeedBase + (ulong)actions)) yield return w;
                 while (h.Alive && h.PendingLevelUps.Count > 0 && Send(g, new ChooseLevelUpCmd(h.Id, 0) { Player = me }).Ok) { }
                 if (h.InTown >= 0 && g.S.Town(h.InTown) is { } home && home.Owner == me) TakeGarrison(g, h, home);
                 if (h.MovePoints < 100) break;
             }
         }
-        ResolvePending(g, battleSeedBase + 999);
+        foreach (var w in Pending(battleSeedBase + 999)) yield return w;
         foreach (var h in g.S.Heroes.Where(h => h.Alive && h.Owner == me))
             while (h.PendingLevelUps.Count > 0 && Send(g, new ChooseLevelUpCmd(h.Id, 0) { Player = me }).Ok) { }
         if (!g.S.Finished) Send(g, new EndTurnCmd { Player = me });

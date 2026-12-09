@@ -1326,7 +1326,19 @@ public partial class AdventureScreen : Control
     /// (009958bc / 00995948) — the map player's VictoryMessageRef / DefeatMessageRef, an empty one replaced at the game's
     /// start (00c9fa80) by RPGRoot DEFAULT_VICTORY_MESSAGE / DEFAULT_DEFEAT_MESSAGE.
     /// </summary>
-    Task MissionEnd(bool won) => Dialog(done => _dialogLayer.AddChild(new Campaign.MissionResultsScreen(won,
+    Task MissionEnd(bool won)
+    {
+        if (Autoplay)
+        {
+            // Test runs end with the game: the results window would take the player back to the menu.
+            Autoplay = false;
+            GD.Print($"[H5] adventure autoplay: mission {(won ? "won" : "lost")} on day {Session.S.Day}, hash {Session.S.ComputeHash()}");
+            AutoplayFinished?.Invoke();
+        }
+        return MissionEndWindow(won);
+    }
+
+    Task MissionEndWindow(bool won) => Dialog(done => _dialogLayer.AddChild(new Campaign.MissionResultsScreen(won,
         EndMessage(won), () => { done(); ReturnToMainMenu(); }, Session.Game.Summary(Session.Human.Index)) { Adventure = this }));
 
     string EndMessage(bool won)
@@ -1738,11 +1750,30 @@ public partial class AdventureScreen : Control
     // ---------------------------------------------------------------- autoplay (tests)
 
     readonly SimpleAdventureBot _autoBot = new();
-    int _startDay = -1;
+    // Static: a quickload during autoplay (--autoplay-saveload) opens a new screen that goes on counting the same days.
+    static int _startDay = -1, _saveLoadDay = -1;
+    static string? _savedHash;
+
+    /// <summary>Dev (Dev.AutoplayWatch): the open dialog count, for the stall report.</summary>
+    internal int DevModalInfo => _modal;
 
     void AutoplayStep()
     {
-        if (_startDay < 0) _startDay = Session.S.Day;
+        if (_startDay < 0) _startDay = _saveLoadDay = Session.S.Day;
+        if (_savedHash != null)
+        {
+            GD.Print($"[H5] autoplay: save/load day {Session.S.Day} hash {_savedHash} -> {Session.S.ComputeHash()}");
+            _savedHash = null;
+        }
+        if (Dev.AutoplayWatch.SaveLoadDays > 0 && Session.S.Day - _saveLoadDay >= Dev.AutoplayWatch.SaveLoadDays && Session.S.Day - _startDay < AutoplayDays)
+        {
+            _saveLoadDay = Session.S.Day;
+            _savedHash = Session.S.ComputeHash();
+            if (GetNodeOrNull<Campaign.ScriptUiBridge>("ScriptUiBridge")?.Host is { } sh) GD.Print($"[H5] autoplay: script hash before save {sh.ComputeHash()}");
+            Save.SaveManager.QuickSave(this);
+            if (Save.SaveManager.QuickLoad() is { } err) { GD.PushError($"[H5] autoplay: quickload failed: {err}"); _savedHash = null; }
+            return;
+        }
         if (Session.S.Day - _startDay >= AutoplayDays)
         {
             Autoplay = false;
@@ -1750,8 +1781,13 @@ public partial class AdventureScreen : Control
             AutoplayFinished?.Invoke();
             return;
         }
-        _autoBot.PlayTurn(Session.Game, Session.Seed ^ (ulong)Session.S.Day);
+        // One bot action per idle frame (moves play out and the map scripts run between them, as with a player); with
+        // --adventure-real-combat the bot leaves its battles pending, and the idle path above shows them (StartBattle).
+        _autoTurn ??= _autoBot.PlayTurnSteps(Session.Game, Session.Seed ^ (ulong)Session.S.Day, leaveBattles: AutoplayRealCombat).GetEnumerator();
+        if (!_autoTurn.MoveNext()) _autoTurn = null;
     }
+
+    IEnumerator<bool>? _autoTurn;
 
     public static event Action? AutoplayFinished;
 
@@ -1868,7 +1904,9 @@ public partial class AdventureScreen : Control
         double _after = -1;
         public override void _Process(double delta)
         {
-            if (!session.Ended) return;
+            // Close once the playback has caught up and the results window shows (the last blows and the win line
+            // play out first), then after a short look.
+            if (!session.Ended || GetTree().CurrentScene is CombatScreen { ResultsShown: false }) return;
             if (_after < 0) _after = 2.5;
             _after -= delta;
             if (_after > 0) return;
