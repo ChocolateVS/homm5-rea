@@ -619,6 +619,12 @@ public sealed class PendingBattle
     public Tile Where;
     public List<Stack> DefenderArmy = new();
     public bool Siege;
+    /// <summary>
+    /// A Sphinx's wrong answer (CCombatHeroVsSphinxArenaAndOpponentsLoader 00854aa0): the defender side is a copy of the
+    /// attacking hero and his army (00c56b90 with the same adventure hero), with no player, and carries the Sphinx
+    /// (<see cref="DefenderObject"/>, side +0x60 via 004db630).
+    /// </summary>
+    public bool MirrorOfAttacker;
 }
 
 /// <summary>A choice the engine is waiting for (neutral join offer, treasure chest gold/exp…).</summary>

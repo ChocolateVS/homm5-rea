@@ -334,6 +334,8 @@ public sealed partial class Adventure
         var attackerSetup = new ArmySetup { Hero = ToInstance(att), Army = att.Army.ToSlots() };
         var defHero = pb.DefenderHero >= 0 ? S.Hero(pb.DefenderHero) : null;
         var defenderSetup = new ArmySetup { Hero = defHero != null ? ToInstance(defHero) : null, Army = pb.DefenderArmy.Select(s => new ArmySlot(s.Creature, s.Count)).ToList() };
+        // The Sphinx's mirror battle: the defender's combat hero and stacks are built from the attacking hero (00c56b90).
+        if (pb.MirrorOfAttacker) defenderSetup = new ArmySetup { Hero = ToInstance(att), Army = att.Army.ToSlots() };
         // Town assault: fortifications, moat, towers, Guard Post, and town combat bonuses.
         var town = pb.DefenderObject >= 0 ? S.Town(pb.DefenderObject) : null;
         TownCombatBonus? defBonus = null, attBonus = null;
@@ -349,6 +351,7 @@ public sealed partial class Adventure
         foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
             if (h != null && PlayerByIndex(h.Owner) is { } owner) state.Heroes[side].Resources = (int[])owner.Purse.R.Clone();
         if (defHero != null) { state.Heroes[1].Morale += defHero.NextBattleMorale; state.Heroes[1].Luck += defHero.NextBattleLuck; }
+        if (pb.MirrorOfAttacker) { state.Heroes[1].Morale += att.NextBattleMorale; state.Heroes[1].Luck += att.NextBattleLuck; }
         if (defBonus != null) AddSide(state.SideBonuses[1], defBonus);
         if (attBonus != null) AddSide(state.SideBonuses[0], attBonus);
         foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
@@ -430,11 +433,11 @@ public sealed partial class Adventure
     /// GAP: 004fe360 first returns without placing the hero when he is in neither the pool's list +0x48 (vf 0x3c) nor the
     /// return set +0x54 (vf 0x48); the list's members are not identified, so every retreating hero is placed.
     /// </summary>
-    void RetreatHero(HeroState h, bool surrender, List<ArmySlot> survivors, HeroState? winner)
+    void RetreatHero(HeroState h, bool surrender, List<ArmySlot> survivors, HeroState? winner, bool ransom = true)
     {
         LogHeroBeaten(h, winner, toTavern: true);
         var p = PlayerByIndex(h.Owner);
-        if (surrender)
+        if (surrender && ransom)
         {
             long cost = RansomCost(survivors);
             if (p != null) GiveOne(p, Purse.Gold, -(int)Math.Min(cost, Math.Max(0, p.Purse[Purse.Gold])));
@@ -571,6 +574,12 @@ public sealed partial class Adventure
                     for (int i = 0; i < 7; i++) owner.Purse[i] = Math.Max(0, owner.Purse[i] - spent[side * 7 + i]);
                     PurseChanged(owner);
                 }
+        if (pb.MirrorOfAttacker)
+        {
+            ResolveMirrorBattle(c, pb, att, attackerWon, retreat, surrender);
+            CheckEliminations();
+            return null;
+        }
 
         // Experience: killed creatures' Exp (p.298), neutral difficulty coefficient, +500 for a defeated hero.
         long ExpFor(List<Stack> before, List<ArmySlot> after)
@@ -688,6 +697,43 @@ public sealed partial class Adventure
         }
         CheckEliminations();
         return null;
+    }
+
+    /// <summary>
+    /// The end of a Sphinx's mirror battle (00af6680). The defender side holds the Sphinx (side vf 0x20 = +0x60, set by
+    /// 004db630), so: no experience for anyone (00af3430 returns 0 when either side's vf 0x20 is set) and no artifact loot
+    /// (00af64b0 case 1 needs both clear); the side holding the Sphinx is skipped as winner and as loser. A won battle
+    /// still runs the winner's rewards 00af5b80 for the hero (kill counters 00af2740, necromancy 00af5460) over the
+    /// copy's losses; the copy itself (the same adventure hero) is left alone. A lost battle runs CFinishCombat 00af64b0
+    /// for the hero with the copy's combat hero — the same adventure hero — as the winner: 00af5dd0 tells his allies he
+    /// won and lost against himself, then death (world vf 0xf4), flight (vf 0xf8) or surrender (vf 0xfc, no ransom: the
+    /// winning side has no player, side vf 4). The Sphinx's used flag (009cb000, guarded vf 0xc) is not reached.
+    /// </summary>
+    void ResolveMirrorBattle(ResolveBattleCmd c, PendingBattle pb, HeroState att, bool attackerWon, bool retreat, bool surrender)
+    {
+        var attackerBefore = att.Army.Live().Select(s => new Stack(s.Creature, s.Count)).ToList();
+        var (combatResult, savedArmies) = SavedCombatRecord(c, pb, att, null, attackerBefore);
+        SetArmy(att.Army, c.AttackerSurvivors);
+        ClearBattleBonuses(att);
+        if (attackerWon)
+        {
+            Emit(new BattleResolved(0, 0) { Result = combatResult, Armies = savedArmies });
+            var killed = pb.DefenderArmy.GroupBy(s => s.Creature)
+                .Select(g => (g.Key, g.Sum(s => s.Count) - c.DefenderSurvivors.Where(a => a.Creature == g.Key).Sum(a => a.Count))).ToList();
+            AddKills(att, killed);
+            NecromancyRaise(att, killed);
+            if (att.Perks.Contains("HERO_SKILL_PATH_OF_WAR")) att.MovePoints += 350;   // as any won battle (p.300)
+            return;
+        }
+        Emit(new BattleResolved(1, 0) { Result = combatResult, Armies = savedArmies });
+        AnnounceCombat(att, att, true);
+        AnnounceCombat(att, att, false);
+        if (retreat) RetreatHero(att, surrender, c.AttackerSurvivors, att, ransom: false);
+        else
+        {
+            LogHeroBeaten(att, att, toTavern: false);
+            RemoveHero(att, "defeated");
+        }
     }
 
     /// <summary>

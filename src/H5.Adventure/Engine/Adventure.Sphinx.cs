@@ -107,11 +107,17 @@ public sealed partial class Adventure
         // (006ebd20). So a right answer leaves the Sphinx unused: the next visit draws the next riddle from the pool.
         if (c.Answer != r.Correct)
         {
-            // Wrong answer: the exe starts a battle (CFightSphinxCmd, CCombatHeroVsSphinxArenaAndOpponentsLoader) and the
-            // Sphinx is marked used when it is beaten; its opponents are not traced, so no battle is fought and the Sphinx
-            // is taken as beaten (GAP in docs/rules/AUDIT_ADVENTURE.md).
-            os.SphinxUsed = true;
+            // Wrong answer (006ebd20 → CFightSphinxCmd 004331c0 → CCombatHeroVsSphinxArenaAndOpponentsLoader, vf0 004364b0
+            // → 00854aa0): the hero fights a copy of himself — both sides are filled by 00c56b90 from the same adventure
+            // hero (attacker with his player, defender 004dcdb0(world, 0, 1): no player) — and the defender side holds the
+            // Sphinx (004db630 → side +0x60). The finish is in ResolveMirrorBattle; the Sphinx is not marked used.
             Emit(new ObjectVisited(h.Id, c.Sphinx, "sphinx:wrong"));
+            S.Battle = new PendingBattle
+            {
+                AttackerHero = h.Id, DefenderObject = c.Sphinx, Where = h.Pos, MirrorOfAttacker = true,
+                DefenderArmy = h.Army.Live().Select(s => new Stack(s.Creature, s.Count) { Artifact = s.Artifact }).ToList(),
+            };
+            Emit(new BattleRequested(h.Id, -1, c.Sphinx, h.Pos, S.Battle.DefenderArmy.Select(s => new H5.Core.Data.ArmySlot(s.Creature, s.Count)).ToList()));
             return null;
         }
         switch (c.Reward)

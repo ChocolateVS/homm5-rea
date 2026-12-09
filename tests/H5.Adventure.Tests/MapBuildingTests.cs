@@ -686,7 +686,7 @@ public class SphinxTests(Fixture f)
     [InlineData(true, 1)]
     [InlineData(true, 2)]
     [InlineData(false, 0)]
-    public void AnswerRewardsOrFailsAndOnlyAWrongAnswerUsesTheSphinx(bool right, int reward)
+    public void AnswerRewardsOrStartsTheMirrorBattleAndNeitherUsesTheSphinx(bool right, int reward)
     {
         var g = f.NewGame("A2M7");
         var p = g.Current;
@@ -706,26 +706,60 @@ public class SphinxTests(Fixture f)
         int answer = right ? r.Correct : (r.Correct + 1) % 3;
         var res = g.Apply(new AnswerSphinxCmd(h.Id, sx.Index, answer, reward) { Player = p.Index });
         Assert.True(res.Ok, res.Error);
-        // Only the beaten Sphinx (wrong answer, battle) is marked used (009cb000 from the combat end 00af6680).
-        Assert.Equal(!right, g.S.Obj(sx.Index).SphinxUsed);
-        if (!right) { Assert.Equal(gold, p.Purse[Purse.Gold]); Assert.Equal(exp, h.Experience); }
-        else if (reward == 0) Assert.Equal(gold + riddle.Gold, p.Purse[Purse.Gold]);
-        else if (reward == 1) Assert.Contains(riddle.Artifact!, h.Artifacts);
-        else Assert.True(h.Experience > exp);
-        if (right)
+        Assert.False(g.S.Obj(sx.Index).SphinxUsed);
+        if (!right)
         {
-            // After a right answer the next visit poses the next riddle from the pool.
-            g.InteractWithObject(h, sx.Index);
-            var next = g.S.Obj(sx.Index).Riddle;
-            Assert.NotNull(next);
-            Assert.NotEqual(r.Question, next!.Question);
-            Assert.Equal(28, g.S.RiddlePool.Count);
+            // A wrong answer starts the mirror battle (00854aa0): the hero against a copy of himself and his army.
+            Assert.Equal(gold, p.Purse[Purse.Gold]);
+            Assert.Equal(exp, h.Experience);
+            var pb = g.S.Battle!;
+            Assert.True(pb.MirrorOfAttacker);
+            Assert.Equal(sx.Index, pb.DefenderObject);
+            Assert.Equal(-1, pb.DefenderHero);
+            Assert.Equal(h.Army.Live().Select(s => (s.Creature, s.Count)), pb.DefenderArmy.Select(s => (s.Creature, s.Count)));
+            var battle = g.CreatePendingBattle(1);
+            Assert.NotNull(battle.Heroes[1]);
             return;
         }
-        // A used Sphinx poses no riddle.
+        if (reward == 0) Assert.Equal(gold + riddle.Gold, p.Purse[Purse.Gold]);
+        else if (reward == 1) Assert.Contains(riddle.Artifact!, h.Artifacts);
+        else Assert.True(h.Experience > exp);
+        // After a right answer the next visit poses the next riddle from the pool.
         g.InteractWithObject(h, sx.Index);
-        Assert.Null(g.S.Obj(sx.Index).Riddle);
-        Assert.False(g.Apply(new AnswerSphinxCmd(h.Id, sx.Index, 0, 0) { Player = p.Index }).Ok);
+        var next = g.S.Obj(sx.Index).Riddle;
+        Assert.NotNull(next);
+        Assert.NotEqual(r.Question, next!.Question);
+        Assert.Equal(28, g.S.RiddlePool.Count);
+    }
+
+    /// <summary>
+    /// 00af6680 / 00af3430 / 00af64b0 with the Sphinx on the defender side (vf 0x20 = side +0x60): a win gives no
+    /// experience, keeps the hero and leaves the Sphinx unused (its next visit poses a riddle); a loss kills the hero.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheMirrorBattleGivesNoExperienceAndLeavesTheSphinx(bool win)
+    {
+        var g = f.NewGame("A2M7");
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        var sx = g.Map.Objects.First(o => o.Kind == Map.ObjectKind.Sphinx);
+        h.Pos = sx.ActiveTiles.FirstOrDefault(sx.Pos);
+        g.InteractWithObject(h, sx.Index);
+        var r = g.S.Obj(sx.Index).Riddle!;
+        Assert.True(g.Apply(new AnswerSphinxCmd(h.Id, sx.Index, (r.Correct + 1) % 3, 0) { Player = p.Index }).Ok);
+        long exp = h.Experience;
+        var survivors = h.Army.Live().Select(s => new ArmySlot(s.Creature, s.Count)).ToList();
+        var res = g.Apply(new ResolveBattleCmd(win ? 0 : 1, win ? survivors : new(), win ? new() : survivors) { Player = p.Index });
+        Assert.True(res.Ok, res.Error);
+        Assert.Null(g.S.Battle);
+        Assert.False(g.S.Obj(sx.Index).SphinxUsed);
+        Assert.Equal(win, h.Alive);
+        if (!win) return;
+        Assert.Equal(exp, h.Experience);
+        g.InteractWithObject(h, sx.Index);
+        Assert.NotNull(g.S.Obj(sx.Index).Riddle);
     }
 }
 
