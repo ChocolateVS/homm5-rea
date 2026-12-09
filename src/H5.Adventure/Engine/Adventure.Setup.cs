@@ -255,6 +255,8 @@ public sealed partial class Adventure
                     os.Owner = PlayerByIndex(o.Owner) != null ? o.Owner : -1;
                     var creatures = o.Shared.DwellingCreatures;
                     os.Available = new int[creatures.Count];
+                    // 009a6950 / 009a7700: the single-creature dwellings skip 009a6040 and draw at the set-up.
+                    if (IsSingleCreatureDwelling(o)) { RedrawSingleCreatureDwelling(o, os, 0); break; }
                     var on = DwellingOffer(o);
                     os.DwellingOff = on.Select(x => !x).ToArray();
                     for (int i = 0; i < creatures.Count; i++)
@@ -277,7 +279,7 @@ public sealed partial class Adventure
 
     /// <summary>
     /// The creatures a map dwelling offers, H5_Game.exe 009a6040 (from the constructor's 009a6950; dwelling types 0x54,
-    /// 0x5e, 0x5f take another path, not ported) over the shared's creature list: with a creature level (+0x128, the
+    /// 0x5e, 0x5f take another path, <see cref="RedrawSingleCreatureDwelling"/>) over the shared's creature list: with a creature level (+0x128, the
     /// random dwelling's 4..7) the creatures of that tier (creature +0x8c); otherwise, when the instance's
     /// RandomCreatures (+0x9c) is set or its creaturesEnabled is empty, each creature with a chance that starts at 20
     /// and rises by 10 per creature (rand % 100 + 1 ≤ chance, the dwelling's generator — here the game RNG), else the

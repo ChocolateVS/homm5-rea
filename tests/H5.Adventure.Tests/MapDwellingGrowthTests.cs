@@ -69,6 +69,30 @@ public class MapDwellingGrowthTests(Fixture f)
     }
 
     [Fact]
+    public void RefugeeCampHoldsOneDrawnCreatureWithOneWeeksGrowth()
+    {
+        // 009a7700 / 009a71f0 → 009a7080 for shared types 0x54 / 0x5e / 0x5f: one creature of the list, its weekly
+        // growth set (not added) at the set-up and at every new week.
+        var g = f.NewGame("A2M7", seed: 5);
+        var camp = g.Map.Objects.First(o => o.Shared.Type == "BUILDING_REFUGEE_CAMP");
+        void Check()
+        {
+            var os = g.S.Obj(camp.Index);
+            var on = Enumerable.Range(0, os.Available.Length).Where(i => !(os.DwellingOff?[i] ?? false)).ToList();
+            int i = Assert.Single(on);
+            Assert.Equal(g.Core.Creatures[camp.Shared.DwellingCreatures[i]].WeeklyGrowth, os.Available[i]);
+            Assert.Equal(os.Available[i], os.Available.Sum());
+        }
+        Check();
+        for (int w = 0; w < 2; w++)
+        {
+            while (g.S.DayOfWeek != 7) EndDay(g);
+            EndDay(g);
+            Check();
+        }
+    }
+
+    [Fact]
     public void DwellingsOfferTheirLevelsCreaturesOrTheEnabledOnes()
     {
         // 009a6040: a creature level offers the creatures of that tier; otherwise creaturesEnabled (or a random draw

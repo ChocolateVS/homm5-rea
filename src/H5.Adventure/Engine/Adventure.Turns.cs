@@ -332,8 +332,9 @@ public sealed partial class Adventure
     /// same 00993bf0(full) as the towns): the week's pool reduction (00bce0d0), then per creature a growth record whose
     /// only filled part is weekly = creature +0xa8 (009a64c0) plus the moon part (00bce140, <see cref="MoonWeekGrowth"/>
     /// of that weekly growth); full adds the record total, otherwise only the moon part; positive amounts are added.
-    /// No owner adjustment. TODO(exe): dwelling types 0x54 / 0x5e / 0x5f (SAdvMapDwellingShared +0xec, path 009a7080)
-    /// and the full update's other work (+0x110 list, 009a63a0 for an unowned dwelling) are not ported.
+    /// No owner adjustment. The single-creature dwellings (shared type 0x54 / 0x5e / 0x5f) redraw their creature instead
+    /// (<see cref="RedrawSingleCreatureDwelling"/>). TODO(exe): the full update's other work (+0x110 list, 009a63a0 for an
+    /// unowned dwelling) is not ported.
     /// </summary>
     void MapDwellingWeeklyGrowth(bool full)
     {
@@ -342,6 +343,7 @@ public sealed partial class Adventure
         {
             var o = O(idx);
             if (o.Kind != ObjectKind.Dwelling || os.Removed) continue;
+            if (IsSingleCreatureDwelling(o)) { RedrawSingleCreatureDwelling(o, os, full ? 0 : MoonCalendar.CreatureOf(week)); continue; }
             for (int i = 0; i < os.Available.Length && i < o.Shared.DwellingCreatures.Count; i++)
             {
                 var creature = o.Shared.DwellingCreatures[i];
@@ -353,6 +355,39 @@ public sealed partial class Adventure
                 if (n > 0) os.Available[i] += n;
             }
         }
+    }
+
+    /// <summary>
+    /// 009a71f0's first test: SAdvMapDwellingShared +0xec (Type) 0x54 BUILDING_FIRE_LAKE, 0x5e BUILDING_REFUGEE_CAMP or
+    /// 0x5f BUILDING_ELEMENTAL_CONFLUX — the dwellings that hold one creature drawn from their list.
+    /// </summary>
+    static bool IsSingleCreatureDwelling(MapObject o) =>
+        o.Shared.Type is "BUILDING_FIRE_LAKE" or "BUILDING_REFUGEE_CAMP" or "BUILDING_ELEMENTAL_CONFLUX";
+
+    /// <summary>
+    /// The weekly update of a single-creature dwelling (009a71f0 → 009a7080), also its set-up at map start (009a7700:
+    /// 009a71f0(week, full = 1)). week creature = 0 for a full update, else the moon week's creature (00bcd640);
+    /// r = the dwelling's generator (+0x10 vf 0x20; the game RNG stands in), u = r as an unsigned (FILD, + 2³² when
+    /// negative) × 2⁻³² stored as a float (009a7266..009a727b); with n entries in the shared's creature list (+0xfc,
+    /// duplicates kept — MMH 5.5's Fire Lake lists the phoenix five times), index = FISTP under OR AH,0xc of n · u
+    /// (009a711f..009a713b), clamped to 0..n−1. With a week creature of the same base creature as the draw (004baf90:
+    /// both through record +0x100) nothing changes; otherwise the dwelling's list (+0x11c) becomes that one creature
+    /// with its weekly growth (+0xa8) — set, not added, so last week's creatures are gone. An empty list or a null
+    /// entry leaves the dwelling empty.
+    /// </summary>
+    void RedrawSingleCreatureDwelling(MapObject o, ObjState os, int weekCreature)
+    {
+        var list = o.Shared.DwellingCreatures;
+        int n = list.Count;
+        if (os.Available.Length != n) os.Available = new int[n];
+        if (n < 1) return;
+        float u = UnitDraw(NextU32());
+        int i = Math.Clamp((int)X87.Mul(n, u), 0, n - 1);
+        var creature = list[i];
+        if (weekCreature != 0 && Db.EnumName("CreatureType", weekCreature) is { } wc && SameBaseCreature(wc, creature)) return;
+        Array.Clear(os.Available);
+        os.DwellingOff = Enumerable.Range(0, n).Select(k => k != i).ToArray();
+        if (Core.Creatures.TryGetValue(creature, out var cd)) os.Available[i] = cd.WeeklyGrowth;
     }
 
     AI.AdventureAiStats? _aiStats;
