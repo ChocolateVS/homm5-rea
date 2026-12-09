@@ -160,12 +160,8 @@ public static class ArtifactTooltip
             shown.ZIndex = 100;
             shown.TopLevel = true;
             host.AddChild(shown);
-            var vp = host.GetViewport().GetVisibleRect().Size;
-            var at = node.GetGlobalTransformWithCanvas() * mb.Position + new Vector2(16, 16);
-            var size = shown.CustomMinimumSize;
-            at.X = Math.Max(0, Math.Min(at.X, vp.X - size.X));
-            at.Y = Math.Max(0, Math.Min(at.Y, vp.Y - size.Y));
-            shown.Position = at;
+            // Placed by the manager from the slot window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
+            shown.Position = TooltipManager.PlaceByWindow(node, shown.CustomMinimumSize, node.GetGlobalTransformWithCanvas() * mb.Position, uiScale());
         };
         node.MouseExited += Clear;
         node.TreeExiting += Clear;

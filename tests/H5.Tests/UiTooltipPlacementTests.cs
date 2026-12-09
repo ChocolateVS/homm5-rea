@@ -54,6 +54,19 @@ public class UiTooltipPlacementTests
     }
 
     [Fact]
+    public void ProjectedBoxAnchorIsClampedAndShrunk()
+    {
+        // 006b9390: extent 100 × 60 on a 1024 × 768 screen → half width 0.75·100 − 100²/1024 = 65.2, half height
+        // 0.75·60 − 60²/768 = 40.3 (chopped); centre = the middle of the clamped extent.
+        var pts = new (float, float)[] { (400, 300), (500, 300), (450, 360), (420, 310) };
+        Assert.Equal(new UiTooltipPlacement.Anchor(450, 330, 65, 40, 120), UiTooltipPlacement.Anchor.OfProjectedPoints(pts, 1024, 768, 120));
+        // Points off the screen are moved to its edge first.
+        var off = new (float, float)[] { (-50, 700), (30, 800) };
+        Assert.Equal(new UiTooltipPlacement.Anchor(15, 734, 21, 44), UiTooltipPlacement.Anchor.OfProjectedPoints(off, 1024, 768));
+        Assert.Null(UiTooltipPlacement.Anchor.OfProjectedPoints(System.Array.Empty<(float, float)>(), 1024, 768));
+    }
+
+    [Fact]
     public void WithoutAnAnchorTheBottomLeftCornerIsAtTheCursor()
     {
         Assert.Equal((300, 360), UiTooltipPlacement.Place(200, 40, null, 300.7f, 400.2f, 1024, 768));

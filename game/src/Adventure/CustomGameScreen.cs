@@ -223,6 +223,10 @@ public partial class CustomGameScreen : UiScreen
             Find(butts[i])?.SetState(_sort.IsDescending(i) ? 1 : 0);
         }
         Redraw();
+        // 00705130 (the list refill: container cleared, an ID_SINGLE_MAP_ITEM per map passing the filter mask, relayout):
+        // when the selected map (00704df0) is still listed it is selected again (slot 4) and scrolled into view (slot 7,
+        // 00887910).
+        if (sel != null && _visible.Contains(sel)) _maps?.EnsureVisible(RowRect(_selected));
     }
 
     void Redraw()
@@ -564,13 +568,13 @@ public static partial class AdventureLauncher
         }
         if (_objectiveTest is { } ot) After(1.0).Timeout += () => screen.DevObjective(ot);
         if (_visitTest is { } visit) After(_visitKeep ? 20 : 0.5).Timeout += () => { if (_visitKeep) AdventureScreen.DevAutoCloseBoxes = false; screen.DevVisit(visit); };
-        // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|flee|join|joinpaid|message|warning|question|dig|forge`: opens that screen (screenshots).
+        // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|flee|join|joinpaid|message|warning|question|dig|forge|week`: opens that screen (screenshots).
         if (_open is { } open) After(0.5).Timeout += () =>
         {
             if (open == "puzzle") screen.ShowPuzzleMap();
             else if (open.Split('+')[0] is "flee" or "join" or "joinpaid") screen.DevFleeBox(open);
             else if (open is "message" or "warning" or "question") screen.DevStandardBox(open);
-            else if (open == "forge") screen.DevDigOrForge(open);
+            else if (open is "forge" or "week") screen.DevDigOrForge(open);
             else if (open == "dig") After(8).Timeout += () => screen.DevDigOrForge(open);   // after a `--adventure-click … --adventure-go` walk
             else if (open == "hero") { if (screen.MyHeroes().FirstOrDefault() is { } h) Hero.HeroScreen.Open(screen, h); }
             else screen.ShowMissionBox(open == "objectives" ? "TabObjectives" : "TabKingdom");

@@ -181,20 +181,19 @@ public static partial class AdvDialogs
             var mouse = host.GetViewport().GetMousePosition();
             // A press not from the mouse over the window (dev runs) anchors at the window's centre.
             if (!node.GetGlobalRect().HasPoint(mouse)) mouse = node.GetGlobalRect().GetCenter();
-            var holder = new Control { MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100 };
+            var holder = new Control { MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100, Modulate = new Color(1, 1, 1, 0) };
             holder.AddChild(c);
             host.AddChild(holder);
             shown = holder;
             Callable.From(() =>
             {
-                if (!GodotObject.IsInstanceValid(c)) return;
+                if (!GodotObject.IsInstanceValid(c) || !GodotObject.IsInstanceValid(node) || !node.IsInsideTree()) return;
                 var size = c is UiScreen ui ? new Vector2(ui.Root.Rect.W, ui.Root.Rect.H) * ui.UiScale
                     : c.Size.X > 0 ? c.Size : c.GetCombinedMinimumSize();
-                var vp = host.GetViewport().GetVisibleRect().Size;
-                var p = mouse + new Vector2(16, 20);
-                if (p.X + size.X > vp.X) p.X = mouse.X - size.X - 4;
-                if (p.Y + size.Y > vp.Y) p.Y = mouse.Y - size.Y - 4;
-                holder.Position = new Vector2(Math.Max(0, p.X), Math.Max(0, p.Y));
+                float s = c is UiScreen cs ? cs.UiScale : node is UiNode un && un.Screen is { } ns ? ns.UiScale : 1f;
+                // Placed by the manager from the window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
+                holder.Position = TooltipManager.PlaceByWindow(node, size, mouse, s);
+                holder.Modulate = Colors.White;
             }).CallDeferred();
         };
         node.MouseExited += Drop;

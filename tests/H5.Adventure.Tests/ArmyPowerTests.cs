@@ -99,6 +99,25 @@ public class ArmyPowerTests(Fixture f)
     }
 
     /// <summary>
+    /// The info screen of an army stack (004bd5d0 with the stack and its hero): attack 004bb170, defence 004bb2a0, damage
+    /// 004bbfb0 / 004bc020, hit points 004bc470 and initiative chop(004bc190 + 0.5f) with the hero and the week.
+    /// </summary>
+    [StockFact]
+    public void An_army_stack_shows_the_getter_values_with_its_hero()
+    {
+        var g = f.NewGame();
+        g.S.MoonWeek = MoonWeek.Nothing;
+        var c = g.Core.Creatures["CREATURE_PEASANT"];
+        var s = new Stack("CREATURE_PEASANT", 10);
+        Assert.Equal((c.Attack, c.Defence, c.MinDamage, c.MaxDamage, c.Health, (int)((float)c.Initiative + 0.5f)), g.StackInfoValues(s, null));
+        // The hero's attack (vf 0x10) and defence (vf 0x14).
+        var hero = Hero();
+        hero.Attack = 3; hero.Defence = 2;
+        var v = g.StackInfoValues(s, hero);
+        Assert.Equal((c.Attack + 3, c.Defence + 2, c.MinDamage, c.MaxDamage, c.Health), (v.Attack, v.Defence, v.MinDamage, v.MaxDamage, v.Health));
+    }
+
+    /// <summary>
     /// The info screen of an army stack (004bd5d0 with the stack): the bases 0045b7b0 → 0045b4d0 (morale, +0x28) and
     /// 00b51290 (luck, +0x24 = the hero's luck) under 004ba9d0 / 004ba970.
     /// </summary>

@@ -14,8 +14,8 @@ namespace H5Reborn.Ui;
 /// it, for a perk "Provided by:" (AbilityText) with its prerequisites for the hero's class, or its basic skill
 /// when there are none. Each list entry is the Skill template: icon + name, formatted Learned / NotLearned by
 /// whether the hero has it (param_4 vfunc +0x174).
-/// GAP: which perks a skill lists (00876150) is not traced — the standard perks based on the skill are shown —
-/// nor the tooltip manager's window width (TooltipContext); rows are not re-centred under the list.
+/// Placement: <see cref="TooltipManager.PlaceByWindow"/> (the creator's anchor is the window it is attached to).
+/// GAP: rows are not re-centred under the list; the width for a list narrower than the Name row is ours.
 /// </summary>
 public static class HeroSkillTooltip
 {
@@ -34,7 +34,7 @@ public static class HeroSkillTooltip
             if (!mb.Pressed) return;
             var (id, level, hero) = what();
             var host = node.GetTree().Root;
-            shown = Build(id, level, hero, host.GetViewport().GetMousePosition());
+            shown = Build(id, level, hero, node, node.GetGlobalTransformWithCanvas() * mb.Position);
             host.AddChild(shown);
         };
         node.MouseExited += () => { shown?.QueueFree(); shown = null; };
@@ -75,11 +75,12 @@ public static class HeroSkillTooltip
     static bool Has(HeroState hero, string id) =>
         hero.Skills.Any(s => s.SkillId == id) || hero.Perks.Contains(id);
 
-    static Control Build(string id, int level, HeroState hero, Vector2 at)
+    static Control Build(string id, int level, HeroState hero, Control source, Vector2 mouse)
     {
         var screen = new UiScreen(Window) { MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100 };
-        // The gathering has no size of its own; its text rows (Name: margins 13/13, size hint 230) give the width.
-        // GAP: the exe's tooltip manager sizing (TooltipContext) is not traced.
+        // The gathering has no size of its own: its arrange (00ac0690) grows it to the widest shown child — the SkillList
+        // (three entries: 3·100 + 13 + 13 + 2·2 = 330, the same with or without the size below). The size below is a
+        // minimum from the Name row (margins 13/13, size 230) for narrower lists (not verified against the exe).
         screen.Root.Placement = screen.Root.Placement.MergedWith(new UiPlacement { Size = (new Int2(230 + 26, 0), true) });
         bool perk = Game.Instance.Db.Skills.TryGetValue(id, out var def) && def.IsPerk;
         screen.Find("Name")?.SetValue("name", Adventure.AdvDialogs.SkillName(id, level));
@@ -111,16 +112,15 @@ public static class HeroSkillTooltip
                     });
             }
         }
-        // Keep the window on screen next to the cursor.
+        // Placed by the manager from the source window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
+        screen.Modulate = new Color(1, 1, 1, 0);
         screen.Ready += () => Callable.From(() =>
         {
+            if (!GodotObject.IsInstanceValid(source) || !source.IsInsideTree()) return;
             var root = screen.Root.Rect;
             float s = screen.UiScale;
-            var vp = screen.GetViewportRect().Size;
-            var pos = at + new Vector2(16, 16) - new Vector2(root.X, root.Y) * s;
-            pos.X = Math.Clamp(pos.X, -root.X * s, Math.Max(-root.X * s, vp.X - (root.X + root.W) * s));
-            pos.Y = Math.Clamp(pos.Y, -root.Y * s, Math.Max(-root.Y * s, vp.Y - (root.Y + root.H) * s));
-            screen.Position = pos;
+            screen.Position = TooltipManager.PlaceByWindow(source, new Vector2(root.W, root.H) * s, mouse, s) - new Vector2(root.X, root.Y) * s;
+            screen.Modulate = Colors.White;
         }).CallDeferred();
         return screen;
     }

@@ -176,7 +176,8 @@ public partial class HeroScreen : Control
         if (_mentor) SetUpMentor();
         else SetUpJogDial();
         // Dev (screenshots): `--hero-dev=msg;msg;...` sends each message 0.8 s apart: "info:<m>" to the last creature
-        // info screen's bus, "cast" opens the spell book, anything else
+        // info screen's bus, "cast" opens the spell book, "rhold:skill[:N]" / "rhold:art" holds the right button on the
+        // Nth skill window / the first filled artifact window (clicking tooltip screenshots; with `--hero-page=`), anything else
         // goes to this screen's bus (e.g. jd_button_4_reaction).
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--hero-dev=")) is { } dev)
         {
@@ -188,6 +189,7 @@ public partial class HeroScreen : Control
                 {
                     if (msg == "cast") OpenSpellbook();
                     else if (msg.StartsWith("info:")) Interaction.CreatureInfoWindow.Last?.Bus.Send(msg[5..]);
+                    else if (msg.StartsWith("rhold:")) DevRightHold(msg[6..]);
                     else DevSend(msg);
                 };
                 t += 0.8;
@@ -500,6 +502,15 @@ public partial class HeroScreen : Control
         }
     }
 
+    void DevRightHold(string what)
+    {
+        var parts = what.Split(':');
+        Control? node = parts[0] == "art" ? _artSlots.FirstOrDefault(s => ArtifactIn(s) != null)?.Node
+            : _skillTips.Keys.Where(k => IsInstanceValid(k) && k.IsVisibleInTree()).ElementAtOrDefault(parts.Length > 1 ? int.Parse(parts[1]) : 0);
+        GD.Print($"[H5] dev right hold {what}: {(node == null ? "none" : node.GetGlobalRect().ToString())}");
+        node?.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = node.Size / 2 });
+    }
+
     void SkillTip(Control node, (string Id, int Level, HeroState Hero) what)
     {
         bool first = !_skillTips.ContainsKey(node) && !node.HasMeta("h5_skill_tip");
@@ -529,10 +540,8 @@ public partial class HeroScreen : Control
             shown.ZIndex = 100;
             shown.TopLevel = true;
             host.AddChild(shown);
-            var vp = host.GetViewport().GetVisibleRect().Size;
-            var at = node.GetGlobalTransformWithCanvas() * mb.Position + new Vector2(16, 16);
-            var size = shown.CustomMinimumSize;
-            shown.Position = new Vector2(Math.Max(0, Math.Min(at.X, vp.X - size.X)), Math.Max(0, Math.Min(at.Y, vp.Y - size.Y)));
+            // Placed by the manager from the window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
+            shown.Position = TooltipManager.PlaceByWindow(node, shown.CustomMinimumSize, node.GetGlobalTransformWithCanvas() * mb.Position, _ui.UiScale);
         };
         node.MouseExited += Clear;
         node.TreeExiting += Clear;

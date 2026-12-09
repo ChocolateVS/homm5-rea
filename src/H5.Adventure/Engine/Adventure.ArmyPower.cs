@@ -108,6 +108,25 @@ public sealed partial class Adventure
 
     static long Ftol(float x) => (long)x;
 
+    /// <summary>
+    /// The parameter values of a stack's info record (004bd5d0 with the stack and its hero, as 0078e700 builds it for an
+    /// army stack): the stat getters with the hero and the week — attack 004bb170, defence 004bb2a0, damage 004bbfb0 /
+    /// 004bc020, hit points 004bc470, initiative chop(004bc190 + 0.5f) — read through the getter context the army value
+    /// 004e9b90 uses (<see cref="BattleSetup.GetterContext"/> / <see cref="BattleSetup.GetterStack"/>: week, creature
+    /// artifact, specialisation, perks, artifacts, sets, next-battle bonuses); the getters' hero attack / defence terms
+    /// (hero vf 0x10 / 0x14, which the battle adds per strike) are added here. The getters clamp attack and defence at 0
+    /// after every term; the context clamps before the hero's own attack / defence is added (differs only for a
+    /// next-battle penalty larger than the creature's value).
+    /// </summary>
+    public (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative) StackInfoValues(Stack s, HeroState? hero)
+    {
+        var ctx = BattleSetup.GetterContext(Core, hero == null ? null : ToInstance(hero), S.MoonWeek);
+        var u = BattleSetup.GetterStack(Core, ctx, s.Creature, s.Artifact);
+        var h = ctx.Heroes[0];
+        return (Math.Max(0, u.BaseAttack + (h.Present ? h.Attack : 0)), Math.Max(0, u.BaseDefence + (h.Present ? h.Defence : 0)),
+            u.BaseMinDamage, u.BaseMaxDamage, u.BaseHealth, (int)((float)u.BaseInitiative + 0.5f));
+    }
+
     // Per-unit values without a hero and without a creature artifact depend only on the creature and the week.
     readonly Dictionary<string, long> _bareStackPower = new();
     string? _bareStackPowerWeek;

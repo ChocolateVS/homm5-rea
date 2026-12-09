@@ -44,6 +44,9 @@ public partial class CreatureTooltip : Control
 
     string? Prediction;
 
+    /// <summary>The UI scale the window was laid out with (screen pixels per virtual pixel).</summary>
+    public float UiScale => _screen.UiScale;
+
     /// <summary>
     /// The same CommonInfo window over an SCreatureInfoTooltip built outside combat (004bd5d0, converter 00575590 →
     /// 00575430): a stack of <paramref name="count"/> <paramref name="creatureId"/> with no hero — the creature's own

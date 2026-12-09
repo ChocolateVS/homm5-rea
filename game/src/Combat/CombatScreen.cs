@@ -2113,17 +2113,37 @@ public partial class CombatScreen : Control
         var pred = _hoverPrediction is { } hp && _lastHover is { } lh && Session.Battle.State.At(new Cell(lh.X, lh.Y))?.Id == u.Id ? hp.BoxMarkup : null;
         _tooltip = CreatureTooltip.Build(Session.Battle, u, _tooltipClicks % 3, pred);
         Hud.AddChild(_tooltip);
-        // Placed beside the cursor and kept on screen (exact anchor of the stock tooltip not traced).
-        var view = GetViewportRect().Size;
-        Callable.From(() =>
+        // Placement: the tooltip manager's 00885cb0 with the anchor the combat hover source gives for a unit (00546f40):
+        // the screen rect of the box of one cell around the unit's cell centre on the ground (006b9610 → 006b9390), its
+        // extra raised by the window shower to the tallest of the three click variants (006b7880) — above that rect when
+        // the tallest variant fits there, else left of it, else right. UNVERIFIED: which cell a large creature's position
+        // (unit +0x14 / +0x18) is (ours: its lowest-index cell).
+        float s = _tooltip.UiScale > 0 ? _tooltip.UiScale : 1f;
+        float extra = _tooltip.Size.Y;
+        for (int v = 0; v < 3; v++)
         {
-            if (_tooltip == null || !IsInstanceValid(_tooltip)) return;
-            var size = _tooltip.Size;
-            var pos = at + new Vector2(24, 8);
-            if (pos.X + size.X > view.X) pos.X = at.X - size.X - 8;
-            if (pos.Y + size.Y > view.Y) pos.Y = view.Y - size.Y;
-            _tooltip.Position = pos;
-        }).CallDeferred();
+            if (v == _tooltipClicks % 3) continue;
+            var probe = CreatureTooltip.Build(Session.Battle, u, v, pred);
+            Hud.AddChild(probe);        // _Ready lays it out
+            extra = Math.Max(extra, probe.Size.Y);
+            Hud.RemoveChild(probe);
+            probe.QueueFree();
+        }
+        var view = GetViewportRect().Size / s;
+        var centre = Arena.Grid.CellCenter(new Vector2I(u.Pos.X, u.Pos.Y));
+        const float half = ArenaGrid.TileSize * 0.5f;       // the exe's (1, 1, 1) with its 2 world units per cell
+        var pts = new List<(float X, float Y)>(8);
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = centre + new Vector3((i & 4) != 0 ? -half : half, (i & 2) != 0 ? -half : half, (i & 1) != 0 ? -half : half);
+            if (Arena.Camera.IsPositionBehind(corner)) continue;
+            var p = Arena.Camera.UnprojectPosition(corner) / s;
+            pts.Add((p.X, p.Y));
+        }
+        var anchor = H5.Core.Ui.UiTooltipPlacement.Anchor.OfProjectedPoints(pts, view.X, view.Y, (int)(extra / s));
+        var (x, y) = H5.Core.Ui.UiTooltipPlacement.Place((int)(_tooltip.Size.X / s), (int)(_tooltip.Size.Y / s), anchor, at.X / s, at.Y / s,
+            view.X, view.Y, (int)view.Y, (int)(view.Y * 4 / 3));
+        _tooltip.Position = new Vector2((int)(x * s), (int)(y * s));
     }
 
     void HideTooltip(bool keepCount = false)

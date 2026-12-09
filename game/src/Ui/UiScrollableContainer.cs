@@ -172,6 +172,29 @@ public partial class UiScrollableContainer : UiNode
     /// <summary>Scroll position to apply once the next layout has set the range (refills that keep their place).</summary>
     public void RestorePosition(float pos) { _restore = pos; Screen?.QueueRelayout(); }
 
+    Rect2? _ensure;
+
+    /// <summary>
+    /// Ensure visible (00887910, container slots 7 / 8 = 00887ab0 / 00887b10): an item starting above the visible part
+    /// moves the position to the item's start, one ending below it to the item's end − the Border's size; otherwise the
+    /// position stays. <paramref name="itemRect"/> is in content coordinates. Before the first layout (no Border size
+    /// yet) it is applied by the next one.
+    /// </summary>
+    public void EnsureVisible(Rect2 itemRect) { _ensure = itemRect; ApplyEnsure(); }
+
+    void ApplyEnsure()
+    {
+        if (_ensure is not { } r || Border == null || ScrollBar == null) return;
+        var b = Border.Window.Rect;
+        float view = Horizontal ? b.W : b.H;
+        if (view <= 0) { Screen?.QueueRelayout(); return; }
+        float start = Horizontal ? r.Position.X : r.Position.Y, end = Horizontal ? r.End.X : r.End.Y, pos = ScrollBar.Value;
+        if (start < pos) ScrollBar.SetValue(start);
+        else if (end > pos + view) ScrollBar.SetValue(end - view);
+        _ensure = null;
+        PlaceContent();
+    }
+
     /// <summary>Content size for code-drawn content in <see cref="Content"/> (no items).</summary>
     public void SetContentSize(float size)
     {
@@ -198,6 +221,7 @@ public partial class UiScrollableContainer : UiNode
         ScrollBar?.SetRange(0, size, h ? b.W : b.H);
         if (_restore is float r && ScrollBar != null) { ScrollBar.SetValue(r); _restore = null; }
         PlaceContent();
+        ApplyEnsure();
     }
 
     void PlaceContent()

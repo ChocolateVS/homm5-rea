@@ -142,6 +142,26 @@ public partial class TooltipManager : CanvasLayer
         _tip.Position = new Vector2((int)(x * s), (int)(y * s));
     }
 
+    /// <summary>
+    /// Where a clicking tooltip creator's window goes (NUI::CClickingTooltipCreator 006b7a90, factory 006b7c80(record,
+    /// window, prototype)): the right button's forced show (008867d0) runs the same manager pass as a hover, so the window
+    /// is placed by 008862f0 → 00885cb0 with the creator's anchor (vtable 00e34b30 slot 3 = 006b7630, shared with the
+    /// hover window shower): once its tooltip window is built, the screen rect of the window it was attached to (+0x14,
+    /// the factory's second argument: centre and half extents, extra 0) — above that window, else left of it, else
+    /// right; not beside the cursor. Returns the top-left corner in screen pixels for a tooltip of
+    /// <paramref name="tipSize"/> screen pixels; <paramref name="mouse"/> is the cursor in screen pixels.
+    /// </summary>
+    public static Vector2 PlaceByWindow(Control window, Vector2 tipSize, Vector2 mouse, float uiScale)
+    {
+        float s = uiScale > 0 ? uiScale : 1f;
+        var screen = window.GetViewport().GetVisibleRect().Size / s;
+        var r = window.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, window.Size);
+        var anchor = UiTooltipPlacement.Anchor.OfRect(r.Position.X / s, r.Position.Y / s, r.End.X / s, r.End.Y / s);
+        var (x, y) = UiTooltipPlacement.Place((int)(tipSize.X / s), (int)(tipSize.Y / s), anchor, mouse.X / s, mouse.Y / s, screen.X, screen.Y,
+            (int)screen.Y, (int)(screen.Y * 4 / 3));
+        return new Vector2((int)(x * s), (int)(y * s));
+    }
+
     /// <summary>008861b0: the tooltip window leaves the screen, the timer restarts.</summary>
     void HideTip()
     {

@@ -21,6 +21,32 @@ public static class UiTooltipPlacement
         /// <summary>The anchor of a window rect (00891450 / 006b7630: each term × 0.5, chopped).</summary>
         public static Anchor OfRect(float left, float top, float right, float bottom) =>
             new((int)((right + left) * 0.5f), (int)((bottom + top) * 0.5f), (int)((right - left) * 0.5f), (int)((bottom - top) * 0.5f));
+
+        /// <summary>
+        /// The anchor of a 3D box's projected corners (006b9390, used by the combat screen's hover source 00546f40 for a
+        /// unit: 006b9610 gives it the 8 corners of the box centred on the world point of the unit's cell — combat vf 0x6c
+        /// = 00af14e0, the cell's centre on the ground — with half extents (1, 1, 1), i.e. one cell wide and tall, each
+        /// projected to the virtual screen by 006b9200). Every point is first clamped to the screen (min with the size
+        /// 00465610, then max with 0 00465640); with w / h the extent of the clamped points: centre = (max + min) · 0.5,
+        /// half width = 0.75 · w − (w / screen width) · w, half height = 0.75 · h − (h / screen height) · h (0.75 =
+        /// 00e34c5c), all chopped. No points → no anchor (centre INT_MIN in the exe).
+        /// </summary>
+        public static Anchor? OfProjectedPoints(IReadOnlyList<(float X, float Y)> points, float screenWidth, float screenHeight, int extra = 0)
+        {
+            if (points.Count == 0) return null;
+            float minX = 0, maxX = 0, minY = 0, maxY = 0;
+            for (int i = 0; i < points.Count; i++)
+            {
+                float x = MathF.Max(0, MathF.Min(points[i].X, screenWidth)), y = MathF.Max(0, MathF.Min(points[i].Y, screenHeight));
+                if (i == 0 || y < minY) minY = y;
+                if (i == 0 || maxY < y) maxY = y;
+                if (i == 0 || x < minX) minX = x;
+                if (i == 0 || maxX < x) maxX = x;
+            }
+            float w = maxX - minX, h = maxY - minY;
+            return new Anchor((int)((maxX + minX) * 0.5f), (int)((maxY + minY) * 0.5f),
+                (int)(w * 0.75f - w / screenWidth * w), (int)(0.75f * h - h / screenHeight * h), extra);
+        }
     }
 
     /// <summary>

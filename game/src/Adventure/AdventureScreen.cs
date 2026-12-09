@@ -1813,10 +1813,11 @@ public partial class AdventureScreen : Control
         else AdvDialogs.Message(_dialogLayer, "", text, null, null, warning: kind == "warning");
     }
 
-    /// <summary>Dev (`--adventure-open=dig|forge`): the selected hero digs where he stands (no question) / the Arcane Forge's upgrade box.</summary>
+    /// <summary>Dev (`--adventure-open=dig|forge|week`): the selected hero digs where he stands (no question) / the Arcane Forge's upgrade box / the start-of-week box.</summary>
     public void DevDigOrForge(string kind)
     {
         if (kind == "forge") _ = PlayEvent(new Message("MICROARTIFACTS_UPGRADED", ""), Session.Human.Index);
+        else if (kind == "week") _ = PlayEvent(new WeekStarted(Session.S.Week, Session.S.MoonWeek), Session.Human.Index);
         else if (Selected is { } hero) GD.Print($"[H5] dev dig at {hero.Pos}: {Session.Apply(new DigCmd(hero.Id) { Player = Session.Human.Index }).Error ?? "ok"}");
     }
 

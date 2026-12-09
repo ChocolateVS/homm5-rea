@@ -532,12 +532,10 @@ public partial class MissionResultsScreen : UiScreen
         shown.ZIndex = 100;
         shown.TopLevel = true;
         AddChild(shown);
-        var vp = GetViewportRect().Size;
         var size = shown is UiScreen ui ? new Vector2(ui.Root.Rect.W, ui.Root.Rect.H) * ui.UiScale : shown.Size;
-        var at = node.GetGlobalTransformWithCanvas() * local + new Vector2(16, 20);
-        at.X = Math.Max(0, Math.Min(at.X, vp.X - size.X));
-        at.Y = Math.Max(0, Math.Min(at.Y, vp.Y - size.Y));
-        shown.Position = at;
+        // Placed by the manager from the window's rect (006b7b80 sets the creator's +0x14; 006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
+        shown.Position = TooltipManager.PlaceByWindow(node, size, node.GetGlobalTransformWithCanvas() * local,
+            shown is UiScreen us ? us.UiScale : node.Screen is { } ns ? ns.UiScale : 1f);
         return shown;
     }
 
