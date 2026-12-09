@@ -4,7 +4,8 @@
 #     REV / --dirty   as tools/remote/test.sh (default HEAD)
 #     --interp        interpreter-only build (a build check). Required: the AOT build is off on the server for good
 #                     (its wasm-opt pass needs more than 9 GB; with swap it stalled the host). The site's AOT build
-#                     comes from a PC: tools/web/build.sh
+#                     comes from a PC: tools/web/build.sh. Measured 2026-12-10 (c85ea07e): the interpreter build
+#                     is killed at the 6000 MB cap too (wasm-opt, after 134 s): today no web build fits here
 #     --out DIR       fetch the build into DIR (a static site, as tools/web/build.sh --out)
 #     --deploy        put it on the hosted site: the server's site.new swap + restart of the h5reborn-web container
 #     --mem MB        the container's memory cap (default and most 6000; no swap)
@@ -18,7 +19,7 @@ while [ $# -gt 0 ]; do
     --interp) ARGS+=(--interp); shift ;; --deploy) ARGS+=(--deploy); shift ;; --out) OUT=$2; shift 2 ;;
     --mem) ARGS+=(--mem "$2"); shift 2 ;;
     --dirty) REV=--dirty; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     -*) echo "unknown argument: $1" >&2; exit 2 ;;
     *) REV=$1; shift ;;
   esac

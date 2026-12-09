@@ -110,7 +110,8 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
 - **Web build**: `tools/remote/web.sh [REV|--dirty] [--interp] [--out DIR] [--deploy]` runs `tools/web/build.sh` on the
   server, `--interp` only: the AOT build is off there for good (its last step, wasm-opt over the 90 MB module, needs
   more than 9 GB; with swap it stalled the whole server), so the AOT build for the site comes from a PC
-  (`tools/web/build.sh`).
+  (`tools/web/build.sh`). The interpreter build does not fit either today (2026-12-10, c85ea07e: wasm-opt killed at the
+  6 GB cap after 134 s), so web builds stay on a PC and the CI builds none.
 - **CI**: the server tests every new `main` head by itself (GitHub's main, polled each minute; `tools/remote/ci-push.sh`
   hands a commit over at once): both data sets (no web build: `{"web": "interp"}` in the settings adds the interpreter build as a build check). Deploying is off by
   default (not yet run end to end): with `{"deployServers": true}` in `~/h5ci/ci/config.json` a green run redeploys both
