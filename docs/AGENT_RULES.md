@@ -38,6 +38,10 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
   `tools/hidden-desktop/run.sh "$GODOT" --path game --position -32000,-32000 --window-size=1920x1080 --audio-driver Dummy -- <game args>`
   (`$GODOT` = G:/H5Reborn/tools/godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe; add `--timeout <s>` before
   `"$GODOT"` to kill a hung run). Headless browsers: the web harness passes `--mute-audio` (no window; the launcher is optional).
+- run.sh gives every Godot command a fresh scratch profile (user:// under %LOCALAPPDATA%/H5Reborn/test-userdata/run-*, path printed
+  on stderr; shader/pipeline caches shared), never the user's real %APPDATA%/Godot/app_userdata/H5Reborn. Launch Godot only through
+  run.sh (not hidden-desktop.exe or Godot directly). `H5_USERDATA=<dir>` reuses one profile across runs (e.g. save, then load).
+  `H5_REAL_PROFILE=1` is for the user's own requests only.
 - Never launch H5_Game.exe or any mod exe; never capture the user's screen.
 - Kill only processes you started (no `taskkill /IM`).
 - Portable code (Linux too): use the InstallPath helper for game-folder files, no backslash paths.

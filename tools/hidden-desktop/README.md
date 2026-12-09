@@ -33,3 +33,23 @@ Headless Chromium (tools/web/harness) shows no window on its own; it can run thr
 
 Git Bash converts arguments that look like POSIX paths (`/c` becomes `C:/`) before they reach any Windows exe,
 this one included; write `//c` or set `MSYS_NO_PATHCONV=1` as you would without the launcher.
+
+## Test profile
+
+When the command is Godot (its file name contains `godot`), `run.sh` gives the run its own user data folder, so test
+runs never write saves, Hall of Fame entries, `net_settings.json`, options or logs into the user's real profile
+(`%APPDATA%/Godot/app_userdata/H5Reborn`). Godot takes `user://` from `APPDATA` on Windows
+(`%APPDATA%/Godot/app_userdata/H5Reborn`) and from `XDG_DATA_HOME` on Linux (`$XDG_DATA_HOME/godot/app_userdata/H5Reborn`);
+it has no command-line switch for it. `run.sh` sets that variable for the Godot process only:
+
+- default: a fresh folder per run, `%LOCALAPPDATA%/H5Reborn/test-userdata/run-<date>-<time>-<pid>/`
+  (Linux: `~/.cache/h5reborn/test-userdata/`); the `user://` path is printed on stderr
+  (`hidden-desktop: user:// = …`). Run folders older than a day are deleted by later runs.
+- `user://shader_cache` and `user://vulkan` (Godot's shader and pipeline caches) are junctions (Linux: symlinks) to
+  `test-userdata/cache/`, shared by all runs, so start-up stays fast.
+- `H5_USERDATA=DIR`: use DIR instead (kept; for a save in one run and a load in the next).
+- `H5_REAL_PROFILE=1`: no override, the real profile (only when the user asks for it).
+- Other commands (node, dotnet, …) keep the normal environment; the web build keeps its data in the browser (IndexedDB).
+- Calling `hidden-desktop.exe` directly skips this; Godot runs go through `run.sh`.
+
+Off Windows there is no hidden desktop: `run.sh` sets the profile and runs the command directly (with `--timeout`).
