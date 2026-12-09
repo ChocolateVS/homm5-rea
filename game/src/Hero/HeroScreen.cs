@@ -323,17 +323,19 @@ public partial class HeroScreen : Control
         FillSkillsTable(panel, h);
         var skills = h.Skills.Where(s => s.Mastery > Mastery.None).ToList();
 
-        // Abilities: each learned skill with up to three of its perks.
+        // Abilities: each learned skill with its perks. 006c9f30 collects the rows Abilities0, 1, … and in each the windows
+        // Perk0, 1, … until a name is missing (stock: 5 rows of 3; MMH 5.5: 7 rows).
         var perkDefs = _adv.Session.Db.Perks;
-        for (int row = 0; row < 6; row++)
+        for (int row = 0; Find(panel, $"Abilities/Abilities{row}") is { } line; row++)
         {
-            if (Find(panel, $"Abilities/Abilities{row}") is not { } line) continue;
             var s = row < skills.Count ? skills[row] : null;
             line.Visible = s != null;
             if (s == null) continue;
             TownUi.SetPicture(line.FindChild("Skill", false, false)?.FindChild("Icon", false, false) as Control, AdvDialogs.SkillIcon(s.SkillId, (int)s.Mastery));
-            var perks = h.Perks.Where(p => perkDefs.TryGetValue(p, out var pd) && pd.BasicSkill == s.SkillId).Take(3).ToList();
-            for (int k = 0; k < 3; k++)
+            int slots = 0;
+            while (line.FindChild($"Perk{slots}", false, false) != null) slots++;
+            var perks = h.Perks.Where(p => perkDefs.TryGetValue(p, out var pd) && pd.BasicSkill == s.SkillId).Take(slots).ToList();
+            for (int k = 0; k < slots; k++)
             {
                 var host = line.FindChild($"Perk{k}", false, false)?.FindChild("Icon", false, false) as Control;
                 TownUi.SetPicture(host, k < perks.Count ? AdvDialogs.SkillIcon(perks[k], 1) : null);

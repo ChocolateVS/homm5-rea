@@ -97,7 +97,13 @@ public partial class HeroScreen
             if (s.Panel != panel) continue;
             // 006c91c0: the dragged artifact's window is emptied while the icon follows the cursor.
             var art = _artDragIcon != null && s == _artPressed ? null : ArtifactIn(s);
-            TownUi.SetPicture(SlotPicture(s.Node), art != null ? ArtifactIcon(art) : null);
+            // 006bea10: an artifact goes on the slot's "Pic" child (vf 0xa4, shown) and the button takes state 1 (vf 0xc);
+            // an empty slot hides "Pic" (vf 0x44(0)) and takes state 0, whose Normal background is the slot's own
+            // picture (Helm.(BackgroundSimpleTexture) …: the doll silhouettes) — Pic's table_back_small no longer covers it.
+            var pic = SlotPicture(s.Node);
+            TownUi.SetPicture(pic, art != null ? ArtifactIcon(art) : null);
+            if (pic != s.Node) pic.Visible = art != null;
+            if (s.Node.Window.ButtonStates.Count > 1 && s.Node.State != (art != null ? 1 : 0)) s.Node.SetState(art != null ? 1 : 0);
         }
     }
 
