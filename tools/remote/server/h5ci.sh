@@ -29,11 +29,19 @@ data_mounts() {
   done
 }
 
-# MemAvailable minus what the running build containers (h5ci-test-*, h5ci-web-*) may still take (their cap - their
+# What the host can give without swapping anything out, in MB: MemAvailable plus the swap cache nobody maps
+# (anon LRU - AnonPages - Shmem: clean copies of pages that are also in swap, dropped at no cost; MemAvailable leaves
+# them out, and after a spell of memory pressure they are several GB for hours).
+host_avail_mb() {
+  awk '/^MemAvailable:/ {a=$2} /^Active\(anon\):/ {l+=$2} /^Inactive\(anon\):/ {l+=$2} /^AnonPages:/ {p=$2} /^Shmem:/ {s=$2}
+       END {c = l - p - s; if (c < 0) c = 0; print int((a + c) / 1024)}' /proc/meminfo
+}
+
+# host_avail_mb minus what the running build containers (h5ci-test-*, h5ci-web-*) may still take (their cap - their
 # current use), in MB. Other containers count with what they use now; the watchdog below covers their growth.
 effective_avail_mb() {
   local avail pending=0 id lim cur
-  avail=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+  avail=$(host_avail_mb)
   while read -r id lim; do
     [ -n "$id" ] && [ "$lim" -gt 0 ] 2>/dev/null || continue
     cur=$(cat "/sys/fs/cgroup/system.slice/docker-$id.scope/memory.current" 2>/dev/null || echo 0)
@@ -80,7 +88,7 @@ LOW_MB=$((MIN_FREE_MB - 256))
 watchdog() {
   local low=0 avail
   while sleep 10; do
-    avail=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+    avail=$(host_avail_mb)
     if [ "$avail" -lt "$LOW_MB" ]; then low=$((low + 1)); else low=0; fi
     if [ $low -ge 3 ]; then
       echo "the host is low on memory ($avail MB available): stopping $*"
