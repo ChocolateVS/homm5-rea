@@ -138,7 +138,7 @@ public sealed class AdvPlayerOptions
     public JsonObject ToJson() => (JsonObject)JsonSerializer.SerializeToNode(this, Json)!;
 }
 
-/// <summary>A loaded map plus what is needed to run it (files for map scripts; null for random maps).</summary>
+/// <summary>A loaded map plus what is needed to run it (files for map scripts; MapFiles.Generated for random maps).</summary>
 public sealed record LoadedMap(AdventureDb Db, AdvMap Map, MapFiles? Files, byte[]? UserMapBytes);
 
 /// <summary>
@@ -177,7 +177,9 @@ public sealed class AdvMapSource
         {
             var res = new RmgGenerator(Rmg, s.Rmg.ToOptions()).Generate();
             var map = res.ToAdvMap(new SharedCatalog(new XdbLoader(_fs)));
-            return new LoadedMap(db, map, null, null);
+            // Its files: the game data under the generated map's path (MapFiles.Generated), so the map scripts start as
+            // on the exe's RMGTemp/CurrentMap/map.xdb.
+            return new LoadedMap(db, map, MapFiles.Generated(_fs), null);
         }
         var r = MapCatalog.Find(_fs, _install, s.Map!);
         if (r == null && userMapBytes != null && s.Map!.StartsWith("user:", StringComparison.OrdinalIgnoreCase))

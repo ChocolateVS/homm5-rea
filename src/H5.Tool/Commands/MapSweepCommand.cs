@@ -15,12 +15,15 @@ namespace H5.Tool.Commands;
 sealed class MapSweepCommand : ICommand
 {
     public string Name => "map-sweep";
-    public string Help => "map-sweep [days=3] [seed=1] [--jobs=4] [--timeout=180] [--only=<substring>] [--no-user] [--mode=game|hotseat|network] [--rmg=N] [-v]  - start every map (--rmg=N: N generated random maps instead, spread over the listed template / size / underground / player combinations) like the game (scripts + AI days) in worker processes; report exceptions, script errors, hangs";
+    public string Help => "map-sweep [days=3] [seed=1] [--jobs=4] [--timeout=180] [--only=<substring>] [--no-user] [--mode=game|hotseat|network] [--every-map] [--rmg=N] [-v]  - start every map (--rmg=N: N generated random maps instead, spread over the listed template / size / underground / player combinations) like the game (scripts + AI days; --every-map: hot-seat / network runs host the scripts on maps without a map script, MMH55_Utility's mode) in worker processes; report exceptions, script errors, hangs";
 
     const string Begin = "#BEGIN ", End = "#END ";
 
     /// <summary>Worker: every command and its events to stderr (debugging one map: echo id | h5tool map-sweep … --worker --trace).</summary>
     static bool Trace;
+
+    /// <summary>--every-map: MMH55_Utility's RemoveMapScriptCheck (AdventureScripting.RunWithoutMapScript) for hot-seat / network runs.</summary>
+    static bool EveryMap;
 
     public int Run(ToolContext ctx, string[] args)
     {
@@ -30,6 +33,7 @@ sealed class MapSweepCommand : ICommand
         string mode = args.FirstOrDefault(a => a.StartsWith("--mode="))?[7..] ?? "game";
         if (mode is not ("game" or "hotseat" or "network")) { Console.WriteLine(Help); return 1; }
         Trace = args.Contains("--trace");
+        EveryMap = args.Contains("--every-map");
         if (args.Contains("--worker")) return WorkerMain(ctx, days, seed, mode);
 
         int jobs = Opt(args, "--jobs=", 4);
@@ -95,6 +99,7 @@ sealed class MapSweepCommand : ICommand
             if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
                 psi.ArgumentList.Add(typeof(MapSweepCommand).Assembly.Location);
             foreach (var a in new[] { "map-sweep", days.ToString(), seed.ToString(), "--mode=" + mode, "--worker" }) psi.ArgumentList.Add(a);
+            if (EveryMap) psi.ArgumentList.Add("--every-map");
             psi.Environment["H5_GAME_DIR"] = root;
             _p = Process.Start(psi)!;
             _out = new BlockingQueueReader(_p.StandardOutput);
@@ -214,10 +219,10 @@ sealed class MapSweepCommand : ICommand
         var sw = Stopwatch.StartNew();
         try
         {
-            using var files = id.StartsWith(RmgPrefix) ? null : (MapCatalog.Find(ctx.Fs, ctx.Install, id) ?? throw new FileNotFoundException(id)).Open(ctx.Fs);
+            using var files = id.StartsWith(RmgPrefix) ? MapFiles.Generated(ctx.Fs) : (MapCatalog.Find(ctx.Fs, ctx.Install, id) ?? throw new FileNotFoundException(id)).Open(ctx.Fs);
             stage = "load";
-            var map = files == null ? GenerateRmg(ctx, loader, id) : loader.Load(files);
-            bool campaign = files != null && files.MapXdbPath.Replace((char)92, '/').TrimStart('/').StartsWith("Maps/Scenario/", StringComparison.OrdinalIgnoreCase);
+            var map = files.IsGenerated ? GenerateRmg(ctx, loader, id) : loader.Load(files);
+            bool campaign = files.MapXdbPath.Replace((char)92, '/').TrimStart('/').StartsWith("Maps/Scenario/", StringComparison.OrdinalIgnoreCase);
             stage = "setup";
             GameSetup setup;
             string mode;
@@ -238,13 +243,15 @@ sealed class MapSweepCommand : ICommand
             stage = "new game";
             var (g, _) = Adventure.Engine.Adventure.NewGame(db, map, setup);
             stage = "script start";
-            // A generated map has no map files and no scripts (AdventureNetSession hosts none for it either).
-            var host = files == null ? null : AdventureScripting.Create(g, files, ids, loader.Catalog);
+            // A generated map starts its scripts like any map, from RMGTemp/CurrentMap/map.xdb (MapFiles.Generated); it has
+            // no MapScript, so network / hot-seat runs start none unless ScriptsOnEveryMap (AdventureScripting.StartupRuns).
+            AdventureScripting? host = AdventureScripting.Create(g, files, ids, loader.Catalog);
             if (host != null)
             {
                 host.AutoAnswerUi = true;
                 host.Hotseat = startMode == "hotseat";
                 host.Multiplayer = startMode == "network";
+                host.RunWithoutMapScript = EveryMap;
                 host.SegmentsPerCommand = 2;
             }
             var combatHosts = new List<CombatScripting>();
@@ -259,7 +266,7 @@ sealed class MapSweepCommand : ICommand
                 combatHosts.Add(cs);
                 return cs;
             };
-            string? src = map.ScriptPath != null && files != null && files.TryReadAllBytes(map.ScriptPath, out var b) ? ScriptText.FromBytes(b) : null;
+            string? src = map.ScriptPath != null && files.TryReadAllBytes(map.ScriptPath, out var b) ? ScriptText.FromBytes(b) : null;
             host?.Start(map.ScriptPath, src);
             host?.Tick(30);
             stage = "play";
@@ -307,7 +314,9 @@ sealed class MapSweepCommand : ICommand
             foreach (var cs in combatHosts) errors.AddRange(cs.Errors.Select(e => "combat: " + e));
             var own = errors.Where(e => !ScriptRunCommand.IsStockError(e)).Distinct().ToList();
             int stock = errors.Count(ScriptRunCommand.IsStockError);
-            lines.Add($"{mode}, script {(src != null ? "yes" : "no")}, day {g.S.Day}{(g.S.Finished ? " (finished)" : "")}, combats {combatHosts.Count}, " +
+            // MMH55's map type (H55-Core.lua H55_GetMapType over GetMapDataPath), when its scripts ran.
+            var mapType = host?.L.GetGlobal("H55_MapType") is { IsString: true } mt ? $", H55 {(mt.Str.Length > 0 ? mt.Str : "(no type)")}" : "";
+            lines.Add($"{mode}, script {(src != null ? "yes" : "no")}{mapType}, day {g.S.Day}{(g.S.Finished ? " (finished)" : "")}, combats {combatHosts.Count}, " +
                       $"errors {own.Count} (+{stock} the exe raises too), {sw.ElapsedMilliseconds} ms");
             lines.AddRange(own.Select(e => "error: " + e));
             // A player whose turns never end (the AI or the bot leaves it open, or a script keeps the game blocked).

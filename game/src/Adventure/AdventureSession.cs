@@ -125,7 +125,7 @@ public sealed class AdventureSession
         var lm = remote.Net.Replica.Map;
         return new AdventureSession(lm.Db, lm.Map, remote.Game, Array.Empty<AdvEvent>(), 0)
         {
-            Files = lm.Files ?? MapFiles.FromPak(H5Reborn.Game.Instance.Fs, "Maps/Generated/map.xdb"),
+            Files = lm.Files ?? MapFiles.Generated(H5Reborn.Game.Instance.Fs),
             Remote = remote,
         };
     }
@@ -146,7 +146,7 @@ public sealed class AdventureSession
         GD.Print($"[H5] adventure {lm.Map.Id} local game, humans {string.Join(",", humans.Select(h => h + 1))}, seed {seed}");
         return new AdventureSession(lm.Db, lm.Map, game, opening, seed)
         {
-            Files = lm.Files ?? MapFiles.FromPak(H5Reborn.Game.Instance.Fs, "Maps/Generated/map.xdb"),
+            Files = lm.Files ?? MapFiles.Generated(H5Reborn.Game.Instance.Fs),
             Generator = generator,
             TimeLimitMinutes = timeLimitMinutes,
             StartSetup = Copy(setup, seed),
@@ -182,7 +182,7 @@ public sealed class AdventureSession
         if (Generator is { } rmg)
         {
             var lm = H5Reborn.AdvNet.AdvNetGame.Maps.Load(new H5.AdvNet.AdvNetSettings { Rmg = rmg });
-            files = lm.Files ?? MapFiles.FromPak(H5Reborn.Game.Instance.Fs, "Maps/Generated/map.xdb");
+            files = lm.Files ?? MapFiles.Generated(H5Reborn.Game.Instance.Fs);
             map = lm.Map;
         }
         else

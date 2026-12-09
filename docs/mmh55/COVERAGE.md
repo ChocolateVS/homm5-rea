@@ -15,12 +15,12 @@ Evidence: **T** test (name), **P** `h5tool mmh55-touch` probe (below), **S** `sc
 |---|---|---|---|---|
 | Startup / options | 4 | 0 | 0 | 4 |
 | Data (rules, creatures, spells, artifacts, heroes, towns, RMG, UI) | 10 | 1 | 0 | 0 |
-| Script host and Lua engine | 8 | 2 | 0 | 1 |
+| Script host and Lua engine | 9 | 2 | 0 | 1 |
 | Scripted adventure objects (H55-AdvMap handlers) | 40 | 0 | 0 | 0 |
 | Script systems (H55-Core / H55-Combat) | 11 | 4 | 0 | 0 |
 | AI | 4 | 0 | 1 | 1 |
 | Multiplayer | 6 | 0 | 0 | 1 |
-| **Total** | **83** | **7** | **1** | **7** |
+| **Total** | **84** | **7** | **1** | **7** |
 
 Second pass (2026-12-02, was 69 / 14 / 7 / 7 — the multiplayer GAPs there were already fixed by 2b961b9): DDS headers, console cheats, the five unreached handlers, duel mode, artifact sets, script skills and the AI cheat bonus now tested or fixed; Script host PART = script time, the callback numbers (below). First pass — fixed: (1) every object MMH55 takes over and then hands back to the engine (dwellings, Hill Forts,
 markets, Spell Shops, Sacrificial Altars, Astrologers, Memory Mentors, mines, banks' default visits…) opened no window
@@ -63,6 +63,7 @@ and showed no message in the game client — the script-made visit was played as
 |---|---|---|---|
 | advmap-startup → H55-Core/AdvMap on every single-player map | exe adventure controller 006089a0 | OK | SCRIPTS §1, S 115/117 maps |
 | Network/hot-seat: only maps with a MapScript (ARMG demo maps have one) | 00992d00 | OK (MATCH) + optional switch (§1) | SCRIPTS §1, T |
+| Generated (RMG) maps: the H55 scripts | the exe writes the generated map to RMGTemp/CurrentMap/map.xdb with an empty `<MapScript/>` (0x0090cb00) and starts it like any map: single player advmap-startup.lua runs (controller, no MapScript check), GetMapDataPath = "/RMGTemp/CurrentMap/" so H55_GetMapType → "RMG" (the RMG-only rules: H55-AdvMap 1029, H55-Core 5215, duel detection …); network / hot seat need a MapScript, so none (unless MMH55_Utility's switch) | OK — **fixed** 2026-12-09: a generated map had no map files, so the game client's script host failed to start and the network host skipped it — no H55 feature on any generated map. Now `MapFiles.Generated` (the exe's path) in single player, hot seat (with the switch), network (with the switch; host runs them, peers get the state), new and reloaded games | T `GeneratedMapScriptsTests` (2: path, network game with the switch 3 days in step, save / reload), `Mmh55RmgMapTests` (5, through `MapFiles.Generated`); S `map-sweep --rmg=12` 12/12 "H55 RMG", 0 own errors; `--mode=hotseat|network --every-map` 4/4 "H55 RMG"; G generated map in the game client (AUDIT_RMG "Generated map path and scripts") |
 | Combat scripts (H55-Combat C55_*) on the combat screen, single player | 0054c2f0 | OK | SCRIPTS §1, T `CombatScriptTests` |
 | Lua 4 VM quirks (hash order, nil keys, GC timing, CONCAT) | exe VM | OK | SCRIPTS §2 |
 | Natives MMH55 calls (213), 16 formerly missing AI/hiring natives | stock natives | OK (24 MATCH, 182 FIXED, 11 GAP-only rows) | SCRIPTS §6 |

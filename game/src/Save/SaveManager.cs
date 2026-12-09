@@ -253,7 +253,7 @@ public static class SaveManager
             {
                 // Generated maps are regenerated from their options (the exe reopens Maps/RMG/<name>.h5m).
                 var lm = AdvNet.AdvNetGame.Maps.Load(new H5.AdvNet.AdvNetSettings { Rmg = rmg });
-                files = lm.Files ?? MapFiles.FromPak(fs, "Maps/Generated/map.xdb");
+                files = lm.Files ?? MapFiles.Generated(fs);
                 map = lm.Map;
                 generator = rmg;
             }

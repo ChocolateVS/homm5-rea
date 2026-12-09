@@ -24,6 +24,20 @@ public sealed class MapFiles : IDisposable
     /// <summary>Human-readable source: pak path or .h5m file path.</summary>
     public string Source { get; }
     public PakFileSystem Game => _game;
+    /// <summary>
+    /// A map made by the random map generator (<see cref="Generated"/>): it has no descriptor in the archives, the
+    /// generator's map lives in memory.
+    /// </summary>
+    public bool IsGenerated { get; private init; }
+
+    /// <summary>
+    /// Where the exe puts a generated map: unless the caller names a path (+0x70), the generator's map writer
+    /// (0x0090e7e0 → 0x0090cb00, 0x0090cf82..0x0090cf9a) names the descriptor "RMGTemp/CurrentMap/" (global 0x00ff7eb8,
+    /// string 0x00e3874c, static initialiser 0x00dc6f25) + "map.xdb" #AdvMapDesc and writes the map there
+    /// (data/RMGTemp/CurrentMap/ in the install), so a script's GetMapDataPath answers "/RMGTemp/CurrentMap/" and
+    /// MMH55's H55_GetMapType (H55-Core.lua 532) finds "RMG" in it.
+    /// </summary>
+    public const string GeneratedMapXdb = "RMGTemp/CurrentMap/map.xdb";
 
     MapFiles(PakFileSystem game, string mapXdbPath, PakArchive? h5m, string source)
     {
@@ -39,6 +53,13 @@ public sealed class MapFiles : IDisposable
 
     public static MapFiles FromPak(PakFileSystem game, string mapXdbPath) =>
         new(game, mapXdbPath, null, mapXdbPath);
+
+    /// <summary>
+    /// The files of a generated map (<see cref="GeneratedMapXdb"/>): the descriptor is the generator's in-memory map;
+    /// everything else (scripts, texts, shared objects) comes from the game data.
+    /// </summary>
+    public static MapFiles Generated(PakFileSystem game) =>
+        new(game, GeneratedMapXdb, null, "(generated)") { IsGenerated = true };
 
     /// <summary>Opens a user map (.h5m). Its first map.xdb entry is the descriptor.</summary>
     public static MapFiles FromH5m(PakFileSystem game, string h5mPath)

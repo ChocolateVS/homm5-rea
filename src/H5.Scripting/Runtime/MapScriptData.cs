@@ -68,6 +68,10 @@ public sealed class MapScriptData
     public static MapScriptData Load(MapFiles files)
     {
         var d = new MapScriptData { MapXdb = files.MapXdbPath };
+        // A generated map: the generator writes no regions (empty <regions/>), empty NewDayTrigger / WarFogEnterTrigger
+        // functions, no object triggers, combat scripts, dialogs or save names, and only nameless objectives
+        // (0x0090cb00; data/RMGTemp/CurrentMap/map.xdb), so the scripts see nothing of it.
+        if (files.IsGenerated) return d;
         var root = files.LoadXml(files.MapXdbPath).Root!;
 
         foreach (var r in root.Items("regions"))
