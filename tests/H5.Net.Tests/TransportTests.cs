@@ -49,7 +49,8 @@ public class TransportTests
         var s = await accepted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var reply = new TaskCompletionSource<byte[]>();
         c.FrameReceived += f => reply.TrySetResult(f);
-        s.FrameReceived += f => s.Send(f.Reverse().ToArray());
+        // Enumerable.Reverse by name: with C# 14 (.NET 10 SDK) `f.Reverse()` on an array binds to the in-place span Reverse.
+        s.FrameReceived += f => s.Send(Enumerable.Reverse(f).ToArray());
         c.Send(new byte[] { 1, 2, 3 });
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (!reply.Task.IsCompleted && DateTime.UtcNow < deadline) { client.Pump(); await Task.Delay(5); }
