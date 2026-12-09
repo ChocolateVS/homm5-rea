@@ -109,6 +109,8 @@ public partial class GameOptionsScreen : UiScreen
         // places their disposed nodes (opening a second category threw ObjectDisposedException).
         foreach (var r in _rows) RemoveInstance(r);
         _rows.Clear();
+        foreach (var box in new[] { "PagePanel1_2", "PagePanel2_2" }.Select(p => Root.Find(p)?.Find("PageCont")).OfType<UiWindow>())
+            (NodeOf(box) as UiScrollableContainer)?.ClearItems();
         _refreshers.Clear();
         var panels = new[] { "PagePanel1_2", "PagePanel2_2" };
         for (int i = 0; i < panels.Length; i++)
@@ -126,15 +128,22 @@ public partial class GameOptionsScreen : UiScreen
     sealed class PageCursor(GameOptionsScreen screen, UiWindow panel)
     {
         readonly UiWindow _cont = panel.Find("PageCont")!;
-        int _y;
 
+        /// <summary>
+        /// One option row (H5_Game.exe 0075cd90 → the row's init, e.g. 00761e10 / 00763460): the page panel's template
+        /// is cloned under PageCont (00a4d570 with PageCont as the parent) and added to it as an item (PageCont slot 8),
+        /// so the container stacks the rows from its own left edge. (Ours used to place them at the page panel's
+        /// origin, 17 pixels left of PageCont, where the container's clip cut the section headers' first letter.)
+        /// </summary>
         public UiNode Add(string template)
         {
             var t = panel.Find(template)!;
-            // Templates are authored at the page panel's origin; keep that geometry inside PageCont.
-            var node = screen.Instantiate(t, _cont, new Int2(panel.Rect.X - _cont.Rect.X, _y));
+            var node = screen.Instantiate(t, _cont, new Int2(0, 0));
+            // As an item it keeps the template's own placement (EPA_MARGIN: as wide as the container), not the
+            // fixed-size copy Instantiate makes.
+            node.Window.Placement = t.Placement;
             node.Visible = true;
-            _y += t.Rect.H;
+            if (screen.NodeOf(_cont) is UiScrollableContainer box) box.AddItem(node);
             screen._rows.Add(node);
             return node;
         }
