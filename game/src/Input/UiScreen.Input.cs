@@ -27,7 +27,9 @@ public partial class UiScreen
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is not InputEventKey { Pressed: true, Echo: false } k || !IsVisibleInTree()) return;
-        if (!DialogKeys.TryGetValue(Name, out var keys)) return;
+        // (a node name cannot hold '.': Godot turns the screen's "GameOptions.(WindowScreen)" into
+        // "GameOptions_(WindowScreen)", so Esc did nothing on these screens)
+        if (!DialogKeys.TryGetValue(Name, out var keys) && !DialogKeys.TryGetValue(((string)Name).Replace("_(", ".("), out keys)) return;
         var actions = KeyBindings.Actions(keys.Section, k);
         if (keys.Section.Length > 0) actions.AddRange(KeyBindings.Actions(KeyBindings.Global, k));
         foreach (var a in actions)

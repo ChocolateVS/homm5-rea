@@ -115,7 +115,7 @@ no file, user_a2.cfg only). The web build was not rebuilt (shared code path; `h5
 | Item | Original | Status |
 |---|---|---|
 | Message / question boxes | Enter = OK, Esc = cancel | MATCH (AdvDialogs) |
-| Game options, Esc menu, Save/Load, Custom game, Hall of fame | Esc closes (global close_window / saveload / mpcreate), Enter saves/loads in Save/Load | FIXED (`UiScreen.Input.cs`; options and Esc menu ignored Esc) |
+| Game options, Esc menu, Save/Load, Custom game, Hall of fame | Esc closes (global close_window / saveload / mpcreate), Enter saves/loads in Save/Load | FIXED (`UiScreen.Input.cs`; options and Esc menu ignored Esc) / FIXED (Esc still did nothing in Game options, Save/Load, Custom game and Hall of fame: Godot turns the screens' node names "X.(WindowScreen)" into "X_(WindowScreen)", so the table never matched; found by the UI sweep) |
 | Creature info | Any click / Esc / Enter closes | MATCH |
 | Map list, save list, lobby lists | Double click accepts | MATCH |
 | Campaign briefing bonus | Double click = select bonus and start (`select_bonus_and_start`) | FIXED (was unhandled) |
