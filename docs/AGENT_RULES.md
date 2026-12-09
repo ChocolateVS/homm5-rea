@@ -45,3 +45,9 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
 ## Budget
 Be economical with context. Commit each verified step promptly. If told to stop, commit the current step and stop.
 Final report: commits, ledger counts, remaining gaps — concise.
+
+## Saved state and test profiles
+- Renaming, reshaping or removing a saved state field (AdvState and friends) needs a carry-over step or a `Retired` entry in
+  src/H5.Adventure/State/AdvStateCompat.cs; the old-save fixtures in tests/H5.Save.Tests/Fixtures/OldSaves must keep loading.
+- Game runs for tests must not write into the user's real profile (%APPDATA%/Godot/app_userdata/H5Reborn): no saves, Hall of Fame
+  entries or net settings left behind there.
