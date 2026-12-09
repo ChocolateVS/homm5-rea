@@ -46,10 +46,36 @@ public partial class TownScreen
         _buildingTip?.QueueFree();
         _buildingTip = null;
         if (!rb.Pressed || _hoverBuilding == null || ViewFor(_hoverBuilding) is not { } view) return;
-        ShowBuildingTooltip(view, rb.GlobalPosition);
+        ShowBuildingTooltip(view, rb.GlobalPosition, _hoverBuilding);
     }
 
-    void ShowBuildingTooltip(BuildingView view, Vector2 at)
+    /// <summary>
+    /// The tooltip record of 0061b690 (the screen's tooltip source at +0x4cc → 0061a5d0 with a record): its anchor
+    /// (+0x14..+0x24) is 006b9c10 = the points of the building's model geometry (006b9960 ← 00468900) put through the
+    /// scene camera and 006b9390 (screen box of the points, clamped and shrunk as for a combat unit); the tooltip
+    /// manager then places the window by 00885cb0 (above the anchor, else left, else right).
+    /// </summary>
+    H5.Core.Ui.UiTooltipPlacement.Anchor? BuildingAnchor(string? modObject, Vector2 view)
+    {
+        if (modObject == null || _scene?.Camera is not { } cam || !_scene.Buildings.TryGetValue(modObject, out var b) || b.Current == null) return null;
+        var origin = _vpc.GetGlobalRect().Position;
+        var pts = new List<(float X, float Y)>();
+        foreach (var mi in b.Current.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
+        {
+            if (mi.Mesh == null) continue;
+            var xf = mi.GlobalTransform;
+            foreach (var v in mi.Mesh.GetFaces())
+            {
+                var w = xf * v;
+                if (cam.IsPositionBehind(w)) continue;
+                var p = cam.UnprojectPosition(w) + origin;
+                pts.Add((p.X, p.Y));
+            }
+        }
+        return H5.Core.Ui.UiTooltipPlacement.Anchor.OfProjectedPoints(pts, view.X, view.Y);
+    }
+
+    void ShowBuildingTooltip(BuildingView view, Vector2 at, string? modObject)
     {
         // Name and description are original markup texts: inserted as is, height measured with the stock fonts.
         if (ResourceTooltip(view) is { } res) _buildingTip = res;
@@ -62,10 +88,9 @@ public partial class TownScreen
         }
         AddChild(_buildingTip);
         var vp = GetViewportRect().Size;
-        var p = at + new Vector2(16, 16);
-        if (p.X + _buildingTip.Size.X > vp.X) p.X = at.X - _buildingTip.Size.X - 4;
-        if (p.Y + _buildingTip.Size.Y > vp.Y) p.Y = at.Y - _buildingTip.Size.Y - 4;
-        _buildingTip.Position = p;
+        var (x, y) = H5.Core.Ui.UiTooltipPlacement.Place((int)_buildingTip.Size.X, (int)_buildingTip.Size.Y, BuildingAnchor(modObject, vp),
+            at.X, at.Y, vp.X, vp.Y, (int)vp.Y, (int)(vp.Y * 4 / 3));
+        _buildingTip.Position = new Vector2(x, y);
     }
 
     /// <summary>
@@ -185,7 +210,7 @@ public partial class TownScreen
         var view = TownData.Defs(Session.Db, Town).Where(d => d.Type == type && Town.Level(type) >= d.Level)
             .OrderByDescending(d => d.Level).Select(TownData.View).FirstOrDefault();
         if (view == null) { GD.PushWarning($"[H5] --town-tip: {type} not built"); return; }
-        ShowBuildingTooltip(view, GetViewportRect().Size / 2);
+        ShowBuildingTooltip(view, GetViewportRect().Size / 2, view.ModObjectName);
     }
 
     public override void _UnhandledInput(InputEvent e)
