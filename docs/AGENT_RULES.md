@@ -33,7 +33,8 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
   Your code worktree is the warm one below (`G:/H5Reborn-wt/<name>`), the only place outside the scratchpad you write to.
 
 ## Build & test loop
-- Worktree: `cd "$(tools/dev/wt.sh <your-name>)"` creates, or resets to main, `G:/H5Reborn-wt/<your-name>` and KEEPS bin/obj, so
+- Worktree: `cd "$(git -C /g/H5Reborn show main:tools/dev/wt.sh | bash -s <your-name>)"` (the main checkout's files lag
+  the main ref; inside a worktree it is `tools/dev/wt.sh <your-name>`) creates, or resets to main, `G:/H5Reborn-wt/<your-name>` and KEEPS bin/obj, so
   builds are incremental (~10 s; a fresh worktree is a cold build + restore, minutes on a busy PC). One name per helper, reused
   across tasks, never deleted. It refuses to reset over uncommitted work (`--discard` drops it).
 - Iterate with `tools/dev/quick.sh` (`--mmh` default, `--stock`, `--both`; `--filter "FullyQualifiedName~MyTests"`,
