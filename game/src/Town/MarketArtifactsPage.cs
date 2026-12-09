@@ -98,7 +98,8 @@ public sealed class MarketArtifactsPage
                 int win = i;
                 p.Slots.Add((node, win));
                 node.GuiInput += e => OnSlotInput(p, win, e);
-                ArtifactTooltip.Attach(node, () => ArtifactIn(p, win) is { } a ? (a, InstanceIn(p, win, a)) : (null, null), () => _ui.UiScale);
+                // 00623fd0: the set manager / tracker of the page's hero (screen +0xc4, 006c0280), no owner test.
+                ArtifactTooltip.Attach(node, () => ArtifactIn(p, win) is { } a ? (a, InstanceIn(p, win, a), HeroOf(p)) : (null, null, null), () => _ui.UiScale);
             }
             // The page shows the hero screen's inventory panel (Attributes) over the face block (006bf580).
             if (p.Window.FindChild("HeroInfo", true, false) is UiNode info) info.Visible = false;

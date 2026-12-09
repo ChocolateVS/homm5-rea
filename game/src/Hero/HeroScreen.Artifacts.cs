@@ -55,8 +55,10 @@ public partial class HeroScreen
                     var s = new ArtSlot(node, p, i);
                     _artSlots.Add(s);
                     node.GuiInput += e => OnArtifactInput(s, e);
-                    // 006bea10: a filled window gets the clicking tooltip creator (006b7c80) over 00ca6f70's record.
-                    ArtifactTooltip.Attach(node, () => ArtifactIn(s) is { } a ? (a, InstanceIn(s, a)) : (null, null), () => _ui.UiScale);
+                    // 006bea10: a filled window gets the clicking tooltip creator (006b7c80) over 00ca6f70's record; the set
+                    // manager / tracker of its argument are filled by 006c2140 only when the window's hero (+0x1b0, else the
+                    // met hero +0x1b4) belongs to the local player (+0x758).
+                    ArtifactTooltip.Attach(node, () => ArtifactIn(s) is { } a ? (a, InstanceIn(s, a), SetHeroOf(s)) : (null, null, null), () => _ui.UiScale);
                 }
     }
 
@@ -66,6 +68,8 @@ public partial class HeroScreen
         int row = (s.Index - 10) / 5, col = (s.Index - 10) % 5;
         return H5.Adventure.Engine.Adventure.BagSlot(row, s.Panel.Scroll[row] + col);
     }
+
+    HeroState? SetHeroOf(ArtSlot s) => !_preview && s.Panel.Hero.Owner == _adv.Session.Human.Index ? s.Panel.Hero : null;
 
     string? ArtifactIn(ArtSlot s) => Game0.ArtifactAtSlot(s.Panel.Hero, SlotCode(s));
 

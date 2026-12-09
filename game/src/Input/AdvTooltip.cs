@@ -199,8 +199,13 @@ public partial class AdvTooltip : Control
             var bt = new BitmapText { Markup = markup, CustomMinimumSize = new Vector2(197, height), MouseFilter = MouseFilterEnum.Ignore };
             AddChild(bt);
         }
-        /// <summary>The Name window is 16 px in the data but its tooltip_title font is taller; keep a 20 px row.</summary>
-        public void AddTitle(string markup) => Add(markup, 20);
+        /// <summary>
+        /// The Name window is 16 px in the data but its tooltip_title font is taller; keep a 20 px row. It has
+        /// ResizeOnTextSet (CommonAdvObjTooltip/Name.(WindowTextView).xdb), so a title that wraps (a long artifact name)
+        /// grows the row instead of running over the text below.
+        /// </summary>
+        public void AddTitle(string markup) =>
+            Add(markup, Mathf.Max(20, Mathf.Ceil(BitmapTextLayout.Build(markup, null, new Rect2(0, 0, 197, 4000)).Size.Y)));
         public void Finish() => CustomMinimumSize = new Vector2(197, GetChildren().OfType<Control>().Sum(c => c.CustomMinimumSize.Y));
     }
 

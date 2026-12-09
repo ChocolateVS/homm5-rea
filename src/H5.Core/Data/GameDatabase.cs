@@ -31,6 +31,8 @@ public sealed class GameDatabase
     public List<DuelPreset> DuelPresets { get; } = new();
     /// <summary>Artifact set effect id (ARTFSET_EFFECT_*) → member artifacts (DefaultStats ArtifactSets).</summary>
     public Dictionary<string, List<string>> ArtifactSets { get; } = new();
+    /// <summary>The DefaultStats ArtifactSets/Sets records in data order (the set index of the exe's set manager, 00e7aaf0).</summary>
+    public List<ArtifactSetDef> ArtifactSetDefs { get; } = new();
     /// <summary>Combat arena scenes by name (Scenes/CombatArenas), with their obstacle groups.</summary>
     public Dictionary<string, CombatArenaDef> Arenas { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Terrain/size → arena lists the original picks battlefields from (CombatArenaTypes.xdb).</summary>
@@ -392,7 +394,21 @@ public sealed class GameDatabase
     void LoadArtifactSets()
     {
         foreach (var set in Stats.Node("ArtifactSets/Sets")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+        {
             ArtifactSets[set.Str("Effect")] = set.Items("Artifacts").Select(a => a.Str("Artifact")).Where(a => a.Length > 0).ToList();
+            string Ref(string? href) => _x.ReadText(href, StatsFile)?.Trim() ?? "";
+            ArtifactSetDefs.Add(new ArtifactSetDef
+            {
+                Effect = set.Str("Effect"),
+                Members = set.Items("Artifacts").Select(a => new ArtifactSetMember(a.Str("Artifact"),
+                    a.Bool("CombinesAtPuton"), a.Bool("CombinesAtBackpack"))).ToList(),
+                Name = Ref(set.Href("NameFileRef")),
+                Description = Ref(set.Href("DescriptionFileRef")),
+                CombinedDescriptions = set.Items("CombinedDescriptionsFileRefs").Select(i => Ref((string?)i.Attribute("href"))).ToList(),
+                ClassBonuses = set.Items("CombinedHeroClassBonusesDescs")
+                    .Select(i => (i.Str("HeroClass"), Ref(i.Href("BonusDescFileRef")))).ToList(),
+            });
+        }
     }
 
     void LoadDuelPresets()

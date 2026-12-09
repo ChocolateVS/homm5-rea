@@ -116,6 +116,25 @@ public sealed class SkillDef
     public bool IsPerk => SkillType is "SKILLTYPE_STANDART_PERK" or "SKILLTYPE_SPECIAL_PERK" or "SKILLTYPE_PERK";
 }
 
+/// <summary>One member of an artifact set (DefaultStats ArtifactSets/Sets/Item/Artifacts).</summary>
+public sealed record ArtifactSetMember(string Artifact, bool CombinesAtPuton, bool CombinesAtBackpack);
+
+/// <summary>
+/// An artifact set record (DefaultStats ArtifactSets/Sets/Item; the exe's set manager entries, 0x50 bytes: +8 members,
+/// +0x14 name, +0x20 description, +0x2c combined descriptions, +0x38 hero class bonus descriptions, +0x44 icons).
+/// </summary>
+public sealed class ArtifactSetDef
+{
+    public string Effect = "";
+    public List<ArtifactSetMember> Members = new();
+    public string Name = "";
+    public string Description = "";
+    /// <summary>CombinedDescriptionsFileRefs: item k is the text for k + 1 combined pieces.</summary>
+    public List<string> CombinedDescriptions = new();
+    /// <summary>CombinedHeroClassBonusesDescs: item k (k + 1 pieces) is shown only to a hero of its class.</summary>
+    public List<(string HeroClass, string Text)> ClassBonuses = new();
+}
+
 public sealed class ArtifactDef
 {
     public string Id = "";
