@@ -196,8 +196,12 @@ public partial class HallOfFameScreen : UiScreen
         _close = close;
         if (Find("PlayersItem") is { } tpl) tpl.Visible = tpl.Window.Visible = false;
         Bus.On("close", () => _close());
-        Bus.On("bookmark01", () => Show(false));
-        Bus.On("bookmark02", () => Show(true));
+        // H5_Game.exe 0068b8da: bookmark01 → 0068b2d0 (list 0, the campaigns: 0068e180 clears it with the campaign
+        // defaults), bookmark02 → 0068b320 (list 1, single scenarios). The clicked tab goes to state 0 (Active, no
+        // command) and the other to state 1 (Passive, which carries its command). These were swapped, so each tab sat
+        // in the state with no command for the list it stood for and neither tab did anything.
+        Bus.On("bookmark01", () => Show(true));
+        Bus.On("bookmark02", () => Show(false));
         Bus.On("clear", () => MessageBoxes.YesNo(this, T("MsgBoxClearHeader.txt", "Clear All Results"),
             T("MsgBoxClearText.txt", "Clear All Results. Are You sure?"), yes => { if (yes) { HallOfFame.Clear(); Show(_campaign); } }));
         if (Find("ScenarioListComboBox") is UiComboBox combo)
