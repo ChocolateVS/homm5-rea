@@ -12,7 +12,7 @@ compared line by line · **N/A** unused by shipped data / test content.
 
 | Status | Count |
 |---|---|
-| FIXED | 419 |
+| FIXED | 420 |
 | MATCH | 211 |
 | GAP | 2 |
 | UNVERIFIED | 0 |
@@ -25,6 +25,7 @@ compared line by line · **N/A** unused by shipped data / test content.
 | Damage pipeline (base roll, attack/defence factor uncapped, truncation) under the x87 control word (_PC_24, _RC_CHOP): one float chopped at every factor, + 1e-4f chopped, _ftol truncation | FIXED | 00a597a0, 00a58de0, 00a5c5a0, 00a5c790, 00a5a900, 00a58d30, 00a59340, 00d11a60, 00a67bf3 | DamageX87Tests, DamageX87StageTests (combat_x87.md) |
 | Range penalty (squared distance vs (width/2)²) | MATCH | 00a5c5a0, 00b3c690 | EXE_FINDINGS |
 | Luck: clamp ±5, 10 %/point, once per attack | MATCH | 00a6b820, 008a3ef0, 00a5a170 | EXE_FINDINGS |
+| Morale base: army composition (was the manual's p.314 rule) | FIXED | 004dc0d0, 0045b7b0, 0045b7a0, 0045b4d0, 0045b390, 0045a0e0, 004ba910, 004baab0, 008abad0, 00c550f0 | the combat army's deploy step 004dc0d0 (CCombatArmy vtable 00e17cf4; the placed tactics slots + the stacks already on the field, no reserve) sets every deployed stack's morale base (+0x28, 004baab0): 0045b7b0 with a hero (base = hero morale vf 0xc, + 1 with a tavern in the hero's town) or 0045b7a0 without (race 2, base = the town's tavern level) → 0045b4d0, per stack: creature race (004ba910) = the hero's race (never for race 2) +1, else both in a group of 0045a0e0 and different −2; n = distinct creature races of the list (0045b390, neutral races count): n = 1 with more than one stack whose count (+0x20) is not 0 +1, n ≥ 3 −1; a stack with a group and any stack of the other group −1. A stack created in the battle (008abad0 / 00c550f0) gets the combat hero's vf 0x1b8 alone. Ours had the manual's rule (only non-neutral towns counted, a neutral stack cancelled the one-town bonus, two unallied towns −1 / three −2 for every stack, a neutral stack under a hero −2, reserve stacks counted, summoned stacks included): `Battle.ArmyMoraleTerms` | ArmyMoraleExeTests (5); UNVERIFIED-detail: the combat hero's vf 0x1b8 is taken as the hero morale the army stacks use (summoned stacks keep the side bonus) |
 | Morale: clamp ±5 (00a6bd10), 10 %/point, ATB 0.5 good/bad (00a6cf90/00a6cd80); bad morale rolled when the gauge crosses 1.0 in the tick (004d90d0 ready hooks), no turn start / end | FIXED | 00a6bd10, 00a6cf90, 00a6cd80, 004d90d0, 00a6b8f0, 008a8140 | AuditSweep17Tests.BadMoraleStrikesAtTheCrossingWithoutATurn (combat_sweep_17.md) |
 | Ability trigger chance: integer ratio, ProcFactor as exponent, Range(0,100) roll, Soldier's Luck double/second roll | FIXED | 00a59990, 00a5a170, 00a5d1b0 | AuditProcChanceTests |
 | Retaliation verdict: only Expert Blind blocks, decided before the blow | FIXED | 00a5fee0 | AuditAbilityTests.OnlyExpertBlindStopsRetaliation |

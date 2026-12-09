@@ -59,7 +59,7 @@ public static class DeterminismSuite
             ["mmh55"] = new Dictionary<string, string>
             {
                 ["duel-1v2-s5-original"] = "9db79a54b255de15",
-                ["duel-0v3-s42-original"] = "84071f1ae53977d1",
+                ["duel-0v3-s42-original"] = "449a25e2c20e07c6",
                 ["duel-9v12-s99-original"] = "353a228c45a25c57",
                 ["duel-4v7-s3-original"] = "c0c6fb07074e8da4",
                 ["duel-1v2-s5-greedy"] = "42ddc4c49dfb264a",

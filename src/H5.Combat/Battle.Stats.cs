@@ -319,6 +319,40 @@ public sealed partial class Battle
         u.TopHealth = total - (u.Count - 1) * max;
     }
 
+    /// <summary>
+    /// Exe 0045b4d0 over the stacks the army deployed (004dc0d0: the placed tactics slots and the stacks already on the
+    /// field — no reserve, no summoned stacks), per stack: its creature race (004ba910) equal to the hero's (vf 0x254; never
+    /// for race 2, no hero) +1, else both races in a group of 0045a0e0 (Haven / Sylvan / Academy / Fortress — Inferno /
+    /// Necropolis / Dungeon / Stronghold) and the groups differ −2; n = the army's distinct creature races (0045b390,
+    /// neutral ones included): n = 1 with more than one stack of a non-zero count +1, n ≥ 3 −1; a stack with a group
+    /// loses 1 more when any stack of the army is of the other group.
+    /// </summary>
+    int ArmyMoraleTerms(Unit u, HeroState h)
+    {
+        int t = 0, g = MoonWeek.Group(u.Town);
+        if (h.Present && !Towns.IsNeutral(h.Town))
+        {
+            if (u.Town == h.Town) t += 1;
+            else if (g != 0 && MoonWeek.Group(h.Town) is var hg && hg != 0 && hg != g) t -= 2;
+        }
+        int stacks = 0;
+        bool otherGroup = false;
+        var towns = _armyTowns ??= new List<string>();
+        towns.Clear();
+        foreach (var x in S.Units)
+        {
+            if (x.Side != u.Side || x.Kind != UnitKind.Creature || x.Summoned || x.Reserve || x.InitialCount <= 0) continue;
+            stacks++;
+            if (!towns.Contains(x.Town)) towns.Add(x.Town);
+            int xg = MoonWeek.Group(x.Town);
+            if (g != 0 && xg != 0 && xg != g) otherGroup = true;
+        }
+        if (towns.Count == 1) { if (stacks > 1) t += 1; }
+        else if (towns.Count >= 3) t -= 1;
+        if (otherGroup) t -= 1;
+        return t;
+    }
+
     public int MoraleOf(Unit u)
     {
         if (NeutralMorale(u))
@@ -328,36 +362,10 @@ public sealed partial class Battle
         }
         var h = HeroOf(u);
         int m = (h.Present ? h.Morale : 0) + Side(u).Morale;
-        // Army composition (p.314, rules 2 and 3)
-        // The army's distinct non-neutral towns in first-seen order (a loop, no LINQ); with one such town, "every stack of
-        // that town" is "no stack of a neutral town".
-        int armyCount = 0;
-        bool neutralStack = false;
-        var towns = _armyTowns ??= new List<string>();
-        towns.Clear();
-        foreach (var x in S.Units)
-        {
-            if (!(x.Side == u.Side && x.Kind == UnitKind.Creature && !x.Summoned && x.InitialCount > 0)) continue;
-            armyCount++;
-            if (Towns.IsNeutral(x.Town)) neutralStack = true;
-            else if (!towns.Contains(x.Town)) towns.Add(x.Town);
-        }
-        if (armyCount >= 2)
-        {
-            if (towns.Count == 1 && !neutralStack) m += 1;
-            else if (towns.Count <= 1) { }
-            else
-            {
-                bool allAllied = towns.All(a => towns.All(b => Towns.Allied(a, b)));
-                if (allAllied) m += towns.Count >= 3 ? -1 : 0;
-                else m += towns.Count == 2 ? -1 : -2;
-            }
-        }
-        if (h.Present && !Towns.IsNeutral(h.Town))
-        {
-            if (u.Town == h.Town) m += 1;
-            else if (!Towns.Allied(u.Town, h.Town)) m -= 2;
-        }
+        // Army composition: the stack's morale base as the combat army sets it when it deploys (CCombatArmy 004dc0d0 →
+        // 0045b7b0 with a hero, 0045b7a0 without → 0045b4d0). A stack made in the battle (008abad0 / 00c550f0) takes the
+        // hero's morale alone.
+        if (!u.Summoned) m += ArmyMoraleTerms(u, h);
         // Week of the month on the base morale (exe 004ba9d0 → 00bcdd00); Balance also drops the effects (00a6acd0).
         m = MoonWeek.MoraleLuck(m, u.Town, S.Week);
         m += MicroArtifacts.Bonus(u, MicroEffect.Morale);   // exe 004ba9d0: MAE_MORALE after the week adjustment
