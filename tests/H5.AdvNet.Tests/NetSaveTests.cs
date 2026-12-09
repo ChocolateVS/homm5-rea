@@ -23,7 +23,7 @@ public class NetSaveTests
     static List<SaveArchive> Capture(out Func<SaveArchive, string?> sink)
     {
         var list = new List<SaveArchive>();
-        sink = a => { list.Add(a); return null; };
+        sink = a => { if (!a.Header.Name.StartsWith("Autosave")) list.Add(a); return null; };   // the daily autosaves: see below
         return list;
     }
 
@@ -100,6 +100,35 @@ public class NetSaveTests
         finally { AdventureNetSession.SaveSink = null; }
     }
 
+    static IEnumerable<JsonObject> Notices(Harness h, int side) =>
+        h.Received[side].Select(u => u.Events["save"]).OfType<JsonArray>().SelectMany(a => a).OfType<JsonObject>();
+
+    /// <summary>
+    /// The daily network autosave (007f9e10 network branch: one CMPSaveWorldCmd with the autosave flag, no "save was
+    /// ordered" announce, name "Autosave 1..3" rotating): issued by the host, not ordered by the players.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheDailyAutosaveIsTheHostsNotAnOrder(bool option)
+    {
+        var all = new List<SaveArchive>();
+        AdventureNetSession.SaveSink = a => { all.Add(a); return null; };
+        try
+        {
+            var h = new Harness(2, s => s.Autosave = option);
+            for (int d = 0; d < 4; d++) PassTurn(h);
+            var notices = Notices(h, 1).ToList();
+            Assert.DoesNotContain(notices, n => n["ordered"] != null);
+            if (!option) { Assert.Empty(notices); Assert.Empty(all); return; }
+            // One per day (days 1..5), named 1, 2, 3, 1, 2; day 1's notice went with the game start.
+            Assert.Equal(new[] { 2, 3, 1, 2 }, notices.Select(n => (int)n["auto"]!));
+            Assert.Equal(new[] { "Autosave 1", "Autosave 2", "Autosave 3", "Autosave 1", "Autosave 2" }, all.Select(a => a.Header.Name));
+            Assert.All(notices, n => Assert.Null(n["id"]));   // a player's own host: no server copy to fetch
+        }
+        finally { AdventureNetSession.SaveSink = null; }
+    }
+
     /// <summary>
     /// A dedicated server's store (NetSaveStore): ordered saves get an id in the notice, the game keeps one rolling
     /// autosave, a room made from {"load":id} resumes the saved state, only a saved player may delete a save.
@@ -120,7 +149,12 @@ public class NetSaveTests
 
             Assert.True(h.Send(1, Save("Server save")), string.Join("; ", h.Rejections));
             PassTurn(h);
-            var notice = h.Received[0].Select(u => u.Events["save"]).OfType<JsonArray>().SelectMany(a => a).OfType<JsonObject>().Single(n => n["saved"] != null);
+            var notice = Notices(h, 0).Single(n => n["saved"] != null && n["auto"] == null);
+            // The daily autosaves come as "saved" notices with "auto" and the store's rolling slot id, never "ordered" before the player's order.
+            var autos = Notices(h, 0).Where(n => n["auto"] != null).ToList();
+            Assert.NotEmpty(autos);
+            Assert.All(autos, n => Assert.StartsWith("auto-", (string?)n["id"]));
+            Assert.Single(Notices(h, 0), n => n["ordered"] != null);
             var id = (string)notice["id"]!;
             Assert.Equal(2, store.Entries().Count);
             var list = store.List("P1");

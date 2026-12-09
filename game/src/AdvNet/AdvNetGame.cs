@@ -66,7 +66,7 @@ public sealed class AdvNetGame
                     {
                         SaveNotice?.Invoke(n);
                         // A dedicated server's save: every player keeps a copy, as every machine writes one in the exe.
-                        if (n["saved"] != null && (string?)n["id"] is { } serverSave) ServerSaveCopies.Offer(serverSave);
+                        if (n["saved"] != null && (string?)n["id"] is { } serverSave) ServerSaveCopies.Offer(serverSave, (int?)n["auto"]);
                     }
                 RequestResyncIfNeeded();
                 // 005a5d90 case 0x21: approve at once when asked; show the message box when flagged.

@@ -319,7 +319,16 @@ client never needs the file. On a dedicated server the game runs on the server, 
 * **Every player's copy**: the desktop client fetches the file (`GetSave("adventure", id)` → `SaveData(mode, id, data)`,
   `data` = base64 of the `.sav`) and writes it into its profile's network save list under the exe's unique name
   (`game/src/AdvNet/ServerSaveCopies.cs`, hooked from `AdvNetGame`), so it can also reload it later as a host of its own.
-* **Autosave**: the server keeps one rolling autosave per running game (`auto-<gameId>`, name "Autosave"): at the first
+* **Daily network autosave** (the room's autosave option, `AdvNetSettings.Autosave`): issued once a day by whoever
+  runs the game, not ordered by the players (their clients' own turn autosave does nothing in a network game). In the
+  exe the network branch of 007f9e10 picks "Autosave 1..3" (rotating) and sends one `CMPSaveWorldCmd` with the
+  autosave flag (008236d0, DL = 1 at 007fa0e2): no "save was ordered" announce, every machine writes it under exactly
+  that name (no `_N`), and shows ID_SAVE_COMPLETE as for any save. So the players get `{"saved":"Autosave n","auto":n}`
+  (no `ordered` notice; `+ "id"` on a dedicated server): the client shows "Save completed" as after its single-player
+  autosave and keeps one network copy per name, replacing the older one (3 rotating copies, not a growing list).
+  A player's own host writes it into its profile through `SaveSink`. Which machine triggers it in the exe (every
+  machine's 007f9e10 call or only the host's) is not traced.
+* **Recovery autosave**: the server keeps one rolling autosave per running game (`auto-<gameId>`, name "Autosave"): at the first
   quiet moment of each day (no battle, choice or computer turn), when every player has left the game (where they
   stopped) and when the server shuts down (SIGTERM / Ctrl+C: `LobbyServer.PersistSessions`, if no battle is open — else
   the day's autosave stays). It is deleted when the game is won or lost. It keeps every player of the game's start in

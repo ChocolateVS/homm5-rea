@@ -139,6 +139,9 @@ public static class SaveManager
     /// </summary>
     public static void AutoSave(AdventureScreen screen)
     {
+        // A network game's autosave is issued once by the host (007f9e10's network branch sends one CMPSaveWorldCmd
+        // with the autosave flag); it arrives as a "saved" notice with "auto" (AdventureNetSession.RunAutosave).
+        if (screen.Session.IsRemote) return;
         if (CannotSave(screen) != null) return;
         Save(screen, RotatingName(Storage, Text("UI/Common/autosavename.txt", "Autosave <value=id>")), CaptureThumbnail(screen.GetViewport()));
     }

@@ -444,7 +444,8 @@ sealed class SoakRun : IAsyncDisposable
 
     public async Task RunAsync()
     {
-        AdventureNetSession.SaveSink = a => { lock (_saves) _saves.Add(a); return null; };
+        // The daily network autosaves go through the same sink; the soak reloads the ordered saves.
+        AdventureNetSession.SaveSink = a => { if (!a.Header.Name.StartsWith("Autosave")) lock (_saves) _saves.Add(a); return null; };
         try
         {
             _clients = Enumerable.Range(0, Plan.Players)

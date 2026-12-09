@@ -182,20 +182,44 @@ public sealed partial class AdventureNetSession
         _runner == null && _battles.Count == 0 && _g.S.Battle == null && _g.S.Choice == null && _choices.Count == 0
         && human(_g.Current.Index) && !_g.S.Finished;
 
+    /// <summary>The name of the network autosave number 1..3 (the game sets UI/Common/autosavename.txt "Autosave &lt;value=id&gt;").</summary>
+    public static Func<int, string> AutosaveName = n => $"Autosave {n}";
+    /// <summary>The network autosaves of this game so far (the rotating number is 1 + count % 3).</summary>
+    int _autosaves;
+
     /// <summary>
-    /// The server's rolling autosave (H5Reborn: dedicated servers only, so a game survives a restart): once per day, at
-    /// the first quiet moment of the day (no battle / choice / computer turn).
+    /// The daily autosave, once per day at the first quiet moment (no battle / choice / computer turn).
+    /// Exe: the network branch of CSavesCreator vf 0x1c (007f9e10) picks the rotating name "Autosave 1..3" (a free one,
+    /// else the oldest) and sends a CMPSaveWorldCmd with the autosave flag (008236d0 with DL = 1, 007fa0e2) through the
+    /// command queue: no CAnnounceSaveGameOrderedCmd ("save was ordered") as for a player's save, and every machine
+    /// writes it under exactly that name (008249b0 with the flag: no "_N"), i.e. overwriting its older autosave of
+    /// that name; 008256a0 then shows ID_SAVE_COMPLETE as for any save. Here the host issues it (the players' clients
+    /// do not order autosaves): with the room's autosave option the players get {"saved":name,"auto":n} (+ "id" on a
+    /// dedicated server, to fetch their copy) and a player's own host writes it through <see cref="SaveSink"/>.
+    /// A dedicated server also keeps its rolling recovery slot (auto-&lt;gameId&gt;) whatever the option.
     /// </summary>
     void RunAutosave()
     {
-        if (Store == null || _g.S.Day <= _autosavedDay || !Quiescent(IsHuman)) return;
+        if ((Store == null && (SaveSink == null || !_set.Autosave)) || _g.S.Day <= _autosavedDay || !Quiescent(IsHuman)) return;
         _autosavedDay = _g.S.Day;
-        WriteAutosave();
+        int n = _autosaves++ % 3 + 1;
+        var name = AutosaveName(n);
+        string? id = null, error = null;
+        if (Store != null) { id = WriteAutosave(name); if (id == null) error = "the server could not write the autosave"; }
+        else
+        {
+            try { error = SaveSink!.Invoke(Capture().ToArchive(name, _g, _lm.Map.Name, SaveFingerprint)); }
+            catch (Exception e) { error = e.Message; }
+        }
+        if (!_set.Autosave) return;
+        var notice = error == null ? new JsonObject { ["saved"] = name, ["auto"] = n } : new JsonObject { ["failed"] = name, ["auto"] = n, ["error"] = error };
+        if (id != null && error == null) notice["id"] = id;
+        _saveNotices.Add(notice);
     }
 
-    string? WriteAutosave()
+    string? WriteAutosave(string name = "Autosave")
     {
-        try { return Store!.Autosave(_gameId, Capture(_startHumans).ToArchive($"Autosave", _g, _lm.Map.Name, SaveFingerprint)); }
+        try { return Store!.Autosave(_gameId, Capture(_startHumans).ToArchive(name, _g, _lm.Map.Name, SaveFingerprint)); }
         catch (Exception e) { _events.Add((new H5.Adventure.Engine.Message("save_failed", $"Autosave failed: {e.Message}"), -1)); return null; }
     }
 
