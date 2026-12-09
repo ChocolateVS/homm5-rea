@@ -200,6 +200,17 @@ public partial class HeroScreen : Control
     void Add3DStand()
     {
         const string stand = "Arenas/Interface/Hero_screen/Hero_screen.(ArenaDesc).xdb";
+        // 006ca4e0: only the single-hero modes (006c05e0: +0x7dc 0 or 5) build the stand scene (006c72e0). The others
+        // — the meeting — have none: the screen below stays drawn and is darkened by the partial fade (00795450,
+        // vf 0x1c = 00795380(duration, from 1.0, to dark value); 007953a0 goes linearly from 1 to the dark value and
+        // 00795490 draws the whole screen with that grey): partial_fade_dark_value 0.5 in partial_fade_duration 0.1 s.
+        if (_meet != null)
+        {
+            var fade = new ColorRect { Name = "PartialFade", Color = new Color(0, 0, 0, 0), AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore };
+            AddChild(fade);
+            fade.CreateTween().TweenProperty(fade, "color:a", 1f - 0.5f, 0.1);
+            return;
+        }
         if (!Game.Instance.Fs.Exists(stand)) return;
         var vpc = new SubViewportContainer { Name = "Hero3D", AnchorRight = 1, AnchorBottom = 1, Stretch = true, MouseFilter = MouseFilterEnum.Ignore };
         var vp = new SubViewport { OwnWorld3D = true, HandleInputLocally = false };
@@ -207,9 +218,6 @@ public partial class HeroScreen : Control
         AddChild(vpc);
         var scene = new TownScene3D(stand);
         vp.AddChild(scene);
-        // The stand scene is the screen's backdrop; the mounted hero belongs to the single-hero page
-        // (the meeting layout covers the area where he stands).
-        if (_meet != null) return;
         Callable.From(() =>
         {
             if (!Game.Instance.Db.Heroes.TryGetValue(_hero.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return;
