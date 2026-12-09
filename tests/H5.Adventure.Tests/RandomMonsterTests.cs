@@ -42,4 +42,20 @@ public class RandomMonsterTests(Fixture f)
         Assert.Equal("MapObjects/Academy/Obsidian_Golem.(AdvMapMonsterShared).xdb", cd.MonsterSharedPath);
         Assert.EndsWith("Academy/3rd/ObsidianGolem.(CreatureVisual).xdb", cd.VisualPath);
     }
+
+    [Fact]
+    public void BannedRacesOfTheMapsGroupAreLeftOut()
+    {
+        // 0041d360: the monster's RacesRandomGroupID (0 on every stock monster) indexes the map's RacesRandomGroups;
+        // 0041ca20 drops candidates whose CreatureTown is in the item's BannedRaces. A2C1M2 bans Stronghold, Dungeon,
+        // Fortress and Preserve.
+        var g = f.NewGame("A2C1M2");
+        var banned = Assert.Single(g.Map.RacesRandomGroups);
+        Assert.Equal(new[] { "TOWN_DUNGEON", "TOWN_FORTRESS", "TOWN_PRESERVE", "TOWN_STRONGHOLD" }, banned.Order(StringComparer.Ordinal));
+        var random = g.Map.Objects.Where(o => o.Kind == ObjectKind.Monster && o.MonsterRandomLevel != 0).ToList();
+        if (!DataFixture.Mmh55) Assert.NotEmpty(random);   // the MMH 5.5 copy of the map places no random monster
+        Assert.All(random, o => Assert.DoesNotContain(g.Core.Creatures[g.S.Obj(o.Index).Creature!].Town, banned));
+        // A map with no groups keeps every creature of the group (A2M1).
+        Assert.Empty(f.NewGame("A2M1").Map.RacesRandomGroups);
+    }
 }

@@ -50,6 +50,8 @@ public sealed class MapLoader
             Moons = root.Items("moons").Select(i => (i.Int("State"), i.Int("RotationRate"))).ToList(),
             MoonCalendar = root.Href("MoonCalendar") is { Length: > 0 } mc ? XdbRef.Parse(mc, path).Path : null,
             BlockMonstersWeeks = root.Element("MoonCalendarModifications").Bool("BlockMonstersWeeks"),
+            RacesRandomGroups = root.Items("RacesRandomGroups")
+                .Select(i => i.StrItems("BannedRaces").ToHashSet(StringComparer.Ordinal)).ToList(),
             Name = files.ReadText(root.Href("NameFileRef"))?.Trim() ?? "",
             Description = files.ReadText(root.Href("DescriptionFileRef"))?.Trim() ?? "",
             SpellIds = root.StrItems("spellIDs"), ArtifactIds = root.StrItems("artifactIDs"), UntransferableFlags = root.StrItems("isUntransferable"),
@@ -367,6 +369,7 @@ public sealed class MapLoader
                     { } t when t.StartsWith("MONSTER_RANDOM_L") => int.Parse(t[^1..], CultureInfo.InvariantCulture),
                     _ => 0,
                 };
+                o.RacesRandomGroupId = e.Int("RacesRandomGroupID");
                 o.CustomAmount = e.Bool("Custom");
                 o.Amount = e.Int("Amount"); o.Amount2 = e.Int("Amount2");
                 o.Mood = e.Str("Mood"); o.Courage = e.Str("Courage");

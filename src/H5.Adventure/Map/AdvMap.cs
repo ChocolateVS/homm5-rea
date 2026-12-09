@@ -47,6 +47,8 @@ public sealed class AdvMap
     public string? MoonCalendar;
     /// <summary>MoonCalendarModifications/BlockMonstersWeeks: creature weeks become WEEK_OF_NOTHING.</summary>
     public bool BlockMonstersWeeks;
+    /// <summary>map.xdb RacesRandomGroups (map +0x2d0, 0x10-byte items): each item's BannedRaces (TownType names).</summary>
+    public List<HashSet<string>> RacesRandomGroups = new();
     /// <summary>Objectives/Primary/Common/DieInWeekWithoutTowns: losing all towns eliminates after 7 days.</summary>
     public bool DieInWeekWithoutTowns;
     /// <summary>
@@ -160,6 +162,9 @@ public sealed class MapObject
     // Monster
     public string? Creature;
     public int MonsterRandomLevel;   // 0 = specific, 1..7 = random of tier, 8 = any
+    /// <summary>AdvMapMonster RacesRandomGroupID (+0x104): the index of the map's <see cref="AdvMap.RacesRandomGroups"/>
+    /// item a random monster's creature is filtered by (0041d360); out of range = no filter.</summary>
+    public int RacesRandomGroupId;
     public int Amount, Amount2;
     public string Mood = "", Courage = "";
     public bool DoesNotGrow, CustomAmount;
