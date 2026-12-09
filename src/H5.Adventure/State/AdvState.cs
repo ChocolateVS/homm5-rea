@@ -304,6 +304,13 @@ public sealed class HeroState
     public bool InBoat;
     /// <summary>The boat (<see cref="AdvState.Boats"/>) the hero is sailing, -1 on land.</summary>
     public int BoatId = -1;
+    /// <summary>
+    /// The hero's stored walk path (CAdvMapMovable's path vector, IAdvMapMovable vf 0x18 = 008dd910 sets it, vf 0x1c =
+    /// 008e42c0 reads it): set by <see cref="Engine.SetWalkPathCmd"/> (CSetWalkPathCmd 004308f0) when a route is plotted,
+    /// walked by Space (006049d0), kept after a move that ends short, saved with the game. Hero's tile first; null: none.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<Tile>? WalkPath;
     /// <summary>Town (map object index) the hero is currently visiting or garrisoned in, -1 if none.</summary>
     public int InTown = -1;
     public bool Garrisoned;

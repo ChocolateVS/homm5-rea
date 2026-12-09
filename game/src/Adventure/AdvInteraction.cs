@@ -100,10 +100,10 @@ public partial class AdventureScreen
             World.ClearPath();
             _plotted = null;
             _plotPick = null;
-            _routes.Remove(hero.Id);
+            ClearWalkPath(hero);
             return;
         }
-        Plot(hero, target.Dest, target.Action == AdvAction.Attack);
+        Plot(hero, target.Dest);
         _plotPick = _plotted != null ? pick : null;
     }
 

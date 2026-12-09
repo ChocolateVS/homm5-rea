@@ -492,7 +492,40 @@ public sealed partial class Adventure
         }
     }
 
+    /// <summary>
+    /// CSetWalkPathCmd 004308f0: the hero's stored path becomes the route to the target (none: cleared). The path is
+    /// state, so it travels with the command to every peer and is saved with the game.
+    /// </summary>
+    string? DoSetWalkPath(SetWalkPathCmd c)
+    {
+        var h = S.Hero(c.HeroId);
+        if (h == null || h.Owner != Current.Index) return "not your hero";
+        var path = c.To == h.Pos ? null : FindPath(h, c.To);
+        h.WalkPath = path is { Count: > 1 } ? path : null;
+        return null;
+    }
+
+    /// <summary>
+    /// After a move: a stored path the move followed keeps its unwalked part (from the hero's tile on), so Space walks on
+    /// the next day (006049d0 reads it back, vf 0x1c); it is dropped once walked to its end or when the move went
+    /// elsewhere. UNVERIFIED: the exe's walker consumes the stored path itself (indices at movable +0x28 / +0x24 of the
+    /// interface, 008e4340); dropping the path on a move to another target is ours (the exe's clicks set a new path first).
+    /// </summary>
+    void TrimWalkPath(HeroState h, Tile to)
+    {
+        if (h.WalkPath is not { } wp) return;
+        int at = wp[^1] == to ? wp.IndexOf(h.Pos) : -1;
+        h.WalkPath = at >= 0 && at < wp.Count - 1 && h.Alive ? wp.GetRange(at, wp.Count - at) : null;
+    }
+
     string? DoMove(MoveHeroCmd c)
+    {
+        var err = DoMoveSteps(c);
+        if (err == null && S.Hero(c.HeroId) is { } mh) TrimWalkPath(mh, c.To);
+        return err;
+    }
+
+    string? DoMoveSteps(MoveHeroCmd c)
     {
         var h = S.Hero(c.HeroId);
         if (h == null || h.Owner != Current.Index) return "not your hero";

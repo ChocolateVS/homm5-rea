@@ -29,7 +29,7 @@ public partial class HotseatDuelScreen : UiScreen
 {
     const string ArenasTable = "DuelArenasTable.(DuelArenas).xdb";
 
-    sealed record ArenaEntry(string? Scene, string Name, string? Pic, string TownType);
+    internal sealed record ArenaEntry(string? Scene, string Name, string? Pic, string TownType);
 
     readonly ChatLogView _log = new();
     readonly PresetGridView? _grid;
@@ -81,7 +81,7 @@ public partial class HotseatDuelScreen : UiScreen
         MouseFilter = MouseFilterEnum.Ignore,
     };
 
-    static TextureRect Picture() => new()
+    internal static TextureRect Picture() => new()
     {
         AnchorRight = 1, AnchorBottom = 1,
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
@@ -90,7 +90,7 @@ public partial class HotseatDuelScreen : UiScreen
     };
 
     /// <summary>DuelArenasTable arenas (SDuelArenas +0x44, 0x24 per entry): CombatScene, ArenaName, Pic, townType.</summary>
-    static List<ArenaEntry> LoadArenas()
+    internal static List<ArenaEntry> LoadArenas()
     {
         var list = new List<ArenaEntry>();
         if (!Game.Instance.Fs.Exists(ArenasTable) || Game.Instance.Xdb.Load(ArenasTable).Root is not { } root) return list;

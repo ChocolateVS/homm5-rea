@@ -31,7 +31,6 @@ public partial class AdventureScreen : Control
     /// hero vf 0x1c, its stored path). Kept after a move that ends short of the destination, shown again when the hero is
     /// selected, so Space continues it on later turns. Stored as the destination and re-pathed (see AUDIT_INPUT).
     /// </summary>
-    readonly Dictionary<int, (Tile Dest, bool Fight)> _routes = new();
     bool _routeDirty;             // re-show the selected hero's kept route once the move has played
     Tile? _hover;
     bool _playing;                // an event is being animated
@@ -287,13 +286,16 @@ public partial class AdventureScreen : Control
         Hud.Refresh();
     }
 
-    /// <summary>Shows the hero's kept route again (selection, start of turn, after a move that stopped short).</summary>
+    /// <summary>
+    /// Shows the hero's stored walk path again (selection, start of turn, after a move that stopped short): the path
+    /// itself (<see cref="HeroState.WalkPath"/>, kept by the hero and saved with the game), not a new search.
+    /// </summary>
     void ShowKeptRoute(HeroState h)
     {
-        if (!_routes.TryGetValue(h.Id, out var r)) return;
-        if (h.Pos == r.Dest || !h.Alive || h.Owner != Session.Human.Index) { _routes.Remove(h.Id); return; }
-        if (r.Dest.Floor != World.Floor) return;
-        Plot(h, r.Dest, r.Fight);
+        if (h.WalkPath is not { Count: > 1 } wp || wp[0] != h.Pos || !h.Alive || h.Owner != Session.Human.Index) return;
+        if (wp[^1].Floor != World.Floor) return;
+        ShowRoute(h, wp);
+        _plotted = wp[^1];
     }
 
 
@@ -339,7 +341,7 @@ public partial class AdventureScreen : Control
     {
         if (InputLocked || Selected is not { } h) return;
         if (_sleepingHeroes.Remove(h.Id)) Hud.Refresh();
-        Tile? dest = _plotted ?? (_routes.TryGetValue(h.Id, out var r) ? r.Dest : null);
+        Tile? dest = _plotted ?? (h.WalkPath is { Count: > 1 } wp ? wp[^1] : null);
         if (dest is not { } d) return;
         SendMove(h, d);
     }
@@ -618,14 +620,28 @@ public partial class AdventureScreen : Control
         Plot(hero, tile);
     }
 
-    void Plot(HeroState hero, Tile dest, bool? fightAtEnd = null)
+    /// <summary>
+    /// Plots the route to a tile: the hero's stored path is set (CSetWalkPathCmd, 004308f0, sent by the click handlers
+    /// 00600060 / 006007f0 / 00600e70) and shown. No route clears the stored one.
+    /// </summary>
+    void Plot(HeroState hero, Tile dest)
     {
         var path = Session.Game.FindPath(hero, dest);
         if (Verbose) GD.Print($"[H5] plot hero {hero.Id} at {hero.Pos} → {dest}: {(path == null ? "no path" : $"{path.Count} steps")}");
-        if (path == null || path.Count == 0) { World.ClearPath(); _plotted = null; _routes.Remove(hero.Id); return; }
+        if (path == null || path.Count == 0) { World.ClearPath(); _plotted = null; ClearWalkPath(hero); return; }
         _plotted = dest;
-        bool fight = fightAtEnd ?? IsFight(hero, dest);
-        _routes[hero.Id] = (dest, fight);
+        if (Session.IsHumanTurn) Session.Apply(new SetWalkPathCmd(hero.Id, dest));
+        ShowRoute(hero, path);
+    }
+
+    /// <summary>A click with no route: the stored path goes (CSetWalkPathCmd with an empty search result).</summary>
+    void ClearWalkPath(HeroState hero)
+    {
+        if (hero.WalkPath != null && Session.IsHumanTurn) Session.Apply(new SetWalkPathCmd(hero.Id, hero.Pos));
+    }
+
+    void ShowRoute(HeroState hero, List<Tile> path)
+    {
         // 005b0c10 / 005b08e0: Gray from today's end, Contested from the first guarded cell, else Available.
         var kinds = Session.Game.RouteMarkers(hero, path);
         var tiles = path.Where(t => t != hero.Pos).ToList();
@@ -637,15 +653,6 @@ public partial class AdventureScreen : Control
 
     static string HeroTown(HeroState h) =>
         Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) && def.Town is { Length: > 0 } t ? t : "TOWN_HEAVEN";
-
-    bool IsFight(HeroState hero, Tile dest)
-    {
-        var s = Session.S;
-        if (s.Heroes.Any(h => h.Alive && !h.Garrisoned && h.InSanctuary == null && h.Pos == dest && h.Owner != hero.Owner)) return true;
-        if (Session.Game.GuardAt(dest, hero) != null) return true;
-        if (Session.Game.TownAt(dest) is { } t && t.Owner != hero.Owner && t.Garrison.StackCount() > 0) return true;
-        return false;
-    }
 
     /// <summary>Number of days (1 = today) the hero needs to reach a tile, for the cursor variants.</summary>
     int DaysTo(HeroState hero, List<Tile> path)
@@ -668,9 +675,10 @@ public partial class AdventureScreen : Control
     {
         // The markers stay while the hero walks and vanish as he reaches them (AnimateMove → PassPath, 005b08e0).
         _plotted = null;
-        Session.Apply(new MoveHeroCmd(hero.Id, dest));
-        // The rest of the route stays with the hero (shown again once the move has played).
-        if (!(hero.Alive && hero.Pos != dest)) _routes.Remove(hero.Id);
+        // 006049d0: the move walks the hero's stored path (vf 0x1c) when it leads to this target.
+        var route = hero.WalkPath is { Count: > 1 } wp && wp[0] == hero.Pos && wp[^1] == dest ? wp.ToList() : null;
+        Session.Apply(new MoveHeroCmd(hero.Id, dest) { Route = route });
+        // The rest of the route stays with the hero (the engine keeps it; shown again once the move has played).
         _routeDirty = true;
     }
 
@@ -1265,7 +1273,6 @@ public partial class AdventureScreen : Control
                 {
                     foreach (var h in s.Heroes) World.SyncHero(h);
                     // Routes kept from the last turn: shown again with today's move points.
-                    foreach (var id in _routes.Keys.Where(id => s.Hero(id) is not { Alive: true } rh || rh.Owner != Session.Human.Index).ToList()) _routes.Remove(id);
                     if (Selected is { } h2) { World.Camera.CenterOn(h2.Pos); _plotted = null; World.ClearPath(); ShowKeptRoute(h2); }
                     else if (MyHeroes().FirstOrDefault() is { } fh) Select(fh);
                     Hud.Refresh();

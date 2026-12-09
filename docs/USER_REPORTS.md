@@ -87,32 +87,39 @@ from the description. Move an item to "Done" with the commit when fixed.
 11. **Minimap icons:** objects were coloured into the terrain tile by tile; now the exe's icon layer (005acd80:
     172×172 layer, transform 005ac8d0, blit 00c1cae0) draws the MinimapTextures icons — Town_/Mine_/Object_ in the
     owner's colour (0 = neutral) for flagged objects, UnderworldExitEnter, Town_1 for the citadels, caravans, Hero_ — and
-    the terrain shows the map without its border. Open: the flagged-object set is the engine's capture set, icons are
-    masked by the explored tiles (fog order not traced), and the world list drawn as Object_%d (vf 0x84) is not
-    identified — commit "adventure: minimap icon layer".
+    the terrain shows the map without its border — commit "adventure: minimap icon layer". The flagged-object set is
+    now the exe's (RTTI IAdvMapFlagged + map loader 0041d360: Den of Thieves added, Shipyard removed) — commit
+    "adventure: flagged set, stored hero route, network duel arena". Open: icons are masked by the explored tiles
+    (the icon layers have no explored test; the masking step is not traced), ships have no owner, and the world list
+    drawn as Object_%d (vf 0x84) is not identified.
 10. **Ownership marks on the adventure map** (adventure half of 10): flagged objects now carry the possession marker
     of CAdvMapFlagged 00452320 — the PossesionMarker effect of the owner's colour scheme (UI/RefTables/
     PlayerColourSchemes) for the owner's race (TownType − 3, else 8; no owner: the neutral _BuildingFree_S glow) at the
-    object's PossessionMarkerTile turned by its rotation; it is replaced when the owner changes. Open: the
-    FLAGGED_CHANGEOWNER sound of the same function; the flagged set is the engine's capture set — commit
-    "adventure: possession markers on flagged objects".
+    object's PossessionMarkerTile turned by its rotation; it is replaced when the owner changes — commit
+    "adventure: possession markers on flagged objects". The flagged set follows the exe (Lighthouse and Den of
+    Thieves are the only flagged buildings; a Shipyard is not flagged) — commit "adventure: flagged set, stored hero
+    route, network duel arena". Open: ships are flagged in the exe but our boats have no owner, so they carry no marker.
 
 4. **Adventure map creatures:** neutral stacks now follow the exe — the stack-count generator 004ee750 (Respawn
     MonstersMin/Max, √tier × growth, random-upgrade sub, downgrade ×2, custom Amount..Amount2, x87 chop), the
     CountCoefs difficulty scaling when a monster enters the world (004ef500, also for custom amounts, not with
     DoesNotDependOnDifficulty) and the weekly growth with its hundredths remainder (004eec20) — commit "adventure:
-    neutral stack sizes, difficulty scaling and weekly growth from the exe". Open: creature-week monster spawns
-    (009919a0, traced in AUDIT_ADVENTURE, not implemented); script-created monsters are not difficulty-scaled
-    (unverified); the RNG stream is ours.
+    neutral stack sizes, difficulty scaling and weekly growth from the exe". Creature-week monster spawns (009919a0)
+    and the difficulty scaling of script-created monsters are in since commit e2357cf (CreatureWeekSpawnTests pass on
+    stock and MMH 5.5; both use MonsterProbabilityPerCell 0.002 and MMH 5.5 adds no scripted spawns, so the two
+    differ only by their creature data). Open: the RNG stream is ours.
 13. **Fog of war outlines:** the sunbeam/cloud cards over the unexplored black blended in linear space and were ~2×
     brighter than the exe's gamma-space blend, outlining the black scenery behind them; they now blend in gamma
     space (A2M1: 48–64 → 22–31 levels over black) — commit "render: sunbeam / cloud cards blend in gamma space like
     the exe". Unexplored geometry itself stays black as in the exe. Open: distance fog on these cards (FOGENABLE
-    state untraced), overlapping cards add in linear space.
+    traced, see ADVENTURE_RENDER; the flag that enables it is not identified), overlapping cards add in linear space.
 15. **Duel setup screen:** the hot-seat duel screen now works as the exe's (00733680 / 00732930 / 007447f0): "Hot-Seat
     Chess Mode", one page per player with Next/Start and Back/Previous, the arena selector with the arena picture and
     town background (the pink boxes were the additive highlights over bare parchment), the chosen arena used in the
-    battle — commit "ui: hot-seat duel screen as the exe's". Open: the network duel screen has no arena selector.
+    battle — commit "ui: hot-seat duel screen as the exe's". The network duel screen now has the same arena selector
+    (007447f0, shared by all four duel screens): the host picks, the choice travels with the room settings and the
+    battle is fought there — commit "adventure: flagged set, stored hero route, network duel arena". Open: whether the
+    guest's selector is disabled (ours: disabled, showing the host's arena) is not traced.
 3. **Moving troops:** the army screens now follow the exe's drop handlers (town 00615670, hero screen 006c5e60,
    garrison 00652b70, meeting 00649e70): a stack dropped on the same creature merges whole into it — inside one
    army too (it used to exchange the two stacks) —, anything else moves or exchanges; Shift opens the stock Split
@@ -126,8 +133,9 @@ from the description. Move an item to "Done" with the commit when fixed.
    and a page key on its own page closes the screen (006c1f70). Every binding of the adventure, town, hero and
    combat sections was checked against our handlers (AUDIT_INPUT). Browser: the game only gets keys while its
    canvas has the focus (Godot cancels Space / Tab defaults there); the data picker now hands the focus back to the
-   canvas. Open: the route is kept per screen as a destination (not saved); Ctrl+1–8 / Ctrl+T may stay with the
-   browser — same commit.
+   canvas — same commit. The route is now the hero's stored tile path as in the exe (CSetWalkPathCmd 004308f0,
+   saved as chunk 9 of 008e6190), kept in the save — commit "adventure: flagged set, stored hero route, network duel
+   arena". Open: Ctrl+1–8 / Ctrl+T may stay with the browser.
    Note (key bindings source): the exe has no built-in bindings and no cfg in its paks; a new profile gets copies of
    profiles\default_profile\user_a2.cfg / input_a2.cfg (00834a30) and start-up executes the profile's input_a2.cfg,
    or default_profile's when the profile has no user_a2.cfg (008352a0 → 00834200). We now do the same with

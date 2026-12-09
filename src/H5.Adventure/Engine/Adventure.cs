@@ -144,6 +144,7 @@ public sealed partial class Adventure
         else err = cmd switch
         {
             MoveHeroCmd c => DoMove(c),
+            SetWalkPathCmd c => DoSetWalkPath(c),
             EndTurnCmd => DoEndTurn(),
             BuildCmd c => DoBuild(c),
             RecruitCmd c => DoRecruit(c),

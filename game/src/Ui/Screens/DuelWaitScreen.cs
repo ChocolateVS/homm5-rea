@@ -17,6 +17,11 @@ namespace H5Reborn.Ui.Screens;
 /// its roll. Both players' pages are drawn by 00745ca0, which shows random_big for a random page. Ours sends the
 /// rolled preset with a "random" flag in the player's options, so the peer shows random_big too and the battle uses
 /// the roll. UNVERIFIED: the page state's network form (CSetPresets&lt;CHeroInfoView::SState&gt;) is not traced field by field.
+/// The arena selector is the same CDMScreenView set-up as the hot-seat screen's (00744f60 → 007447f0, called by all four
+/// duel screens 00730d90 / 007324e0 / 00736510 / 00737390): DuelArenasTable's arenas, arena_pic / town_pic per pick
+/// (00744470), Random_Arena resolved once to an arena with a scene (00743f80). The host's pick travels in the room
+/// settings ({"arena", "arena_scene"}), which the start carries to the battle (<see cref="H5.Duel.DuelSession.ArenaOf"/>);
+/// the guest's selector follows the host's.
 /// </summary>
 public partial class DuelWaitScreen : UiScreen
 {
@@ -24,6 +29,10 @@ public partial class DuelWaitScreen : UiScreen
     readonly PresetGridView? _grid;
     readonly TextureRect _hostFace = Face(), _clientFace = Face();
     readonly UiWindow? _heroView;
+    readonly TextureRect _arenaPic = Combat.HotseatDuelScreen.Picture(), _townPic = Combat.HotseatDuelScreen.Picture();
+    readonly List<Combat.HotseatDuelScreen.ArenaEntry> _arenas = Combat.HotseatDuelScreen.LoadArenas();
+    readonly UiComboBox? _arenaCombo;
+    int _arena = -1;
     bool _autoStartPending = DevArgs.AutoStart;
 
     public DuelWaitScreen() : base("UI/MPDMWait.(WindowScreen).xdb")
@@ -44,6 +53,14 @@ public partial class DuelWaitScreen : UiScreen
         Find("host_info/icon")?.AddChild(_hostFace);
         Find("client_info/icon")?.AddChild(_clientFace);
         Find("MPCommonChatLog")?.AddChild(_log);
+        Find("arena_pic")?.AddChild(_arenaPic);
+        Find("town_pic")?.AddChild(_townPic);
+        if (Find("arena_selector") is UiComboBox combo)
+        {
+            _arenaCombo = combo;
+            combo.SetItems(_arenas.Select(a => a.Name), 0);
+            combo.SelectionChanged += PickArena;
+        }
         if (Find("chatinput") is UiEditLine chat)
             chat.Submitted += text =>
             {
@@ -114,10 +131,54 @@ public partial class DuelWaitScreen : UiScreen
         }
     }
 
+    /// <summary>The room's arena index (0 = the table's first, Random_Arena, until the host picks).</summary>
+    static int ArenaIndexOf(RoomState room) =>
+        room.Settings?["arena"] is JsonValue v && v.TryGetValue<int>(out var i) ? i : 0;
+
+    /// <summary>00744470: arena_pic = the arena's Pic, town_pic = the screen's related texture of its town type.</summary>
+    void ShowArena(int index)
+    {
+        if (index < 0 || index >= _arenas.Count || index == _arena) return;
+        _arena = index;
+        var a = _arenas[index];
+        _arenaPic.Texture = UiResources.Instance.Texture(a.Pic);
+        _townPic.Texture = Root.RelatedTextures.TryGetValue(a.TownType, out var t) ? UiResources.Instance.Texture(t) : null;
+        if (_arenaCombo != null && _arenaCombo.Selected != index) _arenaCombo.Select(index, notify: false);
+    }
+
+    /// <summary>
+    /// The host's pick goes to the room settings with its scene; an arena without a CombatScene (Random_Arena) is resolved
+    /// once to a random arena with one (00743f80; the roll is the host's, kept while that arena stays picked).
+    /// </summary>
+    void PickArena(int index)
+    {
+        var room = LobbyService.Instance.Room;
+        if (room == null || index < 0 || index >= _arenas.Count) return;
+        if (!IsHost) { ShowArena(ArenaIndexOf(room)); return; }
+        string? scene = _arenas[index].Scene;
+        if (scene == null)
+        {
+            var current = room.Settings?["arena_scene"] is JsonValue cv && cv.TryGetValue<string>(out var cs) ? cs : null;
+            var withScene = _arenas.Where(a => a.Scene != null).Select(a => a.Scene!).ToList();
+            scene = ArenaIndexOf(room) == index && current != null ? current
+                : withScene.Count > 0 ? withScene[(int)(GD.Randi() % (uint)withScene.Count)] : null;
+        }
+        if (ArenaIndexOf(room) == index && room.Settings?["arena_scene"]?.GetValue<string>() == scene && room.Settings?["arena"] != null) return;
+        var settings = room.Settings?.DeepClone() as JsonObject ?? new JsonObject();
+        settings["arena"] = index;
+        settings["arena_scene"] = scene;
+        LobbyService.Instance.Send(new SetRoomSettings(settings));
+        ShowArena(index);
+    }
+
     void UpdateRoom()
     {
         var room = LobbyService.Instance.Room;
         if (room == null) return;
+        ShowArena(ArenaIndexOf(room));
+        if (_arenaCombo != null) _arenaCombo.Enabled = IsHost;
+        // The host's first arena (Random_Arena) is resolved as soon as the room is set up.
+        if (IsHost && room.Settings?["arena"] == null && _arenas.Count > 0 && !room.InProgress) PickArena(0);
         Find("game_name")?.SetValue("name", ChatLogView.Escape(room.Name));
         var host = room.Players.FirstOrDefault(p => p.IsHost);
         var client = room.Players.FirstOrDefault(p => !p.IsHost);

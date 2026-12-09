@@ -71,6 +71,15 @@ public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInst
     public static int PresetOf(RoomPlayer p, int fallback) =>
         p.Options?["preset"] is JsonValue v && v.TryGetValue<int>(out var i) ? i : fallback;
 
+    /// <summary>
+    /// The room's duel arena: the host's arena selector (CDMScreenView 007447f0 / 00744470, shared by the hot-seat and
+    /// network duel screens) travels in the settings the start carries (CStartDMGame serialiser 00741c80), as
+    /// {"arena": DuelArenasTable index, "arena_scene": its CombatScene, Random_Arena already resolved (00743f80)}; null
+    /// (no or unknown scene): the engine's pick.
+    /// </summary>
+    public string? ArenaOf(JsonObject? roomSettings) =>
+        roomSettings?["arena_scene"] is JsonValue v && v.TryGetValue<string>(out var s) && db.Arenas.ContainsKey(s) ? s : null;
+
     /// <summary>A player's triple-duel page (the three slots' presets), or null.</summary>
     public static int[]? TripleOf(JsonObject? options) =>
         options?["triple"] is JsonArray arr
@@ -80,6 +89,7 @@ public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInst
     public IReadOnlyList<JsonNode> Start(IReadOnlyList<RoomPlayer> playersBySide, JsonObject? roomSettings, ulong seed)
     {
         int a = PresetOf(playersBySide[0], 0), b = PresetOf(playersBySide[1], 1);
+        var arena = ArenaOf(roomSettings);
         BattleState state;
         int[]? ta = null, tb = null;
         if (triple)
@@ -96,10 +106,10 @@ public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInst
                 ha.Add(x);
                 hb.Add(y);
             }
-            state = TripleDuelSetup.Create(db, ha, hb, seed);
+            state = TripleDuelSetup.Create(db, ha, hb, seed, arena);
         }
-        else if (heroes == null) state = BattleSetup.CreateDuel(db, a, b, seed);
-        else { var (ha, hb) = heroes(a, b, seed); state = BattleSetup.CreateDuel(db, ha, hb, seed); }
+        else if (heroes == null) state = BattleSetup.CreateDuel(db, a, b, seed, arena: arena);
+        else { var (ha, hb) = heroes(a, b, seed); state = BattleSetup.CreateDuel(db, ha, hb, seed, arena: arena); }
         // The initial state is captured before Begin() so replicas reproduce the opening exactly.
         var stateJson = JsonNode.Parse(state.Serialize())!;
         _battle = new Battle(db, state);

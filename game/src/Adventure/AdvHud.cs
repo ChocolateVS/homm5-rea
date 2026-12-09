@@ -447,11 +447,14 @@ public partial class AdvHud : Control
     }
 
     /// <summary>
-    /// Flagged map objects (IAdvMapFlagged): the kinds whose visit captures them in the engine (towns, mines, abandoned
-    /// mines, dwarven warrens, garrisons, dwellings, shipyards, lighthouses, dens of thieves).
+    /// Flagged map objects: the classes deriving from NWorld::IAdvMapFlagged (RTTI class hierarchies) — CAdvMapTown,
+    /// CAdvMapMine, CAdvMapAbanMine, CAdvMapDwarvenWarren, CAdvMapGarrison, CAdvMapDwelling (CAdvMapArmyHolder /
+    /// CAdvMapMineBase bases), CAdvMapBuildingFlagged — which the map loader 0041d360 makes only for the building types
+    /// 0x1a BUILDING_LIGHTHOUSE and 0x26 BUILDING_DEN_OF_THIEVES (ctor 00bca960) — and CAdvMapShip (our boats are not map
+    /// objects and have no owner: GAP). CAdvMapShipyard is not flagged.
     /// </summary>
     internal static bool IsFlagged(MapObject o) => o.Kind is ObjectKind.Town or ObjectKind.Mine or ObjectKind.AbandonedMine
-        or ObjectKind.DwarvenWarren or ObjectKind.Garrison or ObjectKind.Dwelling or ObjectKind.Shipyard
+        or ObjectKind.DwarvenWarren or ObjectKind.Garrison or ObjectKind.Dwelling
         || o.Kind == ObjectKind.Building && o.Shared.Type is "BUILDING_LIGHTHOUSE" or H5.Adventure.Engine.Adventure.DenOfThieves;
 
     /// <summary>00c1c720: the object's tile plus the mean of its passable and blocked cell offsets (no division for one cell).</summary>

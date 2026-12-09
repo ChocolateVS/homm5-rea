@@ -49,6 +49,7 @@ namespace H5.Adventure.Engine;
 [JsonDerivedType(typeof(ChangeMoonWeekCmd), "change_moon_week")]
 [JsonDerivedType(typeof(HireHeroInTavernCmd), "hire_hero_in_tavern")]
 [JsonDerivedType(typeof(PayThievesGuildCmd), "pay_thieves_guild")]
+[JsonDerivedType(typeof(SetWalkPathCmd), "set_walk_path")]
 [JsonDerivedType(typeof(BuyRumourCmd), "buy_rumour")]
 [JsonDerivedType(typeof(UnlearnHeroSkillCmd), "unlearn_hero_skill")]
 [JsonDerivedType(typeof(UnlearnHeroSkillsCmd), "unlearn_hero_skills")]
@@ -92,6 +93,13 @@ public sealed record MoveHeroCmd(int HeroId, Tile To) : AdvCommand
     /// </summary>
     public IReadOnlyList<Tile>? Route { get; init; }
 }
+/// <summary>
+/// CSetWalkPathCmd (vtable 00e0d730, execute 004308f0, made by the adventure screen's click handlers 00600060 / 006007f0 /
+/// 00600e70 and the AI 00868f70 / 0086b6d0): the route to <see cref="To"/> is searched (00ceb710; to an object's entrance
+/// 00cebd50) and handed to the hero (IAdvMapMovable vf 0x18 = 008dd910), which keeps it (<see cref="State.HeroState.WalkPath"/>).
+/// No route clears it.
+/// </summary>
+public sealed record SetWalkPathCmd(int HeroId, Tile To) : AdvCommand;
 public sealed record EndTurnCmd : AdvCommand;
 public sealed record BuildCmd(int TownObject, string Building) : AdvCommand;
 /// <summary>

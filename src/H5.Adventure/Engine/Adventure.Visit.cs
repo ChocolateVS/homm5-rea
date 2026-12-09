@@ -94,7 +94,7 @@ public sealed partial class Adventure
                 Emit(new ObjectVisited(h.Id, o.Index, "dwelling"));
                 break;
             case ObjectKind.Shipyard:
-                Capture(o, os, p);
+                // CAdvMapShipyard has no IAdvMapFlagged part (RTTI hierarchy), so a visit does not flag it.
                 VisitShipyard(h, o);
                 break;
             case ObjectKind.Shrine:

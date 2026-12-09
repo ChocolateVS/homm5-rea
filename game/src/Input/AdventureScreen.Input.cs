@@ -105,7 +105,7 @@ public partial class AdventureScreen
     {
         if (_modal > 0) return;
         if (_pendingSpell != null) { _pendingSpell = null; return; }
-        if (_plotted != null) { if (Selected is { } h) _routes.Remove(h.Id); _plotted = null; World.ClearPath(); return; }
+        if (_plotted != null) { if (Selected is { } h) ClearWalkPath(h); _plotted = null; World.ClearPath(); return; }
         ShowEscMenu();
     }
 

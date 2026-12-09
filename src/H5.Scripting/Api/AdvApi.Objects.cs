@@ -688,10 +688,12 @@ public sealed partial class AdventureScripting
     /// <summary>Objects with an IAdvMapInteractive part (everything a hero can visit).</summary>
     static bool IsInteractive(MapObject o) => o.Kind is not (ObjectKind.Static or ObjectKind.Stand or ObjectKind.Unknown or ObjectKind.Hero);
 
-    /// <summary>Objects with an IAdvMapFlagged part (SetObjectOwner).</summary>
+    /// <summary>Objects with an IAdvMapFlagged part (SetObjectOwner): towns, mines, abandoned mines, dwellings, dwarven
+    /// warrens, garrisons and the CAdvMapBuildingFlagged buildings (map loader 0041d360: types 0x1a BUILDING_LIGHTHOUSE and
+    /// 0x26 BUILDING_DEN_OF_THIEVES); CAdvMapShipyard is not flagged (RTTI hierarchy).</summary>
     static bool IsFlagged(MapObject o) => o.Kind is ObjectKind.Town or ObjectKind.Mine or ObjectKind.AbandonedMine or ObjectKind.Dwelling
-        or ObjectKind.Shipyard or ObjectKind.DwarvenWarren or ObjectKind.Garrison
-        || (o.Kind == ObjectKind.Building && o.Shared.Type == "BUILDING_LIGHTHOUSE");
+        or ObjectKind.DwarvenWarren or ObjectKind.Garrison
+        || (o.Kind == ObjectKind.Building && o.Shared.Type is "BUILDING_LIGHTHOUSE" or "BUILDING_DEN_OF_THIEVES");
 
     /// <summary>Objects with an army (FUN_005c0710): monsters, towns, garrisons and guarded objects.</summary>
     // Army holders (FUN_005c0710 picks the object's army interface): monsters, towns, garrisons and mines
