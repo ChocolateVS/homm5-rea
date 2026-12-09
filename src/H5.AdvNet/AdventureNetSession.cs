@@ -14,8 +14,10 @@ using NetGameEnded = H5.Net.GameEnded;
 namespace H5.AdvNet;
 
 /// <summary>Lobby mode "adventure": networked adventure-map games (stock, user and random maps).</summary>
-public sealed partial class AdventureSessionFactory(AdvMapSource maps) : IGameSessionFactory, IRoomSettingsValidator
+public sealed partial class AdventureSessionFactory(AdvMapSource maps, NetSaveStore? saves = null) : IGameSessionFactory, IRoomSettingsValidator, ISavedGames
 {
+    /// <summary>A dedicated server's saved games (h5server --save-dir); null on a player's own host.</summary>
+    public NetSaveStore? Saves => saves;
     public string Mode => "adventure";
     public int MinPlayers => 1;
     public int MaxPlayers => 8;
@@ -33,6 +35,7 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps) : IGameSe
     public string? ValidateRoomSettings(JsonObject? settings)
     {
         var s = AdvNetSettings.From(settings);
+        if (s.Load != null && s.Map == null && s.Rmg == null && settings != null) return ExpandServerLoad(settings, s.Load);
         if (s.Validate() is { } err) return err;
         if (s.UserMapData != null && settings != null)
         {
@@ -57,7 +60,31 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps) : IGameSe
         return null;
     }
 
-    public IGameSession Create() => new AdventureNetSession(maps, _ghosts ??= GhostData.Load(maps.Fs, maps.Db.Core.Stats));
+    public IGameSession Create() => new AdventureNetSession(maps, _ghosts ??= GhostData.Load(maps.Fs, maps.Db.Core.Stats)) { Store = saves };
+
+    /// <summary>
+    /// A room that resumes one of the server's saves: the creator sends only <c>{"load":"&lt;save id&gt;"}</c> (an id
+    /// from SaveList); the settings become the save's own, with its human slots (as a host's own reload,
+    /// <see cref="NetSaveLoads.RoomSettings"/>) and <c>load</c> = "server:&lt;id&gt;" (read again when the game starts).
+    /// </summary>
+    string? ExpandServerLoad(JsonObject settings, string load)
+    {
+        if (saves == null) return "This host keeps no saved games.";
+        var id = load.StartsWith(NetSaveLoads.ServerPrefix, StringComparison.Ordinal) ? load[NetSaveLoads.ServerPrefix.Length..] : load;
+        NetSave? save;
+        try { save = saves.Load(id); }
+        catch (Exception e) when (e is H5.Save.SaveCorruptException or System.Text.Json.JsonException) { return $"The saved game is damaged: {e.Message}"; }
+        if (save == null) return "There is no such saved game on this server.";
+        var full = NetSaveLoads.RoomSettings(save, NetSaveLoads.ServerPrefix + id);
+        if (save.UserMap != null) full["userMapHash"] = maps.AddUpload(save.UserMap);
+        settings.Clear();
+        foreach (var (k, v) in full.ToList()) settings[k] = v?.DeepClone();
+        return null;
+    }
+
+    public JsonArray ListSaves(string playerName) => saves?.List(playerName) ?? new JsonArray();
+    public byte[]? ReadSave(string id) => saves?.Read(id);
+    public string? DeleteSave(string id, string playerName) => saves == null ? "This host keeps no saved games." : saves.Delete(id, playerName);
 }
 
 /// <summary>
@@ -74,7 +101,7 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps) : IGameSe
 /// Update payload per side: {"events":[AdvEvent], "view":segment patch (ViewSegments), "battle":[…], "chat":[…], "ghosts":{…}, "turn":{…},
 /// "mapEdits":{…} (MapSyncSender)}.
 /// </summary>
-public sealed partial class AdventureNetSession : IGameSession, ITickableSession
+public sealed partial class AdventureNetSession : IGameSession, ITickableSession, IPersistentSession
 {
     readonly AdvMapSource _src;
     readonly GhostData _ghostData;
@@ -287,6 +314,9 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         }
         if (_set.GhostMode) _ghosts = new GhostMode(_ghostData, _g);
         if (_set.DevStartAdjacent && loaded == null) PlaceSecondHumanNextToFirst();
+        _gameId = loaded?.GameId ?? Guid.NewGuid().ToString("N")[..16];
+        _startHumans = new HashSet<int>(_humanPlayers);
+        _autosavedDay = loaded != null ? _g.S.Day : -1;
 
         CaptureHeroes();
         foreach (var e in opening) _events.Add((e, -1));
@@ -310,6 +340,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
 
         _viewBuilders = _sideMapPlayer.Select(_ => new ViewDocBuilder()).ToArray();
         _viewSenders = _sideMapPlayer.Select(_ => new ViewSender()).ToArray();
+        var loadedHash = loaded != null ? _g.S.ComputeHash() : null;
         var first = (SessionResult.AcceptedPerSide)BuildResult(-1);
         var setups = new List<JsonNode>();
         for (int s = 0; s < _sideMapPlayer.Length; s++)
@@ -332,6 +363,8 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
                 ["simul"] = payload["simul"]?.DeepClone(),
                 ["mapEdits"] = payload["mapEdits"]?.DeepClone(),
             });
+            // A resumed save: the state it continues from (a client can check it against the save's StateHash).
+            if (loaded != null) ((JsonObject)setups[^1])["loaded"] = new JsonObject { ["hash"] = loadedHash, ["gameId"] = _gameId };
         }
         return setups;
     }
@@ -833,7 +866,12 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         if (!_humanPlayers.Remove(mp)) return null;
         _simul?.Left(mp);
         _events.Add((new H5.Adventure.Engine.Message("player_left", $"{_sideName[side]} left the game; the computer takes over."), -1));
-        if (_humanPlayers.Count == 0) return new NetGameEnded(null, "all players left");
+        if (_humanPlayers.Count == 0)
+        {
+            // Everybody left: a server keeps the game where they stopped, to be resumed later.
+            Persist("all players left");
+            return new NetGameEnded(null, "all players left");
+        }
         // The computer takes over the leaver's side (also in a running battle).
         if (_battles.Find(b => b.Net.BattleSideOf(side) != null) is { } rb)
         {
@@ -867,6 +905,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     SessionResult BuildResult(int actor)
     {
         RunOrderedSave();
+        RunAutosave();
         if (_scripts != null)
         {
             _events.AddRange(_scripts.TakeGameEvents());
@@ -969,6 +1008,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
                 for (int s = 0; s < n && winnerSide == null; s++)
                     if (_g.S.Players.Find(p => p.Index == _sideMapPlayer[s])?.Team == team) winnerSide = s;
             ended = new NetGameEnded(winnerSide, winnerSide != null ? "victory" : "defeat");
+            ForgetAutosave();
         }
         return new SessionResult.AcceptedPerSide(payloads, hashes, ended);
     }

@@ -71,3 +71,24 @@ public interface IRoomSetupHandler
     /// <summary>Null when the game may start, else the reason.</summary>
     string? CanStart(JsonObject? settings);
 }
+
+/// <summary>
+/// Optional: factories whose games a dedicated server saves (ListSaves / GetSave / DeleteSave). Called under the
+/// lobby lock; implementations keep an in-memory index so a list is cheap.
+/// </summary>
+public interface ISavedGames
+{
+    /// <summary>One JSON object per saved game, newest first; <paramref name="playerName"/> marks the player's own ("mine").</summary>
+    JsonArray ListSaves(string playerName);
+    /// <summary>The save file, or null when there is no such save.</summary>
+    byte[]? ReadSave(string id);
+    /// <summary>Deletes a save; null when done, else the reason it was refused.</summary>
+    string? DeleteSave(string id, string playerName);
+}
+
+/// <summary>Optional: sessions that can write a recovery snapshot (server shutdown, see <see cref="LobbyServer.PersistSessions"/>).</summary>
+public interface IPersistentSession
+{
+    /// <summary>Writes the running game's state if it can be resumed from here. Returns what was done (for the log) or null.</summary>
+    string? Persist(string reason);
+}

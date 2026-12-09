@@ -243,4 +243,28 @@ public class OnlineServerTests(ITestOutputHelper output)
         finally { output.WriteLine(run.Report()); }
         Assert.True(run.Problems.Count == 0, string.Join("\n", run.Problems.Take(40)));
     }
+
+    /// <summary>
+    /// Saving on the server (docs/MULTIPLAYER.md "Saving network games"): a save ordered on day 3 is kept by the server
+    /// (its id comes with the notice, the file is fetched with GetSave), then the server container is restarted while
+    /// the game runs (H5_ONLINE_RESTART, default "ssh server docker restart h5reborn-server"; "none" = the players leave
+    /// instead), the players reconnect, find the save and the game's autosave in ListSaves and resume it; the resumed
+    /// state's hash must be the saved one.
+    /// </summary>
+    [Fact]
+    public async Task SaveRestartResumeOnTheHostedServer()
+    {
+        if (!Enabled()) return;
+        var restart = Environment.GetEnvironmentVariable("H5_ONLINE_RESTART") is { Length: > 0 } r ? r : "ssh server docker restart h5reborn-server";
+        var plan = new SoakPlan(Env.TestMap, 2, 4)
+        {
+            Server = Tcp, ServerWs = Wss, ServerSaves = true, SaveDay = 3, DisconnectDay = 0, DesyncDay = 0,
+            Restart = restart != "none", RestartCommand = restart == "none" ? null : restart,
+        };
+        await using var run = new SoakRun(plan);
+        try { await run.RunAsync(); }
+        finally { output.WriteLine(run.Report()); }
+        Assert.True(run.Problems.Count == 0, string.Join("\n", run.Problems.Take(40)));
+        Assert.Equal(1, run.Reloads);
+    }
 }

@@ -183,7 +183,7 @@ authoritative session headless.
 | User maps | for a `user:<name>` map the creator also sends its file: settings field `userMapData` = base64 of the `.h5m` (≤ 5 MB) in `CreateRoom` (or `SetRoomSettings`). The server keeps it and the room's settings come back with `userMapHash` instead (send that unchanged in later `SetRoomSettings`); the game start carries the bytes to every player, so the others need not have the map. Without it, a user map the server does not have is refused (`settings`: "…send it with the room (userMapData)") |
 | Data check | `/play/` runs the user's **MMH 5.5** data (same `data/*.pak`, `UserMODs`, `UserCampaigns` as `G:/HoMM 5 - Tribes of the East (5.5)`; fingerprint `E8D03855E6D7720C`), `/play-stock/` the stock 3.1 install (`6039F252EBFDF9CD`); a client with other data gets `ErrorMsg("data_mismatch")` right after `Hello`. A browser that picked the same install matches (checked by `smoke.mjs --only lobby-online`) |
 | Errors | `ErrorMsg(code, text)`: `version`, `data_mismatch`, `mode`, `settings` (e.g. a map the server does not have), `room`, `password`, `start` |
-| Saves | not available on the hosted server (dedicated servers cannot store saves) |
+| Saves | the server keeps them: see "Saving network games" below (`ListSaves` / `GetSave` / `DeleteSave`, a load room is `CreateRoom` with settings `{"load":"<id>"}`) |
 
 The client needs nothing else: no master server, no join code. Refreshing the room list is `ListRooms` on the open
 connection; the client's 3 s pings keep the connection alive through Caddy / nginx (1 h idle timeout).
@@ -222,7 +222,7 @@ connection; the client's 3 s pings keep the connection alive through Caddy / ngi
 * **Update / redeploy** after a change to the server code (from this repository, any machine with `ssh server`):
   `deploy/server/deploy.sh` (sources of `HEAD`; `deploy.sh <rev>` another commit, `deploy.sh --dirty` the working tree).
   It sends `src/`, `Directory.Build.props` and `deploy/server/` to the app folder's `server-src/` (git-ignored), builds
-  the image there and recreates both containers (running games end). `server-src/REVISION` says what is deployed.
+  the image there and recreates both containers (running adventure games are autosaved first; the players resume them from the save list). `server-src/REVISION` says what is deployed.
   Protocol changes (`ProtocolInfo.Version`) need the web build (`site/`) and the players' desktop builds updated too.
 * **Game data**: `deploy/server/sync-gamedata.sh` (MMH 5.5, default `G:/HoMM 5 - Tribes of the East (5.5)` →
   `gamedata/`) and `deploy/server/sync-gamedata.sh "G:/HoMM 5 - Tribes of the East" gamedata-stock`. They copy only what
@@ -230,6 +230,9 @@ connection; the client's 3 s pings keep the connection alive through Caddy / ngi
   fingerprint), `Maps/*.h5m`, `DuelPresets/*.h5p` — into git-ignored, mode-750 folders outside `site/`, mounted
   read-only. Re-run after the install changes (a new MMH55 version, new user maps), then
   `docker compose restart h5reborn-server` on the server. Never commit game data.
+* **Saves**: `server-saves/` (MMH 5.5) and `server-saves-stock/` in the app folder (git-ignored, mounted at `/saves`,
+  `H5_SAVE_DIR=/saves`): one `<id>.sav` per save (the normal network save format). Keep them across redeploys; deleting
+  a file removes the save. `stop_grace_period: 30s` lets the server write the running games' autosaves when it stops.
 * **Logs**: `docker logs -f h5reborn-server` (rooms created / started / ended, connections). `docker compose ps` for state.
 * **Check it end to end** (from a LAN PC with the same installs; skips when the server is unreachable):
   ```
@@ -240,7 +243,11 @@ connection; the client's 3 s pings keep the connection alive through Caddy / ngi
   The tests connect one client over the `wss://` route (Caddy → nginx → server) and one over native TCP to the LAN port,
   play a duel and a triple duel to the end (state hashes must agree), an adventure map (A2M1, two humans side by side,
   5 days: every update's hash checked, a copy corrupted and resynced, a connection cut and resumed) and start a game on
-  an uploaded user map. The smoke scenario opens the deployed page in headless Chromium, picks the install and joins
+  an uploaded user map. `SaveRestartResumeOnTheHostedServer` orders a save on day 3 (the server keeps it, the file is fetched with
+  `GetSave`), restarts the container while the game runs (`H5_ONLINE_RESTART`, default
+  `ssh server docker restart h5reborn-server`; `none` = the players leave instead), reconnects, finds the save and the
+  game's autosave in `ListSaves` and resumes the game: the resumed state's hash must be the saved one. In-process, the
+  same flow runs in `SoakTests.ServerSaveResumedAfterLeaving` / `ServerRestartResumesTheRunningGame`. The smoke scenario opens the deployed page in headless Chromium, picks the install and joins
   `/play/` (the browser's data fingerprint must match the server's).
 
 ## Decisions
@@ -281,7 +288,43 @@ Any player can save from the in-game menu: the host announces the order to every
 its own profile when the turn has passed (no battle running). To continue, the host opens *Multi Player →
 Create game → Load*, picks the save and creates the room; the other players join and take the saved human
 slots (a player gets the slot saved under its name when it picks none). The game starts once every saved human
-slot is taken. Dedicated servers cannot store saves.
+slot is taken.
+
+### On a dedicated server (`h5server --save-dir PATH`, env `H5_SAVE_DIR`; the hosted server has one)
+In the exe the save is a world command every machine executes (`CMPSaveWorldCmd`, vtable 00e487a0, created by
+`CMPSaveInterfaceCommand` 00824ce0 with a new GUID and the name; execute 008256a0 writes it into that machine's own list,
+as `name`, or `name_2`, `name_3`, … when the list already has the name: 00825830 / 00825a80, format `_%d` at 00e48904);
+the reload is the host's (`CHostLoadCommand` 00825530 sends the world to the clients, `CClientLoadCommand`), so a
+client never needs the file. On a dedicated server the game runs on the server, so:
+
+* **Ordering** is unchanged (any player, `{"$t":"save","name":…}`, written when the turn has passed). The server keeps
+  the file in its store and the `saved` notice carries its id: `{"saved":name,"id":"s…"}`.
+* **Every player's copy**: the desktop client fetches the file (`GetSave("adventure", id)` → `SaveData(mode, id, data)`,
+  `data` = base64 of the `.sav`) and writes it into its profile's network save list under the exe's unique name
+  (`game/src/AdvNet/ServerSaveCopies.cs`, hooked from `AdvNetGame`), so it can also reload it later as a host of its own.
+* **Autosave**: the server keeps one rolling autosave per running game (`auto-<gameId>`, name "Autosave"): at the first
+  quiet moment of each day (no battle, choice or computer turn), when every player has left the game (where they
+  stopped) and when the server shuts down (SIGTERM / Ctrl+C: `LobbyServer.PersistSessions`, if no battle is open — else
+  the day's autosave stays). It is deleted when the game is won or lost. It keeps every player of the game's start in
+  its human slots. So a redeploy or restart does not lose a game: the players resume its autosave.
+* **Resuming** (any player; the creator becomes the room's host as with a host's own reload): `CreateRoom(name,
+  "adventure", n, password, {"load":"<id>"})`. The server replaces the settings with the save's own (map, options,
+  `loadSlots` = the saved human slots, `load` = `"server:<id>"`); joining needs a saved player's name (`not_in_save`,
+  as for a host's reload), each player gets its saved slot by name, the start needs every saved human slot taken.
+  `GameStarted.Setup.loaded = {"hash": state hash, "gameId"}`: the resumed state (equal to the list entry's `hash`).
+  A user map game carries its `.h5m` in the save (part `usermap.h5m`), so it resumes after a restart too.
+
+Messages (additive, protocol version unchanged; a server older than this answers `ListSaves` with nothing):
+
+| Client → server | Server → client |
+|---|---|
+| `ListSaves(mode)` | `SaveList(mode, saves)`: newest first, one object per save: `id`, `name`, `auto` (the server's autosave of a game), `map` (map id or `"rmg"`), `mapName`, `mapSize`, `day`, `difficulty`, `savedUtc` (ISO 8601), `hash` (state hash), `players` (`[{mapPlayer, name}]`, the saved human slots), `mine` (the asking player's name is among them). Saves made on other game data are not listed. A host that keeps no saves answers an empty list. |
+| `GetSave(mode, id)` | `SaveData(mode, id, data)` — or `data` null and `error` |
+| `DeleteSave(mode, id)` | a fresh `SaveList`, or `ErrorMsg("save", …)` (only a player named in the save may delete it) |
+
+The store keeps the newest 400 ordered saves and 100 autosaves. A client that wants the server's saves in its own load
+list (the Online screen's "Load" on the create screen, `CLoadScreen<SLanSaveHeaderInfo>`) shows `SaveList` entries,
+e.g. its own first (`mine`).
 
 ## Multiplayer soak
 `tests/H5.AdvNet.Tests/Soak` plays whole network games headlessly: one `LobbyServer` on loopback (the dedicated

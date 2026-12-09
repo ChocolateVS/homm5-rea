@@ -42,6 +42,11 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(SetRoomSettings), "set_room_settings")]
 [JsonDerivedType(typeof(SetupRequest), "setup_request")]
 [JsonDerivedType(typeof(KickPlayer), "kick_player")]
+[JsonDerivedType(typeof(ListSaves), "list_saves")]
+[JsonDerivedType(typeof(SaveList), "save_list")]
+[JsonDerivedType(typeof(GetSave), "get_save")]
+[JsonDerivedType(typeof(SaveData), "save_data")]
+[JsonDerivedType(typeof(DeleteSave), "delete_save")]
 public abstract record Message;
 
 /// <summary>
@@ -95,6 +100,19 @@ public sealed record GameCommand(int ClientSeq, JsonNode Command) : Message;
 public sealed record GameUpdate(int Seq, int? ClientSeq, int FromSide, JsonNode Events, string StateHash) : Message;
 public sealed record CommandRejected(int ClientSeq, string Reason) : Message;
 public sealed record GameEnded(int? WinnerSide, string Reason) : Message;
+
+// Saved games kept by a dedicated server (docs/MULTIPLAYER.md "Saving network games"); a server or host that keeps
+// none answers with an empty list / an error. The entries and the archive format belong to the mode's session factory.
+/// <summary>Client → server: the saved games of a mode (e.g. "adventure") this server keeps.</summary>
+public sealed record ListSaves(string Mode) : Message;
+/// <summary>Server → client: one JSON object per saved game (fields documented per mode).</summary>
+public sealed record SaveList(string Mode, JsonArray Saves) : Message;
+/// <summary>Client → server: the file of a saved game (to keep a copy in the player's own profile).</summary>
+public sealed record GetSave(string Mode, string Id) : Message;
+/// <summary>Server → client: the save file as base64 (Data), or Error when there is none.</summary>
+public sealed record SaveData(string Mode, string Id, string? Data, string? Error = null) : Message;
+/// <summary>Client → server: deletes a saved game (only one of its players may); answered with a fresh SaveList or an ErrorMsg("save").</summary>
+public sealed record DeleteSave(string Mode, string Id) : Message;
 
 public static class MessageCodec
 {

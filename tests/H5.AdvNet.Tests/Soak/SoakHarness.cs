@@ -17,8 +17,11 @@ namespace H5.AdvNet.Tests.Soak;
 /// timer tick) is the next GameUpdate sequence number of the room (LobbyServer.Publish), so the wrapper records,
 /// under the server lock, what each side's view must be after that update.
 /// </summary>
-sealed class RecordingFactory(AdventureSessionFactory inner) : IGameSessionFactory, IRoomSettingsValidator, IRoomSetupHandler
+sealed class RecordingFactory(AdventureSessionFactory inner) : IGameSessionFactory, IRoomSettingsValidator, IRoomSetupHandler, ISavedGames
 {
+    public JsonArray ListSaves(string playerName) => inner.ListSaves(playerName);
+    public byte[]? ReadSave(string id) => inner.ReadSave(id);
+    public string? DeleteSave(string id, string playerName) => inner.DeleteSave(id, playerName);
     public readonly ConcurrentQueue<RecordingSession> Sessions = new();
     public string Mode => inner.Mode;
     public int MinPlayers => inner.MinPlayers;
@@ -114,6 +117,8 @@ sealed class SoakClient : IAsyncDisposable
     public readonly Dictionary<string, int> RejectReasons = new();
     public Func<RecordingSession?> Session = () => null;
     public GameEnded? Ended;
+    /// <summary>Network save notices seen in this client's updates ({"ordered"}, {"saved","id"}, {"failed"}).</summary>
+    public readonly List<JsonObject> SaveNotices = new();
     readonly bool _webSocket;
     readonly string _host, _fingerprint;
     readonly int _port;
@@ -157,6 +162,8 @@ sealed class SoakClient : IAsyncDisposable
                 Updates++;
                 UpdateBytes += u.Events.ToJsonString().Length;
                 Replica.Apply(u);
+                if (u.Events is JsonObject payload && payload["save"] is JsonArray notices)
+                    foreach (var n in notices.OfType<JsonObject>()) SaveNotices.Add((JsonObject)n.DeepClone());
                 if (ExpectDesync && Replica.Resyncs > _resyncsBefore) { ExpectDesync = false; Resynced++; }
                 if (ExpectDesync) break; // corrupted on purpose: wait for the host's resync
                 if (Replica.Desynced) Problems.Add($"replica desynced at update {u.Seq}");
@@ -334,6 +341,21 @@ sealed record SoakPlan(string Map, int Players, int Days)
     public int DesyncDay { get; init; } = 2;
     /// <summary>Day on which a save is ordered; when written, every player leaves and the game is reloaded from it. 0 = never.</summary>
     public int SaveDay { get; init; } = 3;
+    /// <summary>
+    /// The save is kept by the server (NetSaveStore: an in-process server gets one over a temporary folder; an external
+    /// server must run with --save-dir): ordered through the protocol, fetched with GetSave, listed with ListSaves and
+    /// resumed with CreateRoom {"load":id}.
+    /// </summary>
+    public bool ServerSaves { get; init; }
+    /// <summary>
+    /// With <see cref="ServerSaves"/>: after the save the server is restarted while the game runs (in-process: the
+    /// shutdown snapshot, LobbyServer.PersistSessions, then a new LobbyServer over the same save folder; external: the
+    /// command <see cref="RestartCommand"/>, e.g. docker restart, whose SIGTERM makes h5server save the running games);
+    /// the players connect again and resume the game from its autosave instead of the ordered save.
+    /// </summary>
+    public bool Restart { get; init; }
+    /// <summary>External server: the command that restarts it (program and arguments separated by spaces, e.g. "ssh server docker restart h5reborn-server").</summary>
+    public string? RestartCommand { get; init; }
     /// <summary>Compare each replica's whole view with the host's after every update (slower).</summary>
     public bool DeepCheck { get; init; } = true;
     /// <summary>host:port of a running server (h5server) to play on instead of an in-process one; no saves there.</summary>
@@ -354,8 +376,9 @@ sealed class SoakRun : IAsyncDisposable
     public readonly List<string> Problems = new();
     public readonly List<string> ServerLog = new();
     public readonly List<string> Notes = new();
-    readonly RecordingFactory _factory;
-    readonly LobbyServer? _server;
+    RecordingFactory _factory;
+    LobbyServer? _server;
+    readonly string? _saveDir;
     readonly string _host;
     readonly int _port;
     readonly string _fingerprint = "";
@@ -368,7 +391,9 @@ sealed class SoakRun : IAsyncDisposable
     public SoakRun(SoakPlan plan)
     {
         Plan = plan;
-        _factory = new RecordingFactory(new AdventureSessionFactory(Env.Maps));
+        if (plan.ServerSaves && plan.Server == null)
+            _saveDir = Path.Combine(Path.GetTempPath(), "h5soak-saves-" + Guid.NewGuid().ToString("N")[..8]);
+        _factory = NewFactory();
         if (plan.Server is { } external)
         {
             // An already running server (h5server): only the replicas' own hash checks apply, and it cannot store saves.
@@ -377,9 +402,17 @@ sealed class SoakRun : IAsyncDisposable
             _fingerprint = H5.Core.IO.GameInstall.Locate().DataFingerprint();
             return;
         }
-        _server = new LobbyServer(new IGameSessionFactory[] { _factory }, "soak", log: s => { lock (ServerLog) ServerLog.Add(s); });
-        _server.Start(0, IPAddress.Loopback);
+        _server = NewServer(0);
         (_host, _port) = ("127.0.0.1", _server.Port);
+    }
+
+    RecordingFactory NewFactory() => new(new AdventureSessionFactory(Env.Maps, _saveDir != null ? new NetSaveStore(_saveDir, "") : null));
+
+    LobbyServer NewServer(int port)
+    {
+        var server = new LobbyServer(new IGameSessionFactory[] { _factory }, "soak", log: s => { lock (ServerLog) ServerLog.Add(s); });
+        server.Start(port, IPAddress.Loopback);
+        return server;
     }
 
     JsonObject Settings() => new AdvNetSettings
@@ -426,7 +459,7 @@ sealed class SoakRun : IAsyncDisposable
             while (Day() < targetDay)
             {
                 await Pump(() => Day() >= targetDay || (!corrupted && Plan.DesyncDay > 0 && Day() >= Plan.DesyncDay) || (!disconnected && Plan.DisconnectDay > 0 && Day() >= Plan.DisconnectDay)
-                    || (!saved && Plan.SaveDay > 0 && _server != null && Day() >= Plan.SaveDay) || _clients.Any(c => c.Ended != null), "play", Step);
+                    || (!saved && Plan.SaveDay > 0 && CanSave && Day() >= Plan.SaveDay) || _clients.Any(c => c.Ended != null), "play", Step);
                 if (_clients.Any(c => c.Ended != null)) { Notes.Add($"game ended on day {Day()}: {_clients.First(c => c.Ended != null).Ended}"); break; }
                 if (!corrupted && Plan.DesyncDay > 0 && Day() >= Plan.DesyncDay)
                 {
@@ -438,10 +471,11 @@ sealed class SoakRun : IAsyncDisposable
                     disconnected = true;
                     await CutConnection(_clients[^1]);
                 }
-                if (!saved && Plan.SaveDay > 0 && _server != null && Day() >= Plan.SaveDay)
+                if (!saved && Plan.SaveDay > 0 && CanSave && Day() >= Plan.SaveDay)
                 {
                     saved = true;
-                    await SaveAndReload();
+                    if (Plan.ServerSaves) await ServerSaveAndReload();
+                    else await SaveAndReload();
                 }
             }
         }
@@ -450,6 +484,8 @@ sealed class SoakRun : IAsyncDisposable
         lock (ServerLog)
             Problems.AddRange(ServerLog.Where(l => l.Contains("error handling") || l.Contains("tick failed") || l.Contains("failed to start")).Select(l => "server: " + l));
     }
+
+    bool CanSave => Plan.ServerSaves || _server != null;
 
     int Day() => _clients.Where(c => c.Replica != null).Select(c => c.Replica!.View.Day).DefaultIfEmpty(0).Min();
 
@@ -542,6 +578,105 @@ sealed class SoakRun : IAsyncDisposable
         finally { NetSaveLoads.Forget(id); }
     }
 
+    /// <summary>
+    /// The dedicated server's saves (docs/MULTIPLAYER.md "Saving network games"): a player orders a save, the notice
+    /// carries the server's id, another player fetches the file (GetSave), everybody leaves (the server keeps an
+    /// autosave of the left game), the server optionally restarts, the players list the saves and the first one creates
+    /// a room from the save; the resumed game must be the saved one (the setup's "loaded" hash = the file's).
+    /// </summary>
+    async Task ServerSaveAndReload()
+    {
+        int day = Day();
+        await Pump(() => _clients[0].Net.PendingCommands == 0, "idle before saving");
+        int before = _clients[0].SaveNotices.Count;
+        _clients[0].Net.SendCommand(new JsonObject { ["$t"] = "save", ["name"] = $"soak day {day}" });
+        JsonObject? notice = null;
+        await Pump(() => (notice = _clients[0].SaveNotices.Skip(before).FirstOrDefault(n => n["saved"] != null || n["failed"] != null)) != null, "the ordered save", Step);
+        if (notice!["failed"] != null) throw new SoakFailure($"the server could not save: {notice["error"]}");
+        var id = (string?)notice["id"] ?? throw new SoakFailure("the saved notice has no server save id");
+        if (!_clients.All(c => c.SaveNotices.Any(n => (string?)n["id"] == id))) Problems.Add("not every player heard of the save");
+
+        // Every player may keep a copy (CMPSaveWorldCmd runs on every machine in the exe).
+        var fetcher = _clients[^1];
+        fetcher.Net.Send(new GetSave("adventure", id));
+        await Pump(() => fetcher.Inbox.OfType<SaveData>().Any(d => d.Id == id), "the save file", Step);
+        var data = fetcher.Inbox.OfType<SaveData>().First(d => d.Id == id);
+        if (data.Data == null) throw new SoakFailure($"GetSave refused: {data.Error}");
+        var archive = SaveArchive.FromBytes(Convert.FromBase64String(data.Data));
+        var net = NetSave.FromArchive(archive);
+        Notes.Add($"day {Day()}: server saved '{archive.Header.Name}' as {id} (day {archive.Header.Day}, {data.Data.Length * 3 / 4 / 1024} KB, humans {string.Join(",", net.Humans.Select(h => h.Name))})");
+
+        if (!Plan.Restart)
+        {
+            foreach (var c in _clients) c.Net.Send(new LeaveRoom());
+            await Pump(() => _clients.All(c => c.Inbox.OfType<RoomState>().Any() || c.Ended != null), "leaving");
+        }
+        foreach (var c in _clients) { c.Replica = null; c.Ended = null; }
+
+        if (Plan.Restart)
+        {
+            foreach (var c in _clients) await c.DisposeAsync();
+            if (_server != null)
+            {
+                int port = _server.Port;
+                Notes.Add($"shutdown snapshot: {_server.PersistSessions("server shutdown")} game(s)");
+                await _server.DisposeAsync();
+                _factory = NewFactory();   // a fresh store: the index is rebuilt from the folder, as at a server start
+                _server = NewServer(port);
+            }
+            else if (Plan.RestartCommand != null) await RunRestart(Plan.RestartCommand);
+            Notes.Add("server restarted");
+            _clients = _clients.Select(c => new SoakClient(c.Index, c.Name, _host, _port, _fingerprint, webSocket: c.Index == 1, seed: (int)Plan.Seed * 31 + c.Index + 7,
+                wsUri: c.Index == 1 && Plan.ServerWs != null ? new Uri(Plan.ServerWs) : null)).ToArray();
+            var deadline = DateTime.UtcNow.AddSeconds(120);
+            foreach (var c in _clients)
+                while (true)
+                {
+                    try { await c.ConnectAsync(); break; }
+                    catch (Exception) when (DateTime.UtcNow < deadline) { await Task.Delay(2000); }
+                }
+            await Pump(() => _clients.All(c => c.Net.Connected), "connections after the restart");
+            _room = 0;
+        }
+
+        var host = _clients[0];
+        host.Inbox.Clear();
+        host.Net.Send(new ListSaves("adventure"));
+        await Pump(() => host.Inbox.OfType<SaveList>().Any(), "the save list");
+        var list = host.Inbox.OfType<SaveList>().First().Saves;
+        var entry = list.OfType<JsonObject>().FirstOrDefault(e => (string?)e["id"] == id);
+        if (entry == null) throw new SoakFailure($"the save {id} is not in the server's list ({list.Count} saves)");
+        if ((bool?)entry["mine"] != true) Problems.Add("the save list does not mark the player's own save");
+        if ((string?)entry["hash"] != archive.Header.StateHash) Problems.Add("the listed save's hash is not the file's");
+        // The game's own autosave (left by everybody, or saved at the shutdown): at least as far as the ordered save.
+        var auto = list.OfType<JsonObject>().FirstOrDefault(e => (string?)e["id"] == $"auto-{net.GameId}");
+        if (auto == null || (int?)auto["day"] < archive.Header.Day) Problems.Add($"the server kept no autosave of the game ({auto?["day"]})");
+        Notes.Add($"save list: {list.Count} saves, {list.OfType<JsonObject>().Count(e => (bool?)e["auto"] == true)} autosaves; this game's autosave day {auto?["day"]}");
+
+        // After a restart the running game resumes from its autosave; else from the ordered save.
+        var resume = Plan.Restart && auto != null ? auto : entry;
+        var want = (string?)resume["hash"];
+        await StartRoom(new JsonObject { ["load"] = (string?)resume["id"] });
+        var started = _clients.Select(c => c.Inbox.OfType<GameStarted>().Last()).ToList();
+        foreach (var gs in started)
+            if ((string?)gs.Setup["loaded"]?["hash"] != want)
+                Problems.Add($"side {gs.YourSide}: the resumed game ({gs.Setup["loaded"]?["hash"]}) is not the saved one ({want})");
+        if (_session != null && _session.Inner.Game.S.ComputeHash() != want)
+            Problems.Add($"reloaded state differs from the save {resume["id"]}");
+        Notes.Add($"resumed {resume["id"]} (day {resume["day"]}) on day {Day()}, state {want}");
+        Reloads++;
+    }
+
+    static async Task RunRestart(string command)
+    {
+        var parts = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var psi = new System.Diagnostics.ProcessStartInfo(parts[0], parts.Skip(1)) { RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = System.Diagnostics.Process.Start(psi) ?? throw new SoakFailure("cannot run the restart command");
+        await p.WaitForExitAsync();
+        if (p.ExitCode != 0) throw new SoakFailure($"restart command failed ({p.ExitCode}): {await p.StandardError.ReadToEndAsync()}");
+        await Task.Delay(3000);
+    }
+
     public string Report()
     {
         var bots = _clients.Select(c => $"{c.Name}: {c.Updates} updates ({c.UpdateBytes / 1024} KB), {c.Rejections} rejected, sent {string.Join(" ", c.Bot.Sent.OrderBy(k => k.Key).Select(k => $"{k.Key}={k.Value}"))}");
@@ -553,6 +688,7 @@ sealed class SoakRun : IAsyncDisposable
     {
         foreach (var c in _clients) await c.DisposeAsync();
         if (_server != null) await _server.DisposeAsync();
+        if (_saveDir != null) try { Directory.Delete(_saveDir, true); } catch (IOException) { }
     }
 }
 

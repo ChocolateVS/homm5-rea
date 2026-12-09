@@ -21,6 +21,14 @@ public class SoakTests(ITestOutputHelper output)
     [Fact]
     public Task TwoPlayersSimultaneousPest() => Run(new SoakPlan(Env.TestMap, 2, 5));
 
+    /// <summary>The server keeps the save (NetSaveStore): ordered, fetched, listed and resumed over the protocol.</summary>
+    [Fact]
+    public Task ServerSaveResumedAfterLeaving() => Run(new SoakPlan(Env.TestMap, 2, 4) { ServerSaves = true, SaveDay = 2, DisconnectDay = 0, DesyncDay = 0 });
+
+    /// <summary>The server restarts during the game (shutdown snapshot); the players come back and resume it from its autosave.</summary>
+    [Fact]
+    public Task ServerRestartResumesTheRunningGame() => Run(new SoakPlan(Env.TestMap, 2, 4) { ServerSaves = true, Restart = true, SaveDay = 2, DisconnectDay = 0, DesyncDay = 0 });
+
     [Fact]
     public async Task Configured()
     {

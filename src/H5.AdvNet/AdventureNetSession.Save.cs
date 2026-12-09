@@ -24,6 +24,12 @@ public sealed class NetSaveSlot
 public sealed class NetSave
 {
     public const string Part = "netgame.json";
+    /// <summary>The .h5m of a user map game, so a server that got the map with the room can resume it after a restart.</summary>
+    public const string UserMapPart = "usermap.h5m";
+
+    /// <summary>The game this save continues (the server's autosave slot follows it across reloads).</summary>
+    public string? GameId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public byte[]? UserMap { get; set; }
 
     public JsonObject Settings { get; set; } = new();
     public string State { get; set; } = "";
@@ -34,6 +40,7 @@ public sealed class NetSave
     public JsonObject? Simul { get; set; }
 
     static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    internal static JsonSerializerOptions JsonOptions => Json;
 
     public SaveArchive ToArchive(string name, H5.Adventure.Engine.Adventure game, string mapDisplayName, string fingerprint)
     {
@@ -53,6 +60,7 @@ public sealed class NetSave
         };
         save.SetText(AdventureSave.AdventurePart, State);
         save.SetText(Part, JsonSerializer.Serialize(this, Json));
+        if (UserMap != null) save.Parts[UserMapPart] = UserMap;
         return save;
     }
 
@@ -61,6 +69,7 @@ public sealed class NetSave
         var json = save.GetText(Part) ?? throw new SaveCorruptException("not a network game save");
         var n = JsonSerializer.Deserialize<NetSave>(json, Json) ?? throw new SaveCorruptException("damaged network game save");
         n.State = save.GetText(AdventureSave.AdventurePart) ?? throw new SaveCorruptException("save holds no adventure state");
+        n.UserMap = save.Parts.GetValueOrDefault(UserMapPart);
         if (AdvState.Deserialize(n.State).ComputeHash() != save.Header.StateHash)
             throw new SaveCorruptException("restored state does not match the saved state");
         return n;
@@ -78,6 +87,12 @@ public static class NetSaveLoads
         _loads[id] = save;
         return id;
     }
+
+    /// <summary>
+    /// Saves a dedicated server keeps (<see cref="NetSaveStore"/>) are not registered: a room's <c>load</c> is
+    /// "server:&lt;save id&gt;" and the save is read from the store when the game starts.
+    /// </summary>
+    public const string ServerPrefix = "server:";
 
     public static NetSave? Get(string id) => _loads.TryGetValue(id, out var s) ? s : null;
     public static void Forget(string id) => _loads.TryRemove(id, out _);
@@ -108,6 +123,18 @@ public sealed partial class AdventureNetSession
     /// <summary>The data fingerprint written into network saves (set by the game).</summary>
     public static string Fingerprint = "";
 
+    /// <summary>
+    /// A dedicated server's save store (set by the factory): ordered saves go there (their id is in the "saved" notice,
+    /// so the players can fetch a copy with GetSave), and the game keeps a rolling autosave in it for restarts.
+    /// </summary>
+    public NetSaveStore? Store { get; set; }
+    /// <summary>This game across save / reload (the store's autosave slot).</summary>
+    string _gameId = "";
+    /// <summary>Map players that were human when the game (or its reload) started: an autosave keeps their seats for them.</summary>
+    HashSet<int> _startHumans = new();
+    int _autosavedDay = -1;
+    string? _fingerprint;
+
     (string Name, int Side, int Day)? _saveOrder;
     readonly List<JsonObject> _saveNotices = new();
 
@@ -118,7 +145,7 @@ public sealed partial class AdventureNetSession
     /// </summary>
     string? OrderSave(int side, string? name)
     {
-        if (SaveSink == null) return "this host cannot store saves";
+        if (SaveSink == null && Store == null) return "this host cannot store saves";
         if (string.IsNullOrWhiteSpace(name)) return "no save name";
         if (_saveOrder != null) return "a save is already ordered";
         _saveOrder = (name.Trim().Length > 64 ? name.Trim()[..64] : name.Trim(), side, _g.S.Day);
@@ -133,26 +160,73 @@ public sealed partial class AdventureNetSession
     /// </summary>
     void RunOrderedSave()
     {
-        if (_saveOrder is not { } order || _g.S.Day <= order.Day || _runner != null || _battles.Count > 0
-            || _g.S.Battle != null || _g.S.Choice != null || _choices.Count > 0 || !IsHuman(_g.Current.Index) || _g.S.Finished) return;
+        if (_saveOrder is not { } order || _g.S.Day <= order.Day || !Quiescent(IsHuman)) return;
         _saveOrder = null;
-        string? error;
-        try { error = SaveSink?.Invoke(Capture().ToArchive(order.Name, _g, _lm.Map.Name, Fingerprint)); }
+        string? error = null, id = null;
+        try
+        {
+            var archive = Capture().ToArchive(order.Name, _g, _lm.Map.Name, SaveFingerprint);
+            if (Store != null) id = Store.Save(archive);
+            else error = SaveSink?.Invoke(archive);
+        }
         catch (Exception e) { error = e.Message; }
-        _saveNotices.Add(error == null ? new JsonObject { ["saved"] = order.Name } : new JsonObject { ["failed"] = order.Name, ["error"] = error });
+        var notice = error == null ? new JsonObject { ["saved"] = order.Name } : new JsonObject { ["failed"] = order.Name, ["error"] = error };
+        if (id != null) notice["id"] = id;
+        _saveNotices.Add(notice);
+    }
+
+    string SaveFingerprint => Store != null ? _fingerprint ??= Store.Fingerprint : Fingerprint;
+
+    /// <summary>No battle, choice or computer turn is under way and one of <paramref name="human"/>'s players is to move.</summary>
+    bool Quiescent(Func<int, bool> human) =>
+        _runner == null && _battles.Count == 0 && _g.S.Battle == null && _g.S.Choice == null && _choices.Count == 0
+        && human(_g.Current.Index) && !_g.S.Finished;
+
+    /// <summary>
+    /// The server's rolling autosave (H5Reborn: dedicated servers only, so a game survives a restart): once per day, at
+    /// the first quiet moment of the day (no battle / choice / computer turn).
+    /// </summary>
+    void RunAutosave()
+    {
+        if (Store == null || _g.S.Day <= _autosavedDay || !Quiescent(IsHuman)) return;
+        _autosavedDay = _g.S.Day;
+        WriteAutosave();
+    }
+
+    string? WriteAutosave()
+    {
+        try { return Store!.Autosave(_gameId, Capture(_startHumans).ToArchive($"Autosave", _g, _lm.Map.Name, SaveFingerprint)); }
+        catch (Exception e) { _events.Add((new H5.Adventure.Engine.Message("save_failed", $"Autosave failed: {e.Message}"), -1)); return null; }
+    }
+
+    /// <summary>Server shutdown (LobbyServer.PersistSessions): the autosave is brought up to the current moment if it can be resumed from here.</summary>
+    public string? Persist(string reason)
+    {
+        if (Store == null || _g == null || _g.S.Finished || !Quiescent(_startHumans.Contains)) return null;
+        return WriteAutosave() is { } id ? $"{reason}: game saved as {id} (day {_g.S.Day})" : null;
+    }
+
+    /// <summary>The game is over: the server's autosave of it goes.</summary>
+    void ForgetAutosave()
+    {
+        if (Store != null && _gameId.Length > 0) Store.Forget(_gameId);
     }
 
     /// <summary>The host's snapshot of the running game.</summary>
-    public NetSave Capture() => new()
+    public NetSave Capture() => Capture(_humanPlayers);
+
+    NetSave Capture(IEnumerable<int> humans) => new()
     {
         Settings = _set.ToJson(),
         State = _g.S.Serialize(),
         Scripts = _scripts?.Save(),
         Seed = _seed,
         BattleSeq = _battleSeq,
-        Humans = _humanPlayers.OrderBy(x => x)
+        Humans = humans.OrderBy(x => x)
             .Select(mp => new NetSaveSlot { MapPlayer = mp, Name = Array.IndexOf(_sideMapPlayer, mp) is var s and >= 0 ? _sideName[s] : "" }).ToList(),
         Simul = _simul?.Snapshot(),
+        GameId = _gameId,
+        UserMap = _lm.UserMapBytes != null && (_set.Map ?? "").StartsWith("user:", StringComparison.OrdinalIgnoreCase) ? _lm.UserMapBytes : null,
     };
 
     /// <summary>
@@ -162,11 +236,21 @@ public sealed partial class AdventureNetSession
     /// </summary>
     IReadOnlyList<JsonNode> StartLoaded(IReadOnlyList<RoomPlayer> playersBySide, ulong seed)
     {
-        var save = NetSaveLoads.Get(_set.Load!) ?? throw new InvalidOperationException("The saved game is no longer available on the host.");
+        NetSave? save;
+        if (_set.Load!.StartsWith(NetSaveLoads.ServerPrefix, StringComparison.Ordinal))
+        {
+            try { save = Store?.Load(_set.Load[NetSaveLoads.ServerPrefix.Length..]); }
+            catch (SaveCorruptException e) { throw new InvalidOperationException($"The saved game is damaged: {e.Message}"); }
+        }
+        else save = NetSaveLoads.Get(_set.Load);
+        if (save == null) throw new InvalidOperationException("The saved game is no longer available on the host.");
         var saved = save.Humans.Select(h => h.MapPlayer).ToList();
         if (playersBySide.Count != saved.Count)
             throw new InvalidOperationException($"This saved game needs {saved.Count} players (one for each saved human player).");
         _set = AdvNetSettings.From(save.Settings);
+        // A user map game: the map travels in the save (a dedicated server may have been restarted since).
+        if (save.UserMap != null && (_set.Map ?? "").StartsWith("user:", StringComparison.OrdinalIgnoreCase))
+            _set.UserMapHash = _src.AddUpload(save.UserMap);
         _seed = save.Seed;
         _battleSeq = save.BattleSeq;
         _lm = _src.Load(_set);

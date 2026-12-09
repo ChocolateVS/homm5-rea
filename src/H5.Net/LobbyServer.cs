@@ -231,6 +231,23 @@ public sealed class LobbyServer : IAsyncDisposable
                 BroadcastRoom(r);
                 break;
             case GameCommand gc when p.Room is { Session: not null } r: ApplyCommand(r, p, gc); break;
+            case ListSaves ls:
+                p.Send(new SaveList(ls.Mode, _factories.TryGetValue(ls.Mode, out var lf) && lf is ISavedGames lsg ? lsg.ListSaves(p.Name) : new JsonArray()));
+                break;
+            case GetSave gs:
+            {
+                var data = _factories.TryGetValue(gs.Mode, out var gf) && gf is ISavedGames gsg ? gsg.ReadSave(gs.Id) : null;
+                p.Send(data != null ? new SaveData(gs.Mode, gs.Id, Convert.ToBase64String(data)) : new SaveData(gs.Mode, gs.Id, null, "There is no such saved game on this server."));
+                break;
+            }
+            case DeleteSave ds:
+            {
+                if (!_factories.TryGetValue(ds.Mode, out var df) || df is not ISavedGames dsg) { p.Send(new ErrorMsg("save", "This server keeps no saved games.")); break; }
+                if (dsg.DeleteSave(ds.Id, p.Name) is { } derr) { p.Send(new ErrorMsg("save", derr)); break; }
+                _log($"save {ds.Id} deleted by {p.Id}");
+                p.Send(new SaveList(ds.Mode, dsg.ListSaves(p.Name)));
+                break;
+            }
             default: p.Send(new ErrorMsg("unexpected", $"Not allowed now: {m.GetType().Name}")); break;
         }
     }
@@ -510,6 +527,26 @@ public sealed class LobbyServer : IAsyncDisposable
             }
             foreach (var c in idle) await c.DisposeAsync();
         }
+    }
+
+    /// <summary>
+    /// Asks every running game that can (<see cref="IPersistentSession"/>) to write a recovery snapshot, e.g. before the
+    /// dedicated server shuts down. Returns how many did.
+    /// </summary>
+    public int PersistSessions(string reason)
+    {
+        int n = 0;
+        lock (_lock)
+            foreach (var room in _rooms.Values)
+            {
+                if (room.Session is not IPersistentSession ps) continue;
+                try
+                {
+                    if (ps.Persist(reason) is { } what) { n++; _log($"room {room.Id}: {what}"); }
+                }
+                catch (Exception e) { _log($"room {room.Id} could not be saved: {e.Message}"); }
+            }
+        return n;
     }
 
     /// <summary>Snapshot for LAN beacons and master-server heartbeats.</summary>

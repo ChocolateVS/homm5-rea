@@ -99,6 +99,62 @@ public class NetSaveTests
         }
         finally { AdventureNetSession.SaveSink = null; }
     }
+
+    /// <summary>
+    /// A dedicated server's store (NetSaveStore): ordered saves get an id in the notice, the game keeps one rolling
+    /// autosave, a room made from {"load":id} resumes the saved state, only a saved player may delete a save.
+    /// </summary>
+    [Fact]
+    public void ServerStoreKeepsSavesAndAnAutosaveAndResumesThem()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "h5-netsave-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var store = new NetSaveStore(dir, "");
+            var h = new Harness(2);
+            h.Session.Store = store;
+            PassTurn(h);
+            var auto = Assert.Single(store.Entries());
+            Assert.True(auto.Auto);
+            Assert.Equal(h.Session.Game.S.Day, auto.Header.Day);
+
+            Assert.True(h.Send(1, Save("Server save")), string.Join("; ", h.Rejections));
+            PassTurn(h);
+            var notice = h.Received[0].Select(u => u.Events["save"]).OfType<JsonArray>().SelectMany(a => a).OfType<JsonObject>().Single(n => n["saved"] != null);
+            var id = (string)notice["id"]!;
+            Assert.Equal(2, store.Entries().Count);
+            var list = store.List("P1");
+            var entry = list.OfType<JsonObject>().Single(e => (string?)e["id"] == id);
+            Assert.True((bool)entry["mine"]!);
+            Assert.False((bool)entry["auto"]!);
+            Assert.Equal("Server save", (string?)entry["name"]);
+            Assert.False((bool)store.List("Stranger").OfType<JsonObject>().First()["mine"]!);
+            var archive = SaveArchive.FromBytes(store.Read(id)!);
+            Assert.Equal(h.Session.Game.S.ComputeHash(), archive.Header.StateHash);
+
+            // A restart: a new store over the folder, a room from the save id.
+            var factory = new AdventureSessionFactory(Env.Maps, new NetSaveStore(dir, ""));
+            var settings = new JsonObject { ["load"] = id };
+            Assert.Null(factory.ValidateRoomSettings(settings));
+            var room = AdvNetSettings.From(settings);
+            Assert.Equal(NetSaveLoads.ServerPrefix + id, room.Load);
+            Assert.Equal(2, room.LoadSlots!.Count);
+            Assert.NotNull(room.Map);
+            Assert.NotNull(factory.ValidateRoomSettings(new JsonObject { ["load"] = "nothing" }));
+            var session = (AdventureNetSession)factory.Create();
+            var setups = session.Start(new[] { Env.Player(0, "P0"), Env.Player(1, "P1") }, settings, 5);
+            Assert.Equal(archive.Header.StateHash, session.Game.S.ComputeHash());
+            Assert.Equal(archive.Header.StateHash, (string?)setups[0]["loaded"]!["hash"]);
+            // The resumed game keeps the same autosave slot.
+            Assert.NotNull(session.Persist("test"));
+            Assert.Equal(2, factory.Saves!.Entries().Count);
+
+            Assert.NotNull(store.Delete(id, "Stranger"));
+            Assert.Null(store.Delete(id, "p0"));
+            Assert.Null(store.Read(id));
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
 }
 
 [CollectionDefinition("netsave", DisableParallelization = true)]

@@ -30,7 +30,7 @@ public sealed class AdvNetGame
     public event Action<string>? Rejected;
     /// <summary>"Simultaneous turns finished" must be shown (CEventSimultaneousConflict with the message flag).</summary>
     public event Action? SimultaneousTurnsFinished;
-    /// <summary>Network save notices from the host: {"ordered","by"}, {"saved"} or {"failed","error"}.</summary>
+    /// <summary>Network save notices from the host: {"ordered","by"}, {"saved"} (+ "id" on a dedicated server) or {"failed","error"}.</summary>
     public event Action<JsonObject>? SaveNotice;
     /// <summary>Set when the message arrived while nobody listened (the adventure screen shows it when it opens).</summary>
     public bool SimultaneousMessagePending { get; set; }
@@ -62,7 +62,12 @@ public sealed class AdvNetGame
                 if (Replica.MapEdits != mapEdits || Replica.Resyncs != resyncs) Replica.Events.Enqueue(new H5Reborn.Adventure.ScriptResync());
                 if (Replica.Resyncs != resyncs) { _resyncAsked = false; GD.Print("[advnet] resynced from the host"); }
                 if (u.Events is JsonObject payload && payload["save"] is JsonArray notices)
-                    foreach (var n in notices.OfType<JsonObject>()) SaveNotice?.Invoke(n);
+                    foreach (var n in notices.OfType<JsonObject>())
+                    {
+                        SaveNotice?.Invoke(n);
+                        // A dedicated server's save: every player keeps a copy, as every machine writes one in the exe.
+                        if (n["saved"] != null && (string?)n["id"] is { } serverSave) ServerSaveCopies.Offer(serverSave);
+                    }
                 RequestResyncIfNeeded();
                 // 005a5d90 case 0x21: approve at once when asked; show the message box when flagged.
                 while (Replica.SimultaneousNotices.TryDequeue(out var n))
