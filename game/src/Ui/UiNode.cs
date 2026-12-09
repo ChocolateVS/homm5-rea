@@ -71,12 +71,27 @@ public partial class UiNode : Control
     /// <summary>Replaces the window's text markup (format prefix from the visual state is still applied).</summary>
     string? _tooltipMarkup;
 
+    /// <summary>What the tooltip shows (its markup, else the plain text): a change rebuilds a shown tooltip.</summary>
+    internal string TooltipKey => _tooltipMarkup ?? TooltipText;
+
     /// <summary>Tooltips use the stock TextTooltip window and delay (StockTooltip), not Godot's plain panel.</summary>
     public override GodotObject? _MakeCustomTooltip(string forText)
     {
         StockTooltip.EnsureInit();
+        // Godot's own tooltip popup is not used for UI windows: TooltipManager shows the tooltip as the exe's manager does
+        // (008863a0) and asks for the window through BuildTooltip. The engine's request gets an empty control whose popup
+        // is hidden at once.
+        var none = new Control { Visible = false };
+        none.TreeEntered += () => Callable.From(() => { if (IsInstanceValid(none) && none.IsInsideTree() && none.GetWindow() is { } w && w != none.GetTree().Root) w.Hide(); }).CallDeferred();
+        return none;
+    }
+
+    /// <summary>The tooltip window of this UI window: its own (<see cref="TooltipFactory"/>) or the stock text tooltip.</summary>
+    public Control BuildTooltip()
+    {
+        StockTooltip.EnsureInit();
         if (TooltipFactory?.Invoke() is { } custom) return custom;
-        return StockTooltip.Build(_tooltipMarkup ?? forText, Screen?.UiScale ?? 1f);
+        return StockTooltip.Build(_tooltipMarkup ?? TooltipText, Screen?.UiScale ?? 1f);
     }
 
     /// <summary>A tooltip window of its own (e.g. the build screen's ToBuild gathering) instead of the stock text one;

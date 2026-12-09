@@ -28,7 +28,11 @@ public static class StockTooltip
         {
             var root = Game.Instance.Xdb.Load(Context).Root;
             if (int.TryParse((string?)root?.Element("AppearDelay"), out var ms))
-                ProjectSettings.SetSetting("gui/timers/tooltip_delay_sec", ms / 1000.0);
+            {
+                ProjectSettings.SetSetting("gui/timers/tooltip_delay_sec", ms / 1000.0);   // plain Godot controls
+                TooltipManager.AppearDelayMs = ms;
+            }
+            if (int.TryParse((string?)root?.Element("MouseMaxOffsetToAppear"), out var off)) TooltipManager.MouseMaxOffsetToAppear = off;
             if (int.TryParse((string?)root?.Element("SingleLineWidth"), out var w) && w > 0) _width = w;
             var shared = Game.Instance.Xdb.Load(Shared).Root;
             static Vector2 V(System.Xml.Linq.XElement? e, Vector2 d) =>

@@ -31,6 +31,7 @@ public partial class UiScreen : Control
         AddChild(Build(Root));
         // Events rather than _EnterTree/_ExitTree overrides, which subclasses replace.
         TreeEntered += () => Settings.VideoSettings.Changed += QueueRelayout;
+        TreeEntered += () => TooltipManager.Ensure(this);
         TreeExiting += () => Settings.VideoSettings.Changed -= QueueRelayout;
     }
 

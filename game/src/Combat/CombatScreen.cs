@@ -195,7 +195,7 @@ public partial class CombatScreen : Control
         if (CombatLauncher.HudTooltip is { } ht)
             GetTree().CreateTimer(0.5).Timeout += () =>
             {
-                if (Hud.Screen.Find(ht) is { } n && n._MakeCustomTooltip(n.TooltipText) is Control tip)
+                if (Hud.Screen.Find(ht) is { } n && n.BuildTooltip() is { } tip)
                 {
                     Hud.AddChild(tip);
                     tip.Position = n.GetGlobalRect().Position + new Vector2(0, -60);
