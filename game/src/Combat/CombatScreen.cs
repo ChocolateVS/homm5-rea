@@ -1174,6 +1174,7 @@ public partial class CombatScreen : Control
             c.Play("strike");
             float length = (float)c.Player.GetAnimation(Character.Lib + "strike").Length / c.SpeedFactor("strike");
             float hit = HeroActionTime(c, "strike", 0f);
+            HeroStrikeEffect(side, target, hit);
             await Delay(Math.Max(0.05f, hit));
             _attackRemainderUntil = Now + Math.Max(0, length - hit);
             if (c == strike)
@@ -1200,6 +1201,25 @@ public partial class CombatScreen : Control
             double deadline = Now + Math.Min(3.0, (p?.FlightTime ?? 0) + 0.2);
             while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
+    }
+
+    /// <summary>
+    /// The melee strike's effect (exe 008ced40, melee branch): RPGRoot SpellVisuals KNIGHT_MELEE_PLACEHOLDER for a hero
+    /// of class 1 (hero class vf 0x258; HERO_CLASS_KNIGHT), DEMONLORD_MELEE_PLACEHOLDER for every other class (00bcb5d0
+    /// by name; both are CatapultShot.(SpellVisual) in the stock data: the CatapultChargeExplosion effect, no sound),
+    /// played at the target's position (vf 0xa0) so that its HitDelay (record +0x5c) ends at the hit.
+    /// </summary>
+    void HeroStrikeEffect(int side, UnitView? target, float hit)
+    {
+        if (target == null) return;
+        string id = Session.Battle.State.Heroes[side].Class == "HERO_CLASS_KNIGHT" ? "KNIGHT_MELEE_PLACEHOLDER" : "DEMONLORD_MELEE_PLACEHOLDER";
+        const string root = "GameMechanics/RPGStats/RPGRoot.xdb";
+        var item = Game.Instance.Xdb.Load(root).Root?.Element("SpellVisuals")?.Elements("Item").FirstOrDefault(i => (string?)i.Element("ID") == id);
+        var path = H5.Core.Xdb.XdbRef.Parse((string?)item?.Element("Visual")?.Attribute("href"), root).Path;
+        if (string.IsNullOrEmpty(path) || !Game.Instance.Fs.Exists(path)) return;
+        float delay = hit - (Effects.EffectAssets.Loader.LoadSpellVisual(path)?.HitDelay ?? 0f);
+        void Play() { if (IsInstanceValid(target)) Effects.SpellVisualPlayer.Play(path, Arena.Units, target.GlobalPosition); }
+        if (delay > 0.01f) GetTree().CreateTimer(delay).Timeout += Play; else Play();
     }
 
     /// <summary>Real-time moment of a character clip's "action"/"hit" event, or the fallback.</summary>
