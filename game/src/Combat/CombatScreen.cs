@@ -390,9 +390,9 @@ public partial class CombatScreen : Control
             var (ca, cb) = BattleSetup.HeroCells(Session.Battle.State, side);
             var pos = (Arena.Grid.CellCenter(new Vector2I(ca.X, ca.Y)) + Arena.Grid.CellCenter(new Vector2I(cb.X, cb.Y))) * 0.5f;
             c.Position = pos;
-            // Models face Godot +Z at yaw 0 (see UnitView.FaceTowards).
-            var d = Arena.Grid.GridCenter - pos;
-            c.Rotation = new Vector3(0, Mathf.Atan2(d.X, d.Z), 0);
+            // The hero object is built with its side's facing (00c56b90: side vf 0x3c = 004ddf60, +π/2 for the side
+            // whose vf 0xac is true, −π/2 for the other), the same angle the stacks start with — not turned to the field.
+            c.Rotation = new Vector3(0, ArenaGrid.FacingYaw(side), 0);
             Arena.Units.AddChild(c);
             _heroes[side] = c;
             ReturnToIdleWhenDone(c);
@@ -1174,20 +1174,38 @@ public partial class CombatScreen : Control
             {
                 if (target != null)
                 {
+                    // 00bc1070: the melee character is put on the strike point with the hero's own angle (vf 0xa4).
                     strike.GlobalPosition = target.GlobalPosition;
-                    var d = target.GlobalPosition - hero.GlobalPosition;
-                    strike.Rotation = new Vector3(0, Mathf.Atan2(d.X, d.Z), 0);
+                    strike.Rotation = hero.Rotation;
                 }
                 hero.Visible = false;
                 strike.Visible = true;
             }
-            if (Participant(c) is { } actor) _cine.Begin(CinematicCameras.Action.Melee, actor, Participant(target), null);
+            // 008ceac0 → 008ce9d0 (melee only): every other object of both sides (side vf 0x68 lists: stacks, machines,
+            // the other hero) that is visible at the strike's start is hidden (vf 0xd4) until the hero's return.
+            var concealed = new List<Node3D>();
+            foreach (var v in _units.Values)
+                if (v != target && v.Visible && !v.Concealed) { v.Concealed = true; concealed.Add(v); }
+            foreach (var (hs, hn) in _heroes)
+                if (hs != side && hn.Visible) { hn.Visible = false; concealed.Add(hn); }
+            // 007da950, CCombatEventHeroDefaultAttack (007dad32..007dada2): the camera's actor is the hero object itself
+            // (event +0x28: its own stand and angle, not the melee character), the target unit is dropped (null) and the
+            // point is the target's position taken when the event was built (008ceac0, target vf 0xa0 → event +0x34).
+            if (Participant(hero) is { } actor) _cine.Begin(CinematicCameras.Action.Melee, actor, null, null, StrikePoint(target));
             c.Play("strike");
             float length = (float)c.Player.GetAnimation(Character.Lib + "strike").Length / c.SpeedFactor("strike");
             float hit = HeroActionTime(c, "strike", 0f);
             HeroStrikeEffect(side, target, hit);
             await Delay(Math.Max(0.05f, hit));
             _attackRemainderUntil = Now + Math.Max(0, length - hit);
+            GetTree().CreateTimer(Math.Max(0.05, length - hit)).Timeout += () =>
+            {
+                foreach (var n in concealed)
+                {
+                    if (!IsInstanceValid(n)) continue;
+                    if (n is UnitView uv) uv.Concealed = false; else n.Visible = true;
+                }
+            };
             if (targetHome is { } home)
                 GetTree().CreateTimer(Math.Max(0.05, length - hit) + 0.2).Timeout += () =>
                 {
@@ -1203,7 +1221,7 @@ public partial class CombatScreen : Control
                 };
             return;
         }
-        if (Participant(hero) is { } shooter) _cine.Begin(CinematicCameras.Action.Ranged, shooter, Participant(target), null);
+        if (Participant(hero) is { } shooter) _cine.Begin(CinematicCameras.Action.Ranged, shooter, null, null, StrikePoint(target));
         var kind = hero.Has("rangeattack") ? "rangeattack" : hero.Has("cast") ? "cast" : "attack00";
         hero.Play(kind);
         float clip = hero.Has(kind) ? (float)hero.Player.GetAnimation(Character.Lib + kind).Length / hero.SpeedFactor(kind) : 0.6f;
@@ -1218,6 +1236,9 @@ public partial class CombatScreen : Control
             while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
     }
+
+    /// <summary>The hero attack event's point (event +0x34): the target's position, in camera (engine) coordinates.</summary>
+    static Vector3? StrikePoint(UnitView? target) => target == null ? null : CombatCamera.ToEngine(target.GlobalPosition);
 
     /// <summary>
     /// The melee strike's effect (exe 008ced40, melee branch): RPGRoot SpellVisuals KNIGHT_MELEE_PLACEHOLDER for a hero

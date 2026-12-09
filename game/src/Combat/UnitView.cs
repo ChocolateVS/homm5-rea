@@ -213,14 +213,42 @@ void fragment() {
         _plaqueText?.SetText(text);
         Plaque.Size = new Vector2(Math.Max(28, 9 * text.Length + 14), 18);
         if (_plaqueText != null) _plaqueText.Size = Plaque.Size;
-        Plaque.Visible = !Dead && Count > 0 && Visible;
+        Plaque.Visible = !Dead && Count > 0 && Visible && !Concealed;
+    }
+
+    bool _concealed;
+    readonly List<Node3D> _concealedParts = new();
+    /// <summary>
+    /// Hidden for the length of a hero's melee strike (exe 008ce9d0: every other object of both sides that is visible at
+    /// the strike's start gets vf 0xd4(start, false) and its former state back at the hero's return). Kept apart from
+    /// Visible, which the battle events own.
+    /// </summary>
+    public bool Concealed
+    {
+        get => _concealed;
+        set
+        {
+            if (_concealed == value) return;
+            _concealed = value;
+            if (value)
+            {
+                _concealedParts.Clear();
+                foreach (var c in GetChildren()) if (c is Node3D { Visible: true } n) { n.Visible = false; _concealedParts.Add(n); }
+            }
+            else
+            {
+                foreach (var n in _concealedParts) if (IsInstanceValid(n)) n.Visible = true;
+                _concealedParts.Clear();
+            }
+            UpdatePlaque();
+        }
     }
 
     /// <summary>Keeps the plaque under the creature's feet, on the camera's side.</summary>
     public void PositionPlaque(Camera3D cam)
     {
         if (Plaque == null) return;
-        if (Dead || !Visible) { Plaque.Visible = false; return; }
+        if (Dead || !Visible || Concealed) { Plaque.Visible = false; return; }
         // Stock places the plaque at the stack's front-bottom corner; we use the footprint
         // corner nearest the camera, slightly above the ground.
         var basePos = GlobalPosition + new Vector3(0, 0.05f, 0) + (cam.GlobalPosition - GlobalPosition).Normalized() * (0.45f * Size * ArenaGrid.TileSize);
