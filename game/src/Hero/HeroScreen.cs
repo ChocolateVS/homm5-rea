@@ -433,14 +433,14 @@ public partial class HeroScreen : Control
             : text.Trim();
     }
 
-    static Texture2D? SpecializationIcon(HeroState h)
+    internal static Texture2D? SpecializationIcon(HeroState h)
     {
         if (!Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
         var href = (string?)Game.Instance.Xdb.Load(def.SourcePath).Root?.Element("SpecializationIcon")?.Attribute("href");
         return string.IsNullOrEmpty(href) ? null : Game.Instance.LoadTexture(XdbRef.Parse(href, def.SourcePath).Path);
     }
 
-    static string SpecializationName(HeroState h) =>
+    internal static string SpecializationName(HeroState h) =>
         Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) ? def.SpecializationName : "";
 
     /// <summary>What each skills-table window shows now (its clicking tooltip reads it when the right button goes down).</summary>

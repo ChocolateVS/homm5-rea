@@ -24,13 +24,24 @@ public sealed partial class MissionBoxScreen : Control
     readonly UiScreen _ui;
     readonly List<UiNode> _views = new();
     string _tab = "TabKingdom";
-    bool _heroes;
+    /// <summary>
+    /// The kingdom page's list (page +0x40: 1 towns, 0 heroes). 005baa00 stores it in the global DAT_00fd8a2c
+    /// (= heroes) and 005bba30 starts a new page from it, so the choice outlives the box.
+    /// </summary>
+    static bool _heroesShown;
+    bool _heroes { get => _heroesShown; set => _heroesShown = value; }
     readonly UiScrollableContainer? _area, _left, _right;
     // 005ba510: the kingdom list's scroll position per page (towns +4, heroes +0xc) is stored in a 9-entry array of
     // 0x1c-byte records indexed by the player (+0x48 ← +0x30), owned by the box's controller (005ba3a0, built by
     // 005bb180 with the adventure screen's handlers), so it outlives the box: kept per adventure screen and player.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AdventureScreen, Dictionary<int, float[]>> KingdomPos = new();
     float[] _kingdomPos => KingdomPos.GetOrCreateValue(_adv).TryGetValue(Me.Index, out var p) ? p : KingdomPos.GetOrCreateValue(_adv)[Me.Index] = new float[2];
+    // 005b8510 / 005b4350: each hero view's mode (1 = inventory, 0 = abilities) comes from a per-player list of
+    // (hero, mode) pairs in the same controller record (page[0x13] + 0x10 + player * 0x1c), default 1; the
+    // show_hero_artifacts / show_hero_abilities handlers (005b4c10 / 005b4c80) switch it for the clicked view's hero.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AdventureScreen, Dictionary<(int, HeroState), bool>> HeroModes = new();
+    bool HeroInventory(HeroState h) => !HeroModes.GetOrCreateValue(_adv).TryGetValue((Me.Index, h), out var m) || m;
+    readonly Dictionary<UiNode, HeroState> _viewHeroes = new();
 
     public MissionBoxScreen(AdventureScreen adv, string tab = "TabKingdom")
     {
@@ -49,10 +60,13 @@ public sealed partial class MissionBoxScreen : Control
         bus.On("tab_objectives", () => ShowTab("TabObjectives"));
         bus.On("tab_log", () => ShowTab("TabLog"));
         bus.On("tab_kingdom", () => ShowTab("TabKingdom"));
-        bus.On("kingdom_overview_towns", () => { SaveKingdomPos(); _heroes = false; Refresh(); });
-        bus.On("kingdom_overview_heroes", () => { SaveKingdomPos(); _heroes = true; Refresh(); });
+        // 005bb050 / 005bb090: only on the kingdom tab and when the page has towns / heroes (box +0x1cc / +0x1cd).
+        bus.On("kingdom_overview_towns", () => { if (_tab != "TabKingdom" || !_adv.MyTowns().Any()) return; SaveKingdomPos(); _heroes = false; Refresh(); });
+        bus.On("kingdom_overview_heroes", () => { if (_tab != "TabKingdom" || !_adv.MyHeroes().Any()) return; SaveKingdomPos(); _heroes = true; Refresh(); });
         bus.On("puzzle", () => { Close(); _adv.ShowPuzzleMap(); });
         bus.On("spell_book", (_, source) => CastFrom(source));
+        bus.On("show_hero_artifacts", (_, source) => SetHeroMode(source, true));
+        bus.On("show_hero_abilities", (_, source) => SetHeroMode(source, false));
         foreach (var t in new[] { "townview1", "heroview1" }) _ui.SetVisible(t, false);
         // 005bba30: scroll_area takes the screen's scroll_of_views bar (container slot 14).
         _area = _ui.Find("scroll_area") as UiScrollableContainer;
@@ -77,8 +91,10 @@ public sealed partial class MissionBoxScreen : Control
         _ui.ShowOnly(tab switch { "TabObjectives" => "Objectives", "TabLog" => "Log", _ => "KingdomOverview" }, "Objectives", "Log", "KingdomOverview");
         // The Puzzle Map button shares its place with the kingdom's Towns button.
         _ui.SetVisible("Puzzle", tab != "TabKingdom");
+        // 005b2230: the tab buttons keep their data state; the shown tab's button is disabled (secondary vf 0x3c(tab != i)),
+        // the others enabled.
         foreach (var t in new[] { "TabObjectives", "TabLog", "TabKingdom" })
-            if (_ui.Find(t) is { } b && b.Window.ButtonStates.Count > 1) b.SetState(t == tab ? 1 : 0);
+            if (_ui.Find(t) is { } b) b.Enabled = t != tab;
         Refresh();
     }
 
@@ -99,6 +115,22 @@ public sealed partial class MissionBoxScreen : Control
         _adv.OpenSpellbookFor(hero, _adv.DialogLayer);
     }
 
+    /// <summary>
+    /// show_hero_artifacts (005b4c10) / show_hero_abilities (005b4c80): kingdom tab only; the sender's view (005b1f60,
+    /// -1 unless the hero list is shown) is refilled in the new mode (005b4350(1 / 0)) and the mode is kept for its hero.
+    /// </summary>
+    void SetHeroMode(UiNode? source, bool inventory)
+    {
+        if (_tab != "TabKingdom" || !_heroes) return;
+        for (Node? n = source; n != null; n = n.GetParent())
+        {
+            if (n is not UiNode v || !_viewHeroes.TryGetValue(v, out var h)) continue;
+            HeroModes.GetOrCreateValue(_adv)[(Me.Index, h)] = inventory;
+            FillHeroBlocks(v, h, inventory);
+            return;
+        }
+    }
+
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventKey { Pressed: true, Keycode: Key.Escape })
@@ -113,6 +145,7 @@ public sealed partial class MissionBoxScreen : Control
         foreach (var v in _views) _ui.RemoveInstance(v);
         _views.Clear();
         _casters.Clear();
+        _viewHeroes.Clear();
         foreach (var c in new[] { _area, _left, _right }) c?.ClearItems();
         if (_tab == "TabKingdom") RefreshKingdom();
         else if (_tab == "TabObjectives") RefreshObjectives();
@@ -188,6 +221,14 @@ public sealed partial class MissionBoxScreen : Control
         var game = _adv.Session.Game;
         var s = _adv.Session.S;
         _ui.Find("KingdomHeader")?.SetText($"<h1>{T("Kingdom_Header.txt", "Kingdom Overview")}");
+        // 005bb130 (on opening the page): with no towns but heroes the hero list is shown, and the other way round.
+        bool hasTowns = _adv.MyTowns().Count > 0, hasHeroes = _adv.MyHeroes().Count > 0;
+        if (!_heroes && !hasTowns && hasHeroes) _heroes = true;
+        else if (_heroes && !hasHeroes && hasTowns) _heroes = false;
+        // 005b2230: KO_Towns (box +0x18c) / KO_Heroes (+0x190) shown on the kingdom tab; state 1 (no commands) on the list
+        // shown when it has entries, else 0; enabled when the list has entries and is not the one shown.
+        SetSwitch("KO_Towns", !_heroes, hasTowns);
+        SetSwitch("KO_Heroes", _heroes, hasHeroes);
         // 005baa00: one clone of townview1 / heroview1 per town / hero, shown and added to scroll_area (slot 8).
         if (_area != null)
         {
@@ -221,6 +262,13 @@ public sealed partial class MissionBoxScreen : Control
         date?.SetValue("day", s.DayOfWeek.ToString());
         // TODO: allied players' flags (KO_Allies) need the player flag icons; hidden for now.
         _ui.SetVisible("KO_Allies", false);
+    }
+
+    void SetSwitch(string name, bool shown, bool has)
+    {
+        if (_ui.Find(name) is not { } b) return;
+        if (b.Window.ButtonStates.Count > 1) b.SetState(shown && has ? 1 : 0);
+        b.Enabled = has && !shown;
     }
 
     void AddView(UiNode v)
@@ -358,13 +406,111 @@ public sealed partial class MissionBoxScreen : Control
             .Where(m => m.Item1).Select(m => m.Item2).ToList();
         for (int i = 1; i <= 4; i++)
             TownUi.SetPicture(F(v, $"WarMachines/Machine{i}"), i <= machines.Count ? TownUi.CreatureIcon(machines[i - 1]) : null);
-        if (F(v, "BlockA/Cast") is { } cast) cast.Visible = false;
-        // Inventory view: worn artifacts in block A, the backpack in block B.
-        for (int i = 1; i <= 11; i++)
-            TownUi.SetPicture(F(v, i == 1 ? "BlockA/ItemHolder1/Item1" : $"BlockA/Item{i}"), i <= h.Artifacts.Count ? Hero.HeroScreen.ArtifactIcon(h.Artifacts[i - 1]) : null);
-        for (int i = 1; i <= 15; i++)
-            TownUi.SetPicture(F(v, $"BlockB/Item{i}"), i <= h.Backpack.Count ? Hero.HeroScreen.ArtifactIcon(h.Backpack[i - 1]) : null);
+        _viewHeroes[v] = h;
+        if (F(v, "BlockA/Cast") is { } cast) _casters[cast] = h;
+        FillHeroBlocks(v, h, HeroInventory(h));
         return v;
+    }
+
+    /// <summary>
+    /// 005b4350(view, mode): BlockA's Cast button is shown in the inventory mode and enabled when the hero has spells
+    /// (view +0x1c); ItemHolder1 (BlockA's first item, at Cast's place) is shown in the abilities mode only;
+    /// 005b4200 fills BlockA's Item1..11 from list A and BlockB's Item1..15 from list B (an item past the list or
+    /// without a picture is hidden); KO_HeroArtifacts is in state 1 in the inventory mode, KO_HeroAbilities in the
+    /// abilities mode (both have commands in state 0 only).
+    /// </summary>
+    void FillHeroBlocks(UiNode v, HeroState h, bool inventory)
+    {
+        if (F(v, "BlockA/Cast") is { } cast)
+        {
+            cast.Visible = cast.Window.Visible = inventory;
+            cast.Enabled = inventory && h.Spells.Count > 0;
+        }
+        if (F(v, "BlockA/ItemHolder1") is { } holder) holder.Visible = holder.Window.Visible = !inventory;
+        var a = new (Texture2D? Icon, Action<Control>? Tip)[11];
+        var b = new (Texture2D? Icon, Action<Control>? Tip)[15];
+        if (inventory) InventoryLists(h, a, b);
+        else AbilityLists(h, a, b);
+        for (int i = 1; i <= 11; i++) SetItem(F(v, i == 1 ? "BlockA/ItemHolder1/Item1" : $"BlockA/Item{i}"), a[i - 1]);
+        for (int i = 1; i <= 15; i++) SetItem(F(v, $"BlockB/Item{i}"), b[i - 1]);
+        if (F(v, "KO_HeroArtifacts") is { } art && art.Window.ButtonStates.Count > 1) art.SetState(inventory ? 1 : 0);
+        if (F(v, "KO_HeroAbilities") is { } abl && abl.Window.ButtonStates.Count > 1) abl.SetState(inventory ? 0 : 1);
+    }
+
+    void SetItem(UiNode? item, (Texture2D? Icon, Action<Control>? Tip) e)
+    {
+        if (item == null) return;
+        TownUi.SetPicture(item, e.Icon);
+        item.Visible = e.Icon != null;
+        item.SetTooltip(null);
+        _skillTips.Remove(item);
+        if (e.Icon != null) e.Tip?.Invoke(item);
+    }
+
+    /// <summary>The skill / perk under each abilities item, for its right-click tooltip (attached once per item).</summary>
+    readonly Dictionary<Control, (string Id, int Level, HeroState Hero)> _skillTips = new();
+
+    void SkillTip(Control c, string id, int level, HeroState h)
+    {
+        bool first = !c.HasMeta("h5_ko_skill_tip");
+        _skillTips[c] = (id, level, h);
+        if (!first) return;
+        c.SetMeta("h5_ko_skill_tip", true);
+        HeroSkillTooltip.Attach(c, () => _skillTips.TryGetValue(c, out var w) ? w : ("", 0, h));
+    }
+
+    /// <summary>
+    /// 005b8510, inventory lists: the worn artifact of paper-doll position k (hero vf 0x1d) goes to list A element
+    /// k + 1 (BlockA Item2..11; element 0 stays empty); the backpack (vf 0x1e, row by row, empty places skipped) fills
+    /// list B in order, at most 15.
+    /// </summary>
+    void InventoryLists(HeroState h, (Texture2D?, Action<Control>?)[] a, (Texture2D?, Action<Control>?)[] b)
+    {
+        var game = _adv.Session.Game;
+        for (int k = 0; k < 10; k++)
+            if (game.DollAt(h, k) is { } art) a[k + 1] = ArtifactEntry(art);
+        int n = 0;
+        foreach (var art in h.Backpack)
+            if (!string.IsNullOrEmpty(art) && n < b.Length) b[n++] = ArtifactEntry(art);
+    }
+
+    static (Texture2D?, Action<Control>?) ArtifactEntry(string art) =>
+        (Hero.HeroScreen.ArtifactIcon(art), c => { var (title, info) = ArtifactTooltip.Texts(art, null); ((UiNode)c).SetTooltip(info.Length > 0 ? $"{title}\n{info}" : title); });
+
+    /// <summary>
+    /// 005b8510, abilities lists (hero skills vf 0x17c, perks of a skill vf 0x180, level vf 0x5d): list A element 3 is
+    /// the specialization; element 4 the first skill; that skill's perks of level &gt; 0 by their SkillType (008753a0):
+    /// CLASS_PERK at the running index 0..2 (a fourth is dropped), UINQUE_PERK at 7, any other at the running index
+    /// without advancing it; skills 2..6 at elements 5, 6, 8, 9, 10 and the first three perks of skill k (k = 1..5) at
+    /// list B (k − 1) + 5j.
+    /// </summary>
+    void AbilityLists(HeroState h, (Texture2D?, Action<Control>?)[] a, (Texture2D?, Action<Control>?)[] b)
+    {
+        var db = _adv.Session.Db;
+        if (Hero.HeroScreen.SpecializationIcon(h) is { } spec)
+            a[3] = (spec, c => ((UiNode)c).SetTooltip(Hero.HeroScreen.SpecializationName(h)));
+        var skills = h.Skills.Where(s => (int)s.Mastery > 0).ToList();
+        List<string> PerksOf(string skill) => h.Perks.Where(p => db.Perks.TryGetValue(p, out var d) && d.BasicSkill == skill).ToList();
+        (Texture2D?, Action<Control>?) Skill(string id, int level) =>
+            (AdvDialogs.SkillIcon(id, level), c => SkillTip(c, id, level, h));
+        if (skills.Count == 0) return;
+        a[4] = Skill(skills[0].SkillId, (int)skills[0].Mastery);
+        int counter = 0;
+        foreach (var p in PerksOf(skills[0].SkillId))
+        {
+            var type = db.Perks[p].Type;
+            int at = counter;
+            if (type == "SKILLTYPE_CLASS_PERK") { if (counter > 2) continue; counter++; }
+            if (type == "SKILLTYPE_UINQUE_PERK") at = 7;
+            a[at] = Skill(p, 1);
+        }
+        int[] slots = { 5, 6, 8, 9, 10 };
+        for (int k = 1; k < skills.Count && k <= 5; k++)
+        {
+            a[slots[k - 1]] = Skill(skills[k].SkillId, (int)skills[k].Mastery);
+            var perks = PerksOf(skills[k].SkillId);
+            for (int j = 0; j < perks.Count && j < 3; j++) b[(k - 1) + 5 * j] = Skill(perks[j], 1);
+        }
     }
 
     static string Signed(int v) => v > 0 ? $"+{v}" : v.ToString();
