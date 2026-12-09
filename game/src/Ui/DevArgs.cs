@@ -117,9 +117,13 @@ public static class DevArgs
             };
     }
 
-    static void Mouse(string op, Vector2 pos, float arg)
+    static void Mouse(string op, Vector2 pos, float arg) => SendMouse(op, pos, arg);
+
+    /// <summary>One synthetic mouse operation at game pixel <paramref name="pos"/> (`move`, `press`, `release`,
+    /// `dblclick`, `wheel`): the timed switches above and the UI sweep (Dev.UiSweep) use it.</summary>
+    public static void SendMouse(string op, Vector2 pos, float arg = 0, bool quiet = false)
     {
-        GD.Print($"[H5] dev input {op} {pos} {arg}");
+        if (!quiet) GD.Print($"[H5] dev input {op} {pos} {arg}");
         pos = ToWindow(pos);
         var mask = _held ? MouseButtonMask.Left : 0;
         Input.ParseInputEvent(new InputEventMouseMotion { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonMask = mask });
@@ -149,7 +153,7 @@ public static class DevArgs
         }
         // Which control the event reached (input is flushed first): tells a missed target from a handler that ignored it.
         Input.FlushBufferedEvents();
-        if (Engine.GetMainLoop() is SceneTree t && t.Root.GuiGetHoveredControl() is { } hit)
+        if (!quiet && Engine.GetMainLoop() is SceneTree t && t.Root.GuiGetHoveredControl() is { } hit)
             GD.Print($"[H5] dev input {op} reached {hit.GetPath()}");
     }
 }

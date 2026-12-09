@@ -105,6 +105,7 @@ public partial class Game : Node
             else if (Effects.EffectViewer.HandleArg(arg)) { }
             else if (Dev.DeterminismCheck.HandleArg(arg)) { }
             else if (Dev.CampaignFlowCheck.HandleArg(arg)) { }
+            else if (Dev.UiSweep.HandleArg(arg)) { }
             else if (Combat.CombatLauncher.HandleArg(arg)) { }
             else if (Adventure.AdventureLauncher.HandleArg(arg)) { }
             else if (Town.TownLauncher.HandleArg(arg)) { }
@@ -114,6 +115,7 @@ public partial class Game : Node
                 Dev.ModelViewer.AnimTime = float.Parse(arg["--anim-time=".Length..], System.Globalization.CultureInfo.InvariantCulture);
         }
         SetProcess(_screenshotPath != null || _shots.Count > 0);
+        if (Dev.UiSweep.Enabled) AddChild(new Dev.UiSweep());
         // The developer console (show_console; see Ui.ConsoleWindow).
         AddChild(new Ui.ConsoleWindow());
     }
