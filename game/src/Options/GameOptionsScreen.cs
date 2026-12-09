@@ -14,8 +14,10 @@ namespace H5Reborn.Options;
 /// (SectionPanelTemplate, CheckBoxPanelTemplate, ScrollBarPanelTemplate,
 /// ComboBoxPanelTemplate), with Default, Apply and Back. Changes are pending until Apply;
 /// options flagged Preview (volumes, gamma) take effect while editing and are reverted by
-/// Back. Hidden options are skipped. This port's display extensions (window mode,
-/// interface scale; user-requested, not in the original) follow the stock audio entries.
+/// Back. Hidden options are skipped. This port's own options (user-requested, not in the original) have a
+/// category of their own after the data's (and MMH 5.5's) ones: Game (uninterrupted simultaneous turns, MMH 5.5
+/// scripts) and Display (window mode, interface scale, extended map zoom / combat camera). (They used to follow the
+/// stock rows, where the stock page containers, which have no scroll bar, cut them off.)
 /// </summary>
 public partial class GameOptionsScreen : UiScreen
 {
@@ -27,8 +29,21 @@ public partial class GameOptionsScreen : UiScreen
 
     readonly Action _close;
     readonly OptionsData _data = OptionsData.Instance;
-    /// <summary>The data's categories, then the MMH 5.5 settings on that target (<see cref="Mmh55Options"/>).</summary>
-    readonly List<OptionsData.Category> _categories = OptionsData.Instance.Categories.Concat(Mmh55Options.Categories()).ToList();
+    /// <summary>The data's categories, the MMH 5.5 settings on that target (<see cref="Mmh55Options"/>), then this port's own.</summary>
+    readonly List<OptionsData.Category> _categories =
+        OptionsData.Instance.Categories.Concat(Mmh55Options.Categories()).Append(ExtensionCategory()).ToList();
+
+    const string ExtensionCategoryId = "h5reborn";
+
+    /// <summary>This port's own options (extensions, not in the original): two pages filled by code.</summary>
+    static OptionsData.Category ExtensionCategory() => new()
+    {
+        Id = ExtensionCategoryId,
+        MenuButtonName = "H5Reborn",
+        Name = "H5Reborn options",
+        Tooltip = "Options of this remake that the original game does not have.",
+        Pages = { new() { Id = "h5r_game", Name = "Game" }, new() { Id = "h5r_display", Name = "Display" } },
+    };
     readonly Dictionary<string, string> _pending = new(StringComparer.OrdinalIgnoreCase);
     readonly List<UiNode> _rows = new();
     readonly List<Action> _refreshers = new();
@@ -69,14 +84,17 @@ public partial class GameOptionsScreen : UiScreen
     {
         if (Root.Find("TemplateBtn") is not { } template) return;
         var panel = Root.Find("MenuPanel")!;
-        int step = 31; // stock button pitch in the menu panel (TemplateBtn 575 → Replay 606)
-        // The scroll holds five rows: with the MMH 5.5 settings (four categories) the disabled Replay row makes room.
+        // Stock button pitch in the menu panel (TemplateBtn 575 → Replay 606). The scroll holds five rows: past three
+        // categories the disabled Replay row makes room, and past four (MMH 5.5 with this port's own category) the
+        // rows close up so the six of them take the five stock rows' height.
         int shift = _categories.Count > 3 ? 1 : 0;
+        int rows = _categories.Count + 2 - shift;
+        int step = rows > 5 ? 31 * 4 / (rows - 1) : 31;
         for (int i = 0; i < _categories.Count; i++)
         {
             var c = _categories[i];
-            // Categories stack upwards from the template's slot, above Replay/Back.
-            var at = new Int2(template.Rect.X - panel.Rect.X, template.Rect.Y - panel.Rect.Y - (_categories.Count - 1 - i - shift) * step);
+            // Categories stack upwards from the template's slot, above Replay/Back (Back two stock rows below it).
+            var at = new Int2(template.Rect.X - panel.Rect.X, template.Rect.Y + 2 * 31 - panel.Rect.Y - (_categories.Count + 1 - i - shift) * step);
             var btn = Instantiate(template, panel, at, "Category_" + c.Id);
             btn.SetText(c.MenuButtonName);
             btn.Visible = true;
@@ -118,7 +136,7 @@ public partial class GameOptionsScreen : UiScreen
             var panel = Root.Find(panels[i])!;
             SetVisible(panels[i], i < c.Pages.Count);
             if (i >= c.Pages.Count) continue;
-            BuildPage(panel, c.Pages[i], c.Id == "video_audio" && c.Pages[i].Id == "page_audio");
+            BuildPage(panel, c.Pages[i]);
         }
         RefreshAll();
     }
@@ -151,7 +169,7 @@ public partial class GameOptionsScreen : UiScreen
 
     static UiNode? Child(Node row, string name) => row.FindChild(name, recursive: true, owned: false) as UiNode;
 
-    void BuildPage(UiWindow panel, OptionsData.Page page, bool withDisplayExtensions)
+    void BuildPage(UiWindow panel, OptionsData.Page page)
     {
         (Node(panel).FindChild("PageHeaderView", true, false) as UiNode)?.SetText("<h3_header>" + page.Name);
         var cursor = new PageCursor(this, panel);
@@ -168,8 +186,8 @@ public partial class GameOptionsScreen : UiScreen
                 case OptionsData.Kind.ComboBox: AddCombo(cursor, o); break;
             }
         }
-        if (withDisplayExtensions) AddDisplayExtensions(cursor);
-        if (_category?.Id == "game" && page.Id == "combat") AddGameExtensions(cursor);
+        if (_category?.Id != ExtensionCategoryId) return;
+        if (page.Id == "h5r_game") AddGameExtensions(cursor); else AddDisplayExtensions(cursor);
     }
 
     string Value(OptionsData.Option o) =>
@@ -321,7 +339,6 @@ public partial class GameOptionsScreen : UiScreen
 
     void AddGameExtensions(PageCursor cursor)
     {
-        Child(cursor.Add("SectionPanelTemplate"), "HeaderView")?.SetText("<h3><color_default>H5Reborn");
         var row = cursor.Add("CheckBoxPanelTemplate");
         Child(row, "DescView")?.SetText("<body>Uninterrupted simultaneous turns");
         bool mmh = Game.Instance.Target == H5.Core.IO.GameTarget.Mmh55;
@@ -367,7 +384,6 @@ public partial class GameOptionsScreen : UiScreen
 
     void AddDisplayExtensions(PageCursor cursor)
     {
-        Child(cursor.Add("SectionPanelTemplate"), "HeaderView")?.SetText("<h3><color_default>Display");
         var modeRow = cursor.Add("ComboBoxPanelTemplate");
         Child(modeRow, "DescView")?.SetText("<body>Window mode");
         var scaleRow = cursor.Add("ComboBoxPanelTemplate");

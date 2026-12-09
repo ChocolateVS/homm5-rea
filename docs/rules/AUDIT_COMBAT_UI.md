@@ -153,5 +153,5 @@ but are not shown), creature ability activation flows, combat log behaviour (scr
 |---|---|---|---|
 | Camera glide stop | 007cccb0 / FUN_007ccc10: anchor stop 0.03 (all three callers push 0x3cf5c28f); inside a stop distance the pose keeps its current value | anchor stop was 1e−4 and every component snapped to the target inside its stop | FIXED |
 | Limits, rotation, zoom, pan (beta report: "camera more free") | CArenaCameraConfigurator 007d3730 with limits on (combat init 00544100): rod tables 007d34c0/007d3650/007d35a0, pitch −60°..−35°, yaw ±90°, pan = field ±1 unit; default pose 007d3990 (fully zoomed out); operator 007d4ee0 (docs/rules/CAMERA.md) | CombatCamera uses the same constants; screenshot cam2_stock: right-drag 1300 px stops at the 90° yaw limit, pitch at −60° | MATCH |
-| "Extended combat camera" option | not in the original (H5Reborn extension, like "Extended map zoom") | Game options → Display, off by default (`h5r_combat_extended_camera`): free yaw, pitch −85°..−10°, rod 0.5×min..1.6×max, pan +8 units; off = stock limits | EXTENSION |
+| "Extended combat camera" option | not in the original (H5Reborn extension, like "Extended map zoom") | Options → H5Reborn → Display, off by default (`h5r_combat_extended_camera`): free yaw, pitch −85°..−10°, rod 0.5×min..1.6×max, pan +8 units; off = stock limits | EXTENSION |
 

@@ -43,7 +43,7 @@
 
 The stock adventure camera (`profiles/autoexec_a2.cfg`: `mission_camera_limits 50 10 70 -55 -30 0 0`)
 zooms out to distance 70. At the user's request H5Reborn adds an **Extended map zoom** option
-(Options → Audio page → Display section, profile variable `h5r_adv_extended_zoom`, default **on**):
+(Options → H5Reborn → Display, profile variable `h5r_adv_extended_zoom`, default **on**):
 
 * maximum distance 160 (≈2.3× the original); the stock limits apply unchanged when it is off;
 * past 70 the pitch range shifts steeper, up to +15° at 160, so a far view looks down onto more map;

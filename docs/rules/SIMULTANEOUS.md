@@ -233,7 +233,7 @@ inside it. Traced in the stock exe:
 The user asked for full simultaneous turns in both games H5Reborn can run (startup choice "Heroes V: Tribes of the
 East 3.1" / "MMH 5.5", `game/src/FrontEnd/TargetPrompt.cs`). The stock 3.1 exe breaks simultaneous turns on contact
 (§3); H5Reborn instead applies the PEST policy there as well, through the option **"Uninterrupted simultaneous turns"**
-(Options → Game, section "H5Reborn"; profile variable `h5r_simultaneous_uninterrupted`, **default on**). Off gives the
+(Options → H5Reborn → Game; profile variable `h5r_simultaneous_uninterrupted`, **default on**). Off gives the
 original 3.1 behaviour (`OriginalSimultaneousPolicy`). On the MMH 5.5 target the row is shown ticked and disabled: the
 5.5 setup always runs `H5_Game_PEST.exe`. Scope is exactly PEST's (§7.2): network games created with the lobby's
 "Simultaneous Turns" ticked; the lobby control itself is unchanged. The host's setting decides (`AdvNetSettings.Pest`,
