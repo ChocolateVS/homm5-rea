@@ -28,7 +28,7 @@ public class TavernRumourTests(Fixture f)
     {
         foreach (var p in g.S.Players.Skip(1)) p.Alive = false;
         g.S.Grail = null;
-        foreach (var o in g.Map.Objects.Where(o => o.Kind == ObjectKind.Artifact)) g.S.Obj(o.Index).Removed = true;
+        foreach (var o in g.Map.Objects.Where(o => o.Kind == ObjectKind.Artifact || Engine.Adventure.RumourNotablePlace(o))) g.S.Obj(o.Index).Removed = true;
         g.S.Rumours = new RumoursState();
     }
 
@@ -132,6 +132,38 @@ public class TavernRumourTests(Fixture f)
     }
 
     [Fact]
+    public void NotablePlacesAreTheSixTracedBuildingKinds()
+    {
+        // 17-entry CAdvMapInteractive interface slot 8: 00a74880 (black market, hill fort, spell shop), 00b00b60
+        // (plain building types 0xb / 0x1b / 0x3a), 009cecf0 (guarded building type 0x31); 00412b40 = false elsewhere.
+        static MapObject B(ObjectKind k, string type) => new() { Kind = k, Shared = new SharedDef { Type = type } };
+        foreach (var t in new[] { "BUILDING_BLACK_MARKET", "BUILDING_SPELL_SHOP", "BUILDING_HILL_FORT", "BUILDING_TRADING_POST", "BUILDING_CARTOGRAPHER", "BUILDING_DRAGON_UTOPIA" })
+            Assert.True(Engine.Adventure.RumourNotablePlace(B(ObjectKind.Building, t)), t);
+        Assert.True(Engine.Adventure.RumourNotablePlace(B(ObjectKind.HillFort, "BUILDING_HILL_FORT")));
+        foreach (var t in new[] { "BUILDING_CRYPT", "BUILDING_TAVERN", "BUILDING_WITCH_HUT", "BUILDING_OBELISK", "" })
+            Assert.False(Engine.Adventure.RumourNotablePlace(B(ObjectKind.Building, t)), t);
+        // CAdvMapCartographer's own slot (007a61c0) is false; so are towns, mines, dwellings, monsters, treasures.
+        foreach (var k in new[] { ObjectKind.Cartographer, ObjectKind.Town, ObjectKind.Mine, ObjectKind.Dwelling, ObjectKind.Monster, ObjectKind.Treasure, ObjectKind.Static })
+            Assert.False(Engine.Adventure.RumourNotablePlace(B(k, "BUILDING_CARTOGRAPHER")), k.ToString());
+    }
+
+    [Fact]
+    public void NotablePlacesGiveAFloorAndAGroundCandidateEach()
+    {
+        // 008e85b0, second floor pass: kind 5 (weight 100, only with an underground) and kind 6 (ground format) per place.
+        var g = f.NewGame();
+        Isolate(g);
+        var places = g.Map.Objects.Where(o => Engine.Adventure.RumourNotablePlace(o)).ToList();
+        var cands = g.RumourCandidates(Engine.Adventure.RumourAnyTown);
+        Assert.DoesNotContain(cands, c => c.Kind is 5 or 6);   // Isolate removed them
+        foreach (var o in places) g.S.Obj(o.Index).Removed = false;
+        cands = g.RumourCandidates(Engine.Adventure.RumourAnyTown);
+        Assert.Equal(g.Map.Floor(1) != null ? places.Count : 0, cands.Count(c => c.Kind == 5));
+        Assert.True(cands.Count(c => c.Kind == 6) <= places.Count);
+        Assert.All(cands.Where(c => c.Kind is 5 or 6), c => { Assert.Equal(100, c.Weight); Assert.NotEqual("", c.Text); });
+    }
+
+    [Fact]
     public void AStatisticNeedsALeaderThatOvertookAnEarlierPlayer()
     {
         // 008e94e9: the flag is cleared only when a later player beats an earlier positive value.
@@ -153,6 +185,24 @@ public class TavernRumourTests(Fixture f)
         var list = new List<RumourEntry>();
         g.GenerateRumour(list, Engine.Adventure.RumourAnyTown);
         Assert.Equal(b.Index + 1, list.Single().Player);
+    }
+
+    [Fact]
+    public void TheBeatenMonsterIsNamedByItsStrongestStack()
+    {
+        // 004eed60: max of ftol(max(Power, 1) · 100) × count over the stacks with a count above 0; the first on a tie.
+        var g = f.NewGame();
+        var cs = f.Core.Creatures.Values.Where(c => c.Power > 1).OrderBy(c => c.Power).ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
+        var (weak, strong) = (cs[0], cs[^1]);
+        long V(H5.Core.Data.CreatureDef c, int n) => (long)(Math.Max((double)c.Power, 1.0) * 100.0) * n;
+        Assert.True(V(strong, 1) > V(weak, 2));
+        Assert.Equal(strong.Id, g.RumourMonsterStack(new[] { new Stack(weak.Id, 2), new Stack(strong.Id, 1) })!.Creature);
+        int many = (int)(V(strong, 1) / V(weak, 1)) + 1;
+        Assert.Equal(weak.Id, g.RumourMonsterStack(new[] { new Stack(strong.Id, 1), new Stack(weak.Id, many) })!.Creature);
+        Assert.Equal(strong.Id, g.RumourMonsterStack(new[] { new Stack(weak.Id, 0), new Stack(strong.Id, 1) })!.Creature);
+        var tie = new[] { new Stack(weak.Id, 3), new Stack(weak.Id, 3) };
+        Assert.Same(tie[0], g.RumourMonsterStack(tie));
+        Assert.Null(g.RumourMonsterStack(new[] { new Stack(weak.Id, 0) }));
     }
 
     [Fact]

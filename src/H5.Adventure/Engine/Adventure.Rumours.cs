@@ -89,13 +89,29 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// A monster army beaten (00af6680 → slot 2): the creature name (004bcbe0) of the stack its army's vf 0x14 picks.
-    /// GAP-details: that index (army vf 0x14) is not traced; the first stack of the beaten army is named.
+    /// A monster army beaten (00af6680 → slot 2): the creature name (004bcbe0) of the stack the monster's own
+    /// interface (object +200, vtable 00e19110) vf 0x14 = 004eed60 picks from its stack list (+0x18): the live stack
+    /// with a count above 0 whose 004e9b30 (ftol(max(Power, 1) · 100)) × count is the highest (64-bit; the first one
+    /// on a tie, −1 = none: nothing recorded) — the stack the map shows the monster as.
     /// </summary>
     void RumourMonsterBeaten(HeroState winner, IEnumerable<Stack> defenders)
     {
-        if (defenders.FirstOrDefault(s => s.Count > 0) is { } s && Core.Creatures.TryGetValue(s.Creature, out var c))
+        if (RumourMonsterStack(defenders) is { } s && Core.Creatures.TryGetValue(s.Creature, out var c))
             RecordRumourEvent(winner.Owner, e => e.Monster = c.Name);
+    }
+
+    /// <summary>004eed60, see <see cref="RumourMonsterBeaten"/>.</summary>
+    public Stack? RumourMonsterStack(IEnumerable<Stack> stacks)
+    {
+        Stack? best = null;
+        long bestValue = 0;
+        foreach (var s in stacks)
+        {
+            if (s.Count <= 0) continue;
+            long v = (Core.Creatures.TryGetValue(s.Creature, out var c) ? (long)(Math.Max((double)c.Power, 1.0) * 100.0) : 0) * s.Count;
+            if (best == null || bestValue < v) { best = s; bestValue = v; }
+        }
+        return best;
     }
 
     /// <summary>A hero gains an artifact (hero 00b4d940 → slot 3): the artifact's name.</summary>
@@ -182,9 +198,9 @@ public sealed partial class Adventure
     /// next: the entry (kind 0: RUMOUR_FORMAT_PLAINTEXT with the text, the plain rumour's told count + 1; kinds 1/3/5:
     /// OBJECT_FLOOR_SURFACE / _UNDERGROUND; kinds 2/4/6 and 7..0x1c: the candidate's format and text, the latter with
     /// the player's id, vf 0x30) is appended unless its format is empty or it equals the list's last entry (008ea5d0).
-    /// GAP: kinds 5/6 (objects with vf 0x28 → an interface whose vf 0x20 holds, named by vf 0x94) are not identified
-    /// and not offered; the world flag that suppresses all non-plain candidates (world vf 0x14 → +0x88, byte +9) is
-    /// not identified and taken as clear.
+    /// Kinds 5/6: <see cref="RumourNotablePlace"/>. GAP: the world flag that suppresses all non-plain candidates
+    /// (world vf 0x14 → +0x88, byte +9 = vf 0x54 of the start-up's session object, 00c9e390) is not identified and
+    /// taken as clear.
     /// </summary>
     public void GenerateRumour(List<RumourEntry> list, string townType)
     {
@@ -237,6 +253,22 @@ public sealed partial class Adventure
         RumourCandidateList(RumourPlayers(), townType).Select(c => (c.Kind, c.Weight, c.Index, c.Format, c.Text)).ToList();
 
     /// <summary>World vf 0x68(1..8) with vf 0x6c = 1: the players in play, by id.</summary>
+    /// <summary>
+    /// The interactive objects the rumours point at (slot 8 of the 17-entry CAdvMapInteractive interface, false in
+    /// 00412b40 for every other class — towns, mines, dwellings, treasures, monsters, CAdvMapCartographer … —): always
+    /// for CAdvMapBlackMarket, CAdvMapHillFort and CAdvMapSpellShop (00a74880 → 00412bd0); a plain CAdvMapBuilding
+    /// (009ce590 → 00b00b60) of type 0xb BUILDING_TRADING_POST, 0x1b BUILDING_HILL_FORT or 0x3a BUILDING_CARTOGRAPHER
+    /// (object +0xec, the shared record's Type copied by the constructor 00b06640); a CAdvMapBuildingGuarded
+    /// (009cecf0) of type 0x31 BUILDING_DRAGON_UTOPIA. Ours tells the building classes apart by the shared Type.
+    /// </summary>
+    public static bool RumourNotablePlace(MapObject o) => o.Kind switch
+    {
+        ObjectKind.HillFort => true,
+        ObjectKind.Building => o.Shared.Type is "BUILDING_BLACK_MARKET" or "BUILDING_SPELL_SHOP" or "BUILDING_HILL_FORT"
+            or "BUILDING_TRADING_POST" or "BUILDING_CARTOGRAPHER" or "BUILDING_DRAGON_UTOPIA",
+        _ => false,
+    };
+
     List<PlayerState> RumourPlayers() => S.Players.Where(p => p.Alive).OrderBy(p => p.Index).ToList();
 
     List<RumourCandidate> RumourCandidateList(List<PlayerState> players, string townType)
@@ -261,6 +293,20 @@ public sealed partial class Adventure
                 if (id is null or "WAND_OF_X" or "SCROLL_OF_SPELL_X" || !Core.Artifacts.TryGetValue(id, out var ad) || ad.Type != "ARTF_CLASS_MAJOR") continue;
                 if (underground) cands.Add(new RumourCandidate { Weight = 100, Kind = 3, Text = ad.Name, Index = floor });
                 if (RumourGroundFormat(o.Pos) is { Length: > 0 } af) cands.Add(new RumourCandidate { Weight = 100, Kind = 4, Text = ad.Name, Format = af });
+            }
+        }
+        // Kinds 5/6: the notable places, floor by floor in a second pass (same floor list; object vf 0x28 = 00454230,
+        // the CAdvMapInteractive part, null for statics; its vf 0x20 is the test below; name = object vf 0x94,
+        // position vf 0xa4).
+        for (int floor = 0; floor < 2; floor++)
+        {
+            if (Map.Floor(floor) == null) continue;
+            foreach (var o in Map.Objects)
+            {
+                if (o.Pos.Floor != floor || !RumourNotablePlace(o) || S.Obj(o.Index).Removed) continue;
+                var name = RumourObjectName(o);
+                if (underground) cands.Add(new RumourCandidate { Weight = 100, Kind = 5, Text = name, Index = floor });
+                if (RumourGroundFormat(o.Pos) is { Length: > 0 } pf) cands.Add(new RumourCandidate { Weight = 100, Kind = 6, Text = name, Format = pf });
             }
         }
         // Kinds 7..0x17: the statistics.
