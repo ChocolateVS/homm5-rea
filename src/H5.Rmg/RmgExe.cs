@@ -204,6 +204,17 @@ public sealed partial class RmgGenerator
     /// roads +0x80, 0x20 the object paths +0x8c (0x40 / 0x400: zone tiles with those flags); 10000 (0x00e57d84) when
     /// none. Distances are float square roots (x major, y minor).
     /// </summary>
+    /// <summary>
+    /// min(<paramref name="best"/>, the least of the float square roots of the sums whose least is <paramref name="q"/>):
+    /// the exe takes FSQRT of every sum and keeps the least; the root is monotonic and correctly rounded, so the least
+    /// root is the root of the least sum, bit for bit.
+    /// </summary>
+    static float MinRoot(float best, float q)
+    {
+        float d = MathF.Sqrt(q);
+        return d < best ? d : best;
+    }
+
     internal void DistanceField(RmgZone z, int mask, bool allZones = false)
     {
         if (allZones || (mask & 0x440) != 0) { DistanceFieldFull(z, mask, allZones); return; }
@@ -213,17 +224,21 @@ public sealed partial class RmgGenerator
         if ((mask & 4) != 0)
         {
             if (!_nodeMin.TryGetValue(z, out var nm)) nm = (Enumerable.Repeat(10000f, z.Tiles.Count).ToArray(), 0);
-            for (int k = nm.Seen; k < z.RoadNodes.Count; k++)
-            {
-                var p = z.RoadNodes[k];
+            if (nm.Seen < z.RoadNodes.Count)
                 for (int t = 0; t < z.Tiles.Count; t++)
                 {
                     var (x, y) = z.Tiles[t];
-                    float dy = y - p.Y, dx = x - p.X;
-                    float d = MathF.Sqrt(dy * dy + dx * dx);
+                    float q = float.PositiveInfinity;
+                    for (int k = nm.Seen; k < z.RoadNodes.Count; k++)
+                    {
+                        var p = z.RoadNodes[k];
+                        float dy = y - p.Y, dx = x - p.X;
+                        float s = dy * dy + dx * dx;
+                        if (s < q) q = s;
+                    }
+                    float d = MathF.Sqrt(q);   // the least root is the root of the least sum (MinRoot)
                     if (d < nm.Min[t]) nm.Min[t] = d;
                 }
-            }
             nm.Seen = z.RoadNodes.Count;
             _nodeMin[z] = nm;
             nodeMin = nm.Min;
@@ -239,13 +254,15 @@ public sealed partial class RmgGenerator
             var (x, y) = z.Tiles[t];
             if (f.Zone[f.At(x, y)] != z.Id) continue;   // −2 (0x00918bf0): 1000 from the loop above
             float best = nodeMin?[t] ?? 10000f;
+            float q = float.PositiveInfinity;
             foreach (var list in lists)
                 foreach (var p in list)
                 {
                     float dy = y - p.Y, dx = x - p.X;
-                    float d = MathF.Sqrt(dy * dy + dx * dx);
-                    if (d < best) best = d;
+                    float s = dy * dy + dx * dx;
+                    if (s < q) q = s;
                 }
+            best = MinRoot(best, q);
             f.Dist[f.At(x, y)] = (int)best;
         }
     }
@@ -272,14 +289,14 @@ public sealed partial class RmgGenerator
                 int i = f.At(x, y);
                 if (f.Zone[i] < 0) { f.Dist[i] = 1000; continue; }
                 if (!allZones && f.Zone[i] != z.Id) continue;
-                float best = 10000f;
+                float q = float.PositiveInfinity;
                 foreach (var p in pts)
                 {
                     float dy = y - p.Y, dx = x - p.X;
-                    float d = MathF.Sqrt(dy * dy + dx * dx);
-                    if (d < best) best = d;
+                    float s = dy * dy + dx * dx;
+                    if (s < q) q = s;
                 }
-                f.Dist[i] = (int)best;
+                f.Dist[i] = (int)MinRoot(10000f, q);
             }
     }
 

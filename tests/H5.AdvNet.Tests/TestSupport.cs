@@ -46,9 +46,9 @@ sealed class Harness
     public readonly List<string> Rejections = new();
     public readonly List<GameUpdate>[] Received;
 
-    public Harness(int players, Action<AdvNetSettings>? settings = null, ulong seed = 7)
+    public Harness(int players, Action<AdvNetSettings>? settings = null, ulong seed = 7, Func<H5.Save.SaveArchive, string?>? saveSink = null)
     {
-        Session = new AdventureNetSession(Env.Maps, Env.GhostData, () => Now);
+        Session = new AdventureNetSession(Env.Maps, Env.GhostData, () => Now) { SaveSink = saveSink };
         var roster = Enumerable.Range(0, players).Select(i => Env.Player(i, $"P{i}")).ToList();
         var setups = Session.Start(roster, Env.Settings(settings), seed);
         Setups = setups;

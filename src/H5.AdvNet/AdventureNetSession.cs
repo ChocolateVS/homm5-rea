@@ -61,7 +61,13 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps, NetSaveSt
         return null;
     }
 
-    public IGameSession Create() => new AdventureNetSession(maps, _ghosts ??= GhostData.Load(maps.Fs, maps.Db.Core.Stats)) { Store = saves };
+    /// <summary>
+    /// A player's own host: where its sessions write network saves (<see cref="AdventureNetSession.SaveSink"/>), asked
+    /// when a game starts. Null (a dedicated server, or a host without a save folder yet): none.
+    /// </summary>
+    public Func<Func<H5.Save.SaveArchive, string?>?>? SaveSink { get; init; }
+
+    public IGameSession Create() => new AdventureNetSession(maps, _ghosts ??= GhostData.Load(maps.Fs, maps.Db.Core.Stats)) { Store = saves, SaveSink = SaveSink?.Invoke() };
 
     /// <summary>
     /// A room that resumes one of the server's saves: the creator sends only <c>{"load":"&lt;save id&gt;"}</c> (an id

@@ -19,7 +19,6 @@ namespace H5.AdvNet.Tests.Soak;
 /// pick the routes; H5_ONLINE_DAYS the adventure test's days (default 5). A server that cannot be reached is a skip
 /// (the test passes with a note), not a failure.
 /// </summary>
-[Collection("netsave")]
 public class OnlineServerTests(ITestOutputHelper output)
 {
     static string Wss => Environment.GetEnvironmentVariable("H5_ONLINE_WSS") is { Length: > 0 } w ? w : "wss://h5reborn.int.rowansserver.com/play/";

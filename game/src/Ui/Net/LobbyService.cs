@@ -167,7 +167,7 @@ public partial class LobbyService : Node
                 (a, b, seed) => H5.Adventure.Engine.Adventure.DuelHeroes(H5Reborn.Adventure.AdventureSession.SharedDb, a, b, seed)),
             new H5.Duel.TripleDuelSessionFactory(Game.Instance.Db,
                 (a, b, seed) => H5.Adventure.Engine.Adventure.DuelHeroes(H5Reborn.Adventure.AdventureSession.SharedDb, a, b, seed)),
-            new H5.AdvNet.AdventureSessionFactory(AdvNet.AdvNetGame.Maps),
+            new H5.AdvNet.AdventureSessionFactory(AdvNet.AdvNetGame.Maps) { SaveSink = () => AdvNet.AdvNetScreens.HostSaveSink },
         }, s => GD.Print($"[server] {s}"));
         var hostPort = _host.Port;
         await ConnectChannelAsync($"127.0.0.1:{hostPort}",

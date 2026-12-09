@@ -535,15 +535,39 @@ public sealed partial class RmgGenerator
         foreach (var f in Floors)
         {
             // Seed: each tile goes to the first zone (hash order) whose circle contains it.
+            var circles = f.Zones.Values.Select(z => (X: MathF.Round(z.CenterX), Y: MathF.Round(z.CenterY), z.Radius, z.Id)).ToArray();
             for (int x = 0; x < W; x++)
                 for (int y = 0; y < H; y++)
-                    foreach (var z in f.Zones.Values)
+                    foreach (var c in circles)
                     {
-                        float dx = x - MathF.Round(z.CenterX), dy = y - MathF.Round(z.CenterY);
-                        if (MathF.Sqrt(dy * dy + dx * dx) < z.Radius) { f.Zone[f.At(x, y)] = z.Id; break; }
+                        float dx = x - c.X, dy = y - c.Y;
+                        if (MathF.Sqrt(dy * dy + dx * dx) < c.Radius) { f.Zone[f.At(x, y)] = c.Id; break; }
                     }
             // Zone tile lists are only rebuilt at the end of each pass (0x0091bc80), so during the
             // first pass they are empty and no tile can be stolen (the ratio test sees x/0).
+
+            // Here the lists themselves are rebuilt once, after the last pass; in between only their lengths are read,
+            // which are kept as counts: `seen` is what the pass reads (the lists as they were before the first pass, then
+            // the grid's tiles per zone as of the end of the pass before), `now` follows the grid.
+            var slot = new Dictionary<int, int>();
+            foreach (var (key, _) in f.Zones.Items()) slot[key] = slot.Count;
+            int[] seen = new int[slot.Count], now = new int[slot.Count];
+            foreach (var (key, z) in f.Zones.Items()) seen[slot[key]] = z.Tiles.Count;
+            foreach (int id in f.Zone)
+                if (id != -1 && slot.TryGetValue(id, out int sl)) now[sl]++;
+            // Tiles found to have only their own zone around them; they stay so until a tile around them changes.
+            var inner = new bool[W * H];
+            void Assign(int x, int y, int id)
+            {
+                int at = f.At(x, y), old = f.Zone[at];
+                if (old == id) return;
+                if (old != -1 && slot.TryGetValue(old, out int a)) now[a]--;
+                if (id != -1 && slot.TryGetValue(id, out int b)) now[b]++;
+                f.Zone[at] = id;
+                for (int nx = x - 1; nx <= x + 1; nx++)
+                    for (int ny = y - 1; ny <= y + 1; ny++)
+                        if (f.In(nx, ny)) inner[f.At(nx, ny)] = false;
+            }
 
             int passes = 0;
             float limit = W * 1.7320508f;
@@ -554,11 +578,28 @@ public sealed partial class RmgGenerator
                 var stolen = new NivalHashMap<List<(int X, int Y)>>();
                 bool xUp = Rng.Next(2) != 0;
                 bool yUp = Rng.Next(2) != 0;
+                var counts = new NivalHashMap<int>();
                 for (int x = xUp ? 0 : W - 1; xUp ? x < W : x >= 0; x += xUp ? 1 : -1)
                     for (int y = yUp ? 0 : H - 1; yUp ? y < H : y >= 0; y += yUp ? 1 : -1)
                     {
-                        int own = f.Zone[f.At(x, y)];
-                        var counts = new NivalHashMap<int>();
+                        int at = f.At(x, y);
+                        if (inner[at]) continue;
+                        int own = f.Zone[at];
+                        // A tile whose neighbours are all its own zone's has an empty map and does nothing in either
+                        // branch below; an owned tile next to a free one, or within 5 of the edge, does nothing either.
+                        bool differs = false, free = false;
+                        foreach (var (dx, dy) in Neighbours8)
+                        {
+                            int nx = x + dx, ny = y + dy;
+                            if (!f.In(nx, ny)) continue;
+                            int v = f.Zone[f.At(nx, ny)];
+                            if (v == own) continue;
+                            differs = true;
+                            if (v == -1) free = true;
+                        }
+                        if (!differs) inner[at] = true;
+                        if (!differs || (own != -1 && (free || !(x > 5 && x <= W - 6 && y > 5 && y <= H - 6)))) continue;
+                        counts.Clear();   // the exe's per-tile map
                         if (own == -1)
                         {
                             foreach (var (dx, dy) in Neighbours8)
@@ -589,18 +630,19 @@ public sealed partial class RmgGenerator
                             foreach (var (key, c) in counts.Items())
                                 if (bestCount < c && key != -1) { best = key; bestCount = c; }
                             var mine = f.Zones[own];
-                            if (best != -1 && bestCount > 2 && f.Zones.TryGetValue(best, out var other) && mine.Tiles.Count > 0 &&
-                                (double)other.Tiles.Count / mine.Tiles.Count < (double)other.Def.Size / mine.Def.Size &&
+                            if (best != -1 && bestCount > 2 && f.Zones.TryGetValue(best, out var other) && seen[slot[own]] > 0 &&
+                                (double)seen[slot[best]] / seen[slot[own]] < (double)other.Def.Size / mine.Def.Size &&
                                 Rng.Float(0, 1) > 0.4f)
                                 ListOf(stolen, best).Add((x, y));
                         }
                     }
                 foreach (var (id, tiles) in pending.Items())
-                    foreach (var (x, y) in tiles) f.Zone[f.At(x, y)] = id;
+                    foreach (var (x, y) in tiles) Assign(x, y, id);
                 foreach (var (id, tiles) in stolen.Items())
-                    foreach (var (x, y) in tiles) f.Zone[f.At(x, y)] = id;
-                RecomputeZoneTiles(f);
+                    foreach (var (x, y) in tiles) Assign(x, y, id);
+                Array.Copy(now, seen, now.Length);
             }
+            if (passes > 0) RecomputeZoneTiles(f);
         }
     }
 
@@ -624,6 +666,8 @@ public sealed partial class RmgGenerator
 
     // ---- stage 6: distance to zone border (exe 0x00904240) -------------------------------------
 
+    static readonly (int Dx, int Dy)[] BorderSides = { (1, 0), (0, 1), (-1, 0), (0, -1) };
+
     void ComputeBorderDistances()
     {
         foreach (var f in Floors)
@@ -635,7 +679,7 @@ public sealed partial class RmgGenerator
                     int id = f.Zone[f.At(x, y)];
                     if (id == -1) continue;
                     bool edge = false;
-                    foreach (var (dx, dy) in new[] { (1, 0), (0, 1), (-1, 0), (0, -1) })
+                    foreach (var (dx, dy) in BorderSides)
                     {
                         int nx = x + dx, ny = y + dy;
                         if (!f.In(nx, ny) || f.Zone[f.At(nx, ny)] != id) { edge = true; break; }
@@ -650,14 +694,15 @@ public sealed partial class RmgGenerator
                     int i = f.At(x, y);
                     if (f.BorderDist[i] == 0) continue;
                     if (f.Zone[i] == -1) { f.BorderDist[i] = 10000; continue; }
-                    float best = 10000f;
+                    float q = float.PositiveInfinity;
                     if (byZone.TryGetValue(f.Zone[i], out var tiles))
                         foreach (var (bx, by) in tiles)
                         {
                             float dx = x - bx, dy = y - by;
-                            float d = MathF.Sqrt(dy * dy + dx * dx);
-                            if (d < best) best = d;
+                            float s = dy * dy + dx * dx;
+                            if (s < q) q = s;
                         }
+                    float best = MinRoot(10000f, q);
                     // FISTP under a control word with RC = chop (0x00904622 .. 0x00904638): truncated.
                     f.BorderDist[i] = (int)best;
                 }

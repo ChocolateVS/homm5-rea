@@ -115,10 +115,10 @@ public static class NetSaveLoads
 public sealed partial class AdventureNetSession
 {
     /// <summary>
-    /// Where the host stores network saves (its profile's save folder, set by the game). Returns an error or null.
-    /// A dedicated server without one refuses save orders.
+    /// Where the host stores this game's network saves (its profile's save folder; the factory hands it over).
+    /// Returns an error or null. A dedicated server without one refuses save orders.
     /// </summary>
-    public static Func<SaveArchive, string?>? SaveSink;
+    public Func<SaveArchive, string?>? SaveSink { get; init; }
     /// <summary>The data fingerprint written into network saves (set by the game).</summary>
     public static string Fingerprint = "";
 

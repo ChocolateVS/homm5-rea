@@ -30,6 +30,8 @@ public static class AdvNetScreens
 
     /// <summary>Settings chosen on the create screen, carried to the hot-seat wait screen.</summary>
     internal static AdvNetSettings? PendingHotSeat;
+    /// <summary>Where this machine's hosted games write network saves (the host's factory reads it when a game starts).</summary>
+    internal static Func<H5.Save.SaveArchive, string?>? HostSaveSink;
 
     /// <summary>
     /// Set by the adventure-screen workstream: opens the adventure screen for a networked game
@@ -294,7 +296,7 @@ public partial class AdvSetupScreen : UiScreen
         var dir = ProjectSettings.GlobalizePath(H5Reborn.Profiles.ProfileManager.SavesDir(H5Reborn.Profiles.ProfileManager.CurrentName));
         var storage = new H5.Save.DirectorySaveStorage(dir);
         AdventureNetSession.Fingerprint = Game.Instance.Install.DataFingerprint();
-        AdventureNetSession.SaveSink = archive =>
+        AdvNetScreens.HostSaveSink = archive =>
         {
             try { H5.Save.SaveSlots.Write(storage, archive); return null; }
             catch (Exception e) { return e.Message; }

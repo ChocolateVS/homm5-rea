@@ -18,18 +18,40 @@ public sealed class NivalHashMap<TValue>
         201326611, 402653189, 805306457, 1610612741, 3221225473u, 4294967291u,
     };
 
-    sealed class Node(uint key, TValue value)
+    internal sealed class Node(uint key, TValue value)
     {
-        public readonly uint Key = key;
+        public uint Key = key;
         public TValue Value = value;
         public Node? Next;
     }
 
     Node?[] _buckets;
+    readonly uint _initial;
+    /// <summary>Nodes of a cleared map, for its next fill (<see cref="Clear"/>).</summary>
+    Node? _free;
     public int Count { get; private set; }
 
     /// <summary>The original constructs these with a size hint (10 → 13 buckets in the generator).</summary>
-    public NivalHashMap(int sizeHint = 10) => _buckets = new Node?[LowerBoundPrime(sizeHint)];
+    public NivalHashMap(int sizeHint = 10) => _buckets = new Node?[_initial = LowerBoundPrime(sizeHint)];
+
+    /// <summary>
+    /// Back to the state of a newly constructed map (same size hint, so the same bucket count and iteration order) without
+    /// its allocations: a map the original builds per tile in a loop is one cleared map here.
+    /// </summary>
+    public void Clear()
+    {
+        if (Count == 0 && _buckets.Length == _initial) return;
+        for (int i = 0; i < _buckets.Length; i++)
+            while (_buckets[i] is { } node)
+            {
+                _buckets[i] = node.Next;
+                node.Value = default!;
+                node.Next = _free;
+                _free = node;
+            }
+        if (_buckets.Length != _initial) _buckets = new Node?[_initial];
+        Count = 0;
+    }
 
     static uint LowerBoundPrime(int n)
     {
@@ -53,7 +75,13 @@ public sealed class NivalHashMap<TValue>
         if (ContainsKey(key)) return false;
         Reserve(Count + 1);
         uint b = (uint)key % (uint)_buckets.Length;
-        _buckets[b] = new Node((uint)key, value) { Next = _buckets[b] };
+        if (_free is { } node)
+        {
+            _free = node.Next;
+            node.Key = (uint)key; node.Value = value; node.Next = _buckets[b];
+        }
+        else node = new Node((uint)key, value) { Next = _buckets[b] };
+        _buckets[b] = node;
         Count++;
         return true;
     }
@@ -91,11 +119,45 @@ public sealed class NivalHashMap<TValue>
     }
 
     /// <summary>Iteration order of the original (bucket index ascending, chain order within a bucket).</summary>
-    public IEnumerable<(int Key, TValue Value)> Items()
+    public ItemsView Items() => new(this);
+
+    /// <summary>The items in iteration order; a foreach over it allocates nothing.</summary>
+    public readonly struct ItemsView(NivalHashMap<TValue> map) : IEnumerable<(int Key, TValue Value)>
     {
-        foreach (var head in _buckets)
-            for (var n = head; n != null; n = n.Next)
-                yield return ((int)n.Key, n.Value);
+        public Enumerator GetEnumerator() => new(map._buckets);
+        IEnumerator<(int Key, TValue Value)> IEnumerable<(int Key, TValue Value)>.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    /// <summary>
+    /// Walks the bucket array the map had when the walk began, reading each chain head when its bucket is reached and
+    /// each next link when the walk moves on (what the former iterator method did).
+    /// </summary>
+    public struct Enumerator : IEnumerator<(int Key, TValue Value)>
+    {
+        readonly Node?[] _buckets;
+        int _bucket;
+        Node? _node;
+        bool _started;
+
+        internal Enumerator(Node?[] buckets) { _buckets = buckets; _bucket = -1; }
+
+        public bool MoveNext()
+        {
+            if (_started && _node != null) _node = _node.Next;
+            _started = true;
+            while (_node == null)
+            {
+                if (++_bucket >= _buckets.Length) { _bucket = _buckets.Length; return false; }
+                _node = _buckets[_bucket];
+            }
+            return true;
+        }
+
+        public readonly (int Key, TValue Value) Current => ((int)_node!.Key, _node.Value);
+        readonly object System.Collections.IEnumerator.Current => Current;
+        public void Reset() => throw new NotSupportedException();
+        public readonly void Dispose() { }
     }
 
     public IEnumerable<TValue> Values => Items().Select(i => i.Value);

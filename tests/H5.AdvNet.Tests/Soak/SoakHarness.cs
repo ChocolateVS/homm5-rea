@@ -380,7 +380,7 @@ sealed class SoakRun : IAsyncDisposable
     LobbyServer? _server;
     readonly string? _saveDir;
     readonly string _host;
-    readonly int _port;
+    int _port;
     readonly string _fingerprint = "";
     readonly List<SaveArchive> _saves = new();
     SoakClient[] _clients = Array.Empty<SoakClient>();
@@ -406,7 +406,9 @@ sealed class SoakRun : IAsyncDisposable
         (_host, _port) = ("127.0.0.1", _server.Port);
     }
 
-    RecordingFactory NewFactory() => new(new AdventureSessionFactory(Env.Maps, _saveDir != null ? new NetSaveStore(_saveDir, "") : null));
+    /// <summary>This run's host save sink (set while it runs): its sessions get it from the factory.</summary>
+    Func<SaveArchive, string?>? _sink;
+    RecordingFactory NewFactory() => new(new AdventureSessionFactory(Env.Maps, _saveDir != null ? new NetSaveStore(_saveDir, "") : null) { SaveSink = () => _sink });
 
     LobbyServer NewServer(int port)
     {
@@ -445,13 +447,13 @@ sealed class SoakRun : IAsyncDisposable
     public async Task RunAsync()
     {
         // The daily network autosaves go through the same sink; the soak reloads the ordered saves.
-        AdventureNetSession.SaveSink = a => { if (!a.Header.Name.StartsWith("Autosave")) lock (_saves) _saves.Add(a); return null; };
+        _sink = a => { if (!a.Header.Name.StartsWith("Autosave")) lock (_saves) _saves.Add(a); return null; };
         try
         {
             _clients = Enumerable.Range(0, Plan.Players)
                 .Select(i => new SoakClient(i, $"P{i}", _host, _port, _fingerprint, webSocket: i == 1, seed: (int)Plan.Seed * 31 + i,
                     wsUri: i == 1 && Plan.ServerWs != null ? new Uri(Plan.ServerWs) : null)).ToArray();
-            foreach (var c in _clients) await c.ConnectAsync();
+            await ConnectAll();
             await Pump(() => _clients.All(c => c.Net.Connected), "connections");
             await StartRoom(Settings());
 
@@ -480,10 +482,25 @@ sealed class SoakRun : IAsyncDisposable
                 }
             }
         }
-        finally { AdventureNetSession.SaveSink = null; }
+        finally { _sink = null; }
         foreach (var c in _clients) Problems.AddRange(c.Problems.Select(p => $"{c.Name}: {p}"));
         lock (ServerLog)
             Problems.AddRange(ServerLog.Where(l => l.Contains("error handling") || l.Contains("tick failed") || l.Contains("failed to start")).Select(l => "server: " + l));
+    }
+
+    /// <summary>
+    /// Connects every client, trying again for two minutes: a server that is restarting, or a connect attempt (8 s) that
+    /// times out while the test process is busy starting the other test classes, is not a failure of the game.
+    /// </summary>
+    async Task ConnectAll()
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(120);
+        foreach (var c in _clients)
+            while (true)
+            {
+                try { await c.ConnectAsync(); break; }
+                catch (Exception) when (DateTime.UtcNow < deadline) { await Task.Delay(2000); }
+            }
     }
 
     bool CanSave => Plan.ServerSaves || _server != null;
@@ -619,23 +636,18 @@ sealed class SoakRun : IAsyncDisposable
             foreach (var c in _clients) await c.DisposeAsync();
             if (_server != null)
             {
-                int port = _server.Port;
                 Notes.Add($"shutdown snapshot: {_server.PersistSessions("server shutdown")} game(s)");
                 await _server.DisposeAsync();
                 _factory = NewFactory();   // a fresh store: the index is rebuilt from the folder, as at a server start
-                _server = NewServer(port);
+                // A free port again: the old one may have gone to a server of a test running next to this one.
+                _server = NewServer(0);
+                _port = _server.Port;
             }
             else if (Plan.RestartCommand != null) await RunRestart(Plan.RestartCommand);
             Notes.Add("server restarted");
             _clients = _clients.Select(c => new SoakClient(c.Index, c.Name, _host, _port, _fingerprint, webSocket: c.Index == 1, seed: (int)Plan.Seed * 31 + c.Index + 7,
                 wsUri: c.Index == 1 && Plan.ServerWs != null ? new Uri(Plan.ServerWs) : null)).ToArray();
-            var deadline = DateTime.UtcNow.AddSeconds(120);
-            foreach (var c in _clients)
-                while (true)
-                {
-                    try { await c.ConnectAsync(); break; }
-                    catch (Exception) when (DateTime.UtcNow < deadline) { await Task.Delay(2000); }
-                }
+            await ConnectAll();
             await Pump(() => _clients.All(c => c.Net.Connected), "connections after the restart");
             _room = 0;
         }

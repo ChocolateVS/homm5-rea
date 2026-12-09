@@ -8,7 +8,6 @@ namespace H5.AdvNet.Tests;
 /// MapSync: the clients' map objects and blocked tiles follow the host's (random objects at the start, script edits,
 /// spawns), and an in-place resync (AdvNetCommands.Resync) rebuilds a corrupted copy from the host.
 /// </summary>
-[Collection("netsave")]
 public class MapSyncTests
 {
     static void AssertMapsMatch(Harness h)

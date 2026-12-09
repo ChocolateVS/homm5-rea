@@ -10,7 +10,6 @@ namespace H5.AdvNet.Tests;
 /// A dedicated server has only its own user maps: the room creator sends its copy with the room
 /// (<see cref="AdvNetSettings.UserMapData"/>), the server keeps it and the room settings carry only its hash.
 /// </summary>
-[Collection("netsave")]
 public class UserMapUploadTests
 {
     /// <summary>The test map's folder from the paks, zipped as a user map (.h5m).</summary>

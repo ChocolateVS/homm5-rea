@@ -70,7 +70,10 @@ public sealed class NetClient : IAsyncDisposable
 
     async Task OpenAsync(bool resume, CancellationToken ct)
     {
-        var ch = await _connector!(ct);
+        // Off the caller's synchronization context, connector included: the hello must follow the connect at once
+        // (the server drops a connection that says nothing for 10 s, PortSharing.AcceptAsync), not when a busy caller
+        // thread (a game frame, a test runner's worker) gets round to the continuation.
+        var ch = await Task.Run(() => _connector!(ct), ct).ConfigureAwait(false);
         var conn = new Connection(ch);
         conn.Received += (c, m) =>
         {

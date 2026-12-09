@@ -48,11 +48,12 @@ public sealed partial class RmgGenerator
         var f = Floors[z.Floor];
         int p = _db.Params.JunctionMinBorderDistance;
         var cands = new NivalHashMap<List<(int X, int Y)>>();
+        var counts = new NivalHashMap<int>();
         for (int x = p; x < W - p; x++)
             for (int y = p; y < H - p; y++)
             {
                 if (f.Zone[f.At(x, y)] != z.Id) continue;
-                var counts = new NivalHashMap<int>();
+                counts.Clear();   // the exe's per-tile map
                 foreach (var (dx, dy) in Around8)
                 {
                     int nx = x + dx, ny = y + dy;

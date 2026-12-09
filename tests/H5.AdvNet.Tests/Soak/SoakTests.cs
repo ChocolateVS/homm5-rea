@@ -7,7 +7,6 @@ namespace H5.AdvNet.Tests.Soak;
 ///   H5_SOAK=Maps/Multiplayer/A2M1:2:21,Maps/Multiplayer/X:4:14 dotnet test tests/H5.AdvNet.Tests --filter FullyQualifiedName~Soak.SoakTests.Configured
 /// (map:players:days[:mode...], comma-separated; H5_SOAK_SERVER=host:port plays on a running h5server instead; modes pest (default), simul (stock policy), seq, ghost, quick, adj, scripts (ScriptsOnEveryMap), fast; H5_SOAK_SEED picks the bot seed).
 /// </summary>
-[Collection("netsave")]
 public class SoakTests(ITestOutputHelper output)
 {
     async Task Run(SoakPlan plan)
