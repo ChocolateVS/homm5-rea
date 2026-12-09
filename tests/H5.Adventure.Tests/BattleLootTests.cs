@@ -171,4 +171,42 @@ public class BattleLootTests(Fixture f)
         Assert.Equal(new[] { "SWORD_OF_RUINS" }, att.Artifacts);
         Assert.Equal(new[] { "TITANS_TRIDENT" }, att.Backpack);
     }
+
+    // CFinishCombat 00af64b0 case 1 → world vf 0xf4 → 004fe5b0: the beaten hero's flee handler (one creature) and the
+    // SAME object back to the pool, so a rehire brings his level, skills and the artifacts the winner did not take.
+    [Fact]
+    public void ABeatenHeroReturnsAsHimselfWithOneCreature()
+    {
+        var (g, att, def) = Setup();
+        def.Level = 9;
+        def.Skills.Add(new SkillEntry("HERO_SKILL_LUCK", H5.Core.Data.Mastery.Advanced));
+        def.ArtifactInstances.Clear();
+        var r = Win(g, att, def, 0);
+        Assert.True(r.Ok, r.Error);
+        Assert.False(def.Alive);
+        Assert.Contains(r.Events, e => e is HeroRemoved { Reason: "defeated" } hr && hr.HeroId == def.Id);
+        Assert.Single(def.Army.Live());
+        Assert.Equal(1, def.Retreat);
+        Assert.False(def.TavernHold);
+        Assert.Contains(def.DefId, g.S.HeroPool);
+        var back = g.TavernHeroPreview(def.DefId, def.Owner, def.Pos);
+        Assert.Same(def, back);
+        Assert.Equal(9, back.Level);
+        Assert.Contains(back.Skills, s => s.SkillId == "HERO_SKILL_LUCK" && s.Mastery == H5.Core.Data.Mastery.Advanced);
+    }
+
+    // The attacker beaten by the defending hero: the same death path (the loot 00af60c0 first, then 004fe5b0).
+    [Fact]
+    public void ABeatenAttackerIsKeptForARehireToo()
+    {
+        var (g, att, def) = Setup();
+        att.Level = 5;
+        var r = Win(g, att, def, 1);
+        Assert.True(r.Ok, r.Error);
+        Assert.False(att.Alive);
+        Assert.Single(att.Army.Live());
+        var back = g.TavernHeroPreview(att.DefId, att.Owner, att.Pos);
+        Assert.Same(att, back);
+        Assert.Equal(5, back.Level);
+    }
 }

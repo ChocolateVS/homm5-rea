@@ -450,9 +450,10 @@ public sealed partial class Adventure
     /// return set +0x54 (vf 0x48, <see cref="AdvState.TavernReturnAfterDeath"/>); else he only leaves the player — a
     /// ScenarioHero that the map does not make rollable, or a hero outside the map's AvailableHeroes.
     /// </summary>
-    void RetreatHero(HeroState h, bool surrender, List<ArmySlot> survivors, HeroState? winner, bool ransom = true)
+    void RetreatHero(HeroState h, bool surrender, List<ArmySlot> survivors, HeroState? winner, bool ransom = true,
+        bool log = true, string? reason = null)
     {
-        LogHeroBeaten(h, winner, toTavern: true);
+        if (log) LogHeroBeaten(h, winner, toTavern: true);
         var p = PlayerByIndex(h.Owner);
         if (surrender && ransom)
         {
@@ -477,8 +478,22 @@ public sealed partial class Adventure
             }
             p.Tavern[slot] = h.DefId;
         }
-        Emit(new HeroRemoved(h.Id, surrender ? "surrendered" : "fled"));
+        Emit(new HeroRemoved(h.Id, reason ?? (surrender ? "surrendered" : "fled")));
         ObjEventHeroLost(h.Owner);
+    }
+
+    /// <summary>
+    /// A hero beaten and not retreating (CFinishCombat 00af64b0 case 1 → world vf 0xf4 → the owner's 004fe5b0 with the
+    /// winner as killer; the Sphinx's mirror battle passes the hero himself): logged once (<see cref="LogHeroBeaten"/>);
+    /// a hero in the pool's return set (pool vf 0x48, <see cref="AdvState.TavernReturnAfterDeath"/>) takes the flight path
+    /// (vf 0x140 = 004fe770: <see cref="RetreatHero"/>), any other one <see cref="HeroDeath"/> — the same hero object
+    /// back to the pool with one creature (was: a new hero from his definition at the next hire).
+    /// </summary>
+    void BattleDeath(HeroState h, HeroState? killer)
+    {
+        LogHeroBeaten(h, killer, toTavern: false);
+        if (S.TavernReturnAfterDeath.Contains(h.DefId)) RetreatHero(h, surrender: false, new List<ArmySlot>(), killer, log: false, reason: "defeated");
+        else HeroDeath(h, "defeated");
     }
 
     /// <summary>Whether the hero is in his owner's reserve list (player vf 0x168 = 004fc900; map ReserveHeroes, UnreserveHero removes).</summary>
@@ -658,8 +673,7 @@ public sealed partial class Adventure
             {
                 // CFinishCombat 00af64b0 case 1 (after the winner's rewards 00af5b80 in 00af6680): the loser's artifacts.
                 LootDefeatedHero(att, defHero);
-                LogHeroBeaten(defHero, att, toTavern: false);
-                RemoveHero(defHero, "defeated", toPool: !InReserve(defHero));
+                BattleDeath(defHero, att);
             }
             if (pb.DefenderObject >= 0)
             {
@@ -713,8 +727,7 @@ public sealed partial class Adventure
             else
             {
                 if (defHero != null) LootDefeatedHero(defHero, att);   // 00af64b0 case 1 → 00af60c0
-                LogHeroBeaten(att, defHero, toTavern: false);
-                RemoveHero(att, "defeated", toPool: !InReserve(att));
+                BattleDeath(att, defHero);
             }
         }
         return null;
@@ -752,8 +765,7 @@ public sealed partial class Adventure
         if (retreat) RetreatHero(att, surrender, c.AttackerSurvivors, att, ransom: false);
         else
         {
-            LogHeroBeaten(att, att, toTavern: false);
-            RemoveHero(att, "defeated", toPool: !InReserve(att));
+            BattleDeath(att, att);
         }
     }
 

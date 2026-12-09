@@ -570,14 +570,29 @@ public sealed partial class Adventure
     void DismissHero(HeroState h)
     {
         if (S.TavernReturnAfterDeath.Contains(h.DefId)) { RetreatHero(h, surrender: false, new List<ArmySlot>(), null); return; }
+        HeroDeath(h, "dismissed");
+    }
+
+    /// <summary>
+    /// The owner's hero death 004fe5b0 (player vf 0x148), past its return-set test: from a dismiss (no killer) and from a
+    /// battle lost (CFinishCombat 00af64b0 case 1: the army emptied (vf 0x48 → 0045a590), then world vf 0xf4(hero,
+    /// winner), after the loot 00af60c0 when the winner is a hero). The Grail still carried is taken off (vf 0x78(0x35) →
+    /// 00ca6c40, vf 0x90; checker slot 18), hero vf 0x1d4 = 00b4bf50 runs the flee handler (vf 0x1d8 = 00b52e00: the
+    /// one-creature army of <see cref="GiveStartingArmy"/>(full: false), the surrender flag cleared) and clears the hold
+    /// flag, 004fe000 takes him off the player, and a hero not in the player's list (+0x30..+0x34, 004bd970) goes back
+    /// to the pool as the SAME object (vf 0x24(hero, 1, 1) = 00ce7df0): level, experience, skills, spells and the
+    /// artifacts left on him come back with a rehire (<see cref="HireHero"/>) or a tavern draw (<see cref="PlaceTavernHero"/>).
+    /// </summary>
+    void HeroDeath(HeroState h, string reason)
+    {
         if (BagRemove(h, GrailArtifact) || h.Artifacts.Remove(GrailArtifact)) ObjEventGrailLost(h);
         GiveStartingArmy(h, full: false);
         h.TavernHold = false;
         h.InTown = -1;
         h.Garrisoned = false;
-        // Retreat marks the object kept for a rehire (fled, surrendered or, here, dismissed).
+        // Retreat marks the object kept for a rehire (fled, surrendered, dismissed or dead).
         h.Retreat = 1;
-        RemoveHero(h, "dismissed", toPool: !InReserve(h));
+        RemoveHero(h, reason, toPool: !InReserve(h));
     }
 
     /// <summary>
@@ -619,7 +634,7 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// A hero leaves the game. A battle death (004fe5b0) returns him to the pool (pool vf 0x24(hero, 1, 1)) only when he is
+    /// A hero leaves the game (a death goes through <see cref="HeroDeath"/> first). A death (004fe5b0) returns him to the pool (pool vf 0x24(hero, 1, 1)) only when he is
     /// not in his player's reserve list (<paramref name="toPool"/>).
     /// </summary>
     void RemoveHero(HeroState h, string reason, bool toPool = true)
