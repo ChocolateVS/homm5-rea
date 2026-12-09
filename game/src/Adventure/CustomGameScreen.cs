@@ -556,7 +556,12 @@ public static partial class AdventureLauncher
         if (_testAttack) After(0.5).Timeout += screen.TestAttackNearest;
         if (_endTurn) After(0.5).Timeout += screen.EndTurn;
         if (_meetTest) After(0.5).Timeout += screen.MeetTest;
-        if (_announceTest is { } at) After(1.0).Timeout += () => screen.AnnounceTest(at);
+        // Several kinds separated by commas play 2.5 s apart (a box lasts 2 s).
+        if (_announceTest is { } at)
+        {
+            var kinds = at.Split(',');
+            for (int i = 0; i < kinds.Length; i++) { string kind = kinds[i]; After(1.0 + 2.5 * i).Timeout += () => screen.AnnounceTest(kind); }
+        }
         if (_objectiveTest is { } ot) After(1.0).Timeout += () => screen.DevObjective(ot);
         if (_visitTest is { } visit) After(_visitKeep ? 20 : 0.5).Timeout += () => { if (_visitKeep) AdventureScreen.DevAutoCloseBoxes = false; screen.DevVisit(visit); };
         // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|flee|join|joinpaid|message|warning|question`: opens that screen (screenshots).

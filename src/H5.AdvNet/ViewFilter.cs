@@ -229,6 +229,7 @@ public static class ViewFilter
                 ArtifactGained ag => HeroMine(ag.HeroId) ? ag : null,
                 EnemyArtifactsTaken et => HeroSeen(et.HeroId) ? et : null,
                 SpellLearned sl => HeroMine(sl.HeroId) ? sl : null,
+                SpellAwarded sa => HeroMine(sa.HeroId) ? sa : null,
                 ExperienceGained xg => HeroMine(xg.HeroId) ? xg : null,
                 LevelUpOffered lu => HeroMine(lu.HeroId) ? lu : null,
                 SkillLearned sk => HeroMine(sk.HeroId) ? sk : null,

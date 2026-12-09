@@ -181,6 +181,7 @@ public sealed record SwapWarMachinesCmd(int HeroId, int OtherHero, string Machin
 [JsonDerivedType(typeof(ArtifactSacrificed), "artifact_sacrificed")]
 [JsonDerivedType(typeof(CreatureUpgraded), "creature_upgraded")]
 [JsonDerivedType(typeof(SpellLearned), "spell")]
+[JsonDerivedType(typeof(SpellAwarded), "spell_awarded")]
 [JsonDerivedType(typeof(ExperienceGained), "experience")]
 [JsonDerivedType(typeof(LevelUpOffered), "level_up")]
 [JsonDerivedType(typeof(SkillLearned), "skill")]
@@ -231,8 +232,15 @@ public sealed record ArtifactGained(int HeroId, string Artifact) : AdvEvent
     /// (004eca90) or a CGiveArtefactCmd (00431fe0: GiveArtefact, the Sphinx's artifact).
     /// </summary>
     public bool Announce { get; init; }
+    /// <summary>The Seer Hut's artifact award (00a7e2c0 case 4, 00a7e498 → 009c9350): the announcement's text is RPGRoot
+    /// TT_ARTIFACT_FOUND instead of the artifact's name (tooltip the description, the artifact's icon, kind 2).</summary>
+    public bool Found { get; init; }
 }
 public sealed record SpellLearned(int HeroId, string Spell) : AdvEvent;
+/// <summary>The Seer Hut's spell award (00a7e2c0 case 5: hero vf 0xe8(spell, 0), then 00a7e536 → 009c9350 whatever the learn
+/// did): the owner's announcement of kind 1 with the spell's name (record +0x44, 00a34d00), its long description (+0x50,
+/// 00a34d30) as the tooltip and its icon (+0x5c, 00a351a0).</summary>
+public sealed record SpellAwarded(int HeroId, string Spell) : AdvEvent;
 public sealed record ExperienceGained(int HeroId, long Amount, long Total) : AdvEvent;
 public sealed record LevelUpOffered(int HeroId, int Level, string Attribute, IReadOnlyList<SkillEntry> Skills, IReadOnlyList<string> Perks) : AdvEvent;
 public sealed record SkillLearned(int HeroId, string Skill, Mastery Mastery) : AdvEvent

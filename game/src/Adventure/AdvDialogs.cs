@@ -369,6 +369,22 @@ public static partial class AdvDialogs
         return Game.Instance.Db.Skills.TryGetValue(id, out var def) && def.Name.Length > 0 ? def.Name : id;
     }
 
+    /// <summary>The skill's name list entry (Skills.xdb NameFileRef, record +0x30) at <paramref name="index"/>, "" outside it —
+    /// the announcements' tooltip (00b5771c, 00b04f90).</summary>
+    public static string SkillNameAt(string id, int index)
+    {
+        var names = SkillItem(id)?.Element("NameFileRef")?.Elements("Item").ToList();
+        if (names == null || index < 0 || index >= names.Count) return "";
+        return UiResources.Instance.Text((string?)names[index].Attribute("href")) is { Length: > 0 } t ? UiResources.StripMarkup(t).Trim() : "";
+    }
+
+    /// <summary>The spell's icon (Spell record +0x5c Texture, 00a351a0).</summary>
+    public static Texture2D? SpellIcon(H5.Core.Data.SpellDef spell)
+    {
+        var icon = (string?)Game.Instance.Xdb.Load(spell.SourcePath).Root?.Element("Texture")?.Attribute("href");
+        return string.IsNullOrEmpty(icon) ? null : Game.Instance.LoadTexture(XdbRef.Parse(icon, spell.SourcePath).Path);
+    }
+
     public static Texture2D? HeroFace(HeroState h)
     {
         if (!Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;

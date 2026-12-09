@@ -789,7 +789,7 @@ public partial class AdventureScreen : Control
 
     bool HumanCaused(int player) => player == Session.Human.Index;
 
-    /// <summary>Dev (`--adventure-announce-test=artifact|won|lost|defeated`): plays a team event as if an ally's hero had caused it
+    /// <summary>Dev (`--adventure-announce-test=artifact|won|lost|defeated|give|skill|ability|seer-artifact|seer-spell|witch`, several with commas): plays a team event as if an ally's hero had caused it
     /// (defeated: another player's elimination, state unchanged).</summary>
     public void AnnounceTest(string what)
     {
@@ -802,6 +802,14 @@ public partial class AdventureScreen : Control
         {
             // The kind-2 box of a map artifact / GiveArtefact (004eca90, 00431fe0).
             _ = PlayEvent(new ArtifactGained(taker.Id, "SWORD_OF_RUINS") { Announce = true }, taker.Owner);
+            return;
+        }
+        if (what is "seer-artifact" or "seer-spell" or "witch" && MyHeroes().FirstOrDefault() is { } awarded)
+        {
+            // The Seer Hut's artifact / spell award boxes (00a7e498, 00a7e536) and the Witch Hut's (00b050c8).
+            _ = PlayEvent(what == "seer-artifact" ? new ArtifactGained(awarded.Id, "SWORD_OF_RUINS") { Announce = true, Found = true }
+                : what == "seer-spell" ? new SpellAwarded(awarded.Id, "SPELL_MAGIC_ARROW")
+                : new SkillLearned(awarded.Id, "HERO_SKILL_LUCK", H5.Core.Data.Mastery.Basic) { AnnounceKind = 0 }, awarded.Owner);
             return;
         }
         if (what is "skill" or "ability" && MyHeroes().FirstOrDefault() is { } learner)
@@ -1304,8 +1312,9 @@ public partial class AdventureScreen : Control
                 // 004eca90 (a map artifact) / 00431fe0 (CGiveArtefactCmd): 009c8990 posts the owner an announcement (kind 2)
                 // with the artifact's name (entry +4, 00ca65e0), its description (+0x10, 00ca6630) as the tooltip and its
                 // icon (00ca6a20); no message box.
+                // The Seer Hut's award (00a7e498 → 009c9350): the text is RPGRoot TT_ARTIFACT_FOUND instead of the name.
                 if (s.Hero(an.HeroId) is { } ah && ah.Owner == Session.Human.Index)
-                    Announcements.Post(ArtifactName(an.Artifact),
+                    Announcements.Post(an.Found ? AdvTexts.Rpg("TT_ARTIFACT_FOUND") : ArtifactName(an.Artifact),
                         Game.Instance.Db.Artifacts.TryGetValue(an.Artifact, out var andef) ? andef.Description : "", ArtifactIcon(an.Artifact), 2);
                 break;
             case SkillLearned { AnnounceKind: >= 0 } sk when s.Hero(sk.HeroId) is { } skh && skh.Owner == Session.Human.Index:
@@ -1314,9 +1323,19 @@ public partial class AdventureScreen : Control
                 // mastery (entry +4[mastery]).
                 {
                     bool perk = Game.Instance.Db.Skills.TryGetValue(sk.Skill, out var skd) && skd.IsPerk;
-                    Announcements.Post(AdvTexts.Rpg(perk ? "NEW_ABILITY" : "NEW_SKILL"), AdvDialogs.SkillName(sk.Skill, (int)sk.Mastery),
+                    // The tooltip: the level-up and the seer award take names[mastery − 1] when 1 ≤ mastery ≤ count
+                    // (00b5771c..00b57745), else an empty text; the Witch Hut takes names[mastery] when mastery < count
+                    // (00b04f90..00b04fc1: LEA [names + mastery·12], no −12), else the empty string 00e49148 — so its box
+                    // names the next mastery (Basic learned → the Advanced name) and nothing at Expert.
+                    Announcements.Post(AdvTexts.Rpg(perk ? "NEW_ABILITY" : "NEW_SKILL"),
+                        AdvDialogs.SkillNameAt(sk.Skill, sk.AnnounceKind == 0 ? (int)sk.Mastery : (int)sk.Mastery - 1),
                         AdvDialogs.SkillIcon(sk.Skill, (int)sk.Mastery), sk.AnnounceKind);
                 }
+                break;
+            case SpellAwarded sa when s.Hero(sa.HeroId) is { } sah && sah.Owner == Session.Human.Index && Game.Instance.Db.Spell(sa.Spell) is { } sad:
+                // The Seer Hut's spell award (00a7e536 → 009c9350): kind 1, the spell's name (00a34d00), its long description
+                // (00a34d30) as the tooltip, its icon (00a351a0).
+                Announcements.Post(sad.Name, sad.Description, AdvDialogs.SpellIcon(sad), 1);
                 break;
             case EnemyArtifactsTaken et when s.Hero(et.HeroId) is { } taker && (taker.Owner == Session.Human.Index || HumanCaused(player)):
                 // Hero vf 0x1a0 (00b4d290): RPGRoot HERO_GOT_ENEMY_ARTIFACT flies over the winner with ICON_OFFENCE (009c9120 type 2).

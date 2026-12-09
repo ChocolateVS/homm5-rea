@@ -373,8 +373,12 @@ public sealed partial class Adventure
                     "HERO_ATTRIB_SPELLPOWER" => "SpellPower", _ => "Knowledge",
                 }, q.AttributeAmount);
                 break;
-            case "AWARD_ARTIFACT" when q.Artifact != null: GiveArtifact(h, q.Artifact); break;
-            case "AWARD_SPELL" when q.Spell != null: LearnSpell(h, q.Spell, force: true); break;
+            // 00a7e498: the owner's announcement (kind 2) with RPGRoot TT_ARTIFACT_FOUND as its text.
+            case "AWARD_ARTIFACT" when q.Artifact != null: GiveArtifact(h, q.Artifact, announce: true, found: true); break;
+            case "AWARD_SPELL" when q.Spell != null:
+                LearnSpell(h, q.Spell, force: true);
+                Emit(new SpellAwarded(h.Id, q.Spell));   // 00a7e536: posted after the learn, whatever it did
+                break;
             case "AWARD_CREATURE" when q.Creature != null:
                 if (h.Army.TryAdd(q.Creature, q.CreatureCount)) Emit(new ArmyChanged(h.Id, -1));
                 break;

@@ -645,6 +645,38 @@ public class SeerHutTests(Fixture f)
         finally { hut.Quest = saved; }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ArtifactAndSpellAwardsAnnounceToTheOwner(bool spellAward)
+    {
+        // 00a7e2c0 case 4 (00a7e498): the artifact's announcement with TT_ARTIFACT_FOUND; case 5 (00a7e536): the spell's
+        // announcement, posted after the learn whatever it did (here the hero knows the spell already).
+        var g = f.NewGame("A2S4");
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        var hut = g.Map.Objects.First(o => o.Kind == Map.ObjectKind.SeerHut && o.Quest != null);
+        var saved = hut.Quest;
+        try
+        {
+            const string art = "SWORD_OF_RUINS", spell = "SPELL_MAGIC_ARROW";
+            if (!h.Spells.Contains(spell)) h.Spells.Add(spell);
+            hut.Quest = new Map.SeerQuest
+            {
+                Objective = new Map.MapObjective { Kind = "OBJECTIVE_KIND_COLLECT_RESOURCES", Parameters = new() { "6", "1" } },
+                AwardType = spellAward ? "AWARD_SPELL" : "AWARD_ARTIFACT", Artifact = art, Spell = spell,
+            };
+            h.Pos = hut.ActiveTiles.FirstOrDefault(hut.Pos);
+            p.Purse[6] = 10;
+            Assert.True(g.Apply(new AcceptSeerQuestCmd(h.Id, hut.Index) { Player = p.Index }).Ok);
+            var r = g.Apply(new CompleteSeerQuestCmd(h.Id, hut.Index) { Player = p.Index });
+            Assert.True(r.Ok, r.Error);
+            if (spellAward) Assert.Contains(r.Events, e => e is SpellAwarded sa && sa.Spell == spell && sa.HeroId == h.Id);
+            else Assert.Contains(r.Events, e => e is ArtifactGained { Announce: true, Found: true } ag && ag.Artifact == art);
+        }
+        finally { hut.Quest = saved; }
+    }
+
     [Fact]
     public void RewardResourceSkipsSulfur()
     {
