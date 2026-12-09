@@ -503,6 +503,15 @@ public sealed class MapLoader
                 else if ((string?)item.Attribute("href") is { Length: > 0 } href && !href.StartsWith('#'))
                 {
                     var path = XdbRef.Parse(href, files.MapXdbPath).Path;
+                    // The item is an AdvMapHero reference: written inline, or (MMH55 C5M4: Jazaz, Biara) in a file of its
+                    // own next to the map — the same record either way, read the same.
+                    if (files.Exists(path) && files.LoadXml(path).Root is { Name.LocalName: "AdvMapHero" } ext)
+                    {
+                        var hi = LoadHero(ext, files);
+                        mp.ReserveHeroInstances.Add(hi);
+                        if (hi.Shared?.Id is { Length: > 0 } id) mp.ReserveHeroes.Add(id);
+                        continue;
+                    }
                     var def = _db.Heroes.Values.FirstOrDefault(d => d.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase));
                     if (def != null) mp.ReserveHeroes.Add(def.Id);
                 }

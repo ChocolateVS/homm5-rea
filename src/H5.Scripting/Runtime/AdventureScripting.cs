@@ -254,7 +254,9 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
         var r = Game.Apply(cmd);
         if (r.Ok) Dispatch(r.Events, heroesBefore);
         Pump();
-        if (SegmentsPerCommand > 0) Tick(SegmentsPerCommand);
+        // Not while a battle the command opened waits: the driver fights it first (a client's adventure scripts do not run
+        // during the combat; A2C1M4's portal-guard touch handler sleeps 2 segments, then asks whether the guard still exists).
+        if (SegmentsPerCommand > 0 && Game.S.Battle == null) Tick(SegmentsPerCommand);
         if (_turnSegments > 0)
         {
             int n = _turnSegments;

@@ -461,7 +461,12 @@ public sealed partial class AdventureScripting
         return st;
     }
 
-    /// <summary>SetObjectiveState (0x005d89e0): the transitions the engine allows from each state.</summary>
+    /// <summary>
+    /// SetObjectiveState (0x005d89e0): the transitions the engine allows from each state. Activating an initial objective is
+    /// refused when objective vf 0x8c (00c5fa70) is false: some entry of its dependency list (+0x6c) is a live objective; a
+    /// dependency name that names no objective of the player (MMH55 C3M2 prim2 → "capture_norrum") leaves none, so the
+    /// objective may be activated by hand.
+    /// </summary>
     void SetObjectiveState(HostContext c)
     {
         var st = PlayerObjective(c, 2, out var name, out var def, out int player);
@@ -472,7 +477,7 @@ public sealed partial class AdventureScripting
         {
             ObjectiveStates.ScenarioInfo => $"Objective \"{name}\" is a scenario info, so it`s state can`t be modified",
             ObjectiveStates.Unknown => state == ObjectiveStates.Active
-                ? def is { Dependencies.Count: > 0 } ? $"Objective \"{name}\" depends on other objectives, so can`t be activated manual" : null
+                ? def != null && def.Dependencies.Any(d => World.Objectives.ContainsKey(ScriptWorld.ObjectiveKey(d, player))) ? $"Objective \"{name}\" depends on other objectives, so can`t be activated manual" : null
                 : state == ObjectiveStates.Failed ? null : $"Objective \"{name}\" is in initial state, so can only activate or fail it",
             ObjectiveStates.Active => state is not (ObjectiveStates.Completed or ObjectiveStates.Failed)
                 ? $"Objective \"{name}\" is active, so can only complete or fail it"

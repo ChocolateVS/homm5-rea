@@ -71,6 +71,9 @@ public sealed class MissionDriver
     void Settle(int segments = 25)
     {
         int blockedTicks = 0;
+        // A battle opened by the last command is fought before script time goes on: the adventure scripts do not run
+        // during a combat (A2C1M4's portal guards: the OBJECT_TOUCH handler sleeps, then asks whether the guard still exists).
+        Resolve();
         H.Tick(segments);
         for (int round = 0; round < 400 && !Over; round++)
         {
@@ -89,6 +92,8 @@ public sealed class MissionDriver
         if (G.S.Battle != null)
         {
             int def = G.S.Battle.DefenderObject;
+            if (Verbose && G.S.Choice is { } open)
+                Note($"battle of {G.S.Hero(G.S.Battle.AttackerHero)?.DefId} at {G.S.Battle.Where} while the {open.Kind} choice of {G.S.Hero(open.Hero)?.DefId} is open");
             var res = H.Apply(QuickCombat.Resolve(G, _seed++));
             if (Verbose) Note($"battle {(def >= 0 ? G.Map.Objects[def].Name : "")} {(res.Ok ? "resolved" : res.Error)}");
             busy = res.Ok;
@@ -256,17 +261,25 @@ public sealed class MissionDriver
     bool TriggerRegion(MapRegion r) => r.EnterAndStop.Length > 0 || r.EnterWithoutStop.Length > 0 ||
         H.World.Triggers.ContainsKey($"{TriggerTypes.RegionEnterAndStop}|{r.Name}") || H.World.Triggers.ContainsKey($"{TriggerTypes.RegionEnterWithoutStop}|{r.Name}");
 
+    /// <summary>Cells walked per command on the way to a goal.</summary>
+    const int StepCells = 4;
+
     bool Walk(HeroState h, Tile goal)
     {
         bool any = false;
-        // A guard, a visit or a script stops the walk; go on while a path is left.
-        for (int leg = 0; leg < 4 && h.Alive && !Over && h.Pos != goal; leg++)
+        // A guard, a visit or a script stops the walk; go on while a path is left. The walk goes a few cells per command
+        // with script time between, as a hero walking takes time: scripts that poll the hero's distance start their scenes
+        // on the way, not after he has fought what stands at the end (A2C0M1's goblins scene and its guard).
+        int stops = 0;
+        for (int leg = 0; leg < 4 && h.Alive && !Over && h.Pos != goal; )
         {
             Refresh(h);
             var from = h.Pos;
-            var r = H.Apply(new MoveHeroCmd(h.Id, goal) { Player = Me });
-            _actions++;
-            Settle();
+            var path = G.FindPath(h, goal);
+            var dest = path is { Count: > StepCells + 1 } && stops < 400 ? path[StepCells] : goal;
+            var r = H.Apply(new MoveHeroCmd(h.Id, dest) { Player = Me });
+            if (dest == goal) { _actions++; leg++; } else stops++;
+            Settle(dest == goal ? 25 : 2);
             if (!r.Ok) break;
             any = true;
             if (!h.Alive || h.Pos == from || G.FindPath(h, goal) is not { Count: > 1 }) break;
@@ -394,7 +407,10 @@ public sealed class MissionDriver
                 {
                     Note($"{t.Key} by {h.DefId}: progress");
                     progress = true;
-                    tried.Clear();
+                    // Only this target is tried afresh: clearing every count let the first targets of the list eat the
+                    // action budget while each brought some progress, and the last ones were never tried (A2C1M4's
+                    // underground portal guards, reached only by a teleport).
+                    tried.Remove(t.Key);
                     break;   // re-plan with the new state
                 }
                 else if (Verbose) Note($"{t.Key} by {h.DefId}@{h.Pos}{(h.InBoat ? " in a boat" : "")} mp {h.MovePoints}: {(ok ? "no change" : "not reached")}");

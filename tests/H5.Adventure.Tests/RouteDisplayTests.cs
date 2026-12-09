@@ -86,6 +86,29 @@ public class RouteDisplayTests(Fixture f)
     }
 
     [Fact]
+    public void AnEnabledMonsterIsTouchedThenFoughtAndABoxOpenMeanwhileWaitsForTheBattle()
+    {
+        // 004b4fe0: the touch trigger before the visit (the fight) for an enabled monster too.
+        var g = f.NewGame("A2M1");
+        var h = MyHero(g);
+        var m = LoneMonster(g);
+        h.Pos = m.Pos.Offset(5, 0);
+        g.ScriptHooks = new Hooks(m.Index, null);
+        g.S.Obj(m.Index).Guards.ForEach(x => x.Count = 1000);   // no join or flight offer
+        var r = g.Apply(new MoveHeroCmd(h.Id, m.Pos) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.Contains(r.Events, e => e is ObjectVisited { What: "touch" } v && v.Object == m.Index);
+        Assert.NotNull(g.S.Battle);
+        // A script's StartCombat may open the battle while a visit's box waits (A2C1M2): the battle is fought first.
+        g.S.Choice = new PendingChoice { Kind = "sanctuary", Hero = h.Id, Object = m.Index };
+        Assert.False(g.Apply(new AnswerChoiceCmd(true) { Player = h.Owner }).Ok);
+        var res = g.Apply(new ResolveBattleCmd(0, h.Army.ToSlots(), new()) { Player = h.Owner });
+        Assert.True(res.Ok, res.Error);
+        Assert.Null(g.S.Battle);
+        Assert.NotNull(g.S.Choice);
+    }
+
+    [Fact]
     public void DisabledObjectModeDecidesTheAction()
     {
         var g = f.NewGame("A2M1");

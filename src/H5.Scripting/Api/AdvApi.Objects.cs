@@ -507,16 +507,25 @@ public sealed partial class AdventureScripting
             Game.CreateScriptCaravan(name, p - 1, from, to);
             Emit("caravan_created", ("name", name), ("player", p), ("from", from), ("to", to));
         });
-        Reg("GetStandStatesCount", c => c.Return(2));
+        // 0x005d0150: the stand interface's vf 0 (CAdvMapStand vtable 00e507b8 slot 0 = 008b2d90) = its state list + 1 (state 0
+        // is the stand's own look; the list is taken to be the shared's <States>).
+        Reg("GetStandStatesCount", c =>
+        {
+            var name = c.Str(0);
+            if (name.Length == 0) throw c.Error("Stand name is not specified");
+            var o = Game.ObjectByName(name);
+            if (o == null || o.Kind != ObjectKind.Stand) throw c.Error($"Stand \"{name}\" is not exists");
+            c.Return(StandStates(o));
+        });
         Reg("GetStandState", c => c.Return(World.Settings.TryGetValue($"stand:{c.Str(0)}", out var v) && int.TryParse(v, out var i) ? i : 0));
-        // 0x005d0570: the state index must be below the stand's <States> count.
+        // 0x005d0570: the state index must be below the stand's state count (vf 0 = 008b2d90: <States> + 1).
         Reg("SetStandState", c =>
         {
             var name = c.Str(0);
             if (name.Length == 0) throw c.Error("Stand name is not specified");
             var o = Game.ObjectByName(name);
             if (o == null || o.Kind != ObjectKind.Stand) throw c.Error($"Stand \"{name}\" is not exists");
-            int state = c.Int(1), states = o.Shared.Raw?.Element("States")?.Elements("Item").Count() ?? 0;
+            int state = c.Int(1), states = StandStates(o);
             if (state < 0 || state >= states) throw c.Error($"Invalid stand state index #{state}, stand \"{name}\" has only {states} states");
             World.Settings[$"stand:{name}"] = state.ToString();
         });
@@ -589,6 +598,9 @@ public sealed partial class AdventureScripting
     }
 
     bool Removed(MapObject o) => S.Objects.TryGetValue(o.Index, out var os) && os.Removed;
+
+    /// <summary>A stand's state count (008b2d90): its state list + 1.</summary>
+    static int StandStates(MapObject o) => (o.Shared.Raw?.Element("States")?.Elements("Item").Count() ?? 0) + 1;
 
     int OwnerOf(MapObject o)
     {

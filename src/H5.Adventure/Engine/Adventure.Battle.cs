@@ -49,6 +49,9 @@ public sealed partial class Adventure
             Emit(new ObjectVisited(h.Id, mon.Index, "script"));
             return;
         }
+        // 004b4fe0 fires the touch trigger before the visit for an enabled monster too (A2C1M4: the portal guards'
+        // OBJECT_TOUCH handlers destroy the portal once both are beaten).
+        Emit(new ObjectVisited(h.Id, mon.Index, "touch"));
         if (Refused(h, -1, mon.Index)) return;
         var os = S.Obj(mon.Index);
         var guards = os.Guards.Select(g => new Stack(g.Creature, g.Count)).ToList();
