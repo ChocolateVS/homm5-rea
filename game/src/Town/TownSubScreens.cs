@@ -723,22 +723,28 @@ public sealed partial class BlacksmithScreen : TownSubScreen
 public sealed partial class MarketScreen : TownSubScreen
 {
     readonly MarketController _market;
+    readonly MarketArtifactsPage _artifacts;
 
     public MarketScreen(TownScreen owner) : base(owner, "UI/MarketplaceAndMail.(WindowScreen).xdb")
     {
         // The exchange refreshes this screen's own resource bar as well as the (hidden) town HUD.
         _market = new MarketController(this, Ui, owner.Session, () => Me, -1, () => { TownUi.SetResourceBar(Ui, Me); Owner.Refresh(); }, Close);
+        // 006183c0 → 0062d690: the town's two hero slots as the screen's heroes, no altar (sell mode).
+        _artifacts = new MarketArtifactsPage(this, Ui, owner.Session, () => Me, owner.VisitingHero()?.Id, owner.GarrisonHero()?.Id, -1,
+            () => { TownUi.SetResourceBar(Ui, Me); Owner.Refresh(); }, Close, _market.Show);
     }
 
     public override void _Ready()
     {
         base._Ready();
         Callable.From(_market.DevClicks).CallDeferred();
+        Callable.From(_artifacts.DevClicks).CallDeferred();
     }
 
     public override void Refresh()
     {
         base.Refresh();
-        _market?.Refresh();
+        if (_artifacts?.Active != true) _market?.Refresh();
+        _artifacts?.Refresh();
     }
 }

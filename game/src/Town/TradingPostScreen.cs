@@ -5,15 +5,20 @@ using H5Reborn.Ui;
 namespace H5Reborn.Town;
 
 /// <summary>
-/// The Trading Post map object (BUILDING_TRADING_POST): the market page of UI/MarketplaceAndMail with the
-/// "Trading Post" header (Market/Texts/MainHeaderAdventure) and the 3-marketplace rates, opened over the
-/// adventure map while the visiting hero stands on it. Esc or the jog dial's Exit closes it.
+/// UI/MarketplaceAndMail over the adventure map (005a5d90 → 0062d770 with the visiting hero as the screen's only hero):
+/// the Trading Post map object (BUILDING_TRADING_POST) — the market page with the "Trading Post" header
+/// (Market/Texts/MainHeaderAdventure) and the 3-marketplace rates, and the hero's artifact page in sell mode — or a
+/// Sacrificial Altar visited by a hero of the Haven, Sylvan, Academy or Fortress race (the artifact page in sacrifice
+/// mode, market and mail hidden). Esc or the jog dial's Exit closes it.
 /// </summary>
 public sealed partial class TradingPostScreen : Control
 {
     readonly MarketController _market;
+    readonly MarketArtifactsPage _artifacts;
 
-    public TradingPostScreen(AdventureScreen adv, int playerIndex, int tradingPost)
+    /// <param name="tradingPost">The Trading Post, or -1 at an altar.</param>
+    /// <param name="altar">The Sacrificial Altar (sacrifice mode), or -1.</param>
+    public TradingPostScreen(AdventureScreen adv, int playerIndex, int tradingPost, int heroId, int altar = -1)
     {
         Name = "TradingPost";
         AnchorRight = 1;
@@ -25,6 +30,11 @@ public sealed partial class TradingPostScreen : Control
         _market = new MarketController(this, ui, session, () => session.S.Players.First(p => p.Index == playerIndex), tradingPost,
             () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex)); adv.Hud.Refresh(); }, Close);
         TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex));
+        _artifacts = new MarketArtifactsPage(this, ui, session, () => session.S.Players.First(p => p.Index == playerIndex), heroId, null, altar,
+            () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex)); adv.Hud.Refresh(); }, Close, _market.Show);
+        if (altar >= 0) _market.Show(false);
+        _artifacts.Refresh();
+        Callable.From(_artifacts.DevClicks).CallDeferred();
     }
 
     public override void _UnhandledInput(InputEvent e)

@@ -10,8 +10,12 @@ namespace H5.Adventure.Engine;
 /// </summary>
 public sealed record ExchangeResourcesCmd(int From, int To, int Amount, int MarketObject = -1) : AdvCommand;
 
-/// <summary>Sell an artifact carried by a hero visiting one of the player's towns that has a marketplace.</summary>
-public sealed record SellArtifactCmd(int HeroId, string Artifact, bool FromBackpack = false) : AdvCommand;
+/// <summary>
+/// Sell the artifact at a hero's slot (exe NWorld::CSellArtifactInTownMarket, vtable 0xe0ee1c, built by 00624d50 with the
+/// hero and the slot code 00b4d870 gives for the selected artifact, execute 0042cc10). <paramref name="Slot"/> uses the
+/// hero screen's encoding: 0..9 = paper-doll position, (row + 1) * 1024 + column = a backpack entry.
+/// </summary>
+public sealed record SellArtifactCmd(int HeroId, int Slot) : AdvCommand;
 
 /// <summary>A hero sold an artifact at a marketplace for <paramref name="Gold"/>.</summary>
 public sealed record ArtifactSold(int HeroId, string Artifact, int Gold) : AdvEvent;
@@ -35,8 +39,7 @@ public sealed record ArtifactSold(int HeroId, string Artifact, int Gold) : AdvEv
 // command (0062bb40 stores it at +0x20, 004f4c10 passes it) alike; 0x34 WEEK_OF_TRADE (00bcdf70) halves
 // every rate (009d0e00, integer division) and raises any result below 2 to 1.
 //
-// Artifact selling: price = round(gold cost × Marketplace_ArtifactSellCostOfGoldCoef) — the
-// adventure constant at RPGStats+0x1c8 (data 0.5) as used by the market screen tooltip FUN_00623160.
+// Artifact selling: see ArtifactSellPrice (what the screen shows) and ArtifactSellGold (what the command pays).
 public sealed partial class Adventure
 {
     static readonly int[][] RatesCommon =
@@ -139,29 +142,59 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// Gold paid for an artifact at a marketplace (exe FUN_00623160: FILD cost (FUN_00ca6410) · RPGStats +0x1c8, a plain
-    /// FISTP — truncation under the game's chop control word, not rounding half to even).
+    /// The price the marketplace's artifact page shows (jog-dial tooltip TT_ARTIFACT_SELL_FORMAT 00623160, confirmation
+    /// ARTIFACT_SELL_FORMAT 00622650): FILD the artifact's cost FUN_00ca6410 (CostOfGold, halved in the Week of Trade —
+    /// <see cref="MerchantPrice"/>) · Marketplace_ArtifactSellCostOfGoldCoef (RPGStats +0x1c8; stock 0.5, MMH55 0.250001),
+    /// a plain FISTP — truncated under the game's chop control word.
     /// </summary>
     public int ArtifactSellPrice(string artifact)
     {
-        if (!Core.Artifacts.TryGetValue(artifact, out var def)) return 0;
-        float coef = (float)Core.Stats.Get("adventure/Marketplace_ArtifactSellCostOfGoldCoef", 0.5);
-        return (int)X87.Mul(def.CostOfGold, coef);
+        if (!Core.Artifacts.ContainsKey(artifact)) return 0;
+        return (int)X87.Mul(MerchantPrice(artifact), SellCoef);
     }
 
+    /// <summary>
+    /// The gold the sale pays (CSellArtifactInTownMarket execute 0042cc10 at 0042cd80..0042cdb9, and the page's gold strip
+    /// 006240b0): floor(cost · coef + 0.5) — FILD cost, FMUL the float coefficient, FADD the double 0.5 at 00e0f470, both
+    /// chopped to a float by the control word, then floor. With an odd half-price (stock coefficient 0.5, cost 4m + 3) the
+    /// sale pays one more than the tooltip and the confirmation show. Shared by the human command and the AI.
+    /// </summary>
+    public int ArtifactSellGold(string artifact)
+    {
+        if (!Core.Artifacts.ContainsKey(artifact)) return 0;
+        return (int)Math.Floor(X87.AddExact(X87.Mul(MerchantPrice(artifact), SellCoef), 0.5));
+    }
+
+    float SellCoef => (float)Core.Stats.Get("adventure/Marketplace_ArtifactSellCostOfGoldCoef", 0.5);
+
+    /// <summary>
+    /// Where the artifact pages of UI/MarketplaceAndMail sell: the town marketplace (006183c0, a town of the hero's owner
+    /// with TB_MARKETPLACE, the hero in it) or a Trading Post the hero stands at (005a5d90 → 0062d770). The execute 0042cc10
+    /// checks neither — the screen is the only sender — so this is the command's guard for commands from the network.
+    /// </summary>
+    public bool CanSellArtifacts(HeroState h)
+    {
+        if (h.InTown >= 0 && S.Town(h.InTown) is { } t) return t.Owner == h.Owner && t.Level("TB_MARKETPLACE") >= 1;
+        return Map.Objects.Any(o => o.Shared.Type == "BUILDING_TRADING_POST" && !S.Obj(o.Index).Removed && HeroAt(h, o));
+    }
+
+    /// <summary>
+    /// 0042cc10: the hero must be alive (command +0xc); the slot (+0x10) is a paper-doll position 0..9 or a backpack entry
+    /// inside its row (00433da0); the artifact there must be live (006cbbf0). Hero vf 0x90 takes it (00b543d0), the
+    /// owner gains <see cref="ArtifactSellGold"/> (player vf 0xd8 with the gold, then vf 0xdc logs it).
+    /// </summary>
     string? DoSellArtifact(SellArtifactCmd c)
     {
         var h = S.Hero(c.HeroId);
         if (h == null || !h.Alive || h.Owner != Current.Index) return "not your hero";
-        var town = h.InTown >= 0 ? S.Town(h.InTown) : null;
-        if (town == null || town.Owner != h.Owner || town.Level("TB_MARKETPLACE") < 1) return "no marketplace here";
-        if (!(c.FromBackpack ? h.Backpack : h.Artifacts).Contains(c.Artifact)) return "artifact not carried";
-        int price = ArtifactSellPrice(c.Artifact);
-        if (price <= 0) return "cannot sell this artifact";
-        if (c.FromBackpack) BagRemove(h, c.Artifact); else h.Artifacts.Remove(c.Artifact);
-        TakeInstance(h, c.Artifact, !c.FromBackpack);
-        Emit(new ArtifactSold(h.Id, c.Artifact, price));
-        GiveOne(Current, Purse.Gold, price);
+        if (!CanSellArtifacts(h)) return "no marketplace here";
+        if (ArtifactAtSlot(h, c.Slot) is not { } art) return "no artifact there";
+        int gold = ArtifactSellGold(art);
+        bool worn = c.Slot is >= 0 and < 10;
+        TakeInstance(h, art, worn);
+        TakeFromSlot(h, c.Slot);
+        Emit(new ArtifactSold(h.Id, art, gold));
+        GiveOne(Current, Purse.Gold, gold);
         return null;
     }
 }

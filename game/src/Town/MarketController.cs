@@ -36,6 +36,7 @@ public sealed class MarketController
     UiScreen? _jog;
     H5Reborn.Options.UiScrollerView? _scroll;
     int _give = -1, _get = -1, _received;
+    bool _shown = true;
 
     const string ResTable = "GameMechanics/RefTables/ResourcesInfo.xdb";
     static readonly string[] Ids = { "E_WOOD", "E_ORE", "E_MERCURY", "E_CRYSTAL", "E_SULFUR", "E_GEM", "E_GOLD" };
@@ -87,13 +88,25 @@ public sealed class MarketController
         SetJogButton("button_1", "Max", "UI/MarketplaceAndMail/Market/Texts/TTJogDialMaximum.txt");
         SetJogButton("button_2", "Exchange", "UI/MarketplaceAndMail/Market/Texts/TTJogDialExchange.txt");
         foreach (var unused in new[] { "button_3", "button_4" }) _jog.SetVisible(unused, false);
-        ui.Bus.On("jd_button_0_reaction", close);
-        ui.Bus.On("jd_button_1_reaction", AskMaximum);
-        ui.Bus.On("jd_button_2_reaction", () => Exchange(_received));
+        ui.Bus.On("jd_button_0_reaction", () => { if (_shown) close(); });
+        ui.Bus.On("jd_button_1_reaction", () => { if (_shown) AskMaximum(); });
+        ui.Bus.On("jd_button_2_reaction", () => { if (_shown) Exchange(_received); });
         // Dev: H5_MARKET_PRESELECT=give,get (resource indices) for screenshot checks.
         if (OS.GetEnvironment("H5_MARKET_PRESELECT") is { Length: > 0 } pre && pre.Split(',') is { Length: 2 } pp
             && int.TryParse(pp[0], out var g0) && int.TryParse(pp[1], out var g1)) { _give = g0; _get = g1 == g0 ? -1 : g1; _received = MaxReceivable() / 2; }
         Refresh();
+    }
+
+    /// <summary>
+    /// Shows or hides the market page and its jog dial: the screen's page switch (0062c680 activate_market, 0062c530 a
+    /// hero artifact page, see <see cref="MarketArtifactsPage"/>).
+    /// </summary>
+    public void Show(bool on)
+    {
+        _shown = on;
+        _ui.SetVisible("MarketMainWindow", on);
+        if (_jog != null) _jog.Visible = on;
+        if (on) Refresh();
     }
 
     /// <summary>The state a clicked two-state button was in before UiNode advanced it.</summary>

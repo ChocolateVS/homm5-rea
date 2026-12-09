@@ -46,7 +46,8 @@ public class AltarTests(Fixture f)
         var art = f.Core.Artifacts.Values.First(a => a.CostOfGold > 1000);
         global::H5.Adventure.Engine.Adventure.BagAdd(h, art.Id);
         Assert.Equal((int)(art.CostOfGold * (double)DataFixture.Pick(0.5f, 0.250001f)), g.AltarArtifactExperience(art.Id));
-        Assert.True(g.Apply(new SacrificeArtifactOnAltarCmd(h.Id, altar.Index, art.Id, true) { Player = g.Current.Index }).Ok);
+        Assert.False(g.Apply(new SacrificeArtifactOnAltarCmd(h.Id, altar.Index, Engine.Adventure.BagSlot(1, 0)) { Player = g.Current.Index }).Ok);
+        Assert.True(g.Apply(new SacrificeArtifactOnAltarCmd(h.Id, altar.Index, Engine.Adventure.BagSlot(0, 0)) { Player = g.Current.Index }).Ok);
         Assert.Empty(h.Backpack);
         // Only at an altar.
         var other = g.Map.Objects.First(o => o.Shared.Type != Engine.Adventure.SacrificialAltar);
@@ -72,5 +73,17 @@ public class AltarTests(Fixture f)
         int lb = b.NextBattleLuck;
         Assert.True(g.Apply(new SacrificeCreatureOnAltarCmd(b.Id, altar.Index, 0, 1) { Player = g.Current.Index }).Ok);
         Assert.Equal(lb, b.NextBattleLuck);
+    }
+
+    [Fact]
+    public void AltarOffersCreaturesToEvilRacesAndArtifactsToTheOthers()
+    {
+        // 005a5d90: hero vf 0x254 in 0045a0e0's group 2 → creature screen 007b7050, else the artifact page (0062d770).
+        foreach (var (town, creatures) in new[] { ("TOWN_HEAVEN", false), ("TOWN_PRESERVE", false), ("TOWN_ACADEMY", false), ("TOWN_FORTRESS", false),
+                     ("TOWN_DUNGEON", true), ("TOWN_NECROMANCY", true), ("TOWN_INFERNO", true), ("TOWN_STRONGHOLD", true) })
+        {
+            var h = new HeroState { Town = town };
+            Assert.Equal(creatures, Engine.Adventure.AltarTakesCreatures(h));
+        }
     }
 }

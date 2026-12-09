@@ -10,10 +10,12 @@ namespace H5.Adventure.Engine;
 public sealed record SacrificeCreatureOnAltarCmd(int HeroId, int Object, int Slot, int Count) : AdvCommand;
 
 /// <summary>
-/// Sacrificial Altar: sacrifice a worn (<paramref name="FromBackpack"/> false) or carried artifact for experience.
-/// Exe: CSacrificeArtifactOnAltar (vtable 0xe0edf8, built by FUN_00624cf0, execute 00429d20) → altar slot 4 = 00b01120.
+/// Sacrificial Altar: sacrifice the artifact at a hero's slot for experience (0..9 paper doll, (row + 1) * 1024 + column a
+/// backpack entry). Exe: CSacrificeArtifactOnAltar (vtable 0xe0edf8, built by FUN_00624cf0 from the marketplace screen's
+/// artifact page in sacrifice mode (006235e0) with the hero, the altar and the slot 00b4d870 gives for the selected
+/// artifact; execute 00429d20) → altar slot 4 = 00b01120.
 /// </summary>
-public sealed record SacrificeArtifactOnAltarCmd(int HeroId, int Object, string Artifact, bool FromBackpack) : AdvCommand;
+public sealed record SacrificeArtifactOnAltarCmd(int HeroId, int Object, int Slot) : AdvCommand;
 
 /// <summary>An artifact given up at the Sacrificial Altar (experience before the hero's modifiers).</summary>
 public sealed record ArtifactSacrificed(int HeroId, string Artifact, int Experience) : AdvEvent;
@@ -35,15 +37,25 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// 00b01120: experience = trunc(artifact gold cost (FUN_00ca6410) × SacrificialAltar_ArtifactCostOfGoldToExpCoef
-    /// (RPGStats+0x1c0, float)), before the hero's experience modifiers.
+    /// 00b01120 (and the page's texts 00623160 / 00622650): experience = trunc(the artifact's cost FUN_00ca6410 — with the
+    /// world's week (vf 0xb0), so halved in the Week of Trade, <see cref="MerchantPrice"/> — × SacrificialAltar_
+    /// ArtifactCostOfGoldToExpCoef (RPGStats +0x1c0, float; stock 0.5, MMH55 0.250001)), the product chopped to a float,
+    /// before the hero's experience modifiers.
     /// </summary>
     public int AltarArtifactExperience(string artifact)
     {
+        if (!Core.Artifacts.ContainsKey(artifact)) return 0;
         float coef = (float)Core.Stats.Get("adventure/SacrificialAltar_ArtifactCostOfGoldToExpCoef", 0.5);
-        int gold = Core.Artifacts.TryGetValue(artifact, out var a) ? a.CostOfGold : 0;
-        return (int)Math.Truncate(gold * (double)coef);
+        return (int)H5.Core.Numerics.X87.Mul(MerchantPrice(artifact), coef);
     }
+
+    /// <summary>
+    /// The altar's visit (005a5d90 at 005a86c2..005a8732): hero vf 0x254 (race) in group 2 of 0045a0e0 (Dungeon,
+    /// Necropolis, Inferno, Stronghold) opens the creature screen (007b7050); any other race opens the marketplace screen's
+    /// artifact page in sacrifice mode (0062d770 with the altar).
+    /// </summary>
+    public static bool AltarTakesCreatures(HeroState h) =>
+        h.Town is "TOWN_DUNGEON" or "TOWN_NECROMANCY" or "TOWN_INFERNO" or "TOWN_STRONGHOLD";
 
     /// <summary>
     /// The altar's first sacrifice ever (00b00ffe / 00b01333: building byte +0xe8 clear) calls the visit-effect helper
@@ -88,12 +100,13 @@ public sealed partial class Adventure
     string? DoSacrificeArtifactOnAltar(SacrificeArtifactOnAltarCmd c)
     {
         if (AltarHero(c.HeroId, c.Object, out var h) is { } err) return err;
-        // TODO(exe): the artifact check FUN_006cbbf0 before the sacrifice is not decoded.
-        if (!(c.FromBackpack ? h.Backpack : h.Artifacts).Contains(c.Artifact)) return "artifact not carried";
-        int exp = AltarArtifactExperience(c.Artifact);
-        if (c.FromBackpack) BagRemove(h, c.Artifact); else h.Artifacts.Remove(c.Artifact);
-        TakeInstance(h, c.Artifact, !c.FromBackpack);
-        Emit(new ArtifactSacrificed(h.Id, c.Artifact, exp));
+        // 00b01120: a paper-doll position 0..9 or a backpack entry inside its row (00433da0); the artifact there must be live
+        // (006cbbf0). Hero vf 0x90 takes it, then +0x19c (modifiers) / +0x198 (add) the experience.
+        if (ArtifactAtSlot(h, c.Slot) is not { } art) return "no artifact there";
+        int exp = AltarArtifactExperience(art);
+        TakeInstance(h, art, c.Slot is >= 0 and < 10);
+        TakeFromSlot(h, c.Slot);
+        Emit(new ArtifactSacrificed(h.Id, art, exp));
         GainExperience(h, exp);
         AltarFirstSacrifice(h, c.Object);
         return null;

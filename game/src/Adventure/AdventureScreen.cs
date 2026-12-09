@@ -906,7 +906,7 @@ public partial class AdventureScreen : Control
             {
                 // Trading Post: the marketplace screen at the 3-marketplace rates while the hero stands on it.
                 Hud.Visible = false;
-                var post = new Town.TradingPostScreen(this, trader.Owner, tp.Object);
+                var post = new Town.TradingPostScreen(this, trader.Owner, tp.Object, trader.Id);
                 AddChild(post);
                 await ToSignal(post, Node.SignalName.TreeExited);
                 Hud.Visible = true;
@@ -921,7 +921,10 @@ public partial class AdventureScreen : Control
                 {
                     "BUILDING_HILL_FORT" => new HillFortScreen(this, visitor.Id, bv.Object),
                     "BUILDING_BLACK_MARKET" => new BlackMarketScreen(this, visitor.Id, bv.Object),
-                    H5.Adventure.Engine.Adventure.SacrificialAltar => new SacrificeAltarScreen(this, visitor.Id, bv.Object),
+                    // 005a5d90: a hero of an evil race (0045a0e0 group 2) sacrifices creatures, any other artifacts (0062d770).
+                    H5.Adventure.Engine.Adventure.SacrificialAltar => H5.Adventure.Engine.Adventure.AltarTakesCreatures(visitor)
+                        ? new SacrificeAltarScreen(this, visitor.Id, bv.Object)
+                        : new Town.TradingPostScreen(this, visitor.Owner, -1, visitor.Id, bv.Object),
                     H5.Adventure.Engine.Adventure.SpellShop => new SpellShopScreen(this, visitor.Id, bv.Object),
                     H5.Adventure.Engine.Adventure.AstrologerTower => new AstrologerScreen(this, visitor.Id, bv.Object),
                     _ => new WarMachineFactoryScreen(this, visitor.Id, bv.Object),
@@ -1791,6 +1794,8 @@ public partial class AdventureScreen : Control
         var hero = Selected ?? MyHeroes().FirstOrDefault();
         var o = Session.Map.Objects.FirstOrDefault(x => (x.Shared.Type == type || x.Kind.ToString() == type) && !(s.Objects.TryGetValue(x.Index, out var os) && os.Removed));
         if (hero == null || o == null) { GD.PushWarning($"[H5] visit test: no hero or no {type} on this map"); return; }
+        // Dev: H5_DEV_VISIT_TOWN=TOWN_HEAVEN gives the visitor another race (altar artifact / creature page checks).
+        if (OS.GetEnvironment("H5_DEV_VISIT_TOWN") is { Length: > 0 } race) hero.Town = race;
         if (own) { var os = s.Obj(o.Index); os.Owner = Session.Human.Index; os.Guards.Clear(); }
         var target = o.ActiveTiles.FirstOrDefault(o.Pos);
         // :own also clears wandering monsters guarding the object (dev screenshots).

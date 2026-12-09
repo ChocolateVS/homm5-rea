@@ -92,23 +92,52 @@ public class MarketTests(Fixture f)
         Assert.False(g.Apply(new ExchangeResourcesCmd(Purse.Gem, Purse.Gold, 999) { Player = p.Index }).Ok);
     }
 
-    [StockFact]
-    public void ArtifactsSellForHalfTheirGoldCost()
+    [Fact]
+    public void ArtifactsSellFromTheirSlotAtAMarketplaceOrATradingPost()
     {
         var g = f.NewGame();
         var p = g.Current;
         var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
         var town = g.S.Towns.First(t => t.Owner == p.Index);
         var art = f.Db.Core.Artifacts.Values.First(a => a.CostOfGold > 0);
-        h.Artifacts.Add(art.Id);
+        h.Bag = HeroState.NewBag();
+        Engine.Adventure.BagAdd(h, art.Id);
+        int slot = Engine.Adventure.BagSlot(0, 0);
         h.InTown = -1;
-        Assert.False(g.Apply(new SellArtifactCmd(h.Id, art.Id) { Player = p.Index }).Ok);
+        Assert.False(g.Apply(new SellArtifactCmd(h.Id, slot) { Player = p.Index }).Ok);   // no marketplace, no trading post
         h.InTown = town.Object;
         town.Built["TB_MARKETPLACE"] = 1;
+        Assert.False(g.Apply(new SellArtifactCmd(h.Id, Engine.Adventure.BagSlot(1, 0)) { Player = p.Index }).Ok);   // empty slot
         int gold = p.Purse[Purse.Gold];
-        var r = g.Apply(new SellArtifactCmd(h.Id, art.Id) { Player = p.Index });
+        var r = g.Apply(new SellArtifactCmd(h.Id, slot) { Player = p.Index });
         Assert.True(r.Ok, r.Error);
-        Assert.Equal(gold + (int)Math.Round(art.CostOfGold * 0.5, MidpointRounding.ToEven), p.Purse[Purse.Gold]);
+        Assert.Equal(gold + g.ArtifactSellGold(art.Id), p.Purse[Purse.Gold]);
+        Assert.DoesNotContain(art.Id, h.Backpack);
+        // A worn artifact sells from its paper-doll position.
+        h.Artifacts.Add(art.Id);
+        int pos = Enumerable.Range(0, 10).First(i => g.ArtifactAtSlot(h, i) == art.Id);
+        Assert.True(g.Apply(new SellArtifactCmd(h.Id, pos) { Player = p.Index }).Ok);
         Assert.DoesNotContain(art.Id, h.Artifacts);
+    }
+
+    [Fact]
+    public void SalePaysFloorOfPricePlusHalfWhileThePageShowsTheTruncatedPrice()
+    {
+        var g = f.NewGame();
+        float coef = DataFixture.Pick(0.5f, 0.250001f);
+        foreach (var a in f.Db.Core.Artifacts.Values.Where(a => a.CostOfGold > 0))
+        {
+            // 00623160 / 00622650: FISTP (chop) of cost · coef; 0042cc10: floor(cost · coef + 0.5).
+            Assert.Equal((int)(a.CostOfGold * (double)coef), g.ArtifactSellPrice(a.Id));
+            Assert.Equal((int)Math.Floor(a.CostOfGold * (double)coef + 0.5), g.ArtifactSellGold(a.Id));
+        }
+        if (!DataFixture.Mmh55 && f.Db.Core.Artifacts.Values.FirstOrDefault(a => a.CostOfGold % 4 == 3) is { } odd)
+            Assert.Equal(g.ArtifactSellPrice(odd.Id) + 1, g.ArtifactSellGold(odd.Id));
+        // FUN_00ca6410 halves the cost in the Week of Trade (00bce000).
+        var art = f.Db.Core.Artifacts.Values.First(a => a.CostOfGold >= 1000);
+        int before = g.ArtifactSellGold(art.Id);
+        g.S.MoonWeek = "WEEK_OF_TRADE";
+        Assert.Equal((int)Math.Floor(art.CostOfGold / 2 * (double)coef + 0.5), g.ArtifactSellGold(art.Id));
+        Assert.True(g.ArtifactSellGold(art.Id) < before);
     }
 }
