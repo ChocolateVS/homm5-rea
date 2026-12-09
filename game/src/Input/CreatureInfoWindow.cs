@@ -43,7 +43,7 @@ public static class CreatureInfoWindow
         info.SetVisible("upgrade_tooltip", false);
         info.SetVisible("to_left", false);
         info.SetVisible("to_right", false);
-        Fill(info, "creature_info", def, count, hero);
+        Fill(info, "creature_info", def, count, hero, null, StackMoraleLuck(army));
         if (army != null) SetUpJogDial(parent, info, army, hero);
         // Any click or Esc closes the stock info screen.
         info.GuiInput += ev => { if (ev is InputEventMouseButton { Pressed: true }) info.QueueFree(); };
@@ -69,8 +69,22 @@ public static class CreatureInfoWindow
     /// +0x40; lower red, higher green), morale (window slot 6) and luck (slot 7) included. Null: the plain record
     /// (the other openers pass their stack and hero; their morale / luck rows are not ported).
     /// </param>
+    /// <param name="stackMoraleLuck">
+    /// The info screen of an army stack (0078a4f0 → 0078e700: the record of the stack with its hero): the record's
+    /// morale (+0x70) and luck (+0x74), coloured by 0078d1a0 against the creature record's +0x3c / +0x40 like the rest.
+    /// </param>
+    /// <summary>The stack's morale / luck for the info screen (Adventure.StackInfoMoraleLuck), when the opener gave the army and the engine.</summary>
+    static (int Morale, int Luck)? StackMoraleLuck(ArmyContext? a)
+    {
+        if (a?.Engine == null) return null;
+        var h = a.Hero >= 0 ? a.State.Hero(a.Hero) : null;
+        var town = a.Hero >= 0 ? null : a.State.Town(a.Town);
+        var army = h?.Army ?? town?.Garrison;
+        return army == null ? null : a.Engine.StackInfoMoraleLuck(army, a.Slot, h, town);
+    }
+
     public static void Fill(UiScreen info, string root, H5.Core.Data.CreatureDef def, int count, H5.Adventure.State.HeroState? hero,
-        string? week = null)
+        string? week = null, (int Morale, int Luck)? stackMoraleLuck = null)
     {
         string creatureId = def.Id;
         if (info.Find($"{root}/icon") is { } icon && CombatIcons.Creature(creatureId, true) is { } iconPath)
@@ -109,15 +123,20 @@ public static class CreatureInfoWindow
             rows.Add((6, Single(H5.Adventure.Engine.Adventure.CreatureMorale(def, week), 0)));
             rows.Add((7, Single(H5.Adventure.Engine.Adventure.CreatureLuck(def, week), 0)));
         }
+        else if (stackMoraleLuck is var (sm, sl))
+        {
+            rows.Add((6, Single(sm, 0)));
+            rows.Add((7, Single(sl, 0)));
+        }
         foreach (var (slot, value) in rows)
         {
             info.Find($"{root}/param_{slot}/name")?.SetText(UiResources.Instance.Text(InfoTexts + $"param_{slot}.txt"));
             info.Find($"{root}/param_{slot}/value")?.SetText(value);
             info.SetVisible($"{root}/param_{slot}/icon", false);
         }
-        // Morale/luck of a stack depend on the whole army and hero (adventure rules); shown for the hire page's creature only.
-        info.SetVisible($"{root}/param_6", week != null);
-        info.SetVisible($"{root}/param_7", week != null);
+        // Without a record source (a stack shown outside an army: battle results, previews) the two rows stay hidden.
+        info.SetVisible($"{root}/param_6", week != null || stackMoraleLuck != null);
+        info.SetVisible($"{root}/param_7", week != null || stackMoraleLuck != null);
         info.SetVisible($"{root}/param_8", def.Shots > 0);
         if (def.Shots > 0)
         {

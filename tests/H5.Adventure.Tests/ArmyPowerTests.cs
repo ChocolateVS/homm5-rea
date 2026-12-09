@@ -97,4 +97,36 @@ public class ArmyPowerTests(Fixture f)
         h.Level = 5;
         Assert.Equal(3.7962959f, g.StrengthRatio(h, guards));
     }
+
+    /// <summary>
+    /// The info screen of an army stack (004bd5d0 with the stack): the bases 0045b7b0 → 0045b4d0 (morale, +0x28) and
+    /// 00b51290 (luck, +0x24 = the hero's luck) under 004ba9d0 / 004ba970.
+    /// </summary>
+    [StockFact]
+    public void An_army_stack_takes_its_morale_base_from_the_hero_and_the_army_composition()
+    {
+        var g = f.NewGame();
+        g.S.MoonWeek = MoonWeek.Nothing;
+        var hero = new HeroState { Level = 1, InTown = -1, Town = "TOWN_HEAVEN" };
+        Stack?[] A(params string[] c) => c.Select(x => (Stack?)new Stack(x, 10)).Concat(new Stack?[7 - c.Length]).ToArray();
+        // The hero's race +1; one race and two stacks +1.
+        Assert.Equal((2, 0), g.StackInfoMoraleLuck(A("CREATURE_PEASANT", "CREATURE_ARCHER"), 0, hero, null));
+        // One stack: only the hero's race.
+        Assert.Equal((1, 0), g.StackInfoMoraleLuck(A("CREATURE_PEASANT"), 0, hero, null));
+        // Three races −1; the stack of another race of the same group gets no race term.
+        var three = A("CREATURE_PEASANT", "CREATURE_PIXIE", "CREATURE_GREMLIN");
+        Assert.Equal((0, 0), g.StackInfoMoraleLuck(three, 0, hero, null));
+        Assert.Equal((-1, 0), g.StackInfoMoraleLuck(three, 1, hero, null));
+        // The other group in the army −1; a stack of the group opposite to the hero's −2.
+        var mixed = A("CREATURE_PEASANT", "CREATURE_IMP");
+        Assert.Equal((0, 0), g.StackInfoMoraleLuck(mixed, 0, hero, null));
+        Assert.Equal((-3, 0), g.StackInfoMoraleLuck(mixed, 1, hero, null));
+        // No hero (0045b7a0: race 2, base 0): only the one-race term; ABILITY_UNDEAD keeps 0.
+        Assert.Equal((1, 0), g.StackInfoMoraleLuck(A("CREATURE_PEASANT", "CREATURE_ARCHER"), 1, null, null));
+        Assert.Equal((0, 0), g.StackInfoMoraleLuck(A("CREATURE_SKELETON", "CREATURE_WALKING_DEAD"), 0, null, null));
+        // The hero's own morale (vf 0xc) and luck (vf 8) are the bases; the week comes on top (00bcdd00 / 00bcdcf0).
+        hero.ScriptMorale = 2; hero.ScriptLuck = 3;
+        g.S.MoonWeek = MoonWeek.Hope;
+        Assert.Equal((4, 4), g.StackInfoMoraleLuck(A("CREATURE_PEASANT"), 0, hero, null));
+    }
 }

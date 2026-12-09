@@ -222,6 +222,47 @@ public sealed partial class Adventure
     /// <summary>004ba970(week) for a creature outside an army (004bd5d0 with no stack: base luck 0, no artifact).</summary>
     public static int CreatureLuck(CreatureDef c, string week) => StackLuck(c, null, week);
 
+    /// <summary>
+    /// The creature-info record's morale / luck of an army stack (004bd5d0 with the stack: +0x70 = 004ba9d0(hero, week),
+    /// +0x74 = 004ba970(week), neither clamped) from the stack's bases:
+    /// luck base (+0x24): the hero's luck vf 8 for every stack of a hero's army (00b51290 → 004baac0); 0 for town and map
+    /// garrisons (00cd6270 / 004ef906 / 00b08725 → 0045b850(army, 0)).
+    /// morale base (+0x28), 0045b7b0 → 0045b4d0(army, hero race vf 0x254, hero morale vf 0xc + 1 with a tavern in the
+    /// hero's town vf 0x54); a town garrison without a hero 00cd04c0 → 0045b7a0: race 2 (TOWN_NO_TYPE), base 1 with a
+    /// tavern else 0. Per stack: the creature's race equal to the hero's (not for race 2) → +1; else both in a group of
+    /// 0045a0e0 and the groups differ → −2. n = distinct creature races of the army (0045b390): n = 1 and more than one
+    /// occupied slot → +1; n ≥ 3 → −1. Any stack of the other group in the army (the stack's own group not 0) → −1.
+    /// </summary>
+    public (int Morale, int Luck) StackInfoMoraleLuck(Stack?[] army, int slot, HeroState? hero, TownState? town)
+    {
+        if (slot < 0 || slot >= army.Length || army[slot] is not { } s || !Core.Creatures.TryGetValue(s.Creature, out var c)) return (0, 0);
+        string week = S.MoonWeek;
+        string heroRace = hero?.Town ?? Towns.Neutral;
+        int m;
+        if (hero != null)
+            m = HeroMoraleStat(hero) + (hero.InTown >= 0 && S.Town(hero.InTown) is { } ht && ht.Level("TB_TAVERN") > 0 ? 1 : 0);
+        else m = town != null && town.Level("TB_TAVERN") > 0 ? 1 : 0;
+        int g = MoonWeek.Group(c.Town), hg = MoonWeek.Group(heroRace);
+        if (heroRace != Towns.Neutral && c.Town == heroRace) m += 1;
+        else if (g != 0 && hg != 0 && g != hg) m -= 2;
+        var races = new List<string>();
+        int occupied = 0;
+        bool otherGroup = false;
+        foreach (var x in army)
+        {
+            if (x == null || !Core.Creatures.TryGetValue(x.Creature, out var xc)) continue;
+            if (x.Count != 0) occupied++;
+            if (!races.Contains(xc.Town)) races.Add(xc.Town);
+            int xg = MoonWeek.Group(xc.Town);
+            if (g != 0 && xg != 0 && xg != g) otherGroup = true;
+        }
+        if (races.Count == 1) { if (occupied > 1) m += 1; }
+        else if (races.Count >= 3) m -= 1;
+        if (otherGroup) m -= 1;
+        int luck = MoonWeek.MoraleLuck(hero != null ? HeroLuckStat(hero) : 0, c.Town, week) + (s.Artifact?.Bonus(MicroEffect.Luck) ?? 0);
+        return (StackMoraleRaw(c, s.Artifact, hero, week, m), luck);
+    }
+
     /// <summary>004bb3c0 → 004ba970: week (00bcdcf0) on the stack's base luck (0 here) + the artifact's luck, clamped −5..5.</summary>
     static int StackLuck(CreatureDef c, MicroArtifact? art, string week) =>
         Math.Clamp(MoonWeek.MoraleLuck(0, c.Town, week) + (art?.Bonus(MicroEffect.Luck) ?? 0), -5, 5);
@@ -234,13 +275,17 @@ public sealed partial class Adventure
     /// has a tavern (vf 0x34(4) &gt; 0), then the army's mixed-race / undead adjustments. Only the tavern +1 is given
     /// (<paramref name="baseMorale"/>); GAP-detail: the hero's morale and 0045b4d0's adjustments are taken as 0.
     /// </summary>
-    static int StackMorale(CreatureDef c, MicroArtifact? art, HeroState? hero, string week, int baseMorale = 0)
+    static int StackMorale(CreatureDef c, MicroArtifact? art, HeroState? hero, string week, int baseMorale = 0) =>
+        Math.Clamp(StackMoraleRaw(c, art, hero, week, baseMorale), -5, 5);
+
+    /// <summary>004ba9d0 itself (no clamp; 004bb3f0 clamps).</summary>
+    static int StackMoraleRaw(CreatureDef c, MicroArtifact? art, HeroState? hero, string week, int baseMorale)
     {
         if (c.Has("ABILITY_UNDEAD")) return 0;
         int m = MoonWeek.MoraleLuck(baseMorale, c.Town, week) + (art?.Bonus(MicroEffect.Morale) ?? 0);
         if (c.Has("ABILITY_MECHANICAL"))
             m = hero != null && hero.HasPerk("HERO_SKILL_ARTIFICIAL_GLORY") ? Math.Max(0, m) : 0;
         else if (c.Has("ABILITY_BRAVERY") && m < 2) m = 1;
-        return Math.Clamp(m, -5, 5);
+        return m;
     }
 }
