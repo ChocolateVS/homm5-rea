@@ -170,6 +170,7 @@ public sealed record SwapWarMachinesCmd(int HeroId, int OtherHero, string Machin
 [JsonDerivedType(typeof(ObjectVisited), "visited")]
 [JsonDerivedType(typeof(ObjectRemoved), "removed")]
 [JsonDerivedType(typeof(ObjectCaptured), "captured")]
+[JsonDerivedType(typeof(VirtualTownCaptured), "virtual_town_captured")]
 [JsonDerivedType(typeof(ResourcesChanged), "resources")]
 [JsonDerivedType(typeof(HeroStatChanged), "hero_stat")]
 [JsonDerivedType(typeof(ArtifactGained), "artifact")]
@@ -220,6 +221,8 @@ public sealed record ObjectRemoved(int Object) : AdvEvent;
 /// <summary>The creature-week spawn (009919a0) put these new map objects on the map.</summary>
 public sealed record MonstersSpawned(IReadOnlyList<int> Objects) : AdvEvent;
 public sealed record ObjectCaptured(int Object, int Player) : AdvEvent;
+/// <summary>A town built from a database record for SiegeTown (PendingBattle.VirtualTown) was taken by the attacking hero.</summary>
+public sealed record VirtualTownCaptured(string Record, int OldOwner, int Player, int HeroId) : AdvEvent;
 public sealed record ResourcesChanged(int Player, int[] Delta, int[] Total) : AdvEvent;
 public sealed record HeroStatChanged(int HeroId, string Stat, int Delta) : AdvEvent;
 public sealed record ArtifactGained(int HeroId, string Artifact) : AdvEvent

@@ -93,10 +93,11 @@ public sealed class MissionDriver
         if (G.S.Battle != null)
         {
             int def = G.S.Battle.DefenderObject;
+            string who = Verbose ? $"{G.S.Hero(G.S.Battle.AttackerHero)?.DefId} vs {G.BattleDefenderHero(G.S.Battle)?.DefId}" : "";
             if (Verbose && G.S.Choice is { } open)
                 Note($"battle of {G.S.Hero(G.S.Battle.AttackerHero)?.DefId} at {G.S.Battle.Where} while the {open.Kind} choice of {G.S.Hero(open.Hero)?.DefId} is open");
             var res = H.Apply(QuickCombat.Resolve(G, _seed++));
-            if (Verbose) Note($"battle {(def >= 0 ? G.Map.Objects[def].Name : "")} {(res.Ok ? "resolved" : res.Error)}");
+            if (Verbose) Note($"battle {who} {(def >= 0 ? G.Map.Objects[def].Name : "")} {(res.Ok ? "resolved" : res.Error)}");
             busy = res.Ok;
         }
         else if (G.S.Choice is { } c)
@@ -288,7 +289,12 @@ public sealed class MissionDriver
             Refresh(h);
             var from = h.Pos;
             var path = G.FindPath(h, goal);
+            if (path != null && PastAnActor(path, goal)) break;
             var dest = path is { Count: > StepCells + 1 } && stops < 400 ? path[StepCells] : goal;
+            // The engine walks its own route to the leg's end, and a route may end one step past a guard zone's cell: take
+            // a later cell of the long path as the leg's end while the short route would stop by an actor.
+            for (int k = StepCells + 1; dest != goal && G.FindPath(h, dest) is { } leg0 && PastAnActor(leg0, goal); k++)
+                dest = k < path!.Count - 1 && k <= StepCells + 6 ? path[k] : goal;
             var r = H.Apply(new MoveHeroCmd(h.Id, dest) { Player = Me });
             if (dest == goal) { _actions++; leg++; } else stops++;
             Settle(dest == goal ? 25 : 2);
@@ -297,6 +303,24 @@ public sealed class MissionDriver
             if (!h.Alive || h.Pos == from || G.FindPath(h, goal) is not { Count: > 1 }) break;
         }
         return any;
+    }
+
+    /// <summary>
+    /// The path runs through the guard zone of a hostile hero the scripts took from the AI (an actor of a scene to come)
+    /// on its way to something else: an enemy hero's zone stops the walk and the fight follows, so the actor is gone when
+    /// his scene starts (A1C1M5's Sarge stands by the corridor Freyda's walks cross; his scene then errors between
+    /// BlockGame and UnblockGame). Such a walk is left alone until nothing else moves on.
+    /// </summary>
+    bool PastAnActor(List<Tile> path, Tile goal)
+    {
+        if (_stuck >= 2) return false;
+        foreach (var a in G.S.Heroes)
+        {
+            if (!a.Alive || !Scripted(a) || a.Pos.Floor != goal.Floor || a.Pos == goal) continue;
+            foreach (var t in path)
+                if (Math.Abs(t.X - a.Pos.X) <= 1 && Math.Abs(t.Y - a.Pos.Y) <= 1) return true;
+        }
+        return false;
     }
 
     bool Act(Target t, HeroState h)
@@ -387,6 +411,10 @@ public sealed class MissionDriver
         Empower();
         int stuck = 0;
         var tried = new Dictionary<string, int>();
+        // Whose turn it is at each target. Kept apart from the tried counts, which are cleared every second idle day:
+        // with those as the turn, a third hero never came up while teleports were on (stock A2C2M2: only Kujin's
+        // arrival at the chiefs' regions counts, and Kujin was the third).
+        var turn = new Dictionary<string, int>();
         while (!Over && G.S.Day <= MaxDays && _actions < MaxActions)
         {
             while (!Over && !G.Current.Human && _dayStuck < 5) { Resolve(); EndDay(); }
@@ -411,7 +439,9 @@ public sealed class MissionDriver
                 int n = tried.GetValueOrDefault(t.Key);
                 if (n >= heroes.Count * 2) continue;
                 tried[t.Key] = n + 1;
-                var h = heroes[n % heroes.Count];
+                int who = turn.GetValueOrDefault(t.Key);
+                turn[t.Key] = who + 1;
+                var h = heroes[who % heroes.Count];
                 string sig = Signature();
                 bool ok = Act(t, h);
                 if (Over) break;

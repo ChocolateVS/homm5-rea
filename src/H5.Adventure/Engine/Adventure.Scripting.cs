@@ -97,6 +97,25 @@ public sealed partial class Adventure
         name.Length > 0 && Core.Heroes.TryGetValue(name, out var d) && HeroByNameAnywhere(name) == null &&
         (InPoolList(name) || (Map.AvailableHeroes.Count == 0 ? Db.InHeroesAny(d) : Map.AvailableHeroes.Contains(d.Id)));
 
+    /// <summary>
+    /// The hero object of a pool hero a script names (<see cref="PoolHeroExists"/>). The exe's pool holds one hero object
+    /// per pool hero from the game start (00ce8220: 009aafa0(0, 0, shared) for every hero the pool does not hold yet, no
+    /// army — a tavern slot gives one, 004fd600), and the hero natives find it through the names table (IAdventureMap
+    /// vf 0x14), so GetHeroStat, GiveExp, ChangeHeroStat … work on a hero nobody has hired. Ours builds the object at the
+    /// first such call: not alive, ownerless, kept in the heroes list as a prison's hero is, and
+    /// <see cref="HeroFromDef"/> hands this same object over when the hero enters play.
+    /// </summary>
+    public HeroState ScriptPoolHero(string defId)
+    {
+        var h = HeroFromDef(Core.Heroes[defId], -1, default);
+        SetUpHeroBook(h);
+        S.PoolAiDisabled.Remove(defId);   // HeroFromDef applied it: the flag is the object's from here on
+        h.Alive = false;
+        h.PoolHeld = true;
+        S.Heroes.Add(h);
+        return h;
+    }
+
     /// <summary>EnableHeroAI on a pool hero (<see cref="PoolHeroExists"/>): the flag he has when he enters play.</summary>
     public void SetPoolHeroAi(string defId, bool enabled)
     {
@@ -177,6 +196,50 @@ public sealed partial class Adventure
     }
 
     public void ScriptRemoveHero(HeroState h, string reason) => RemoveHero(h, reason);
+
+    /// <summary>
+    /// SiegeTown with a database reference to an AdvMapTown record instead of a map town (005d4460: the name finds no
+    /// map object, 00bf6c30 → 005d4c30 casts the resource to NDb::SAdvMapTown). The native builds CAttackVirtualHeroExCmd
+    /// (vtable 00e0fb90, ctor 004485a0: world, hero, record, battle parameters); its execute 00433a30 has the map-object
+    /// factory 0041d360 (through 0041f6f0, the one the map load uses, then the object's init 0041aa40) build a town
+    /// object from the record — owner PlayerID, buildings, armySlots, GarrisonHero — and runs the common attack 00433440
+    /// against that object, as for a town of the map; the object is in no map cell. Ours: the town and its garrison hero
+    /// live in the pending battle only (<see cref="PendingBattle.VirtualTown"/>); the record is the caller's parse of
+    /// the AdvMapTown (MapLoader.ReadTownRecord). UNVERIFIED: what holds the town after the battle in the exe (the
+    /// winner's town list was not traced); ours drops it once its capture is told.
+    /// </summary>
+    public void ScriptSiegeVirtualTown(HeroState attacker, MapObject record, string recordPath)
+    {
+        var owner = PlayerByIndex(record.Owner) != null ? record.Owner : -1;
+        var type = record.TownType ?? "TOWN_HEAVEN";
+        if (!PlayableRaces.Contains(type))
+            type = owner >= 0 ? PlayerByIndex(owner)!.Race : PlayableRaces[S.Rng.Next(PlayableRaces.Length)];
+        record.Index = -1;
+        record.Pos = attacker.Pos;
+        var t = InitTown(record, type, owner, record.Specialization, record.Buildings, record.Guards);
+        HeroState? gh = null;
+        if (record.GarrisonHero != null && owner >= 0)
+        {
+            gh = HeroFromInstance(record.GarrisonHero, owner, attacker.Pos);
+            gh.Garrisoned = true;
+        }
+        var army = (gh?.Army ?? t.Garrison).Live().Select(s => new Stack(s.Creature, s.Count)).ToList();
+        S.Battle = new PendingBattle
+        {
+            AttackerHero = attacker.Id, Where = attacker.Pos, DefenderArmy = army, Siege = true,
+            VirtualTown = t, VirtualHero = gh, VirtualTownRecord = recordPath,
+        };
+        Emit(new BattleRequested(attacker.Id, -1, -1, attacker.Pos, army.Select(s => new ArmySlot(s.Creature, s.Count)).ToList()));
+    }
+
+    /// <summary>The attacker took a virtual town: the capture's experience (as <see cref="CaptureTown"/>) and the event the script host answers with the record's CaptureTrigger.</summary>
+    void CaptureVirtualTown(HeroState h, TownState t, string record)
+    {
+        int prev = t.Owner;
+        t.Owner = h.Owner;
+        Emit(new VirtualTownCaptured(record, prev, h.Owner, h.Id));
+        GainExperience(h, 500);
+    }
 
     public void ScriptReveal(int player, Tile center, int radius) => Reveal(ScriptPlayer(player, create: true), center, radius);
 

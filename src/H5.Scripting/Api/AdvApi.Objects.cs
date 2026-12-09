@@ -65,7 +65,10 @@ public sealed partial class AdventureScripting
             var o = ObjOrNull(c, 0, out var h);
             if (h != null) { c.Return(ScriptPlayer(h.Owner)); return; }
             if (o == null) throw c.Error($"Object \"{name}\" not exists");
-            c.Return(ScriptPlayer(OwnerOf(o)));
+            // The owner comes from the object's flagged part (vf 4, the part SetObjectOwner tests) or its hero part
+            // (vf 0x2c); an object with neither answers 0 whatever PlayerID its map record carries (A1C1M5's Magic Well
+            // with PlayerID PLAYER_2: ChangeAllOwners would otherwise SetObjectOwner it and end on the error).
+            c.Return(IsFlagged(o) ? ScriptPlayer(OwnerOf(o)) : 0);
         });
         // 0x005cb910: player 0..8 (0 = neutral); flagged objects first, then heroes.
         Reg("SetObjectOwner", c =>

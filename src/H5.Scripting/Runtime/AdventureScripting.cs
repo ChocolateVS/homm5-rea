@@ -478,6 +478,23 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
                                 oldOwner + 1, oc.Player + 1, heroName, o.Name);
                         break;
                     }
+                case VirtualTownCaptured vc:
+                    {
+                        // The town SiegeTown built from a database record (Adventure.ScriptSiegeVirtualTown): its
+                        // CaptureTrigger is the record's (C6M5 Ur-Hekal.xdb "fight_heam", C6M3 Spes.xdb "theend"). The object
+                        // has no name of ours (the exe's automatic one carries its world id): the last argument is empty.
+                        string? fn = null;
+                        try
+                        {
+                            var files = MapFiles.FromPak(_game, vc.Record);
+                            if (files.Exists(vc.Record))
+                                fn = files.LoadXml(vc.Record).Root?.Element("CaptureTrigger")?.Element("Action")?.Element("FunctionName")?.Value.Trim();
+                        }
+                        catch (System.Xml.XmlException) { }
+                        LuaValue heroName = S.Heroes.Find(x => x.Id == vc.HeroId) is { } vh ? vh.DefId : LuaValue.Nil;
+                        if (!string.IsNullOrEmpty(fn)) CallHandler(fn, new LuaValue[] { vc.OldOwner + 1, vc.Player + 1, heroName, "" });
+                        break;
+                    }
                 case HeroMoved hm:
                     OnHeroMoved(hm);
                     break;

@@ -333,6 +333,13 @@ public sealed class HeroState
     /// <summary>Town (map object index) the hero is currently visiting or garrisoned in, -1 if none.</summary>
     public int InTown = -1;
     public bool Garrisoned;
+    /// <summary>
+    /// The heroes pool's own hero object, not in play yet (the pool build 00ce8220 creates one per pool hero with
+    /// 009aafa0 and the game start 0041ecd0 names it): ours builds it when a script first names the hero
+    /// (Adventure.ScriptPoolHero) — not alive, no owner — and the same object enters play (HeroFromDef).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PoolHeld;
     /// <summary>The Sanctuary (map object index) holding the hero (CAdvMapSanctuary +0xd8, hero vf 0x21c), null outside:
     /// placed on its spot, hidden, not to be met or attacked, released when he moves on (00b49ee0 / 00b4a070).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -654,6 +661,16 @@ public sealed class PendingBattle
     /// (<see cref="DefenderObject"/>, side +0x60 via 004db630).
     /// </summary>
     public bool MirrorOfAttacker;
+    /// <summary>
+    /// SiegeTown with a database AdvMapTown reference (005d4460 → CAttackVirtualHeroExCmd, execute 00433a30): the town
+    /// the map-object factory 0041d360 built from the record for this one attack. It is on no map cell and in no list
+    /// (<see cref="TownState.Object"/> −1); <see cref="DefenderObject"/> and <see cref="DefenderHero"/> stay −1.
+    /// </summary>
+    public TownState? VirtualTown;
+    /// <summary>The record's GarrisonHero, built with the virtual town for its owner (not in the heroes list).</summary>
+    public HeroState? VirtualHero;
+    /// <summary>The AdvMapTown record's path (its CaptureTrigger is the script host's).</summary>
+    public string VirtualTownRecord = "";
 }
 
 /// <summary>A choice the engine is waiting for (neutral join offer, treasure chest gold/exp…).</summary>

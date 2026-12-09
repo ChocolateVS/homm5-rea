@@ -25,7 +25,7 @@ public sealed partial class AdventureScripting
     {
         var name = c.Str(i);
         if (name.Length == 0) throw c.Error("Hero name is not specified");
-        return Game.HeroByNameAnywhere(name) ?? throw c.Error($"Hero \"{name}\" is not exists");
+        return Game.HeroByNameAnywhere(name) ?? PoolHero(name) ?? throw c.Error($"Hero \"{name}\" is not exists");
     }
 
     /// <summary>An attractor target (map object or hero, vf 0x1c) by name, or null.</summary>

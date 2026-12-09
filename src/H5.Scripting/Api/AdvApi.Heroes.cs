@@ -30,7 +30,16 @@ public sealed partial class AdventureScripting
     {
         var name = c.Str(i);
         if (checkEmpty && name.Length == 0) throw c.Error("Hero name is not specified");
-        return Game.HeroByNameAnywhere(name) ?? throw c.Error(string.Format(notExists, name));
+        return Game.HeroByNameAnywhere(name) ?? PoolHero(name) ?? throw c.Error(string.Format(notExists, name));
+    }
+
+    /// <summary>A hero still in the heroes pool is a hero object for the names table too (Adventure.ScriptPoolHero).</summary>
+    HeroState? PoolHero(string name)
+    {
+        if (!Game.PoolHeroExists(name)) return null;
+        HeroState? h = null;
+        Change(() => h = Game.ScriptPoolHero(name));
+        return h;
     }
 
     /// <summary>The adventure-map hero object (IWorld vf 0x100): only deployed, living heroes.</summary>

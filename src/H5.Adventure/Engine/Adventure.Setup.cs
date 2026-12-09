@@ -466,6 +466,17 @@ public sealed partial class Adventure
 
     HeroState HeroFromDef(HeroDef d, int owner, Tile pos)
     {
+        // The pool's own object of this hero, built when a script named him (ScriptPoolHero): the same hero enters
+        // play, with what the scripts gave him (the exe's pool hero is one object from the game start on, 00ce8220).
+        if (S.Heroes.Find(x => x.PoolHeld && x.DefId == d.Id) is { } held)
+        {
+            S.Heroes.Remove(held);
+            held.PoolHeld = false;
+            held.Alive = true;
+            held.Owner = owner;
+            held.Pos = pos;
+            return held;
+        }
         var h = new HeroState
         {
             Id = S.NextHeroId++, DefId = d.Id, Name = d.Name.Length > 0 ? d.Name : d.Id, Owner = owner, Pos = pos,

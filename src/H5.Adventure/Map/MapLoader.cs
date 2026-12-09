@@ -336,6 +336,23 @@ public sealed class MapLoader
     static int TileCoord(XElement? pos, string name) =>
         (int)MathF.Round((float)pos.Dbl(name), MidpointRounding.ToEven);
 
+    /// <summary>
+    /// An AdvMapTown record that is not in a map's object list, read as a map town: SiegeTown's database reference
+    /// (exe 005d4460 → 00bf6c30 → 005d4c30, the resource cast to NDb::SAdvMapTown; C6M3 Spes.xdb, C6M5 Ur-Hekal.xdb).
+    /// <paramref name="files"/> is opened on the record's own file, so its relative hrefs resolve from there.
+    /// Null when the file is missing or its root is not an AdvMapTown.
+    /// </summary>
+    public MapObject? ReadTownRecord(MapFiles files)
+    {
+        if (!files.Exists(files.MapXdbPath)) return null;
+        XElement? root;
+        try { root = files.LoadXml(files.MapXdbPath).Root; }
+        catch (System.Xml.XmlException) { return null; }
+        if (root == null || root.Name.LocalName != "AdvMapTown" || root.Href("Shared") is not { Length: > 0 }) return null;
+        var o = ReadObject(root, files);
+        return o.Shared == null ? null : o;
+    }
+
     MapObject ReadObject(XElement e, MapFiles files)
     {
         var tag = e.Name.LocalName;
@@ -455,7 +472,13 @@ public sealed class MapLoader
                 o.TownSpells = e.StrItems("spellIDs");
                 // AdvMapTown reader 00a0a490: CreaturesUpgradesFilter at +0x130 through the same reader 00a0f620 as the Hill Fort's.
                 if (e.Element("CreaturesUpgradesFilter") is { } tf) o.TownFilter = ReadUpgradesFilter(tf);
-                if (e.Element("GarrisonHero")?.Element("AdvMapHero") is { } gh && gh.Element("Shared") != null)
+                // GarrisonHero is a pointer field: the hero inline (every map town) or an href to an AdvMapHero record
+                // (the town records SiegeTown names: C6M5 Ur-Hekal.xdb → Biara.xdb, C6M3 Spes.xdb → markal.xdb).
+                var gh = e.Element("GarrisonHero")?.Element("AdvMapHero");
+                if (gh == null && e.Href("GarrisonHero") is { Length: > 0 } ghHref && files.Resolve(ghHref) is { Length: > 0 } ghPath
+                    && files.Exists(ghPath) && files.LoadXml(ghPath).Root is { } ghRoot && ghRoot.Name.LocalName == "AdvMapHero")
+                    gh = ghRoot;
+                if (gh != null && gh.Element("Shared") != null)
                     o.GarrisonHero = LoadHero(gh, files);
                 break;
             case ObjectKind.Hero:

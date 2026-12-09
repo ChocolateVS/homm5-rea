@@ -143,11 +143,42 @@ public sealed partial class AdventureScripting
             if (heroName.Length == 0) throw c.Error("Hero name is not specified");
             var h = Game.HeroByName(heroName) ?? throw c.Error($"Hero \"{heroName}\" is not exists");
             if (h.Owner < 0) throw c.Error($"Hero \"{heroName}\" is not belongs to any player");
-            var t = TownArg(c, 1, "Town \"{0}\" is not exists");
-            if (t.Owner >= 0 && Game.ArePlayersAllied(h.Owner, t.Owner)) throw c.Error("Can`t siege allied town");
+            // The town: a map object by name (IAdventureMap vf 0x1c, object vf 0x3c) or, when there is none, a database
+            // reference to an AdvMapTown record (00bf6c30 → 005d4c30) — a town built for this attack only.
+            var townName = c.Str(1);
+            if (townName.Length == 0) throw c.Error("Town name is not specified");
+            var t = Game.ObjectByName(townName) is { } mo ? S.Town(mo.Index) : null;
+            MapObject? record = null;
+            MapFiles? recordFiles = null;
+            if (t == null)
+            {
+                var recordPath = H5.Core.Xdb.XdbRef.Parse(townName).Path;
+                if (recordPath.Length > 0)
+                {
+                    recordFiles = MapFiles.FromPak(_game, recordPath);
+                    record = new MapLoader(Game.Core, _catalog).ReadTownRecord(recordFiles);
+                }
+                if (record == null) throw c.Error($"Town \"{townName}\" is not exists");
+            }
+            // 00a85030: both players exist and are on one team (the record's owner is its PlayerID, +0x84).
+            if (Game.ArePlayersAllied(h.Owner, t?.Owner ?? record!.Owner)) throw c.Error("Can`t siege allied town");
             var arena = c.Str(2);
             if (arena.Length > 0 && !_game.TryReadAllBytes(H5.Core.Xdb.XdbRef.Parse(arena).Path, out _))
                 throw c.Error($"Arena \"{arena}\" is not exists");
+            if (t == null)
+            {
+                // CAttackVirtualHeroExCmd (execute 00433a30): the record's town, its GarrisonHero and its combat Script.
+                var root = recordFiles!.LoadXml(recordFiles.MapXdbPath).Root!;
+                var script = root.Element("Script")?.Attribute("href")?.Value is { Length: > 0 } sh ? recordFiles.Resolve(sh) : "";
+                World.PendingCombat = new PendingScriptCombat
+                {
+                    Hero = h.DefId, CombatScript = script, Arena = arena,
+                    AllowQuickCombat = string.Equals(root.Element("AllowQuickCombat")?.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase),
+                };
+                Change(() => Game.ScriptSiegeVirtualTown(h, record!, recordFiles.MapXdbPath));
+                Emit("start_combat", ("hero", h.DefId), ("script", script), ("arena", arena));
+                return;
+            }
             var army = t.Garrison.Live().Select(s => new Stack(s.Creature, s.Count)).ToList();
             var defender = S.Heroes.Find(x => x.Alive && x.InTown == t.Object && x.Garrisoned);
             if (defender != null) army = defender.Army.Live().Select(s => new Stack(s.Creature, s.Count)).ToList();

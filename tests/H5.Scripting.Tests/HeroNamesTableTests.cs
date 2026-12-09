@@ -1,6 +1,7 @@
 using H5.Adventure.Data;
 using H5.Adventure.Engine;
 using H5.Adventure.Map;
+using H5.Adventure.State;
 using H5.Core.Data;
 using H5.Core.IO;
 using H5.Scripting.Runtime;
@@ -78,5 +79,77 @@ public class HeroNamesTableTests
         Assert.DoesNotContain(name, g.S.PoolAiDisabled);
         h.L.DoString("EnableHeroAI('NoSuchHeroAtAll', nil)", "test");
         Assert.Contains(h.Errors.Skip(errors), e => e.Contains("Hero \"NoSuchHeroAtAll\" is not exists"));
+    }
+
+    /// <summary>
+    /// The other hero natives on a hero still in the pool: the pool holds a hero object per hero from the game start
+    /// (00ce8220 → 009aafa0), so the names-table lookup finds him; what a script gives him he has when he enters play.
+    /// </summary>
+    [Fact]
+    public void APoolHeroIsAHeroObjectForTheHeroNatives()
+    {
+        var (g, h) = Start("A2C1M5");
+        string name = g.S.HeroPool.First();
+        int errors = h.Errors.Count, heroes = g.S.Heroes.Count;
+        h.L.DoString($"pool_level = GetHeroLevel('{name}'); pool_attack = GetHeroStat('{name}', STAT_ATTACK)", "test");
+        Assert.Equal(errors, h.Errors.Count);
+        Assert.True(h.L.GetGlobal("pool_level").TryToNumber(out var level));
+        Assert.Equal(1, (int)level);
+        Assert.True(h.L.GetGlobal("pool_attack").TryToNumber(out var attack));
+        Assert.Equal(g.Core.Heroes[name].Attack, (int)attack);
+        // One object, not alive, without an owner or an army; still a pool hero for the tavern.
+        var held = g.HeroByNameAnywhere(name);
+        Assert.NotNull(held);
+        Assert.True(held!.PoolHeld);
+        Assert.False(held.Alive);
+        Assert.True(held.Owner < 0);
+        Assert.Equal(0, held.Army.StackCount());
+        Assert.Equal(heroes + 1, g.S.Heroes.Count);
+        Assert.Contains(name, g.S.HeroPool);
+        Assert.Null(g.HeroByName(name));
+        h.L.DoString($"pool_alive = IsHeroAlive('{name}')", "test");
+        Assert.True(h.L.GetGlobal("pool_alive").IsNil);
+
+        h.L.DoString($"ChangeHeroStat('{name}', STAT_ATTACK, 7); EnableHeroAI('{name}', nil)", "test");
+        Assert.Equal(errors, h.Errors.Count);
+        Assert.Equal(g.Core.Heroes[name].Attack + 7, held.Attack);
+        Assert.False(held.AiEnabled);
+        Assert.Equal(heroes + 1, g.S.Heroes.Count);
+
+        // Entering play, he is that object.
+        int me = g.S.Players.First(p => p.Human).Index;
+        var where = g.S.Heroes.First(x => x.Alive && x.Owner == me).Pos;
+        HeroState? deployed = null;
+        g.RunScriptAction(() => deployed = g.ScriptDeployHero(g.Core.Heroes[name], me, where));
+        Assert.Same(held, deployed);
+        Assert.True(held.Alive);
+        Assert.False(held.PoolHeld);
+        Assert.Equal(me, held.Owner);
+        Assert.Equal(g.Core.Heroes[name].Attack + 7, held.Attack);
+        Assert.False(held.AiEnabled);
+        Assert.Single(g.S.Heroes, x => x.DefId == name);
+    }
+
+    /// <summary>
+    /// GetObjectOwner (005cb6d0) reads the owner from the object's hero part or its flagged part — the part
+    /// SetObjectOwner (005cb910) wants; an object with neither answers 0 whatever PlayerID its map record carries
+    /// (A1C1M5's Magic Well with PlayerID PLAYER_2, which ChangeAllOwners would then hand to SetObjectOwner).
+    /// </summary>
+    [Fact]
+    public void AnObjectWithoutAFlagHasNoOwnerForTheScripts()
+    {
+        var (g, h) = Start("A2C1M5");
+        var o = g.Map.Objects.First(x => x.Kind == ObjectKind.Building && x.Shared.Type is not ("BUILDING_LIGHTHOUSE" or "BUILDING_DEN_OF_THIEVES"));
+        o.Name = "test_unflagged";
+        o.Owner = 1;
+        if (g.S.Objects.TryGetValue(o.Index, out var os)) os.Owner = 1;
+        int errors = h.Errors.Count;
+        h.L.DoString("unflagged_owner = GetObjectOwner('test_unflagged')", "test");
+        Assert.Equal(errors, h.Errors.Count);
+        Assert.True(h.L.GetGlobal("unflagged_owner").TryToNumber(out var owner));
+        Assert.Equal(0, (int)owner);
+        h.L.DoString("SetObjectOwner('test_unflagged', PLAYER_1)", "test");
+        Assert.Equal(errors + 1, h.Errors.Count);
+        Assert.Contains("is not a flagged object or hero", h.Errors[^1]);
     }
 }

@@ -344,12 +344,12 @@ public sealed partial class Adventure
         var pb = S.Battle ?? throw new InvalidOperationException("no pending battle");
         var att = S.Hero(pb.AttackerHero)!;
         var attackerSetup = new ArmySetup { Hero = ToInstance(att), Army = att.Army.ToSlots() };
-        var defHero = pb.DefenderHero >= 0 ? S.Hero(pb.DefenderHero) : null;
+        var defHero = BattleDefenderHero(pb);
         var defenderSetup = new ArmySetup { Hero = defHero != null ? ToInstance(defHero) : null, Army = pb.DefenderArmy.Select(s => new ArmySlot(s.Creature, s.Count)).ToList() };
         // The Sphinx's mirror battle: the defender's combat hero and stacks are built from the attacking hero (00c56b90).
         if (pb.MirrorOfAttacker) defenderSetup = new ArmySetup { Hero = ToInstance(att), Army = att.Army.ToSlots() };
         // Town assault: fortifications, moat, towers, Guard Post, and town combat bonuses.
-        var town = pb.DefenderObject >= 0 ? S.Town(pb.DefenderObject) : null;
+        var town = pb.VirtualTown ?? (pb.DefenderObject >= 0 ? S.Town(pb.DefenderObject) : null);
         TownCombatBonus? defBonus = null, attBonus = null;
         if (town != null)
         {
@@ -407,11 +407,15 @@ public sealed partial class Adventure
         return new H5.Combat.AiRetreatInfo { ArtifactValue = value, Experience = h.Experience, HireCost = hire };
     }
 
+    /// <summary>The defending hero of a pending battle: a hero of the map, or the garrison hero of a virtual town.</summary>
+    public HeroState? BattleDefenderHero(PendingBattle pb) => pb.VirtualHero ?? (pb.DefenderHero >= 0 ? S.Hero(pb.DefenderHero) : null);
+
     /// <summary>The player owning a side of the pending battle (0 attacking hero, 1 defending hero or town), -1 for none.</summary>
     public int BattleSideOwner(PendingBattle pb, int side)
     {
         if (side == 0) return S.Hero(pb.AttackerHero)?.Owner ?? -1;
-        if (pb.DefenderHero >= 0 && S.Hero(pb.DefenderHero) is { } dh) return dh.Owner;
+        if (BattleDefenderHero(pb) is { } dh) return dh.Owner;
+        if (pb.VirtualTown is { } vt) return vt.Owner;
         return pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } t ? t.Owner : -1;
     }
 
@@ -582,7 +586,8 @@ public sealed partial class Adventure
         var pb = S.Battle!;
         S.Battle = null;
         var att = S.Hero(pb.AttackerHero)!;
-        var defHero = pb.DefenderHero >= 0 ? S.Hero(pb.DefenderHero) : null;
+        var defHero = BattleDefenderHero(pb);
+        bool virtualHero = pb.VirtualHero != null;
         bool attackerWon = c.WinnerSide == 0;
         // The loser left alive (CFinishCombat 00af64b0 cases 2 flee / 3 surrender); either side can retreat.
         if (c.EndReason.Length == 0 && c.AttackerFled && !attackerWon) c = c with { EndReason = "fled" };
@@ -590,10 +595,11 @@ public sealed partial class Adventure
         bool attRetreated = retreat && !attackerWon, defRetreated = retreat && attackerWon && defHero != null;
         // The defending side's owner (side vf 4): the hero's, else the caravan's, the town's or the army object's.
         int defOwner = defHero?.Owner ?? (pb.DefenderCaravan >= 0 ? pb.DefenderCaravanOwner
+            : pb.VirtualTown is { } vtown ? vtown.Owner
             : pb.DefenderObject >= 0 ? S.Town(pb.DefenderObject)?.Owner ?? (S.Objects.TryGetValue(pb.DefenderObject, out var dos) ? dos.Owner : -1) : -1);
         if (attackerWon) LogBattle(att.Owner, defOwner); else LogBattle(defOwner, att.Owner);
         // 00af64b0: with a hero on both sides, 00af5dd0 tells the allies of each (the winner's first).
-        if (defHero != null) { var (w, l) = attackerWon ? (att, defHero) : (defHero, att); AnnounceCombat(w, l, true); AnnounceCombat(l, w, false); }
+        if (defHero != null && !virtualHero) { var (w, l) = attackerWon ? (att, defHero) : (defHero, att); AnnounceCombat(w, l, true); AnnounceCombat(l, w, false); }
         // Spell points spent in the battle stay spent (exe: the combat hero is the adventure hero).
         if (c.HeroMana is { Length: 2 } mana) { att.Mana = Math.Max(0, mana[0]); if (defHero != null) defHero.Mana = Math.Max(0, mana[1]); }
         // Wand charges spent in the battle (00bbf610 -> 00ca62f0 on the adventure hero's own charge objects).
@@ -668,7 +674,9 @@ public sealed partial class Adventure
         if (attackerWon)
         {
             Emit(new BattleResolved(0, expAtt) { Result = combatResult, Armies = savedArmies });
-            if (defRetreated) RetreatHero(defHero!, surrender, c.DefenderSurvivors, att);
+            // A virtual town's garrison hero is on no list: nothing to retreat or to remove; his artifacts are looted.
+            if (virtualHero) { if (!defRetreated) LootDefeatedHero(att, defHero!); }
+            else if (defRetreated) RetreatHero(defHero!, surrender, c.DefenderSurvivors, att);
             else if (defHero != null)
             {
                 // CFinishCombat 00af64b0 case 1 (after the winner's rewards 00af5b80 in 00af6680): the loser's artifacts.
@@ -700,6 +708,7 @@ public sealed partial class Adventure
                         break;
                 }
             }
+            if (pb.VirtualTown is { } vt) CaptureVirtualTown(att, vt, pb.VirtualTownRecord);
             GainExperience(att, expAtt, modifiersApplied: true);
             NecromancyRaise(att, Killed(pb.DefenderArmy, c.DefenderSurvivors));   // exe FUN_00c26be0
             if (att.Army.StackCount() == 0) RemoveHero(att, "army destroyed");
@@ -708,7 +717,7 @@ public sealed partial class Adventure
         else
         {
             Emit(new BattleResolved(1, 0) { Result = combatResult, Armies = savedArmies });
-            if (defHero != null)
+            if (defHero != null && !virtualHero)
             {
                 // +500 only when the attacking hero is lost, not when he fled or surrendered (exe 004d99b0 via 00af3430).
                 GainExperience(defHero, BattleExperience(defHero, ExpFor(attackerBefore, c.AttackerSurvivors), opponentHeroLost: !attRetreated, 1),
@@ -723,11 +732,12 @@ public sealed partial class Adventure
             }
             else if (pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } t && defHero == null)
                 SetArmy(t.Garrison, c.DefenderSurvivors);
-            if (attRetreated) RetreatHero(att, surrender, c.AttackerSurvivors, defHero);
+            var winner = virtualHero ? null : defHero;
+            if (attRetreated) RetreatHero(att, surrender, c.AttackerSurvivors, winner);
             else
             {
-                if (defHero != null) LootDefeatedHero(defHero, att);   // 00af64b0 case 1 → 00af60c0
-                BattleDeath(att, defHero);
+                if (winner != null) LootDefeatedHero(winner, att);   // 00af64b0 case 1 → 00af60c0
+                BattleDeath(att, winner);
             }
         }
         return null;
@@ -779,7 +789,7 @@ public sealed partial class Adventure
         HeroState? defHero, List<Stack> attackerBefore)
     {
         int result = c.EndReason switch { "fled" => 2, "surrender" => 3, _ => 1 };
-        int defOwner = defHero?.Owner ?? (pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } town ? town.Owner : -1);
+        int defOwner = defHero?.Owner ?? pb.VirtualTown?.Owner ?? (pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } town ? town.Owner : -1);
         BattleSideRecord Side(int owner, HeroState? hero, List<Stack> before, List<ArmySlot> survivors, bool allDied)
         {
             var left = survivors.GroupBy(s => s.Creature).ToDictionary(g => g.Key, g => g.Sum(s => s.Count));

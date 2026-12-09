@@ -37,7 +37,7 @@ sealed class CampaignInventoryCommand : ICommand
 }
 
 /// <summary>
-/// `campaign-complete [CAMPAIGN|all] [FROM_MISSION] [-v] [--days=N] [--seed=N]`: plays every mission of the standard
+/// `campaign-complete [CAMPAIGN|all] [FROM_MISSION] [-v] [--days=N] [--seed=N] [--actions=N]`: plays every mission of the standard
 /// campaign set headless with <see cref="MissionDriver"/> and chains them as the client's CampaignFlow does — the first
 /// offered bonus, the HeroesPool heroes and the extra heroes carried into the next mission (CampaignHeroRecord) — and
 /// reports per mission: won / lost / stuck, the day, the primaries still open at the end, script errors, and the carried
@@ -46,7 +46,7 @@ sealed class CampaignInventoryCommand : ICommand
 sealed class CampaignCompleteCommand : ICommand
 {
     public string Name => "campaign-complete";
-    public string Help => "campaign-complete [CAMPAIGN|all] [FROM_MISSION] [-v] [--days=N] [--seed=N] [--no-chain] [--one]  - drive every campaign mission to its end headless and chain the campaign (carried heroes)";
+    public string Help => "campaign-complete [CAMPAIGN|all] [FROM_MISSION] [-v] [--days=N] [--seed=N] [--actions=N] [--no-chain] [--one]  - drive every campaign mission to its end headless and chain the campaign (carried heroes)";
 
     public int Run(ToolContext ctx, string[] args)
     {
@@ -56,6 +56,7 @@ sealed class CampaignCompleteCommand : ICommand
         bool verbose = args.Contains("-v");
         int days = args.FirstOrDefault(a => a.StartsWith("--days=")) is { } d ? int.Parse(d[7..]) : 150;
         ulong seed = args.FirstOrDefault(a => a.StartsWith("--seed=")) is { } s ? ulong.Parse(s[7..]) : 1;
+        int actions = args.FirstOrDefault(a => a.StartsWith("--actions=")) is { } an ? int.Parse(an[10..]) : 1500;
         var xdb = new XdbLoader(ctx.Fs);
         var core = H5.Core.Data.GameDatabase.Load(ctx.Fs);
         var db = H5.Adventure.Data.AdventureDb.Load(core, ctx.Fs);
@@ -100,7 +101,7 @@ sealed class CampaignCompleteCommand : ICommand
                     host.SegmentsPerCommand = 2;
                     string? src = map.ScriptPath != null && files.TryReadAllBytes(map.ScriptPath, out var b) ? ScriptText.FromBytes(b) : null;
                     host.Start(map.ScriptPath, src);
-                    var drv = new MissionDriver(g, host, src) { MaxDays = days, Verbose = verbose };
+                    var drv = new MissionDriver(g, host, src) { MaxDays = days, MaxActions = actions, Verbose = verbose };
                     var res = drv.Run();
                     int errs = host.Errors.Count(e => !ScriptRunCommand.IsStockError(e));
                     line += $" {res.Outcome,-5} day {res.Day,3} actions {res.Actions,4} teleports {drv.Teleports,3} errors {errs}";

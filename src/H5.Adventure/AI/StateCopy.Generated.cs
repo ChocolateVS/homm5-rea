@@ -313,9 +313,13 @@ public static partial class StateCopy
     {
         var d = (global::H5.Adventure.State.PendingBattle)Memberwise(s);
         F_H5_Adventure_State_PendingBattle_DefenderArmy(d) = F_H5_Adventure_State_PendingBattle_DefenderArmy(s) is { } vDefenderArmy ? (vDefenderArmy.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.Stack>) ? (global::System.Collections.Generic.List<global::H5.Adventure.State.Stack>)CopyList<global::H5.Adventure.State.Stack>(vDefenderArmy) : (global::System.Collections.Generic.List<global::H5.Adventure.State.Stack>)Copy(vDefenderArmy)) : null;
+        F_H5_Adventure_State_PendingBattle_VirtualTown(d) = F_H5_Adventure_State_PendingBattle_VirtualTown(s) is { } vVirtualTown ? C_H5_Adventure_State_TownState(vVirtualTown) : null;
+        F_H5_Adventure_State_PendingBattle_VirtualHero(d) = F_H5_Adventure_State_PendingBattle_VirtualHero(s) is { } vVirtualHero ? C_H5_Adventure_State_HeroState(vVirtualHero) : null;
         return d;
     }
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "DefenderArmy")] static extern ref global::System.Collections.Generic.List<global::H5.Adventure.State.Stack> F_H5_Adventure_State_PendingBattle_DefenderArmy(global::H5.Adventure.State.PendingBattle o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VirtualTown")] static extern ref global::H5.Adventure.State.TownState F_H5_Adventure_State_PendingBattle_VirtualTown(global::H5.Adventure.State.PendingBattle o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VirtualHero")] static extern ref global::H5.Adventure.State.HeroState F_H5_Adventure_State_PendingBattle_VirtualHero(global::H5.Adventure.State.PendingBattle o);
 
     static global::H5.Adventure.State.PendingChoice C_H5_Adventure_State_PendingChoice(global::H5.Adventure.State.PendingChoice s)
     {
