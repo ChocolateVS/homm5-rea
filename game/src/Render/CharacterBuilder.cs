@@ -248,10 +248,8 @@ public static class CharacterBuilder
         {
             int i = skel.AddBone(SafeBoneName(b.Name, skel.GetBoneCount()));
             skel.SetBoneParent(i, b.Parent);
-            skel.SetBoneRest(i, new Transform3D(new Basis(ModelBuilder.ToGodot(b.Rotation)).Scaled(ModelBuilder.ScaleToGodot(b.Scale)),
-                ModelBuilder.ToGodot(b.Translation)));
+            ModelBuilder.SetBone(skel, i, b.Translation, b.Rotation, b.Scale);
         }
-        skel.ResetBonePoses();
         node.AddChild(skel);
         node.Skeleton = skel;
 

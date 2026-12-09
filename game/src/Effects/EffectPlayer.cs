@@ -270,9 +270,8 @@ internal partial class ModelInstanceNode : Node3D, EffectPlayer.IEffectInstance
                 names[i] = SafeName(b.Name, i);
                 int bi = skel.AddBone(names[i]);
                 skel.SetBoneParent(bi, b.Parent);
-                skel.SetBoneRest(bi, new Transform3D(new Basis(ModelBuilder.ToGodot(b.Rotation)).Scaled(ModelBuilder.ScaleToGodot(b.Scale)), ModelBuilder.ToGodot(b.Translation)));
+                ModelBuilder.SetBone(skel, bi, b.Translation, b.Rotation, b.Scale);
             }
-            skel.ResetBonePoses();
             node.AddChild(skel);
             var skin = new Skin();
             for (int i = 0; i < skeleton.Bones.Count; i++) skin.AddNamedBind(names[i], ModelBuilder.ToGodot(skeleton.Bones[i].InverseBind));

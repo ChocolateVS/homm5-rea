@@ -21,6 +21,24 @@ public static class ModelBuilder
     public static Vector3 ScaleToGodot(SN.Vector3 s) => new(s.X, s.Z, s.Y);
 
     /// <summary>
+    /// A skeleton bone's rest and pose from its source local transform: T·R·S, the scale applied first along the bone's
+    /// own axes (GrannyPose.Local, row-vector S·R·T), i.e. Basis(R).ScaledLocal(S), not Scaled (that scales along the
+    /// parent's axes and skews the basis when the scale is uneven). The pose is set from the components instead of
+    /// Skeleton3D.ResetBonePoses, which reads them back with get_rotation_quaternion: that fails ("Basis must be
+    /// normalized … Quaternion") on bones with a zero or near-zero scale axis, whose basis has no recoverable rotation.
+    /// </summary>
+    public static void SetBone(Skeleton3D skel, int bone, SN.Vector3 translation, SN.Quaternion rotation, SN.Vector3 scale)
+    {
+        var t = ToGodot(translation);
+        var r = ToGodot(rotation).Normalized();
+        var s = ScaleToGodot(scale);
+        skel.SetBoneRest(bone, new Transform3D(new Basis(r).ScaledLocal(s), t));
+        skel.SetBonePosePosition(bone, t);
+        skel.SetBonePoseRotation(bone, r);
+        skel.SetBonePoseScale(bone, s);
+    }
+
+    /// <summary>
     /// Converts a source row-vector matrix (v' = v·M, translation in the last row) into a
     /// Godot transform: G = C · Mᵀ · C⁻¹ with C the Z-up → Y-up basis change.
     /// </summary>
