@@ -70,6 +70,12 @@ public static class ModelBuilder
     /// <summary>True when a surface's material came from CragTerrain (<see cref="CragTerrainMeta"/>).</summary>
     public static bool IsCragTerrain(Material? m) => m != null && m.HasMeta(CragTerrainMeta);
 
+    /// <summary>Meta set on the materials whose xdb has ProjectOnTerrain true.</summary>
+    public const string ProjectOnTerrainMeta = "h5_project_on_terrain";
+
+    /// <summary>True when a surface's material has ProjectOnTerrain (<see cref="ProjectOnTerrainMeta"/>).</summary>
+    public static bool IsProjectOnTerrain(Material? m) => m != null && m.HasMeta(ProjectOnTerrainMeta);
+
     /// <summary>Builds the surfaces; with <paramref name="skinned"/> the bone indices/weights are included.</summary>
     public static ArrayMesh BuildMesh(ModelAsset model, bool skinned)
     {
@@ -77,7 +83,10 @@ public static class ModelBuilder
         var effects = MaterialEffects(model);
         var materials = model.Materials.Select((m, i) => BuildMaterial(m, i < effects.Count ? effects[i] : default)).ToList();
         for (int i = 0; i < materials.Count; i++)
+        {
             if (H5Reborn.Arena.TerrainBuilder.IsCragTerrain(model.Materials[i])) materials[i].SetMeta(CragTerrainMeta, true);
+            if (model.Materials[i].ProjectOnTerrain) materials[i].SetMeta(ProjectOnTerrainMeta, true);
+        }
 
         foreach (var part in model.Mesh.Parts)
         {

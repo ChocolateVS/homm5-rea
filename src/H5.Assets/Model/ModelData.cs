@@ -116,6 +116,8 @@ public sealed class MaterialData
     public float SpecFactor;
     public Vector3 SpecColor;
     public string LightingMode = "L_NORMAL";
+    /// <summary>The material's ProjectOnTerrain flag (terrain objects' AM_OVERLAY mesh over their CragTerrain copy).</summary>
+    public bool ProjectOnTerrain;
 }
 
 public sealed class ModelAsset

@@ -25,7 +25,7 @@ public partial class AdvWorld : Node3D
     readonly DirectionalLight3D?[] _sun = new DirectionalLight3D?[2];
     readonly Dictionary<int, Node3D> _objects = new();
     readonly Dictionary<int, Character> _heroes = new();
-    readonly Dictionary<string, (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag)?> _meshCache = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag, ArrayMesh? Ground)?> _meshCache = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Per floor: the terrain's world-mapped material for CragTerrain surfaces (<see cref="AdvTerrain.WorldMapped"/>).</summary>
     readonly ShaderMaterial?[] _cragMaterial = new ShaderMaterial?[2];
     readonly ModelLoader _loader = new(Game.Instance.Xdb);
@@ -84,7 +84,8 @@ public partial class AdvWorld : Node3D
             floorIndex[f] = GetChildCount() + f;
             if (floor?.Data != null)
             {
-                _terrain[f] = AdvTerrain.Build(floor.Data);
+                _holeMask[f] = TerrainHoles(f);
+                _terrain[f] = AdvTerrain.Build(floor.Data, _holeMask[f]);
                 _floors[f].AddChild(_terrain[f]);
                 _cragMaterial[f] = AdvTerrain.WorldMapped(_terrain[f]!, floor.Data);
                 H5Reborn.Dev.LoadTrace.Mark($"terrain {f}");
@@ -723,11 +724,11 @@ public partial class AdvWorld : Node3D
     /// world-mapped material (<see cref="BuildStatics"/>, <see cref="StaticNode"/>), as H5_Game.exe draws that material
     /// with the terrain (see <see cref="H5Reborn.Arena.TerrainBuilder.IsCragTerrain"/>).
     /// </summary>
-    (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag)? Mesh(string? modelPath)
+    (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag, ArrayMesh? Ground)? Mesh(string? modelPath)
     {
         if (string.IsNullOrEmpty(modelPath)) return null;
         if (_meshCache.TryGetValue(modelPath, out var cached)) return cached;
-        (ArrayMesh, ModelAsset, ArrayMesh?)? result = null;
+        (ArrayMesh, ModelAsset, ArrayMesh?, ArrayMesh?)? result = null;
         try
         {
             if (Game.Instance.Fs.Exists(modelPath))
@@ -744,7 +745,18 @@ public partial class AdvWorld : Node3D
                         crag.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, mesh.SurfaceGetArrays(i));
                         mesh.SurfaceRemove(i);
                     }
-                result = (mesh, model, crag);
+                // The ProjectOnTerrain surfaces of such a model lie on that copy and are laid on the terrain with it.
+                ArrayMesh? ground = null;
+                if (crag != null)
+                    for (int i = mesh.GetSurfaceCount() - 1; i >= 0; i--)
+                        if (mesh.SurfaceGetMaterial(i) is ShaderMaterial sm && ModelBuilder.IsProjectOnTerrain(sm) && H5LitMaterials.IsH5Lit(sm))
+                        {
+                            ground ??= new ArrayMesh();
+                            ground.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, mesh.SurfaceGetArrays(i));
+                            ground.SurfaceSetMaterial(ground.GetSurfaceCount() - 1, sm);
+                            mesh.SurfaceRemove(i);
+                        }
+                result = (mesh, model, crag, ground);
             }
         }
         catch (Exception e) { GD.PushWarning($"[H5] adventure model failed {modelPath}: {e.Message}"); }
@@ -756,6 +768,34 @@ public partial class AdvWorld : Node3D
     {
         var pos = o.Shared.WaterBased ? AboveSea(TileCenter(o.Pos), o.Pos.Floor) : TileCenter(o.Pos);
         return new Transform3D(new Basis(Vector3.Up, o.Rot), pos);
+    }
+
+    /// <summary>
+    /// The turn of an object's CragTerrain surfaces: the patch builder 00b6df40 gives the parts it draws with the
+    /// terrain (009d8fe0 / material vf 0x54) the object's matrix with both horizontal axes snapped to a unit map axis
+    /// (00b6d480, twice: the larger component becomes ±1, the other 0) and no tilt (m[2] = m[6] = m[8] = m[9] = 0,
+    /// m[10] = 1) — a quarter turn, as the hole tiles the surface fills (<see cref="Footprint.Place"/>).
+    /// </summary>
+    static float CragYaw(float rot) => Footprint.QuarterTurns(rot) * (MathF.PI / 2);
+
+    readonly Dictionary<(Material, int), ShaderMaterial> _onTerrain = new();
+    readonly Dictionary<(ArrayMesh, int), ArrayMesh> _groundMesh = new();
+
+    /// <summary>A ProjectOnTerrain material laid on a floor's terrain (<see cref="AdvTerrain.OnTerrain"/>), cached.</summary>
+    ShaderMaterial OnTerrain(ShaderMaterial m, int floor, ShaderMaterial crag) =>
+        _onTerrain.TryGetValue((m, floor), out var t) ? t : _onTerrain[(m, floor)] = AdvTerrain.OnTerrain(m, crag);
+
+    /// <summary>A model's ProjectOnTerrain surfaces (Mesh's Ground) with their materials laid on a floor's terrain.</summary>
+    ArrayMesh GroundMesh(ArrayMesh ground, int floor, ShaderMaterial crag)
+    {
+        if (_groundMesh.TryGetValue((ground, floor), out var g)) return g;
+        g = new ArrayMesh();
+        for (int i = 0; i < ground.GetSurfaceCount(); i++)
+        {
+            g.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, ground.SurfaceGetArrays(i));
+            g.SurfaceSetMaterial(i, OnTerrain((ShaderMaterial)ground.SurfaceGetMaterial(i), floor, crag));
+        }
+        return _groundMesh[(ground, floor)] = g;
     }
 
     /// <summary>The shared of the object a dig leaves behind (see SyncHoles).</summary>
@@ -772,6 +812,7 @@ public partial class AdvWorld : Node3D
         foreach (var t in _session.S.Holes)
         {
             if (_holes.ContainsKey(t) || t.Floor is < 0 or > 1) continue;
+            _terrainHolesDirty = true;
             Node3D node;
             try
             {
@@ -785,6 +826,61 @@ public partial class AdvWorld : Node3D
             node.Position = TileCenter(t);
             _floors[t.Floor].AddChild(node);
             _holes[t] = node;
+        }
+    }
+
+    // ---------------------------------------------------------------- terrain holes
+
+    readonly bool[]?[] _holeMask = new bool[]?[2];
+    bool _terrainHolesDirty;
+    List<(int X, int Y)>? _dugHoleTiles;
+
+    /// <summary>
+    /// The tiles of a floor the ground is not drawn on (one flag per tile, row by row; null when there are none): the
+    /// holeTiles of every object standing on it, so that the object's own geometry below the ground (a mine's pit, a
+    /// lake's bed, a crater's bowl, the dug hole) shows. Original: the object keeps its shared's holeTiles (+0x60)
+    /// turned by its rotation like the blocked and active tiles (00ce1500 → 00b0be60, object list vf 0xd8) and hands
+    /// them to its view (00ce1160 / 004b6250 → 008bace0, view +0xa4); the view's mesh commands carry them
+    /// (CRenderCmdMeshStatic +0xf0, 008bb9c0 → 008bd7c0), and the scene turns a mesh with hole tiles into a terrain
+    /// mesh object (00b19300 → 009db450) that writes them, offset by its tile, into the terrain object's hole mask
+    /// (00a42f60 → 00a42a20, +0x30; cleared again when the object goes, 00a42c00) and rebuilds the patches touched.
+    /// A WaterBased shared's holes go to a second mask (+0x40) instead; no shared of either data set has both.
+    /// </summary>
+    public bool[]? TerrainHoles(int floor)
+    {
+        if (Map.Floor(floor) is not { } f) return null;
+        bool[]? mask = null;
+        void Cut(Tile t)
+        {
+            if (t.X < 0 || t.Y < 0 || t.X >= f.Width || t.Y >= f.Height) return;
+            mask ??= new bool[f.Width * f.Height];
+            mask[t.Y * f.Width + t.X] = true;
+        }
+        foreach (var o in Map.Objects)
+        {
+            if (o.Shared.Hole.Count == 0 || o.Shared.WaterBased || o.Kind == ObjectKind.Hero || o.Pos.Floor != floor || o.Shared.ModelPath == null) continue;
+            if (o.Kind != ObjectKind.Static && _session.S.Objects.TryGetValue(o.Index, out var os) && os.Removed) continue;
+            foreach (var off in o.Shared.Hole) Cut(Footprint.Place(o.Pos, off, o.Rot));
+        }
+        foreach (var t in _session.S.Holes)
+        {
+            if (t.Floor != floor) continue;
+            _dugHoleTiles ??= _session.Db.Catalog.Get(HoleShared).Hole;
+            foreach (var off in _dugHoleTiles) Cut(Footprint.Place(t, off, 0f));
+        }
+        return mask;
+    }
+
+    /// <summary>Cuts the terrain again when the set of hole tiles changed (an object with hole tiles was removed or came back, a hero dug).</summary>
+    void ApplyTerrainHoles()
+    {
+        for (int f = 0; f < 2; f++)
+        {
+            if (_terrain[f] is not { } terrain || Map.Floor(f)?.Data is not { } data) continue;
+            var mask = TerrainHoles(f);
+            if (mask == null ? _holeMask[f] == null : _holeMask[f] != null && mask.AsSpan().SequenceEqual(_holeMask[f])) continue;
+            _holeMask[f] = mask;
+            AdvTerrain.SetHoles(terrain, data, mask);
         }
     }
 
@@ -803,7 +899,21 @@ public partial class AdvWorld : Node3D
             {
                 // The CragTerrain surfaces: same instances, the terrain's material, no shadow (CastShadow false in the material).
                 var cm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = entry.Crag, InstanceCount = list.Count };
-                for (int i = 0; i < list.Count; i++) cm.SetInstanceTransform(i, mm.GetInstanceTransform(i));
+                var gm = entry.Ground == null ? null : new MultiMesh
+                {
+                    TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = GroundMesh(entry.Ground, group.Key.Floor, crag), InstanceCount = list.Count,
+                };
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var t = new Transform3D(new Basis(Vector3.Up, CragYaw(list[i].Rot)), mm.GetInstanceTransform(i).Origin);
+                    cm.SetInstanceTransform(i, t);
+                    gm?.SetInstanceTransform(i, t);
+                }
+                if (gm != null)
+                    _floors[group.Key.Floor].AddChild(new MultiMeshInstance3D
+                    {
+                        Name = System.IO.Path.GetFileNameWithoutExtension(group.Key.ModelPath) + "_OnTerrain", Multimesh = gm,
+                    });
                 _floors[group.Key.Floor].AddChild(new MultiMeshInstance3D
                 {
                     Name = System.IO.Path.GetFileNameWithoutExtension(group.Key.ModelPath) + "_CragTerrain", Multimesh = cm,
@@ -876,6 +986,7 @@ public partial class AdvWorld : Node3D
         var o = Map.Objects[index];
         _session.S.Objects.TryGetValue(index, out var os);
         bool removed = os?.Removed == true;
+        if (o.Shared.Hole.Count > 0) _terrainHolesDirty = true;
         if (removed)
         {
             if (_objects.Remove(index, out var gone)) gone.QueueFree();
@@ -903,18 +1014,28 @@ public partial class AdvWorld : Node3D
                     c.Play(clips[0].Replace(Character.Lib, ""), loop: true);
                 node = c;
                 // Animated models share their mesh: their CragTerrain surfaces get the terrain's material per instance.
+                static bool hasCrag(Mesh? m)
+                {
+                    for (int i = 0; i < (m?.GetSurfaceCount() ?? 0); i++) if (ModelBuilder.IsCragTerrain(m!.SurfaceGetMaterial(i))) return true;
+                    return false;
+                }
                 if (_cragMaterial[o.Pos.Floor] is { } crag)
                     foreach (var mi in c.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
                         for (int i = 0; i < (mi.Mesh?.GetSurfaceCount() ?? 0); i++)
-                            if (ModelBuilder.IsCragTerrain(mi.Mesh!.SurfaceGetMaterial(i))) mi.SetSurfaceOverrideMaterial(i, crag);
+                        {
+                            var sm = mi.Mesh!.SurfaceGetMaterial(i);
+                            if (ModelBuilder.IsCragTerrain(sm)) mi.SetSurfaceOverrideMaterial(i, crag);
+                            else if (hasCrag(mi.Mesh) && sm is ShaderMaterial lit && ModelBuilder.IsProjectOnTerrain(lit) && H5LitMaterials.IsH5Lit(lit))
+                                mi.SetSurfaceOverrideMaterial(i, OnTerrain(lit, o.Pos.Floor, crag));
+                        }
             }
             catch (Exception e)
             {
                 GD.PushWarning($"[H5] animated object {model}: {e.Message}");
-                node = StaticNode(model, o.Pos.Floor);
+                node = StaticNode(model, o.Pos.Floor, CragYaw(o.Rot) - o.Rot);
             }
         }
-        else node = StaticNode(model, o.Pos.Floor);
+        else node = StaticNode(model, o.Pos.Floor, CragYaw(o.Rot) - o.Rot);
         node.Name = $"{o.Kind}_{index}";
         node.Transform = ObjectTransform(o);
         if (o.Kind == ObjectKind.Town && Mesh(model) is { } walk) AddWalkable(node, walk.Mesh);
@@ -1010,7 +1131,8 @@ public partial class AdvWorld : Node3D
         return _markerSchemes;
     }
 
-    Node3D StaticNode(string model, int floor)
+    /// <summary><paramref name="cragYaw"/>: the turn of the CragTerrain surfaces against the node's (<see cref="CragYaw"/> minus the object's rotation).</summary>
+    Node3D StaticNode(string model, int floor, float cragYaw = 0f)
     {
         var node = new Node3D();
         if (Mesh(model) is { } entry)
@@ -1020,7 +1142,12 @@ public partial class AdvWorld : Node3D
                 node.AddChild(new MeshInstance3D
                 {
                     Name = "CragTerrain", Mesh = entry.Crag, MaterialOverride = crag, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    Rotation = new Vector3(0f, cragYaw, 0f),
                 });
+            if (entry.Crag != null && entry.Ground != null && _cragMaterial[floor] is { } c2)
+                node.AddChild(new MeshInstance3D { Name = "OnTerrain", Mesh = GroundMesh(entry.Ground, floor, c2), Rotation = new Vector3(0f, cragYaw, 0f) });
+            else if (entry.Ground != null)
+                node.AddChild(new MeshInstance3D { Name = "OnTerrain", Mesh = entry.Ground });
         }
         return node;
     }
@@ -1376,6 +1503,7 @@ public partial class AdvWorld : Node3D
 
     public override void _Process(double delta)
     {
+        if (_terrainHolesDirty) { _terrainHolesDirty = false; ApplyTerrainHoles(); }
         FollowCameraWithSkyDome();
         PauseOffscreenAnimations(delta);
         // Hidden behind the town screen: the town scene owns the shader globals.

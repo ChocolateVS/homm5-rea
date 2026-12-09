@@ -67,7 +67,9 @@ public sealed partial class Adventure
     /// +0x138, 00b4bc50), refused when the current points (vf 0xf4 = +0x12c) are below it. Clear (00bcc310 → 00bcc2b0,
     /// then 0098eb30): passability tile kind +8 = 1 (land; not 4, an object's passable tile), +0x10 = 0 (no object
     /// footprint) and +0xc = 0 (no water layer covering the tile centre, <see cref="TerrainPassability.WaterCovered"/>),
-    /// and no object of the tile's list covering it (0098eb30's list taken as the objects on the tile).
+    /// and 0098eb30: no live object of the floor's list (floor vf 0x18) whose hole tiles hold the tile — the object's
+    /// list vf 0xd8 (004543f0) is its shared's holeTiles turned by its rotation (00ce1500: shared +0x60 → 00b0be60,
+    /// the list its view cuts the terrain with), compared with the tile's offset from the object (0098c2d0).
     /// </summary>
     /// <summary>The clear-tile and movement parts of 0098ec30 (bytes 2 and 3 of its result) as the dig's refusal text.</summary>
     string? DigRefusal(HeroState h)
@@ -76,10 +78,23 @@ public sealed partial class Adventure
         if (f == null || f.IsWater(h.Pos.X, h.Pos.Y) || f.IsBlocked(h.Pos.X, h.Pos.Y)
             || (f.Kind.Length == f.Width * f.Height && f.Kind[h.Pos.Y * f.Width + h.Pos.X] != TileKind.Land)
             || (f.Data != null && TerrainPassability.WaterCovered(f.Data, f.LayerTypes, h.Pos.X, h.Pos.Y))
-            || ObjectsAt(h.Pos).Any(o => o.Kind != ObjectKind.Hero) || TownAt(h.Pos) != null)
+            || ObjectsAt(h.Pos).Any(o => o.Kind != ObjectKind.Hero) || TownAt(h.Pos) != null || OnHoleTile(h.Pos))
             return "GRAAL_TRY_ON_CLEAR";
         if (h.MovePoints < h.MaxMovePoints || h.MaxMovePoints <= 0) return "GRAAL_NOT_ENOUGH_MOVEMENT";
         return null;
+    }
+
+    /// <summary>0098eb30: the tile is one of the hole tiles (shared holeTiles, turned with the object) of an object still on the map.</summary>
+    bool OnHoleTile(Tile t)
+    {
+        foreach (var o in Map.Objects)
+        {
+            if (o.Shared.Hole.Count == 0 || o.Kind == ObjectKind.Hero || o.Pos.Floor != t.Floor) continue;
+            if (S.Objects.TryGetValue(o.Index, out var os) && os.Removed) continue;
+            foreach (var off in o.Shared.Hole)
+                if (Footprint.Place(o.Pos, off, o.Rot) == t) return true;
+        }
+        return false;
     }
 
     /// <summary>

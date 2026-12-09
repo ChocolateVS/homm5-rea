@@ -28,6 +28,9 @@ uniform bool world_mapped = false;
 uniform float tile_size = 2.0;
 uniform vec2 map_vertices = vec2(1.0);
 uniform sampler2D terrain_normals : filter_linear, repeat_disable;
+// World-mapped vertices stand on the terrain: their height above the model's origin is kept and the origin's height
+// replaced by the terrain's (one float per map vertex, interpolated in the vertex's tile) under the vertex.
+uniform sampler2D terrain_heights : filter_nearest, repeat_disable;
 
 varying vec3 v_lit;
 varying vec3 v_shadow;
@@ -52,6 +55,9 @@ void vertex() {
 	v_map = vec2(wp.x, -wp.z) / tile_size;
 	vec3 wn = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	if (world_mapped) {
+		float lift = h5_terrain_height(terrain_heights, map_vertices, v_map) - MODEL_MATRIX[3].y;
+		wp.y += lift;
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
 		wn = normalize(textureLod(terrain_normals, (v_map + 0.5) / map_vertices, 0.0).xyz * 2.0 - 1.0);
 		NORMAL = (inverse(MODEL_MATRIX) * vec4(wn, 0.0)).xyz;
 	}

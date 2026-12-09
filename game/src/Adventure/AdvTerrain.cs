@@ -44,7 +44,20 @@ public static class AdvTerrain
         return _tiles[tilePath] = info;
     }
 
-    public static MeshInstance3D Build(TerrainData t)
+    /// <summary>
+    /// The floor's terrain. <paramref name="holes"/> (one flag per tile, row by row, TilesX wide) marks the tiles the
+    /// ground is not drawn on: the hole tiles of the objects standing there (see <see cref="AdvWorld.TerrainHoles"/>).
+    /// The patch builder 00b6df40 gives each of a patch's 8 × 8 tiles a marker — 0xff when the terrain object's hole
+    /// mask (+0x30) is set on the tile — and draws the ground quad only of the tiles whose marker stayed 1.
+    /// </summary>
+    public static MeshInstance3D Build(TerrainData t, bool[]? holes = null) =>
+        new() { Name = "Terrain", Mesh = BuildMesh(t, holes, BuildMaterial(t)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+
+    /// <summary>Builds the terrain's mesh again with another set of hole tiles (an object with hole tiles came or went), keeping its material.</summary>
+    public static void SetHoles(MeshInstance3D terrain, TerrainData t, bool[]? holes) =>
+        terrain.Mesh = BuildMesh(t, holes, terrain.Mesh.SurfaceGetMaterial(0));
+
+    static ArrayMesh BuildMesh(TerrainData t, bool[]? holes, Material material)
     {
         int vw = t.Heights.Width, vh = t.Heights.Height;
         var normals = t.ComputeNormals();
@@ -64,11 +77,17 @@ public static class AdvTerrain
         }
 
         // Same winding as the combat terrain: (a, c, b) is clockwise seen from above.
-        var idx = new int[(vw - 1) * (vh - 1) * 6];
+        int cut = 0;
+        if (holes != null)
+            for (int y = 0; y < vh - 1; y++)
+            for (int x = 0; x < vw - 1; x++)
+                if (IsHole(holes, t, x, y)) cut++;
+        var idx = new int[((vw - 1) * (vh - 1) - cut) * 6];
         int k = 0;
         for (int y = 0; y < vh - 1; y++)
         for (int x = 0; x < vw - 1; x++)
         {
+            if (holes != null && IsHole(holes, t, x, y)) continue;
             int a = y * vw + x, b = a + 1, c = a + vw, d = c + 1;
             idx[k++] = a; idx[k++] = c; idx[k++] = b;
             idx[k++] = b; idx[k++] = c; idx[k++] = d;
@@ -83,14 +102,21 @@ public static class AdvTerrain
         arrays[(int)Mesh.ArrayType.Index] = idx;
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        mesh.SurfaceSetMaterial(0, BuildMaterial(t));
-        return new MeshInstance3D { Name = "Terrain", Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        mesh.SurfaceSetMaterial(0, material);
+        return mesh;
     }
+
+    static bool IsHole(bool[] holes, TerrainData t, int x, int y) =>
+        x < t.TilesX && y < t.TilesY && y * t.TilesX + x < holes.Length && holes[y * t.TilesX + x];
 
     /// <summary>
     /// The floor terrain's material for model surfaces that show the terrain under them (the CragTerrain surfaces of
     /// terrain objects, <see cref="TerrainBuilder.IsCragTerrain"/>): same layers and weights, looked up by world position,
-    /// lit with the terrain's vertex normals. As the arena's <see cref="TerrainBuilder.WorldMapped"/>.
+    /// lit with the terrain's vertex normals, each vertex lifted by the terrain's height under it: the terrain piece
+    /// the exe draws such a part with (009d9270 / 009db180, vtable 00e66398) interpolates the terrain grid's record at
+    /// every vertex's map position (009d9920 → 009d9bf0: 009d9df0 cell + fraction, 009d9f40 bilinear) and adds the
+    /// result to the vertex's z, so the surface's rim (z = 0 in the models) meets the ground around the hole tiles.
+    /// As the arena's <see cref="TerrainBuilder.WorldMapped"/>.
     /// </summary>
     public static ShaderMaterial WorldMapped(MeshInstance3D terrain, TerrainData t)
     {
@@ -111,6 +137,26 @@ public static class AdvTerrain
         }
         using var img = Image.CreateFromData(vw, vh, false, Image.Format.Rgb8, data);
         m.SetShaderParameter("terrain_normals", ImageTexture.CreateFromImage(img));
+        // The heights the surface's vertices are laid on (the shader's terrain_heights).
+        var hb = new byte[vw * vh * 4];
+        Buffer.BlockCopy(t.Heights.Data, 0, hb, 0, hb.Length);
+        using var himg = Image.CreateFromData(vw, vh, false, Image.Format.Rf, hb);
+        m.SetShaderParameter("terrain_heights", ImageTexture.CreateFromImage(himg));
+        return m;
+    }
+
+    /// <summary>
+    /// A copy of an H5Lit material whose vertices stand on the terrain as <paramref name="worldMapped"/>'s do
+    /// (<see cref="WorldMapped"/>): the ProjectOnTerrain mesh of a terrain object, which lies on its CragTerrain copy.
+    /// </summary>
+    public static ShaderMaterial OnTerrain(ShaderMaterial lit, ShaderMaterial worldMapped)
+    {
+        var m = (ShaderMaterial)lit.Duplicate();
+        m.SetShaderParameter("on_terrain", true);
+        m.SetShaderParameter("tile_size", worldMapped.GetShaderParameter("tile_size"));
+        m.SetShaderParameter("map_vertices", worldMapped.GetShaderParameter("map_vertices"));
+        m.SetShaderParameter("terrain_heights", worldMapped.GetShaderParameter("terrain_heights"));
+        m.RenderPriority = lit.RenderPriority;
         return m;
     }
 

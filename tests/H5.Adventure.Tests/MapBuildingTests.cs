@@ -397,6 +397,14 @@ public class GrailTests(Fixture f)
         fl.Kind[ti] = Map.TileKind.ObjectPassable;
         try { Assert.Equal("GRAAL_TRY_ON_CLEAR", g.Apply(new DigCmd(h.Id) { Player = p.Index }).Error); }
         finally { fl.Kind[ti] = kind; }
+        // 0098eb30: a hole tile of an object (its shared's holeTiles, turned with it; object list vf 0xd8) is not clear.
+        var other = g.Map.Objects.First(o => o.Kind != Map.ObjectKind.Hero && o.Pos.Floor == h.Pos.Floor && !g.S.Obj(o.Index).Removed);
+        var holes = other.Shared.Hole;
+        (int, int) d = (h.Pos.X - other.Pos.X, h.Pos.Y - other.Pos.Y);
+        var off = new[] { d, (-d.Item2, d.Item1), (-d.Item1, -d.Item2), (d.Item2, -d.Item1) }.First(c => Map.Footprint.Place(other.Pos, c, other.Rot) == h.Pos);
+        other.Shared.Hole = new() { off };
+        try { Assert.Equal("GRAAL_TRY_ON_CLEAR", g.Apply(new DigCmd(h.Id) { Player = p.Index }).Error); }
+        finally { other.Shared.Hole = holes; }
         h.MovePoints = h.MaxMovePoints - 1;
         // 005a4860: the button asks only when 0098ec30's byte 0 holds.
         Assert.False(g.CanDig(h));

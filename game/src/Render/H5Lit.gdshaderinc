@@ -68,6 +68,23 @@ float h5_warfog_grid(sampler2D g, vec2 c) {
 	return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
 }
 
+// Terrain height at a map position (tile units): heights holds one float per map vertex; inside a tile the height
+// is that of the terrain mesh's own two triangles (AdvTerrain.BuildMesh: the quad is split along (1, 0) - (0, 1)), so
+// a surface laid on the terrain neither sinks under a quad nor floats over it.
+float h5_terrain_height(sampler2D heights, vec2 vertices, vec2 map) {
+	vec2 g = clamp(map, vec2(0.0), vertices - 1.0);
+	vec2 c = min(floor(g), max(vertices - 2.0, vec2(0.0)));
+	vec2 f = g - c;
+	ivec2 i = ivec2(c);
+	ivec2 m = ivec2(vertices) - 1;
+	float h00 = texelFetch(heights, i, 0).r;
+	float h10 = texelFetch(heights, min(i + ivec2(1, 0), m), 0).r;
+	float h01 = texelFetch(heights, min(i + ivec2(0, 1), m), 0).r;
+	float h11 = texelFetch(heights, min(i + ivec2(1, 1), m), 0).r;
+	if (f.x + f.y <= 1.0) return h00 + (h10 - h00) * f.x + (h01 - h00) * f.y;
+	return h11 + (h01 - h11) * (1.0 - f.x) + (h10 - h11) * (1.0 - f.y);
+}
+
 // Fog-of-war brightness at a world position (1 = explored / no fog of war).
 float h5_warfog_at(vec3 world_pos) {
 	if (h5_warfog.y < 0.5) return 1.0;

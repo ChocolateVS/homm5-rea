@@ -10,6 +10,12 @@ uniform float receive_shadow = 1.0;   // material ReceiveShadow
 uniform float self_illum = 0.0;       // L_SELFILLUM: texture shown as is
 uniform float opacity = 1.0;
 uniform bool use_fog = true;          // material AffectedByFog
+// Surfaces drawn with the terrain (AdvTerrain.OnTerrain): each vertex keeps its height above the model's origin and
+// stands on the terrain under it, as the world-mapped CragTerrain surface it lies on (AdvTerrain.gdshader).
+uniform bool on_terrain = false;
+uniform float tile_size = 2.0;
+uniform vec2 map_vertices = vec2(1.0);
+uniform sampler2D terrain_heights : filter_nearest, repeat_disable;
 
 varying vec3 v_lit;
 varying vec3 v_shadow;
@@ -24,6 +30,12 @@ void vertex() {
 	v_lit = lit_c;
 	v_shadow = shadow_c;
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	if (on_terrain) {
+		// The same expression as AdvTerrain.gdshader's: the surface must coincide with the CragTerrain copy under it.
+		float lift = h5_terrain_height(terrain_heights, map_vertices, vec2(wp.x, -wp.z) / tile_size) - MODEL_MATRIX[3].y;
+		wp.y += lift;
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
+	}
 	float depth = -(VIEW_MATRIX * vec4(wp, 1.0)).z;
 	v_fog = use_fog ? h5_fog_factor(depth, wp.y) : 1.0;
 	v_war = h5_warfog_at(wp);

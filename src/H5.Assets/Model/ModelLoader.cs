@@ -122,6 +122,7 @@ public sealed class ModelLoader(XdbLoader xdb)
         SpecFactor = ParseFloat((string?)m.Element("SpecFactor")),
         SpecColor = ReadVec3(m.Element("SpecColor")),
         LightingMode = (string?)m.Element("LightingMode") ?? "L_NORMAL",
+        ProjectOnTerrain = string.Equals((string?)m.Element("ProjectOnTerrain"), "true", StringComparison.OrdinalIgnoreCase),
     };
 
     /// <summary>Texture href → path of the .dds in the archives (via the Texture xdb's DestName).</summary>
