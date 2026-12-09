@@ -83,7 +83,6 @@ public sealed partial class HillFortScreen : MapBuildingScreen
     const string Texts = "UI/FortHill/Texts/";
     static readonly string[] ActionTexts = { "CAN_UPGRADE", "NO_RESOURCES", "ALREADY_UPGRADED", "CAN_REGRADE", "NO_RESOURCES" };
     UiScreen? _choose;
-
     public HillFortScreen(AdventureScreen adv, int heroId, int hillFort) : base(adv, "UI/FortHill.(WindowScreen).xdb", heroId, hillFort)
     {
         Ui.Bus.On("CloseFortHill", Close);
@@ -185,15 +184,29 @@ public sealed partial class HillFortScreen : MapBuildingScreen
         _choose = UpgradeChooser.Open(this, cell, game, Me, s.Creature, s.Count, hillFort: true,
             target => game.HillFortCanUpgrade(Fort, s.Creature, Game.Instance.Db.Creatures[s.Creature].Upgrades.IndexOf(target) + 1), upgrade =>
         {
+            // The pop-up plays the upgrade sound itself (0065f7e0).
             _choose = null;
-            Upgrade(slot, upgrade);
-        });
+            Apply(new UpgradeCreatureCmd(HeroId, -1, slot, upgrade, Object));
+        }, Ui.Find("FortHill"));
     }
 
     public override void _GuiInput(InputEvent e)
     {
         // A click beside the pop-up item dismisses it.
         if (_choose != null && e is InputEventMouseButton { Pressed: true }) { _choose.QueueFree(); _choose = null; }
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        // The pop-up takes Esc first (its own "esc_pressed" reaction, 0065fb60).
+        if (_choose != null && e is InputEventKey { Pressed: true, Keycode: Key.Escape })
+        {
+            GetViewport().SetInputAsHandled();
+            _choose.QueueFree();
+            _choose = null;
+            return;
+        }
+        base._UnhandledInput(e);
     }
 }
 
@@ -231,37 +244,72 @@ public sealed partial class WarMachineFactoryScreen : MapBuildingScreen
 }
 
 /// <summary>
-/// The stock choose-upgrade item (UI/UpgradeCreatures/AlternativeUpgrade/ChooseUpgradeItem): pops up over a
-/// stack with its normal and alternative upgrade; a choice asks for confirmation with the price
-/// (AlternativeUpgradeBox TDescription "Upgrade cost:").
+/// The choose-upgrade pop-up (exe class built by 00660460 / set up by 0065fb60 from ID_CHOOSE_UPGRADE_WINDOW, shared by
+/// the town's upgrade screen 00661b40 and the Hill Fort 006d4c10): the stock item
+/// (UI/UpgradeCreatures/AlternativeUpgrade/ChooseUpgradeItem) over the stack with its normal and alternative upgrade.
+/// A click on an upgrade's icon (0065f9b0) or its button (0065f7e0) sends the upgrade command at once — no
+/// confirmation — plays FORTHILL_UPGRADE_CREATURES_SOUND and closes; a click anywhere else (0065f4d0) or Esc closes.
+/// The buttons carry the related text T_UPGRADE_BUTTON, the icons the cost tooltip (the exe's Haven training tooltip
+/// window with `training_cost`; ours as text). ChooseCreatureMain dims the caller's window behind the item.
 /// </summary>
 public static class UpgradeChooser
 {
     public static UiScreen Open(Control host, Control cell, H5.Adventure.Engine.Adventure game, PlayerState me, string creature, int count,
-        bool hillFort, Func<string, bool> allowed, Action<int> confirmed)
+        bool hillFort, Func<string, bool> allowed, Action<int> confirmed, Control? dimmed = null)
     {
         var choose = new UiScreen("UI/UpgradeCreatures/AlternativeUpgrade/ChooseUpgradeItem.(WindowSimple).xdb");
+        if (dimmed != null && Game.Instance.LoadTexture($"UI/UpgradeCreatures/AlternativeUpgrade/{(hillFort ? "ChooseCreatureUpgrade2" : "ChooseCreatureUpgrade")}.(Texture).xdb") is { } maskTex)
+        {
+            // 0065fb60 (00660334..0066041c): ChooseCreatureMain takes the caller window's rect (vf 0xd0 → vf 0x58), the
+            // related texture the caller names (the fort: SMALL_BACKGROUND, the town: BIG_BACKGROUND — black masks in
+            // the shape of those windows) and the colour ftol(clamp(upgrade_creatures_fade_value, 0, 1) · 255) on all
+            // four channels (vf 0x11c); the console value's default is 0.618 (00f37f04) → 157: the window is dimmed.
+            var mask = new TextureRect
+            {
+                Name = "ChooseCreatureMain", Texture = maskTex, MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Keep,
+                Modulate = new Color(1, 1, 1, 157 / 255f),
+            };
+            host.AddChild(mask);
+            mask.GlobalPosition = dimmed.GlobalPosition;
+            mask.Size = dimmed.Size;
+            mask.Scale = dimmed.GetGlobalTransform().Scale;
+            choose.TreeExiting += () => { if (GodotObject.IsInstanceValid(mask)) mask.QueueFree(); };
+        }
         host.AddChild(choose);
         // The item pops up over the stack it upgrades (authored at 0,0).
         if (choose.NodeOf(choose.Root) is { } item)
             item.GlobalPosition = cell.GlobalPosition + new Vector2((cell.Size.X - item.Size.X) / 2, -item.Size.Y);
         string[] icons = { "norm_upg_icon", "alt_upg_icon" }, buttons = { "upg_button", "alt_upg_button" };
+        string buttonTip = TownUi.Text("UI/UpgradeCreatures/AlternativeUpgrade/TCreatureUpgButton.txt", "");
+        string costLabel = TownUi.Text("UI/HavenTraining/ArmyHolder/Creature/training_cost.txt", "Training cost:");
         for (int u = 1; u <= 2; u++)
         {
             var (target, cost) = game.UpgradeQuote(creature, u, count, hillFort);
-            TownUi.SetPicture(choose.Find(icons[u - 1]), target != null ? TownUi.CreatureIcon(target) : null);
-            if (choose.Find(buttons[u - 1]) is not { } b) continue;
-            b.Enabled = target != null && allowed(target) && me.Purse.CanAfford(cost);
+            var icon = choose.Find(icons[u - 1]);
+            TownUi.SetPicture(icon, target != null ? TownUi.CreatureIcon(target) : null);
+            var b = choose.Find(buttons[u - 1]);
+            bool can = target != null && allowed(target) && me.Purse.CanAfford(cost);
+            if (b != null) { b.Enabled = can; b.SetTooltip(buttonTip); }
             if (target == null) continue;
             string name = Game.Instance.Db.Creatures.TryGetValue(target, out var td) ? td.Name : target;
-            b.SetTooltip($"{name}<br>{MapBuildingScreen.CostText(cost)}");
+            icon?.SetTooltip($"{name}<br>{costLabel} {MapBuildingScreen.CostText(cost)}");
             int upgrade = u;
-            b.Clicked += _ =>
+            void Choose()
             {
                 choose.QueueFree();
-                var text = TownUi.Text("UI/UpgradeCreatures/AlternativeUpgradeBox/TDescription.txt", "Choose the upgrade for this creature.<br><br>Upgrade cost:");
-                AdvDialogs.YesNo(host, name, $"{text} {MapBuildingScreen.CostText(cost)}", TownUi.CreatureIcon(target), yes => { if (yes) confirmed(upgrade); });
-            };
+                confirmed(upgrade);
+                Audio.AudioSystem.PlayNamed("FORTHILL_UPGRADE_CREATURES_SOUND");
+            }
+            if (b != null) b.Clicked += _ => Choose();
+            if (icon != null && can)
+            {
+                icon.MouseFilter = Control.MouseFilterEnum.Stop;
+                icon.GuiInput += e =>
+                {
+                    if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) { icon.AcceptEvent(); Choose(); }
+                };
+            }
         }
         return choose;
     }

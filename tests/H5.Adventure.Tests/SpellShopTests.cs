@@ -43,6 +43,10 @@ public class SpellShopTests(Fixture f)
         var r = g.Apply(new BuySpellShopSpellCmd(h.Id, o.Index, slot) { Player = h.Owner });
         Assert.True(r.Ok, r.Error);
         Assert.Contains(spell, h.Spells);
+        // 00429b41 / 00429b7b: TT_SPELL_LEARNED flies over the hero and the player gets the spell's announcement; the
+        // learn itself (hero vf 0xe8) shows nothing.
+        Assert.Contains(r.Events, e => e is SpellAwarded { Fly: "TT_SPELL_LEARNED" } sa && sa.Spell == spell && sa.HeroId == h.Id);
+        Assert.DoesNotContain(r.Events, e => e is SpellLearned { Silent: false });
         Assert.Null(g.S.Obj(o.Index).ShopSpells![slot]);
         Assert.Equal(80 - new Purse(Engine.Adventure.SpellShopCost(f.Core.Spell(spell)!)).R.Sum(v => v), g.Current.Purse.R.Sum(v => v));
         Assert.False(g.Apply(new BuySpellShopSpellCmd(h.Id, o.Index, slot) { Player = h.Owner }).Ok);

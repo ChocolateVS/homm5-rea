@@ -170,6 +170,7 @@ public sealed partial class Adventure
         var full = new List<(int, int, string?, string?)>[ThievesInfo.Names.Length];
         for (int i = 0; i < full.Length; i++) full[i] = new();
         var heroPower = new List<double>();
+        var heroEstimator = new AI.OriginalAdventureAI();
         var creaturePower = new List<double>();
         var armyPower = new List<double>();
         int active = 0;
@@ -193,8 +194,11 @@ public sealed partial class Adventure
             int artifacts = 0;
             foreach (var h in heroes)
             {
-                // TODO(exe): hero power is FUN_004eb050 (hero combat value); ArmyPower stands in.
-                double hp = ArmyPower(h.Army.Live(), h);
+                // 005046c0..005046f9: FUN_004eb050(hero, DL = 0), the AI's hero estimate, its 64-bit result compared
+                // as a double; a later hero wins only when strictly greater. The estimate doubles for a hero whose
+                // AI role (hero vf 0x2bc) is 1 (commander); the role lives in our AI object, not in the state, so
+                // every hero is taken as a freelancer here (as the rumour statistics do).
+                double hp = heroEstimator.HeroEstimate(this, AiStats, h, AI.HeroRole.Freelancer);
                 if (best == null || bestP < hp) { best = h; bestP = hp; }
                 double sum = 0;
                 foreach (var s in h.Army.Live())

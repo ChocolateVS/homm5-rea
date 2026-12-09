@@ -177,12 +177,15 @@ public partial class AdventureScreen
         string Spell() => Session.S.Objects.TryGetValue(ov.Object, out var os) && os.SpellId is { } sp ? Game.Instance.Db.Spell(sp)?.Name ?? sp : "";
         return ov.What switch
         {
-            "shrine:learned" => ObjectMessage(ov.Object, 2, ("spell", Spell())),
-            "shrine:known" => ObjectMessage(ov.Object, 3, ("spell", Spell())),
-            "shrine:cant" => ObjectMessage(ov.Object, 4, ("spell", Spell()), ("skill", ShrineSkill(ov.Object))),
-            // 00a80ed0: the hero is below the spell's level → messagesFileRef[5] (SpellCantBeLearned2) with spell / level.
-            "shrine:level" => ObjectMessage(ov.Object, 5, ("spell", Spell()),
-                ("level", Session.S.Objects.TryGetValue(ov.Object, out var so) && so.SpellId is { } ss ? Game.Instance.Db.Spell(ss)?.RequiredHeroLevel ?? 0 : 0)),
+            // 00a80ed0: the learn and the known spell open no box (flying texts, AdventureScreen); a rune (00a345b0)
+            // takes the RPGRoot RUNE_REQUIRE_* texts in place of messagesFileRef[4] / [5], with the same values.
+            "shrine:cant" => ShrineRune(ov.Object)
+                ? RpgWith("RUNE_REQUIRE_SKILL_LEVEL", ("spell", Spell()), ("skill", ShrineSkill(ov.Object)))
+                : ObjectMessage(ov.Object, 4, ("spell", Spell()), ("skill", ShrineSkill(ov.Object))),
+            // The hero is below the spell's level → messagesFileRef[5] (SpellCantBeLearned2) with spell / level.
+            "shrine:level" => ShrineRune(ov.Object)
+                ? RpgWith("RUNE_REQUIRE_HERO_LEVEL", ("spell", Spell()), ("level", ShrineLevel(ov.Object)))
+                : ObjectMessage(ov.Object, 5, ("spell", Spell()), ("level", ShrineLevel(ov.Object))),
             "bank:empty" => ObjectMessage(ov.Object, 3),
             "prison:empty" => ObjectMessage(ov.Object, 2),
             "prison:full" => ObjectMessage(ov.Object, 3),
@@ -194,6 +197,16 @@ public partial class AdventureScreen
     }
 
     /// <summary>The magic school skill a shrine's spell needs (the rule in Adventure.LearnSpell).</summary>
+    int ShrineLevel(int index) =>
+        Session.S.Objects.TryGetValue(index, out var so) && so.SpellId is { } ss ? Game.Instance.Db.Spell(ss)?.RequiredHeroLevel ?? 0 : 0;
+
+    /// <summary>00a345b0 on the shrine's spell: a rune.</summary>
+    internal bool ShrineRune(int index) =>
+        Session.S.Objects.TryGetValue(index, out var os) && os.SpellId is { } sp && Game.Instance.Db.Spell(sp)?.School == "MAGIC_SCHOOL_RUNIC";
+
+    static string RpgWith(string id, params (string Name, object Value)[] values) =>
+        AdvTexts.RpgPath(id) is { Length: > 0 } path ? AdvTexts.Get(path.TrimStart('/'), values) : "";
+
     string ShrineSkill(int index)
     {
         if (!Session.S.Objects.TryGetValue(index, out var os) || os.SpellId is not { } sp || Game.Instance.Db.Spell(sp) is not { } def) return "";

@@ -888,9 +888,14 @@ public sealed partial class Adventure
             else Emit(new ObjectVisited(h.Id, o.Index, "shrine:visited"));
             return;
         }
-        Emit(new ObjectVisited(h.Id, o.Index, KnowsSpell(h, spell) ? "shrine:known"
-            : LearnSpell(h, spell, force: false) ? "shrine:learned"
+        // The learn (00a80ed0, vf 0xe0 passed → vf 0xe8) opens no box: RPGRoot TT_SPELL_LEARNED (a rune, 00a345b0:
+        // RUNE_OBTAINED) flies over the hero (009c9170, type 2) and the owner gets the spell's announcement (009c9350:
+        // name, description, icon, kind 1), then the visit returns.
+        bool known = KnowsSpell(h, spell);
+        bool learned = !known && LearnSpell(h, spell, force: false, silent: true);
+        Emit(new ObjectVisited(h.Id, o.Index, known ? "shrine:known" : learned ? "shrine:learned"
             : h.Level < def.RequiredHeroLevel ? "shrine:level" : "shrine:cant"));
+        if (learned) Emit(new SpellAwarded(h.Id, spell) { Fly = def.School == "MAGIC_SCHOOL_RUNIC" ? "RUNE_OBTAINED" : "TT_SPELL_LEARNED" });
     }
 
     /// <summary>
@@ -918,7 +923,10 @@ public sealed partial class Adventure
                 var cand = SpellsOf(c, SchoolNone).Where(sp => !KnowsSpell(h, sp)).ToList();
                 if (cand.Count == 0) continue;
                 var sp = cand[S.Rng.Range(0, cand.Count - 1)];
-                if (SpellFitsRage(h, sp)) LearnSpell(h, sp, force: true);
+                if (SpellFitsRage(h, sp)) LearnSpell(h, sp, force: true, silent: true);
+                // 009cd970..009cd9de, straight after the learn whatever it did: the player's announcement (009c9350)
+                // with RPGRoot TT_SPELL_LEARNED as the text, the spell's name (00a34d00) as the tooltip, its icon, kind 1.
+                Emit(new SpellAwarded(h.Id, sp) { Bank = true });
                 break;
             }
     }
@@ -958,7 +966,7 @@ public sealed partial class Adventure
     /// that perk as the source. With a <paramref name="source"/> (a perk) only the book (+0x1e0) gets the entry and the
     /// source joins it (<see cref="HeroState.SpellSources"/>). Returns whether something new was learned.
     /// </summary>
-    bool LearnSpell(HeroState h, string spell, bool force, string? source = null)
+    bool LearnSpell(HeroState h, string spell, bool force, string? source = null, bool silent = false)
     {
         // 00b545a0 (hero vf 0xe8 / 0xec, every learn, forced ones included) refuses SPELL_ABILITY_CUSTOM1..4 (00a34220:
         // 0x15c..0x15f) and a spell the Blood Rage test 00b4b810 rejects, before anything else.
@@ -973,14 +981,14 @@ public sealed partial class Adventure
             }
             h.Spells.Add(spell);
             h.SpellSources[spell] = new() { source };
-            Emit(new SpellLearned(h.Id, spell));
+            Emit(new SpellLearned(h.Id, spell) { Silent = silent });
             return true;
         }
         bool learned = !KnowsSpell(h, spell);
         if (learned)
         {
             h.SpellSources.Remove(spell);
-            if (!h.Spells.Contains(spell)) { h.Spells.Add(spell); Emit(new SpellLearned(h.Id, spell)); }
+            if (!h.Spells.Contains(spell)) { h.Spells.Add(spell); Emit(new SpellLearned(h.Id, spell) { Silent = silent }); }
         }
         LearnFollowUps(h, spell);
         return learned;

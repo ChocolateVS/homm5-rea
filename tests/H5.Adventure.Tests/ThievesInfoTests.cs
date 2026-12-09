@@ -49,6 +49,27 @@ public class ThievesInfoTests(Fixture f)
     }
 
     [Fact]
+    public void BestHeroIsRankedByTheHeroEstimate()
+    {
+        // 005046c0: FUN_004eb050(hero, 0) per hero, the maximum per player; the list sorts by it (descending, stable).
+        var g = f.NewGame("A2M1");
+        var owners = g.S.Players.Where(p => p.Alive && g.S.Heroes.Any(h => h.Alive && h.Owner == p.Index)).ToList();
+        Assert.True(owners.Count >= 2);
+        var ai = new H5.Adventure.AI.OriginalAdventureAI();
+        var st = H5.Adventure.AI.AdventureAiStats.Load(g.Core);
+        // Experience raises the estimate (its level value) and no army power: the last player's hero gets it.
+        var last = g.S.Heroes.Last(h => h.Alive && h.Owner == owners[^1].Index);
+        last.Experience += 5_000_000;
+        var expected = owners
+            .Select(p => (p.Index, Power: g.S.Heroes.Where(h => h.Alive && h.Owner == p.Index)
+                .Max(h => (double)ai.HeroEstimate(g, st, h, H5.Adventure.AI.HeroRole.Freelancer))))
+            .OrderByDescending(x => x.Power).Select(x => x.Index).Take(owners.Count > 2 ? 3 : owners.Count).ToList();
+        Assert.Equal(owners[^1].Index, expected[0]);
+        var best = g.BuildThievesInfo(99).Visible().First(c => c.Name == "BestHeroes");
+        Assert.Equal(expected, best.Entries.Select(e => e.Player).ToList());
+    }
+
+    [Fact]
     public void DenIndexIsDensOwnedPlusOne()
     {
         var g = f.NewGame("A2M1");

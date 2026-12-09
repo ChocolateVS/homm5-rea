@@ -83,7 +83,9 @@ public sealed partial class Adventure
     /// <summary>
     /// 004299b0: the entry must hold a spell (bought entries are cleared, 00a34be0) the hero does not know and can learn
     /// (hero vfuncs 0xdc / 0xe4), the player must afford its price (009d0720: every resource); the hero learns it
-    /// (vfunc 0xe8) and the price is paid (0xe0). On success the exe flies TT_SPELL_LEARNED over the hero.
+    /// (vfunc 0xe8) and the price is paid (0xe0). Then RPGRoot TT_SPELL_LEARNED flies over the hero (009c9170, type 2,
+    /// no icon) and the player gets the spell's announcement (00429b7b → 009c9350: name 00a34d00, description 00a34d30,
+    /// icon 00a351a0, kind 1 — the box of the Seer Hut's spell award).
     /// </summary>
     string? DoBuySpellShopSpell(BuySpellShopSpellCmd c)
     {
@@ -97,9 +99,10 @@ public sealed partial class Adventure
         var cost = SpellShopCost(Core.Spell(spell));
         var p = Current;
         if (!p.Purse.CanAfford(cost)) return "not enough resources";
-        LearnSpell(h, spell, force: false);
+        LearnSpell(h, spell, force: false, silent: true);
         p.Purse.Add(cost, -1);
         Emit(new ResourcesChanged(p.Index, new Purse(Purse.Scale(cost, -1)).R, (int[])p.Purse.R.Clone()));
+        Emit(new SpellAwarded(h.Id, spell) { Fly = "TT_SPELL_LEARNED" });
         stock[c.Entry] = null;
         return null;
     }

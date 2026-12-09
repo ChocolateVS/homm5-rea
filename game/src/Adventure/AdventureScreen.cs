@@ -960,6 +960,11 @@ public partial class AdventureScreen : Control
                 // hero (player vf 0x8c → 009c90e0 type 1), no box.
                 FlyTextAt(World.TileCenter(barbarian.Pos), AdvTexts.Rpg("FLYOFF_ALREADY_VISITED"));
                 break;
+            case ObjectVisited { What: "shrine:known" } sk3 when HumanCaused(player) && !Autoplay && s.Hero(sk3.HeroId) is { } knower:
+                // 00a80ed0: a spell the hero knows flies messagesFileRef[3] (the FLYOFF_Common AlreadyLearned text; a rune:
+                // RPGRoot RUNE_ALREADY) over him (009c90e0 type 1), no box.
+                FlyTextAt(World.TileCenter(knower.Pos), ShrineRune(sk3.Object) ? AdvTexts.Rpg("RUNE_ALREADY") : ObjectMessage(sk3.Object, 3));
+                break;
             case ObjectVisited ov when HumanCaused(player) && !Autoplay && VisitMessage(ov) is { Length: > 0 } visitText:
                 await Dialog(done => Message("", visitText, null, done));
                 break;
@@ -1349,7 +1354,10 @@ public partial class AdventureScreen : Control
             case SpellAwarded sa when s.Hero(sa.HeroId) is { } sah && sah.Owner == Session.Human.Index && Game.Instance.Db.Spell(sa.Spell) is { } sad:
                 // The Seer Hut's spell award (00a7e536 → 009c9350): kind 1, the spell's name (00a34d00), its long description
                 // (00a34d30) as the tooltip, its icon (00a351a0).
-                Announcements.Post(sad.Name, sad.Description, AdvDialogs.SpellIcon(sad), 1);
+                // The Arcane Library (00429b41) and the shrines (00a811d1) fly an RPGRoot text over the hero first.
+                if (sa.Fly != null) FlyTextAt(World.TileCenter(sah.Pos), AdvTexts.Rpg(sa.Fly));
+                if (sa.Bank) Announcements.Post(AdvTexts.Rpg("TT_SPELL_LEARNED"), sad.Name, AdvDialogs.SpellIcon(sad), 1);
+                else Announcements.Post(sad.Name, sad.Description, AdvDialogs.SpellIcon(sad), 1);
                 break;
             case EnemyArtifactsTaken et when s.Hero(et.HeroId) is { } taker && (taker.Owner == Session.Human.Index || HumanCaused(player)):
                 // Hero vf 0x1a0 (00b4d290): RPGRoot HERO_GOT_ENEMY_ARTIFACT flies over the winner with ICON_OFFENCE (009c9120 type 2).
@@ -1360,7 +1368,7 @@ public partial class AdventureScreen : Control
                 await Dialog(done => Message(ArtifactName(ag.Artifact),
                     Game.Instance.Db.Artifacts.TryGetValue(ag.Artifact, out var adef) ? adef.Description : "", ArtifactIcon(ag.Artifact), done));
                 break;
-            case SpellLearned sl when HumanCaused(player):
+            case SpellLearned { Silent: false } sl when HumanCaused(player):
                 FlyTextAt(Selected is { } hs ? World.TileCenter(hs.Pos) : World.Camera.GlobalPosition, Game.Instance.Db.Spell(sl.Spell)?.Name ?? sl.Spell);
                 break;
             case LevelUpOffered lu when HumanCaused(player) && s.Hero(lu.HeroId) is { } lh && lh.PendingLevelUps.Count > 0:

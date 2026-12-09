@@ -188,8 +188,13 @@ public class InteractionTests(Fixture f)
         var shrine = g.Map.Objects.First(o => o.Kind == ObjectKind.Shrine && g.S.Obj(o.Index).SpellId != null && o.ActiveTiles.Any());
         var spell = g.S.Obj(shrine.Index).SpellId!;
         h.Spells.Remove(spell);
-        var first = VisitFromEntrance(g, h, shrine).OfType<ObjectVisited>().Single(e => e.Object == shrine.Index).What;
+        var visit = VisitFromEntrance(g, h, shrine).ToList();
+        var first = visit.OfType<ObjectVisited>().Single(e => e.Object == shrine.Index).What;
         Assert.True(first is "shrine:learned" or "shrine:cant", first);
+        // 00a80ed0: a learn flies TT_SPELL_LEARNED (a rune: RUNE_OBTAINED) and posts the spell's announcement (009c9350).
+        bool rune = f.Core.Spell(spell)!.School == "MAGIC_SCHOOL_RUNIC";
+        Assert.Equal(first == "shrine:learned", visit.Any(e => e is SpellAwarded sa && sa.Spell == spell && sa.Fly == (rune ? "RUNE_OBTAINED" : "TT_SPELL_LEARNED")));
+        Assert.DoesNotContain(visit, e => e is SpellLearned { Silent: false });
         if (!h.Spells.Contains(spell)) h.Spells.Add(spell);
         Assert.Contains(VisitFromEntrance(g, h, shrine), e => e is ObjectVisited { What: "shrine:known" });
         Assert.Contains(shrine.Index, g.S.Players.First(x => x.Index == h.Owner).VisitedObjects);   // player vf 0x100
