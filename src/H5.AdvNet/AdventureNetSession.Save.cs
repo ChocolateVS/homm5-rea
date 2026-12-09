@@ -280,7 +280,7 @@ public sealed partial class AdventureNetSession
         _mapHash = MapHash.Of(_lm.Map);
         _mapSync = new MapSyncSender(_lm.Map);
         var state = AdvStateCompat.Read(save.State, null);
-        _g = new H5.Adventure.Engine.Adventure(_lm.Db, _lm.Map, state);
+        _g = new H5.Adventure.Engine.Adventure(_lm.Db, _lm.Map, state) { GhostMode = _set.GhostMode };
 
         _sideMapPlayer = Enumerable.Repeat(-1, playersBySide.Count).ToArray();
         _sideName = playersBySide.Select(p => p.Name).ToArray();

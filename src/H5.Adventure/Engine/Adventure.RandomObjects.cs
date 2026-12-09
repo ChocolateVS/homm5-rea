@@ -235,9 +235,33 @@ public sealed partial class Adventure
     /// MinResource..MaxResource. An empty group gives index 0 of nothing: the object keeps its random shared here.
     /// </summary>
     /// Drawn when the object's contents are set up (<see cref="RollTreasure"/>), in map order.
+    const string SoulstoneReplacement = "MapObjects/Gold.(AdvMapTreasureShared).xdb";
+
+    /// <summary>
+    /// The game runs with the multiplayer Ghost Mode option (<see cref="GameSetup.GhostMode"/>; the session sets it again
+    /// on a loaded game). Not part of the state: it only decides what a soulstone is created as.
+    /// </summary>
+    public bool GhostMode { get; set; }
+
     void ResolveTreasure(MapObject o)
     {
-        if ((o.PlacedShared ?? o.Shared).Type != "TREASURE_RANDOM" || S.RandomObjects.ContainsKey(o.Index)) return;
+        if (S.RandomObjects.ContainsKey(o.Index)) return;
+        if ((o.PlacedShared ?? o.Shared).Type == "TREASURE_SOULSTONE")
+        {
+            // 0041db50..0041db72: a soulstone (type 0xc) placed while the world's vf 0xd4 is false — no Ghost Mode — is
+            // created from the shared of the static ref 00f91700 instead (004200f0 → 009b0f60; set up at 00da2210):
+            // /MapObjects/Gold.(AdvMapTreasureShared).xdb, a gold pile with the map instance's IsCustom / Amount.
+            if (GhostMode || Db.Catalog.Get(SoulstoneReplacement).Tag != "AdvMapTreasureShared")
+            {
+                // The map object may still carry another game's replacement (the map is shared between engines).
+                if (o.PlacedShared != null && o.PlacedSharedPath != null) (o.Shared, o.SharedPath) = (o.PlacedShared, o.PlacedSharedPath);
+                return;
+            }
+            S.RandomObjects[o.Index] = SoulstoneReplacement;
+            ApplyRandomObjects();
+            return;
+        }
+        if ((o.PlacedShared ?? o.Shared).Type != "TREASURE_RANDOM") return;
         var group = Db.SharedGroup("TREASURE_ANY");
         if (group.Count == 0) return;
         S.RandomObjects[o.Index] = group[S.Rng.Next(group.Count)];

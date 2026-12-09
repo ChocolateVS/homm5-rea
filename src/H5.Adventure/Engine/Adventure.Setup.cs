@@ -19,6 +19,7 @@ public sealed partial class Adventure
         var s = new AdvState { MapId = map.Id, Rng = new Rng(setup.Seed), WorldSeed = unchecked((int)setup.Seed), Difficulty = Math.Clamp(setup.Difficulty, 0, 3), Campaign = setup.Campaign, Networked = setup.Networked };
         var g = new Adventure(db, map, s);
         g._ev = new List<AdvEvent>();
+        g.GhostMode = setup.GhostMode;
         g.SetupPlayers(setup);
         g.ResolveRandomObjects();
         g.SetupTowns();

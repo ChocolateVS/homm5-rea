@@ -247,6 +247,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             if (_sideMapPlayer.Any(mp => mp < 0)) throw new InvalidOperationException("A player has no slot.");
             var rowSetup = rows.ToGameSetup(seed, _set.Difficulty);
             rowSetup.Networked = true;   // CWorld +0x88: a network game
+            rowSetup.GhostMode = _set.GhostMode;
             foreach (var p in rowSetup.Players.Where(p => p.Human)) _humanPlayers.Add(p.MapPlayer);
             var (rowGame, rowOpening) = H5.Adventure.Engine.Adventure.NewGame(_lm.Db, map, rowSetup);
             _g = rowGame;
@@ -266,7 +267,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         for (int s = 0; s < playersBySide.Count; s++)
             if (_sideMapPlayer[s] < 0) { _sideMapPlayer[s] = free[0]; free.RemoveAt(0); }
 
-        var setup = new GameSetup { Seed = seed, Difficulty = _set.Difficulty, Networked = true };   // CWorld +0x88
+        var setup = new GameSetup { Seed = seed, Difficulty = _set.Difficulty, Networked = true, GhostMode = _set.GhostMode };   // CWorld +0x88
         foreach (var p in map.Players.Where(p => p.Active))
         {
             int side = Array.IndexOf(_sideMapPlayer, p.Index);

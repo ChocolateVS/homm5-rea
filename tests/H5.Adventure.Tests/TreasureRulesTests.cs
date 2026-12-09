@@ -85,4 +85,29 @@ public class TreasureRulesTests(Fixture f)
         Assert.Equal(wood, p.Purse[Purse.Wood]);
         Assert.True(g.S.Obj(o.Index).Removed);
     }
+
+    [Fact]
+    public void ASoulstoneIsAGoldPileOutsideGhostMode()
+    {
+        // Map loader 0041d360 (0041db50..0041db72): TREASURE_SOULSTONE with world vf 0xd4 false is created from the
+        // static ref 00f91700 = /MapObjects/Gold.(AdvMapTreasureShared).xdb.
+        const string soul = "MapObjects/Soulstone.(AdvMapTreasureShared).xdb";
+        bool Stone(MapObject o) => o.Kind == ObjectKind.Treasure && string.Equals(o.PlacedSharedPath ?? o.SharedPath, soul, StringComparison.OrdinalIgnoreCase);
+        var g = f.NewGame("A1M2");
+        var stones = g.Map.Objects.Where(Stone).ToList();
+        Assert.NotEmpty(stones);
+        Assert.All(stones, o =>
+        {
+            Assert.Equal("TREASURE_GOLD", o.Shared.Type);
+            var os = g.S.Obj(o.Index);
+            Assert.Equal(Purse.Gold, os.ResourceKind);
+            Assert.InRange(os.Amount, o.Shared.MinResource * 100, o.Shared.MaxResource * 100);
+        });
+        // With Ghost Mode the stones stay.
+        var map = f.Map("A1M2");
+        var setup = GameSetup.AllPlayers(map, 0, 7);
+        setup.GhostMode = true;
+        var (ghost, _) = Engine.Adventure.NewGame(f.Db, map, setup);
+        Assert.All(ghost.Map.Objects.Where(Stone), o => Assert.Equal("TREASURE_SOULSTONE", o.Shared.Type));
+    }
 }

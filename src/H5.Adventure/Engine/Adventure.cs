@@ -29,6 +29,8 @@ public sealed class GameSetup
     /// 00c9e390 and set through world vf 0x18 = 0098f740). Hot-seat (+0x89) does not set it.
     /// </summary>
     public bool Networked;
+    /// <summary>The multiplayer Ghost Mode option (taken as world vf 0xd4, asked by the map loader 0041d360 for a soulstone).</summary>
+    public bool GhostMode;
     public ulong Seed = 1;
     /// <summary>
     /// Campaign start info +0x18 (0045f080: the previous mission's extra heroes, HeroesPool Count beyond its entries),
@@ -43,7 +45,7 @@ public sealed class GameSetup
     /// </summary>
     public GameSetup Restart(ulong seed) => new()
     {
-        Difficulty = Difficulty, Campaign = Campaign, Networked = Networked, Seed = seed, CampaignExtras = CampaignExtras.ToList(),
+        Difficulty = Difficulty, Campaign = Campaign, Networked = Networked, GhostMode = GhostMode, Seed = seed, CampaignExtras = CampaignExtras.ToList(),
         Players = Players.Select(p => new PlayerSetup { MapPlayer = p.MapPlayer, Human = p.Human, Race = p.Race, StartHero = p.StartHero, Bonus = p.Bonus }).ToList(),
     };
 
