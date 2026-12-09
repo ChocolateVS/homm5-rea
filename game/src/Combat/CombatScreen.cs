@@ -2286,7 +2286,11 @@ public partial class CombatScreen : Control
     /// <summary>True while battle events are being animated (input locked).</summary>
     internal bool IsPlaying => _playing;
 
-    /// <summary>The retreat button / R key: opens the stock Flee/Surrender box when allowed (exe 0053feb0).</summary>
+    /// <summary>
+    /// The retreat button / R key (exe 00542220): opens the stock Flee/Surrender box when allowed (0053feb0 code 0);
+    /// refused, it does nothing. MMH 5.5 names its button OnJog-Flee2, so the availability update (00540090 looks up
+    /// "OnJog-Flee") misses it: it stays enabled with its data tooltip (RETREAT_NORMAL) and a refused click does nothing.
+    /// </summary>
     internal void CmdSurrender()
     {
         if (Session.Ended || RetreatDialog.RefusalCode(this, _playing) != 0) return;
