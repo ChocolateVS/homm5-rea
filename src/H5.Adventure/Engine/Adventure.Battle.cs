@@ -593,7 +593,13 @@ public sealed partial class Adventure
         {
             Emit(new BattleResolved(0, expAtt) { Result = combatResult, Armies = savedArmies });
             if (defRetreated) RetreatHero(defHero!, surrender, c.DefenderSurvivors, att);
-            else if (defHero != null) { LogHeroBeaten(defHero, att, toTavern: false); RemoveHero(defHero, "defeated"); }
+            else if (defHero != null)
+            {
+                // CFinishCombat 00af64b0 case 1 (after the winner's rewards 00af5b80 in 00af6680): the loser's artifacts.
+                LootDefeatedHero(att, defHero);
+                LogHeroBeaten(defHero, att, toTavern: false);
+                RemoveHero(defHero, "defeated");
+            }
             if (pb.DefenderObject >= 0)
             {
                 var o = O(pb.DefenderObject);
@@ -643,7 +649,12 @@ public sealed partial class Adventure
             else if (pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } t && defHero == null)
                 SetArmy(t.Garrison, c.DefenderSurvivors);
             if (attRetreated) RetreatHero(att, surrender, c.AttackerSurvivors, defHero);
-            else { LogHeroBeaten(att, defHero, toTavern: false); RemoveHero(att, "defeated"); }
+            else
+            {
+                if (defHero != null) LootDefeatedHero(defHero, att);   // 00af64b0 case 1 → 00af60c0
+                LogHeroBeaten(att, defHero, toTavern: false);
+                RemoveHero(att, "defeated");
+            }
         }
         CheckEliminations();
         return null;

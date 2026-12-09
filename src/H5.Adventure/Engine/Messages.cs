@@ -166,6 +166,7 @@ public sealed record SwapWarMachinesCmd(int HeroId, int OtherHero, string Machin
 [JsonDerivedType(typeof(ArtifactGained), "artifact")]
 [JsonDerivedType(typeof(TeamArtifactReceived), "team_artifact")]
 [JsonDerivedType(typeof(TeamCombatResult), "team_combat")]
+[JsonDerivedType(typeof(EnemyArtifactsTaken), "enemy_artifacts")]
 [JsonDerivedType(typeof(ArtifactSold), "artifact_sold")]
 [JsonDerivedType(typeof(ArtifactSacrificed), "artifact_sacrificed")]
 [JsonDerivedType(typeof(CreatureUpgraded), "creature_upgraded")]
@@ -209,7 +210,13 @@ public sealed record MonstersSpawned(IReadOnlyList<int> Objects) : AdvEvent;
 public sealed record ObjectCaptured(int Object, int Player) : AdvEvent;
 public sealed record ResourcesChanged(int Player, int[] Delta, int[] Total) : AdvEvent;
 public sealed record HeroStatChanged(int HeroId, string Stat, int Delta) : AdvEvent;
-public sealed record ArtifactGained(int HeroId, string Artifact) : AdvEvent;
+public sealed record ArtifactGained(int HeroId, string Artifact) : AdvEvent
+{
+    /// <summary>Taken from this defeated hero (00af60c0), else −1.</summary>
+    public int FromHero { get; init; } = -1;
+    /// <summary>With <see cref="FromHero"/>: the winner's player is human (vf 0x190), so it gets the artifact's announcement (009c8990, kind 2).</summary>
+    public bool Announce { get; init; }
+}
 public sealed record SpellLearned(int HeroId, string Spell) : AdvEvent;
 public sealed record ExperienceGained(int HeroId, long Amount, long Total) : AdvEvent;
 public sealed record LevelUpOffered(int HeroId, int Level, string Attribute, IReadOnlyList<SkillEntry> Skills, IReadOnlyList<string> Perks) : AdvEvent;

@@ -841,12 +841,14 @@ public sealed partial class Adventure
         Emit(new HeroStatChanged(h.Id, stat, delta));
     }
 
-    /// <summary>Puts an artifact on the hero; a wand / scroll / Rune of Flame object comes with its own data
-    /// (<paramref name="mapSpell"/>: the map object's spellID, see <see cref="NewArtifactInstance"/>).</summary>
+    /// <summary>Gives the hero an artifact (hero vf 0x84 = 00b4b610): worn at the first empty paper-doll position of its
+    /// slot type (vf 0xa0(…, 0) → vf 0x8c), else carried (vf 0x88, the bag's 00ca8360); a wand / scroll / Rune of Flame
+    /// object comes with its own data (<paramref name="mapSpell"/>: the map object's spellID, see <see cref="NewArtifactInstance"/>).</summary>
     void GiveArtifact(HeroState h, string id, string? mapSpell = null)
     {
-        h.Artifacts.Add(id);
-        if (HasInstanceSpell(id)) h.ArtifactInstances.Add(NewArtifactInstance(id, worn: true, mapSpell));
+        int pos = DollPositionFor(h, id, anyPosition: false);
+        if (pos >= 0) PutToSlot(h, pos, id); else BagAdd(h, id);
+        if (HasInstanceSpell(id)) h.ArtifactInstances.Add(NewArtifactInstance(id, worn: pos >= 0, mapSpell));
         Emit(new ArtifactGained(h.Id, id));
         LogArtifactGained(h);
         RumourArtifactGained(h, id);

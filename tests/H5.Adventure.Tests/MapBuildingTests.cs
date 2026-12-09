@@ -373,7 +373,8 @@ public class GrailTests(Fixture f)
         r = g.Apply(new DigCmd(h.Id) { Player = p.Index });
         Assert.True(r.Ok, r.Error);
         Assert.True(g.S.GrailFound);
-        Assert.Contains(Engine.Adventure.GrailArtifact, h.Artifacts);
+        // Received through hero vf 0x84 (00b4b610): the grail has no paper-doll slot type, so it goes to the bag.
+        Assert.Contains(Engine.Adventure.GrailArtifact, h.Backpack);
     }
 
     [Fact]

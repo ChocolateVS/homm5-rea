@@ -51,10 +51,6 @@ public sealed class AdvMap
     public bool DieInWeekWithoutTowns;
     public List<MapPlayer> Players = new();
     public List<MapObject> Objects = new();
-    /// <summary>Engine cache (Adventure.KeepPlacedShareds): the indexes of the towns, dwellings and treasures among the
-    /// first <see cref="PlacedKindsScanned"/> objects (objects are only appended and keep their kind).</summary>
-    internal readonly List<int> PlacedKinds = new();
-    internal int PlacedKindsScanned;
     public List<MapObjective> Objectives = new();
     /// <summary>Floor index → terrain (null if the floor does not exist).</summary>
     public MapFloor?[] Floors = new MapFloor?[2];
@@ -64,6 +60,12 @@ public sealed class AdvMap
     public string? ScriptSource;
     /// <summary>Spells/artifacts banned or enabled at map level (raw ids from map.xdb).</summary>
     public List<string> SpellIds = new(), ArtifactIds = new(), AvailableHeroes = new();
+    /// <summary>
+    /// map.xdb root isUntransferable, parallel to <see cref="ArtifactIds"/> (to the artifact table's numbers when that list
+    /// is empty): CArtifactsGenerator 009cf6c0 keeps the flagged ones in a set (slot 6 = 009cfba0), which the defeated
+    /// hero's artifact transfer 00af60c0 leaves out. Raw "0" / "1" items.
+    /// </summary>
+    public List<string> UntransferableFlags = new();
     public List<string> Warnings = new();
     /// <summary>
     /// map.xdb &lt;regions&gt; by name (the first of a name; unnamed regions are left out): what an OBJECTIVE_KIND_OBTAIN_ARTIFACT

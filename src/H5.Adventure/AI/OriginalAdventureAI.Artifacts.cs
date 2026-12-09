@@ -22,6 +22,22 @@ public sealed partial class OriginalAdventureAI
     /// Called for the two heroes of a meeting, then the first alone (FUN_00c5ad90 tail: (a, b), (b, a), (a, none)).
     /// <paramref name="real"/>: the chosen moves go through commands (else straight into the state: a simulation).
     /// </summary>
+    /// <summary>
+    /// A computer player's hero that took a defeated hero's artifacts (hero vf 0x1a0 = 00b4d290 → FUN_00bc4a80(world,
+    /// hero, 0)) rearranges them. The exe does it inside the battle's finish; ours when this player's AI next runs (after
+    /// its own battle's step, or at its turn start for a battle it won as the defender).
+    /// </summary>
+    void RearrangeLootedArtifacts(Engine.Adventure g, AdventureAiStats st, int me)
+    {
+        if (g.AiArtifactRearrange.Count == 0) return;
+        foreach (int id in g.AiArtifactRearrange.ToList())
+            if (g.S.Hero(id) is { } h && h.Owner == me)
+            {
+                g.AiArtifactRearrange.Remove(id);
+                if (h.Alive) ExchangeArtifacts(g, st, h, null, real: true);
+            }
+    }
+
     public void ExchangeArtifacts(Engine.Adventure g, AdventureAiStats st, HeroState h, HeroState? o, bool real)
     {
         if (!h.Alive) return;

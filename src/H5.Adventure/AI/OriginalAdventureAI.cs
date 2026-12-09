@@ -92,6 +92,7 @@ public sealed partial class OriginalAdventureAI
         int me = c.Me;
 
         foreach (var p in ResolvePendingSteps(g, c.Seed)) yield return p;
+        RearrangeLootedArtifacts(g, st, me);
         c.Towns = g.S.Towns.Where(t => t.Owner == me).ToList();
         // Phase 0 (FUN_0086d750): the AI money values (00868bb0, before the puzzle map and threats), then the threat table.
         SetMoneyValues(g, st, me);
@@ -243,6 +244,7 @@ public sealed partial class OriginalAdventureAI
                 // 00b4d030 ≥ nodes − 1) → the target is forgotten (0086e810 → 0042bc00) with the move.
                 else if (walk.Value.Today) _lastTarget.Remove(h.Id);
                 foreach (var p in ResolvePendingSteps(g, c.Seed + (ulong)c.Actions)) yield return p;
+                RearrangeLootedArtifacts(g, st, me);
                 yield return AiPhase.Within;
                 LevelUps(g, h, st);
                 // Visiting an own hero (004e6d30 → FUN_00c5ad90): the army exchange by roles and the role update.
@@ -250,6 +252,16 @@ public sealed partial class OriginalAdventureAI
                 {
                     HeroesMeet(g, st, h, mate);
                     foreach (var x in new[] { h, mate }) if (_role.TryGetValue(x.Id, out var nr)) roles[x.Id] = nr;
+                    yield return AiPhase.Within;
+                }
+                // A visit of the map's Artifact Merchant (004e6d30 case 0x19): FUN_00bc45a0(world, hero, market, 0), then
+                // FUN_00bc4a80(world, hero, 0).
+                if (h.Alive && target.Value.Object >= 0 && target.Value.Object < g.Map.Objects.Count
+                    && g.Map.Objects[target.Value.Object] is { Shared.Type: "BUILDING_BLACK_MARKET" } bm
+                    && (h.Pos == bm.Pos || bm.ActiveTiles.Contains(h.Pos)) && g.MerchantStock(bm.Index).Count > 0)
+                {
+                    BuyArtifacts(g, st, h, bm.Index);
+                    ExchangeArtifacts(g, st, h, null, real: true);
                     yield return AiPhase.Within;
                 }
                 // A hero in an own town buys creatures (009c4710 step 6), at an own external dwelling too (004e6d30 case 5).
@@ -288,6 +300,8 @@ public sealed partial class OriginalAdventureAI
         ChooseFavoriteEnemies(g, st, diff, h, t);
         Purchase(g, st, t.Object, h, false);
         BuyTalismanLevel(g, h, t);
+        // 009c3130: the town's artifact merchant (town vf 0x10c, alive) → FUN_00bc45a0(world, hero, market, town).
+        if (h.Alive && Engine.Adventure.TownHasArtifactMerchant(t) && g.MerchantStock(t.Object).Count > 0) BuyArtifacts(g, st, h, t.Object);
         if (!h.Garrisoned) GarrisonHeroInTown(g, st, diff, h, t);
     }
 

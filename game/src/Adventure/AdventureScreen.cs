@@ -1205,6 +1205,17 @@ public partial class AdventureScreen : Control
                 PostTeamAnnouncement(tc.Won ? "TEAM_COMBAT_WON" : "TEAM_COMBAT_LOST", AdvTexts.RpgIcon(tc.Won ? "COMBAT_WON" : "COMBAT_LOST"),
                     ("hero", ch.Name), ("player", TeamPlayerName(ch.Owner)), ("with_hero", wh.Name), ("with_player", TeamPlayerName(wh.Owner)));
                 break;
+            case ArtifactGained { FromHero: >= 0 } la:
+                // 00af60c0: a defeated hero's artifact, to a human winner: 009c8990 → 00a7d560, an announcement (kind 2)
+                // with the artifact's name, its description as the tooltip and its icon; no box.
+                if (la.Announce && s.Hero(la.HeroId) is { } lw && lw.Owner == Session.Human.Index)
+                    Announcements.Post(ArtifactName(la.Artifact),
+                        Game.Instance.Db.Artifacts.TryGetValue(la.Artifact, out var ldef) ? ldef.Description : "", ArtifactIcon(la.Artifact), 2);
+                break;
+            case EnemyArtifactsTaken et when s.Hero(et.HeroId) is { } taker && (taker.Owner == Session.Human.Index || HumanCaused(player)):
+                // Hero vf 0x1a0 (00b4d290): RPGRoot HERO_GOT_ENEMY_ARTIFACT flies over the winner with ICON_OFFENCE (009c9120 type 2).
+                FlyTextAt(World.TileCenter(taker.Pos), AdvTexts.Rpg("HERO_GOT_ENEMY_ARTIFACT"), AdvTexts.RpgIcon("ICON_OFFENCE"));
+                break;
             case ArtifactGained ag when HumanCaused(player):
                 // The artifact's own name and description (Artifacts.xdb) with its icon, instead of an invented sentence.
                 await Dialog(done => Message(ArtifactName(ag.Artifact),

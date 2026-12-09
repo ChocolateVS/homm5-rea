@@ -224,6 +224,7 @@ public static class ViewFilter
                 ResourcesChanged rc => rc.Player == me ? rc : null,
                 HeroStatChanged hs => HeroMine(hs.HeroId) ? hs : null,
                 ArtifactGained ag => HeroMine(ag.HeroId) ? ag : null,
+                EnemyArtifactsTaken et => HeroSeen(et.HeroId) ? et : null,
                 SpellLearned sl => HeroMine(sl.HeroId) ? sl : null,
                 ExperienceGained xg => HeroMine(xg.HeroId) ? xg : null,
                 LevelUpOffered lu => HeroMine(lu.HeroId) ? lu : null,
