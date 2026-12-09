@@ -43,7 +43,9 @@ public static class UiNavigator
 
     public static void CloseOverlay(Control content)
     {
-        var blocker = content.GetParent() as Control ?? content;
+        // Goto passes the blocker itself: its parent is the layer, which is no overlay (removing nothing, it looped
+        // forever queueing the layer's free and ate memory: Escape on the custom-game screen with the RMG dialog open).
+        var blocker = _overlays.Contains(content) ? content : content.GetParent() as Control ?? content;
         _overlays.Remove(blocker);
         blocker.QueueFree();
     }
