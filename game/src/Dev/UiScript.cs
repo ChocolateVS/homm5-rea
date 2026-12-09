@@ -212,8 +212,18 @@ public partial class UiScript : Node
                     if (!c.Ended && c.Battle.State.Phase == H5.Combat.BattlePhase.Tactics) return "the tactics phase did not end";
                     await Wait(1);
                 }
-                PressKey(Key.A);
-                return "";
+                // A (the toggle stays on from an earlier battle: then nothing), then the jog dial's button while auto combat
+                // is still off (a key lost on a slow page, e.g. the browser)
+                if (!Combat.CombatScreen.Autoplay) PressKey(Key.A);
+                for (int i = 0; i < 10 && !Combat.CombatScreen.Autoplay && !c.Ended; i++)
+                {
+                    await Wait(3);
+                    if (Combat.CombatScreen.Autoplay || c.Ended) break;
+                    if (Buttons().FirstOrDefault(b => b.Key.EndsWith("OnJog-AutoCombat")).Control is { } auto)
+                    { Say("click auto combat"); ClickAt(auto.GetGlobalRect().GetCenter()); }
+                    else PressKey(Key.A);
+                }
+                return Combat.CombatScreen.Autoplay || c.Ended ? "" : "auto combat did not turn on";
             }
             case "combatend":
             {

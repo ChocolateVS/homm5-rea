@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One game instance driven by a UI script (game/src/Dev/UiScript.cs, `--ui-script=`), off-screen and silent through the
-# hidden-desktop launcher, with its own user data folder (OUT/NAME.appdata, seeded from the real one's profiles and video
+# hidden-desktop launcher, with its own user data folder (OUT/NAME.appdata as H5_USERDATA; seeded, read-only, from the real one's profiles and video
 # settings, never its net_settings.json), its own player name (`--name=NAME`) and log OUT/NAME.log.
 #
 # Usage: tools/online-e2e/run.sh [--target stock|mmh55] [--timeout S] OUT NAME SCRIPT [game switches...]
@@ -29,7 +29,7 @@ if [ ! -d "$APPD" ]; then
     [ -e "$REAL/$f" ] && cp -r "$REAL/$f" "$APPD/Godot/app_userdata/H5Reborn/"
   done
 fi
-APPDATA="$APPD" XDG_DATA_HOME="$APPD" ${H5_E2E_WRAP:-} "$REPO/tools/hidden-desktop/run.sh" --timeout "$TIMEOUT" "$GODOT" --path "$PROJECT" \
+H5_USERDATA="$APPD" ${H5_E2E_WRAP:-} "$REPO/tools/hidden-desktop/run.sh" --timeout "$TIMEOUT" "$GODOT" --path "$PROJECT" \
   --position -32000,-32000 --window-size=1920x1080 --audio-driver Dummy -- "--target=$TARGET" --skip-intro "--name=$NAME" \
   "--ui-script=$SCRIPT" "--ui-script-fail-shot=$OUT/$NAME.fail.png" "$@" > "$OUT/$NAME.log" 2>&1
 rc=$?

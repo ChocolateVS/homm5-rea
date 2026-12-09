@@ -23,6 +23,8 @@ OUTW=$(cd "$OUT" && (pwd -W 2>/dev/null || pwd))
 for s in A B; do sed -e "s/@A@/$A/g" -e "s/@B@/$B/g" -e "s|@OUT@|$OUTW|g" "$HERE/scripts/$CASE.$s.txt" > "$OUT/$CASE.$s.txt"; done
 # the browser cannot write screenshots to the host's folders: its `shot` lines are dropped
 sed -i '/^shot /d' "$OUT/$CASE.B.txt"
+# a battle with the software-rendered page (SwiftShader) runs at the page's pace: far longer than between two desktops
+sed -i 's/^ended [0-9]*/ended 3000/' "$OUT/$CASE.A.txt" "$OUT/$CASE.B.txt"
 # a fresh browser profile starts with the "Enter profile name" box: its OK first
 sed -i '1i screen MainMenu 300\nclick okedit= 120\nsleep 2' "$OUT/$CASE.B.txt"
 "$HERE/run.sh" --timeout "$TIMEOUT" --target "$TARGET" "$OUT" "$A" "$OUT/$CASE.A.txt" "--online-server=$SERVER" & PA=$!

@@ -223,7 +223,10 @@ the battle state at a battle's end, the server's `loaded=` hash of a resumed gam
 equal; an adventure's own view hash differs per player (fog) and is printed apart (`[UISCRIPT] view …`), checked against
 the server's on every update (`desync=`). One side failing stops the other. On the shared PC wrap the run in
 `/g/H5Reborn-locks/heavy.sh` (one slot for the pair). `tools/online-e2e/web.sh DIST INSTALL CASE OUT` is the same with B
-as the web build in headless Chromium (tools/web/harness/smoke.mjs `online-e2e`).
+as the web build in headless Chromium (tools/web/harness/smoke.mjs `online-e2e`): the page's fresh profile first
+confirms its name box, a battle's `ended` wait is raised to 3000 s (a software-rendered page plays the battle at its own
+pace, 20-30 min for a duel) and a failed page stops the desktop side. Each desktop instance runs with its own user data
+folder OUT/NAME.appdata (`H5_USERDATA`, tools/hidden-desktop/run.sh), never the user's profile.
 
 The two start heroes rarely meet on the shipped maps: on the 2-player maps and random maps the way between them is
 guarded by neutral stacks stronger than a starting army (`chase` attacks a guard only when the pathfinder's mode 3 says
