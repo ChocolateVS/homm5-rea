@@ -40,6 +40,26 @@ public class MapStartTests(Fixture f)
     }
 
     /// <summary>
+    /// The pool build 00ce8220 skips ScenarioHero heroes (shared +0x1fc) unless the map's AdditionallyRollableHeroes
+    /// (+0x2f4) names them: A2C2M3 (both data sets) lists no AvailableHeroes and the six RedHeavenHero heroes, all flagged
+    /// ScenarioHero; 04..06 are in HEROES_ANY (the list the pool is built from) and so enter it, 01..03 do not.
+    /// </summary>
+    [Fact]
+    public void AdditionallyRollableScenarioHeroesEnterThePool()
+    {
+        var map = f.Map("Maps/Scenario/A2C2M3");
+        Assert.Contains("RedHeavenHero01", map.AdditionallyRollableHeroes);
+        var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.SinglePlayer(map, 1, campaign: true)).Game;
+        var used = g.S.Heroes.Select(h => h.DefId).Concat(g.S.OffMapHeroes.Select(h => h.DefId)).ToHashSet();
+        bool Offered(string id) => g.S.HeroPool.Contains(id) || g.S.Players.Any(p => p.Tavern.Contains(id));
+        foreach (var id in map.AdditionallyRollableHeroes.Where(id => !used.Contains(id)))
+            Assert.Equal(f.Db.InHeroesAny(g.Core.Heroes[id]), Offered(id));
+        Assert.True(Offered("RedHeavenHero04"));
+        Assert.DoesNotContain(g.S.HeroPool.Concat(g.S.Players.SelectMany(p => p.Tavern.OfType<string>())),
+            id => !map.AdditionallyRollableHeroes.Contains(id) && f.Db.IsScenarioHero(g.Core.Heroes[id]));
+    }
+
+    /// <summary>
     /// MoveHeroRealTime (005cf310) moves a hero of any player, whoever's turn it is. A1C1M1's script walks the computer's
     /// Caldwell_DSU to (74,18) on the human's day 1 and waits for him there before removing him; ours refused the move
     /// ("not your hero"), so he stayed and the wait never ended.

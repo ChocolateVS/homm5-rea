@@ -430,8 +430,13 @@ public sealed partial class Adventure
     /// returns to the pool. With both slots taken, 004fe360 picks at random (world vf 0x94 -> vf 0x20, % n) among the slots
     /// whose hero is not both held (<see cref="HeroState.TavernHold"/>, vf 0x1e0) and in the pool's keep set (+0x60, vf 0x4c;
     /// <see cref="AdvState.TavernKeepAfterDeath"/>), else among both. The retreating hero gets the hold flag (00b52cd0).
-    /// GAP: 004fe360 first returns without placing the hero when he is in neither the pool's list +0x48 (vf 0x3c) nor the
-    /// return set +0x54 (vf 0x48); the list's members are not identified, so every retreating hero is placed.
+    /// A hero in his player's reserve list (player +0x4c..+0x50: vf 0x168 = 004fc900 contains, vf 0x16c = 004ffc20 adds the
+    /// map's ReserveHeroes at game start, vf 0x170 = 004ff920 UnreserveHero, vf 0x174 = 004fedf0 DeployReserveHero) skips
+    /// 004fe360: 004fe770 / 004fe890 run only 004fe000, so he enters neither the pool nor a tavern and stays in the reserve,
+    /// which DeployReserveHero (in the reserve, not owned) puts on the map again as the same hero (<see cref="ScriptDeployHero"/>).
+    /// Any other hero 004fe360 places only when he is in the pool's list +0x48 (vf 0x3c, <see cref="InPoolList"/>) or its
+    /// return set +0x54 (vf 0x48, <see cref="AdvState.TavernReturnAfterDeath"/>); else he only leaves the player — a
+    /// ScenarioHero that the map does not make rollable, or a hero outside the map's AvailableHeroes.
     /// </summary>
     void RetreatHero(HeroState h, bool surrender, List<ArmySlot> survivors, HeroState? winner, bool ransom = true)
     {
@@ -449,7 +454,7 @@ public sealed partial class Adventure
         h.InTown = -1;
         h.Garrisoned = false;
         h.TavernHold = true;
-        if (p != null)
+        if (p != null && !InReserve(h) && (InPoolList(h.DefId) || S.TavernReturnAfterDeath.Contains(h.DefId)))
         {
             if (!S.HeroPool.Contains(h.DefId)) S.HeroPool.Add(h.DefId);
             int slot = Array.IndexOf(p.Tavern, null);
@@ -463,6 +468,10 @@ public sealed partial class Adventure
         Emit(new HeroRemoved(h.Id, surrender ? "surrendered" : "fled"));
         ObjEventHeroLost(h.Owner);
     }
+
+    /// <summary>Whether the hero is in his owner's reserve list (player vf 0x168 = 004fc900; map ReserveHeroes, UnreserveHero removes).</summary>
+    bool InReserve(HeroState h) =>
+        h.Owner >= 0 && h.Owner < Map.Players.Count && Map.Players[h.Owner].ReserveHeroes.Contains(h.DefId, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// The hero a tavern hire brings (004fec50): a hero that fled or surrendered is the same object again (its surrender
@@ -637,7 +646,7 @@ public sealed partial class Adventure
                 // CFinishCombat 00af64b0 case 1 (after the winner's rewards 00af5b80 in 00af6680): the loser's artifacts.
                 LootDefeatedHero(att, defHero);
                 LogHeroBeaten(defHero, att, toTavern: false);
-                RemoveHero(defHero, "defeated");
+                RemoveHero(defHero, "defeated", toPool: !InReserve(defHero));
             }
             if (pb.DefenderObject >= 0)
             {
@@ -692,7 +701,7 @@ public sealed partial class Adventure
             {
                 if (defHero != null) LootDefeatedHero(defHero, att);   // 00af64b0 case 1 → 00af60c0
                 LogHeroBeaten(att, defHero, toTavern: false);
-                RemoveHero(att, "defeated");
+                RemoveHero(att, "defeated", toPool: !InReserve(att));
             }
         }
         return null;
@@ -731,7 +740,7 @@ public sealed partial class Adventure
         else
         {
             LogHeroBeaten(att, att, toTavern: false);
-            RemoveHero(att, "defeated");
+            RemoveHero(att, "defeated", toPool: !InReserve(att));
         }
     }
 

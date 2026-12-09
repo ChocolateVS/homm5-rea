@@ -190,13 +190,19 @@ public sealed partial class Adventure
     public void ScriptStartBattle(HeroState attacker, int defenderHero, int defenderObject, Tile where, List<Stack> army, bool siege) =>
         StartBattle(attacker, defenderHero, defenderObject, where, army, siege);
 
-    /// <summary>Puts a hero definition on the map for a player (DeployReserveHero).</summary>
+    /// <summary>
+    /// Puts a hero definition on the map for a player (DeployReserveHero, 004fedf0): the reserve's hero object — one never
+    /// deployed, or one that fled or surrendered while in the reserve (<see cref="RetreatHero"/>, kept with his level,
+    /// skills and army) — else a new hero from the definition.
+    /// </summary>
     public HeroState ScriptDeployHero(HeroDef def, int owner, Tile pos)
     {
         var h = S.OffMapHeroes.Find(x => x.DefId == def.Id);
+        var back = h == null ? S.Heroes.Find(x => !x.Alive && x.Retreat != 0 && x.DefId == def.Id) : null;
         if (h != null) { S.OffMapHeroes.Remove(h); h.Pos = pos; h.Owner = owner; h.Alive = true; }
+        else if (back != null) { h = back; h.Alive = true; h.Retreat = 0; h.Owner = owner; h.Pos = pos; h.InBoat = false; h.BoatId = -1; }
         else { h = HeroFromDef(def, owner, pos); SetUpHeroBook(h); }
-        S.Heroes.Add(h);
+        if (back == null) S.Heroes.Add(h);
         S.HeroPool.Remove(def.Id);
         RevealAround(h);
         Emit(new HeroHired(h.Id, h.DefId, -1));

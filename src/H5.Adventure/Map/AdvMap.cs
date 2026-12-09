@@ -69,6 +69,8 @@ public sealed class AdvMap
     public string? ScriptSource;
     /// <summary>Spells/artifacts banned or enabled at map level (raw ids from map.xdb).</summary>
     public List<string> SpellIds = new(), ArtifactIds = new(), AvailableHeroes = new();
+    /// <summary>map.xdb AdditionallyRollableHeroes (AdvMapDesc +0x2f4): ScenarioHero heroes the hero pool still takes (00ce8220).</summary>
+    public List<string> AdditionallyRollableHeroes = new();
     /// <summary>
     /// map.xdb root isUntransferable, parallel to <see cref="ArtifactIds"/> (to the artifact table's numbers when that list
     /// is empty): CArtifactsGenerator 009cf6c0 keeps the flagged ones in a set (slot 6 = 009cfba0), which the defeated

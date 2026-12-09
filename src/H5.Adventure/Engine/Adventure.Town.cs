@@ -589,7 +589,11 @@ public sealed partial class Adventure
         return null;
     }
 
-    void RemoveHero(HeroState h, string reason)
+    /// <summary>
+    /// A hero leaves the game. A battle death (004fe5b0) returns him to the pool (pool vf 0x24(hero, 1, 1)) only when he is
+    /// not in his player's reserve list (<paramref name="toPool"/>).
+    /// </summary>
+    void RemoveHero(HeroState h, string reason, bool toPool = true)
     {
         // A hero's death (004fe5b0, player vf 0x148; flight 004fe770 and surrender 004fe890 do not): a Grail still carried
         // (hero vf 0x78(0x35) → 00ca6c40) is taken off (vf 0x90) and checker slot 18 checks the player's BUILD_GRAAL with
@@ -597,7 +601,7 @@ public sealed partial class Adventure
         if (reason is "defeated" or "army destroyed" && (BagRemove(h, GrailArtifact) || h.Artifacts.Remove(GrailArtifact)))
             ObjEventGrailLost(h);
         h.Alive = false;
-        if (h.DefId.Length > 0 && !S.HeroPool.Contains(h.DefId)) S.HeroPool.Add(h.DefId);
+        if (toPool && h.DefId.Length > 0 && !S.HeroPool.Contains(h.DefId)) S.HeroPool.Add(h.DefId);
         Emit(new HeroRemoved(h.Id, reason));
         ObjEventHeroLost(h.Owner);   // checker slot 3
     }

@@ -417,11 +417,33 @@ public sealed partial class Adventure
         // The players' reserve heroes (built before the pool, 0041c600) are heroes of the game too: a map that lists a
         // reserve in AvailableHeroes (A2C3M3's Bersy, PLAYER_2's reserve deployed by the script on day 2) must not offer
         // it in a tavern.
+        //
+        // The pool build 00ce8220 (game start 0041ecd0, argument list from 00c9f410, extra list = map +0x2f4) takes the
+        // map's AvailableHeroes (+0x204) or, when that list is empty, every hero of HEROES_ANY; a ScenarioHero (shared
+        // +0x1fc) only when the map's AdditionallyRollableHeroes names it (00433fa0 on the shared InternalName +0xec) —
+        // A2C2M3's RedHeavenHero04..06 (01..03 are not in HEROES_ANY). 00c9f410 appends to a non-empty AvailableHeroes
+        // of a map under Maps/Multiplayer (00c9d9e0) the HEROES_ANY heroes (not ScenarioHero, not listed yet, 00c9f330)
+        // of town type 9 (Fortress) and 10 (Stronghold) when its Version (+0x48) is 1, of 10 when it is 2 — maps saved
+        // before those races. The pool's own order (HeroPool sorted by id here) is not traced.
         var used = new HashSet<string>(S.Heroes.Select(h => h.DefId).Concat(S.OffMapHeroes.Select(h => h.DefId)));
         foreach (var d in Core.Heroes.Values.OrderBy(d => d.Id, StringComparer.Ordinal))
-            if (!used.Contains(d.Id) && d.Class.Length > 0 && PlayableRaces.Contains(d.Town) &&
-                (Map.AvailableHeroes.Count == 0 ? !Db.IsScenarioHero(d) : Map.AvailableHeroes.Contains(d.Id)))
-                S.HeroPool.Add(d.Id);
+            if (!used.Contains(d.Id) && d.Class.Length > 0 && PlayableRaces.Contains(d.Town) && InPoolList(d.Id)) S.HeroPool.Add(d.Id);
+    }
+
+    /// <summary>
+    /// Whether the pool build 00ce8220 puts the hero in the pool's list (+0x48, vf 0x3c = 00ce7890) — the heroes on the map
+    /// included (found by vf 0x14), and never removed: <see cref="SetupHeroPool"/>'s lists and ScenarioHero rule.
+    /// </summary>
+    bool InPoolList(string defId)
+    {
+        if (!Core.Heroes.TryGetValue(defId, out var d)) return false;
+        bool scenario = Db.IsScenarioHero(d);
+        if (scenario && !Map.AdditionallyRollableHeroes.Contains(d.Id)) return false;
+        if (Map.AvailableHeroes.Count == 0) return Db.InHeroesAny(d);
+        if (Map.AvailableHeroes.Contains(d.Id)) return true;
+        bool multiplayer = Map.Id.Contains("Maps/Multiplayer", StringComparison.Ordinal) || Map.Id.Contains("Maps\\Multiplayer", StringComparison.Ordinal);
+        bool appended = multiplayer && (Map.Version == 1 && d.Town == "TOWN_FORTRESS" || Map.Version is 1 or 2 && d.Town == "TOWN_STRONGHOLD");
+        return appended && !scenario && Db.InHeroesAny(d);
     }
 
     HeroState HeroFromDef(HeroDef d, int owner, Tile pos)

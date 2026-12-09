@@ -181,4 +181,63 @@ public class RetreatTests(Fixture f)
         Assert.DoesNotContain(kept, g.S.TavernKeepAfterDeath);
         Assert.DoesNotContain(kept, g.S.TavernReturnAfterDeath);
     }
+
+    // 004fe770 / 004fe890: a hero in his player's reserve list (player +0x4c, vf 0x168) skips 004fe360 — only 004fe000
+    // runs, so he enters neither the pool nor a tavern; DeployReserveHero (004fedf0) puts the same hero back. A death
+    // (004fe5b0) of a reserve hero does not return him to the pool (vf 0x24 only when not in the reserve).
+    [Fact]
+    public void AReserveHeroThatFleesStaysInTheReserve()
+    {
+        var (g, mine, theirs) = Setup(mineAttacks: true);
+        var reserve = g.Map.Players[mine.Owner].ReserveHeroes;
+        reserve.Add(mine.DefId);
+        try
+        {
+            mine.Level = 7;
+            g.Current.Tavern[0] = null; g.Current.Tavern[1] = null;
+            g.S.HeroPool.Remove(mine.DefId);
+            Assert.True(g.Apply(new ResolveBattleCmd(1, Slots(("CREATURE_ARCHER", 5)), new()) { Player = g.Current.Index, EndReason = "fled" }).Ok);
+            Assert.False(mine.Alive);
+            Assert.Equal(1, mine.Retreat);
+            Assert.DoesNotContain(mine.DefId, g.Current.Tavern);
+            Assert.DoesNotContain(mine.DefId, g.S.HeroPool);
+
+            int heroes = g.S.Heroes.Count;
+            var back = g.ScriptDeployHero(g.Core.Heroes[mine.DefId], mine.Owner, new Tile(1, 1, 0));
+            Assert.Same(mine, back);
+            Assert.Equal(heroes, g.S.Heroes.Count);
+            Assert.True(mine.Alive);
+            Assert.Equal(0, mine.Retreat);
+            Assert.Equal(7, mine.Level);
+
+            g.S.Battle = new PendingBattle
+            {
+                AttackerHero = mine.Id, DefenderHero = theirs.Id, DefenderObject = -1, Where = theirs.Pos,
+                DefenderArmy = theirs.Army.Live().Select(s => new Stack(s.Creature, s.Count)).ToList(),
+            };
+            Assert.True(g.Apply(new ResolveBattleCmd(1, new(), theirs.Army.Live().Select(s => new ArmySlot(s.Creature, s.Count)).ToList()) { Player = g.Current.Index }).Ok);
+            Assert.False(mine.Alive);
+            Assert.DoesNotContain(mine.DefId, g.S.HeroPool);
+        }
+        finally { reserve.Remove(mine.DefId); }
+    }
+
+    // 004fe360 places only a hero of the pool's list +0x48 (the pool build 00ce8220: the map's AvailableHeroes, else
+    // HEROES_ANY, less ScenarioHero heroes not made rollable) or of the return set; any other only leaves the player.
+    [Fact]
+    public void AHeroOutsideThePoolListIsNotPlacedInTheTavern()
+    {
+        var (g, mine, theirs) = Setup(mineAttacks: true);
+        var av = g.Map.AvailableHeroes;
+        var saved = av.ToList();
+        av.Clear(); av.Add(theirs.DefId);
+        try
+        {
+            g.Current.Tavern[0] = null; g.Current.Tavern[1] = null;
+            Assert.True(g.Apply(new ResolveBattleCmd(1, Slots(("CREATURE_ARCHER", 5)), new()) { Player = g.Current.Index, EndReason = "fled" }).Ok);
+            Assert.False(mine.Alive);
+            Assert.DoesNotContain(mine.DefId, g.Current.Tavern);
+        }
+        finally { av.Clear(); av.AddRange(saved); }
+    }
 }
