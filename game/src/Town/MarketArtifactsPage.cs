@@ -134,6 +134,10 @@ public sealed class MarketArtifactsPage
             ui.SetVisible("MailMainWindow", false);
             Activate(_pages.ElementAtOrDefault(0));
         }
+        // 0062c870 ends with 0062c680 (no altar): the market page, its bookmark in state 0 and the hero and mail
+        // bookmarks in state 1 — the state whose CommandsOnEnterState send activate_*; left in the data's state 0 a
+        // hero bookmark did nothing when clicked (UI sweep).
+        else Activate(null);
     }
 
     /// <summary>
@@ -192,6 +196,7 @@ public sealed class MarketArtifactsPage
         SetBookmark("MarketButton", page == null);
         SetBookmark("Hero1Artifacts", page?.Index == 0);
         SetBookmark("Hero2Artifacts", page?.Index == 1);
+        SetBookmark("MailButton", false);
         Refresh();
     }
 
