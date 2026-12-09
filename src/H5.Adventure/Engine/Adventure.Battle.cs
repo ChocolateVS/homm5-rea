@@ -510,6 +510,7 @@ public sealed partial class Adventure
         h.Pos = pos;
         h.InBoat = false;
         h.BoatId = -1;
+        RejoinHeroList(h);
         return h;
     }
 
