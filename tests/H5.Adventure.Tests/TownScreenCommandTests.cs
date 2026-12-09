@@ -106,6 +106,39 @@ public class TownScreenCommandTests(Fixture f)
         Assert.Equal(1, t.Garrison.StackCount());
     }
 
+    /// <summary>
+    /// 0045a2c0 → hero army vf 0xc (00b56fc0): a garrison stack with a creature artifact keeps it in a free slot; merged
+    /// into a hero stack (004bcad0) it replaces that stack's artifact, whose old one goes to an Academy hero's bag.
+    /// </summary>
+    [Fact]
+    public void GarrisoningKeepsTheGarrisonStacksCreatureArtifacts()
+    {
+        var (g, h) = HeroOfCurrent(f);
+        var t = g.S.Towns.First(x => x.Owner == h.Owner);
+        h.Pos = g.EntranceOf(t);
+        h.InTown = t.Object;
+        foreach (var x in g.S.Heroes.Where(x => x != h && x.InTown == t.Object)) x.InTown = -1;
+        h.Town = "TOWN_ACADEMY";
+        h.MicroBag = HeroState.NewMicroBag();
+        Array.Fill(h.Army, null);
+        var own = new H5.Core.Data.MicroArtifact();
+        own.Effects.Add(new H5.Core.Data.MicroArtifactEntry(H5.Core.Data.MicroEffect.Defence, 1));
+        h.Army[0] = new Stack("CREATURE_GREMLIN", 5) { Artifact = own };
+        var a1 = new H5.Core.Data.MicroArtifact();
+        a1.Effects.Add(new H5.Core.Data.MicroArtifactEntry(H5.Core.Data.MicroEffect.Piercing, 1));
+        var a2 = new H5.Core.Data.MicroArtifact();
+        a2.Effects.Add(new H5.Core.Data.MicroArtifactEntry(H5.Core.Data.MicroEffect.Defence, 2));
+        Array.Fill(t.Garrison, null);
+        t.Garrison[0] = new Stack("CREATURE_GREMLIN", 3) { Artifact = a1 };
+        t.Garrison[1] = new Stack("CREATURE_STONE_GARGOYLE", 2) { Artifact = a2 };
+        Assert.True(g.Apply(new GarrisonHeroCmd(t.Object, h.Id, true) { Player = g.Current.Index }).Ok);
+        Assert.Equal(8, h.Army[0]!.Count);
+        Assert.Same(a1, h.Army[0]!.Artifact);
+        Assert.Equal("CREATURE_STONE_GARGOYLE", h.Army[1]!.Creature);
+        Assert.Same(a2, h.Army[1]!.Artifact);
+        Assert.Contains(own, h.MicroBag.SelectMany(x => x));
+    }
+
     /// <summary>004f58e0: the visiting hero goes into the garrison and the garrison hero comes out as the visitor.</summary>
     [Fact]
     public void GarrisoningSwapsWithTheGarrisonHero()

@@ -89,11 +89,10 @@ public sealed partial class Adventure
             var holder = S.Heroes.FirstOrDefault(x => x.Alive && x != h && x.InTown == t.Object && x.Garrisoned);
             if (!GarrisonFits(h.Army, t.Garrison))
             {
-                CombineDuplicateStacks(h.Army);
+                CombineDuplicateStacks(h);
                 if (!GarrisonFits(h.Army, t.Garrison)) return "not enough room";
             }
-            foreach (var s in t.Garrison.Live()) h.Army.TryAdd(s.Creature, s.Count);
-            Array.Fill(t.Garrison, null);
+            MoveGarrisonIntoHero(h, t.Garrison);
             h.Garrisoned = true;
             if (holder != null)
             {
@@ -125,14 +124,42 @@ public sealed partial class Adventure
         return true;
     }
 
-    /// <summary>0045a900: for each stack (first to last), later stacks of the same creature are merged into it, last first.</summary>
-    internal static void CombineDuplicateStacks(Stack?[] army)
+    /// <summary>
+    /// 0045a900 (the hero in EDX): for each stack (first to last), later stacks of the same creature are merged into it,
+    /// last first, through 004bcad0 with the hero — so a merged stack's creature artifact replaces the kept stack's, whose
+    /// own goes to the hero's bag when he is an Academy hero (00b4eb50: hero vf 0x254 == 5) or is lost.
+    /// </summary>
+    internal void CombineDuplicateStacks(HeroState h)
     {
+        var army = h.Army;
         for (int i = 0; i < army.Length; i++)
         {
             if (army[i] is not { Count: > 0 } a) continue;
             for (int j = army.Length - 1; j > i; j--)
-                if (army[j] is { Count: > 0 } b && b.Creature == a.Creature) { a.Count += b.Count; army[j] = null; }
+                if (army[j] is { Count: > 0 } b && b.Creature == a.Creature) { a.Count += b.Count; MergeMicroArtifact(b, a, h, null); army[j] = null; }
+        }
+    }
+
+    /// <summary>
+    /// 0045a2c0: every garrison stack, in slot order, is given to the hero's army (its vf 0xc(stack, −1) = 00b56fc0): a
+    /// stack of that creature (0045b170) takes it through 004bcad0 with the hero (counts added; the incoming creature
+    /// artifact replaces the hero stack's, whose own goes to the bag of an Academy hero or is lost); otherwise the stack
+    /// object itself — artifact included — takes the first free slot (0045a290 → 0063ee50); then it leaves the garrison.
+    /// </summary>
+    void MoveGarrisonIntoHero(HeroState h, Stack?[] garrison)
+    {
+        for (int i = 0; i < garrison.Length; i++)
+        {
+            if (garrison[i] is not { Count: > 0 } s) continue;
+            var dst = h.Army.FirstOrDefault(x => x is { Count: > 0 } && x.Creature == s.Creature);
+            if (dst != null) { dst.Count += s.Count; MergeMicroArtifact(s, dst, h, null); }
+            else
+            {
+                int free = Array.FindIndex(h.Army, x => x is not { Count: > 0 });
+                if (free < 0) continue;
+                h.Army[free] = s;
+            }
+            garrison[i] = null;
         }
     }
 

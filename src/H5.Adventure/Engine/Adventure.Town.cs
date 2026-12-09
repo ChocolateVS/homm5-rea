@@ -511,7 +511,7 @@ public sealed partial class Adventure
     {
         if (!GarrisonFits(h.Army, t.Garrison))
         {
-            CombineDuplicateStacks(h.Army);
+            CombineDuplicateStacks(h);
             if (!GarrisonFits(h.Army, t.Garrison))
             {
                 var has = new HashSet<string>(h.Army.Live().Select(s => s.Creature));
@@ -528,8 +528,7 @@ public sealed partial class Adventure
                 }
             }
         }
-        foreach (var s in t.Garrison.Live()) h.Army.TryAdd(s.Creature, s.Count);
-        Array.Fill(t.Garrison, null);
+        MoveGarrisonIntoHero(h, t.Garrison);
     }
 
     /// <summary>
