@@ -139,7 +139,12 @@ public partial class CombatHud : Control
         foreach (var b in CombatButtons) Screen.SetVisible(b, !tactics);
         foreach (var b in TacticsButtons) Screen.SetVisible(b, tactics);
         Screen.SetVisible("PlacementBar", tactics);
-        Screen.SetVisible("ATBBar", !tactics && !_logVisible);
+        // exe 00545ae0: the log flag (+0x454, toggled by switch_atb_log 0053de10) shows the LogWindow (+0x448) over the
+        // icon strip and, through the bar helper 0055dc70, hides only the helper's two scroll buttons (+0x1c / +0x20,
+        // 0055df40: ScrollLeft / ScrollRight); the ATBBar frame, the large icon and the PredictionBox stay.
+        Screen.SetVisible("ATBBar", !tactics);
+        Screen.SetVisible("ScrollLeft", !tactics && !_logVisible);
+        Screen.SetVisible("ScrollRight", !tactics && !_logVisible);
         Screen.SetVisible("LogWindow", !tactics && _logVisible);
         // FUN_005464a0 / FUN_0053f730 (AbilityBook.ButtonFor): heroes get the Spellbook (hero abilities are book
         // entries); a creature gets Special for a lone ability, the Spellbook for spells or several abilities, neither
