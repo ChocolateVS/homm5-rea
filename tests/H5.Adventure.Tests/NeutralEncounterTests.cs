@@ -38,6 +38,25 @@ public class NeutralEncounterTests(Fixture f)
     }
 
     [Fact]
+    public void ASpecialistGetsTwentyMoreToJoinItsCreatureFamily()
+    {
+        // 008dc380: every stack's root creature (004baf60 ×3) is one creature of the same base (004baf90) as the hero's
+        // specialisation creature (vf 0x298 = 00b4bf10, table 00f75648: HERO_SPEC_ARCHERS → CREATURE_ARCHER) → +20.
+        var (g, h, _) = Setup(f, "CREATURE_MARKSMAN", 10, "MONSTER_MOOD_FRIENDLY");
+        var marksmen = new List<Stack> { new("CREATURE_MARKSMAN", 10), new("CREATURE_LONGBOWMAN", 5) };
+        h.Specialization = "HERO_SPEC_PEASANTS";
+        int without = g.ChanceToJoin(h, marksmen, "MONSTER_MOOD_FRIENDLY", 0);
+        h.Specialization = "HERO_SPEC_ARCHERS";
+        Assert.Equal(without + 20, g.ChanceToJoin(h, marksmen, "MONSTER_MOOD_FRIENDLY", 0));
+        // A mixed army has no single root: no bonus.
+        var mixed = new List<Stack> { new("CREATURE_MARKSMAN", 10), new("CREATURE_PEASANT", 5) };
+        int mixedWith = g.ChanceToJoin(h, mixed, "MONSTER_MOOD_FRIENDLY", 0);
+        h.Specialization = "HERO_SPEC_PEASANTS";
+        Assert.Equal(g.ChanceToJoin(h, mixed, "MONSTER_MOOD_FRIENDLY", 0), mixedWith);
+        Assert.Null(Engine.Adventure.SpecialisationCreature("HERO_SPEC_HEIR_OF_UNDEAD"));
+    }
+
+    [Fact]
     public void HeirOfUndeadGetsNecropolisStacksForFreeScaledByLevel()
     {
         // 008dd0d0: spec 0x1d and only town-7 creatures → mode 0, count = ((level + 25) · count · 2 + 50) / 100.

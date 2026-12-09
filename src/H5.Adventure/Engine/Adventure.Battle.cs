@@ -125,10 +125,12 @@ public sealed partial class Adventure
     /// Chance to join (008dc380) over the monster's stacks with a count: mood 10 / 5 / 0 / −5; +5 when every stack has
     /// one alignment and it is the hero's town's (hero vfunc 0x254); +5 when every stack has one town and it is the
     /// hero's; + 5 · (stacks of a creature the hero's army holds, 0045b170) / stacks; + 5 · (stacks the army holds a
-    /// upgrade of, 0045b180) / stacks (integer divisions); + 10 · diplomacy level; +20 when every stack has one base
-    /// creature (004baf60, up to 3 steps) matching the hero's specialisation (vfunc 0x298 → 004baf90, not modelled).
+    /// upgrade of, 0045b180) / stacks (integer divisions); + 10 · diplomacy level; +20 when every stack has one root
+    /// creature (004baf60 three times: record +0x100, the base creature, else the creature itself) and it has the same
+    /// base creature (004baf90) as the hero's specialisation creature (hero vf 0x298 = 00b4bf10:
+    /// <see cref="SpecialisationCreature"/>).
     /// </summary>
-    int ChanceToJoin(HeroState h, IReadOnlyList<Stack> stacks, string mood, int diplomacy)
+    public int ChanceToJoin(HeroState h, IReadOnlyList<Stack> stacks, string mood, int diplomacy)
     {
         int chance = new[] { 10, 5, 0, -5 }[MoodIndex(mood)];
         static int Align(string town) => town is "TOWN_ACADEMY" or "TOWN_HEAVEN" or "TOWN_PRESERVE" or "TOWN_FORTRESS" ? 1
@@ -150,9 +152,37 @@ public sealed partial class Adventure
             if (related > 0) chance += related * 5 / n;
         }
         if (diplomacy > 0) chance += 10 * diplomacy;
-        // TODO(exe): +20 for the hero's creature specialisation (vfunc 0x298 → 004baf90; no specialisation creature table yet).
+        string Root(string c)
+        {
+            for (int k = 0; k < 3; k++)
+                if (Core.Creatures.TryGetValue(c, out var d) && d.BaseCreature.Length > 0 && d.BaseCreature != "CREATURE_UNKNOWN") c = d.BaseCreature;
+            return c;
+        }
+        var roots = defs.Select(d => Root(d.Id)).Distinct().ToList();
+        if (roots.Count == 1 && SpecialisationCreature(h.Specialization) is { } sc && SameBaseCreature(roots[0], sc)) chance += 20;
         return chance;
     }
+
+    /// <summary>
+    /// Hero vf 0x298 = 00b4bf10: the specialisation (vf 0x194) looked up in the 24 entries {spec, creature, …} of table
+    /// 00f75648 (stride 0xc); no entry → none.
+    /// </summary>
+    public static string? SpecialisationCreature(string? spec) => spec switch
+    {
+        "HERO_SPEC_PEASANTS" => "CREATURE_PEASANT", "HERO_SPEC_ARCHERS" => "CREATURE_ARCHER",
+        "HERO_SPEC_FOOTMEN" => "CREATURE_FOOTMAN", "HERO_SPEC_GRIFFINS" => "CREATURE_GRIFFIN",
+        "HERO_SPEC_HOUNDS" => "CREATURE_HELL_HOUND", "HERO_SPEC_SUCCUBUSES" => "CREATURE_SUCCUBUS",
+        "HERO_SPEC_BLADE_MASTER" => "CREATURE_BLADE_JUGGLER", "HERO_SPEC_ELVES" => "CREATURE_WOOD_ELF",
+        "HERO_SPEC_UNICORNS" => "CREATURE_UNICORN", "HERO_SPEC_ZOMBIES" => "CREATURE_WALKING_DEAD",
+        "HERO_SPEC_VAMPIRES" => "CREATURE_VAMPIRE", "HERO_SPEC_GREMLINS" => "CREATURE_GREMLIN",
+        "HERO_SPEC_GOLEMS" => "CREATURE_IRON_GOLEM", "HERO_SPEC_MAGES" => "CREATURE_MAGI",
+        "HERO_SPEC_SAVAGE" => "CREATURE_SCOUT", "HERO_SPEC_WITCHES" => "CREATURE_WITCH",
+        "HERO_SPEC_MINOTAURS" => "CREATURE_MINOTAUR", "HERO_SPEC_AXE_MASTER" => "CREATURE_AXE_FIGHTER",
+        "HERO_SPEC_BEAR_RIDERS" => "CREATURE_BEAR_RIDER", "HERO_SPEC_MAGISTER" => "CREATURE_RUNE_MAGE",
+        "HERO_SPEC_DEFENDER" => "CREATURE_DEFENDER", "HERO_SPEC_GRIM_FIGHTER" => "CREATURE_ORC_WARRIOR",
+        "HERO_SPEC_CENTAUR_MISTRESS" => "CREATURE_CENTAUR", "HERO_SPEC_ORC_ELDER" => "CREATURE_ORCCHIEF_BUTCHER",
+        _ => null,
+    };
 
     /// <summary>
     /// The join offer (008dd0d0): Mode = the monster's join mode for the hero's player (interface vfunc 0xc = 004ee9a0,
