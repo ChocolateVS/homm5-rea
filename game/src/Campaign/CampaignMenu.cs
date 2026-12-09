@@ -116,7 +116,7 @@ public static class CampaignMenu
 
         menu.Bus.On("campaign", () => { user = false; ShowCampaigns(); });
         menu.Bus.On("user_campaign", () => { user = true; ShowCampaigns(); });
-        menu.Bus.On("select_campaign_back", () => menu.ShowOnly("SinglePlayer", Panels));
+        menu.Bus.On("select_campaign_back", () => { menu.ShowOnly("SinglePlayer", Panels); UpdateSetup(menu, CampaignProfile.Current); });
         // Load Campaign (LoadCampaignBtn → select_load_user_campaign, 0069a120 → 00699cc0 → 007f9480 type 6): the
         // CLoadScreen<SCampaignHeaderInfo> list; a loaded campaign joins the menu's list, which is rebuilt (0069a020).
         menu.Bus.On("select_load_user_campaign", () =>
@@ -188,6 +188,12 @@ public static class CampaignMenu
             return Read("NameFileRef") ?? id;
         }).ToList();
     }
+
+    /// <summary>
+    /// The single-player submenu's SetupPanel (0069f2e0 → 00698600(SinglePlayer, 1)): filled whenever the submenu is
+    /// shown, so its DifficultyCombo is not empty before a campaign screen was visited.
+    /// </summary>
+    public static void RefreshSetup(MainMenuScreen menu) => UpdateSetup(menu, CampaignProfile.Current);
 
     /// <summary>
     /// SetupPanel (00698600): profile name, ChangeProfile button, and the DifficultyCombo filled with the

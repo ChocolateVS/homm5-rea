@@ -20,7 +20,7 @@ public partial class MainMenuScreen : UiScreen
         SetVisible("SinglePlayer/ChangeProfile", false);
         Find("Version")?.SetValue("version", "3.1");
 
-        Bus.On("single", () => ShowOnly("SinglePlayer", Panels));
+        Bus.On("single", () => { ShowOnly("SinglePlayer", Panels); Campaign.CampaignMenu.RefreshSetup(this); });
         // 00695290: state 2 (MultiPlayer) switches the menu's music to MP_MAIN_MENU_MUSIC_ID (006938c0); state 0 (Main)
         // entered from the MultiPlayer panel restores it (00693340).
         Bus.On("multi", () => { ShowOnly("MultiPlayer", Panels); Audio.MenuAudio.SwitchMenuMusic("MP_MAIN_MENU_MUSIC_ID"); });
@@ -40,6 +40,7 @@ public partial class MainMenuScreen : UiScreen
         Bus.On("credits", () => UiNavigator.Goto("credits"));
         Bus.On("main_menu_exit", () => Cinematics.AfterGameSplash.ShowAndQuit(GetTree()));
         Campaign.CampaignMenu.Attach(this); // Single Player → Campaign / mission selection
+        if (panel == "SinglePlayer") Campaign.CampaignMenu.RefreshSetup(this);
         Bus.On("hot_seat", () => ShowOnly("HotSeatSubMenu", Panels));
         // Hot-seat duel: preset choice on the stock duel options window, then a local battle.
         Bus.On("duel_mode_hotseat", () =>
