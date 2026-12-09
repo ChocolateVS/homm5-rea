@@ -61,12 +61,23 @@ public static class ModelBuilder
         return root;
     }
 
+    /// <summary>
+    /// Meta set on the materials built from /_(Material)/dev/Test/Malkovsky/CragTerrain
+    /// (<see cref="H5Reborn.Arena.TerrainBuilder.IsCragTerrain"/>): surfaces the world draws with its terrain's material.
+    /// </summary>
+    public const string CragTerrainMeta = "h5_crag_terrain";
+
+    /// <summary>True when a surface's material came from CragTerrain (<see cref="CragTerrainMeta"/>).</summary>
+    public static bool IsCragTerrain(Material? m) => m != null && m.HasMeta(CragTerrainMeta);
+
     /// <summary>Builds the surfaces; with <paramref name="skinned"/> the bone indices/weights are included.</summary>
     public static ArrayMesh BuildMesh(ModelAsset model, bool skinned)
     {
         var mesh = new ArrayMesh();
         var effects = MaterialEffects(model);
         var materials = model.Materials.Select((m, i) => BuildMaterial(m, i < effects.Count ? effects[i] : default)).ToList();
+        for (int i = 0; i < materials.Count; i++)
+            if (H5Reborn.Arena.TerrainBuilder.IsCragTerrain(model.Materials[i])) materials[i].SetMeta(CragTerrainMeta, true);
 
         foreach (var part in model.Mesh.Parts)
         {

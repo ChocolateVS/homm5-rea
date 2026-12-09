@@ -25,7 +25,9 @@ public partial class AdvWorld : Node3D
     readonly DirectionalLight3D?[] _sun = new DirectionalLight3D?[2];
     readonly Dictionary<int, Node3D> _objects = new();
     readonly Dictionary<int, Character> _heroes = new();
-    readonly Dictionary<string, (ArrayMesh Mesh, ModelAsset Model)?> _meshCache = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag)?> _meshCache = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Per floor: the terrain's world-mapped material for CragTerrain surfaces (<see cref="AdvTerrain.WorldMapped"/>).</summary>
+    readonly ShaderMaterial?[] _cragMaterial = new ShaderMaterial?[2];
     readonly ModelLoader _loader = new(Game.Instance.Xdb);
     readonly AnimSetLoader _anims = new(Game.Instance.Xdb);
     Node3D _pathRoot = null!;
@@ -84,6 +86,7 @@ public partial class AdvWorld : Node3D
             {
                 _terrain[f] = AdvTerrain.Build(floor.Data);
                 _floors[f].AddChild(_terrain[f]);
+                _cragMaterial[f] = AdvTerrain.WorldMapped(_terrain[f]!, floor.Data);
                 H5Reborn.Dev.LoadTrace.Mark($"terrain {f}");
             }
             yield return 1;
@@ -713,18 +716,34 @@ public partial class AdvWorld : Node3D
 
     // ---------------------------------------------------------------- objects
 
-    (ArrayMesh Mesh, ModelAsset Model)? Mesh(string? modelPath)
+    /// <summary>
+    /// A model's static mesh; its CragTerrain surfaces (terrain objects' ground-hugging copy under the AM_OVERLAY +
+    /// ProjectOnTerrain mesh) are moved to <c>Crag</c>, without a material: they are drawn with the floor terrain's
+    /// world-mapped material (<see cref="BuildStatics"/>, <see cref="StaticNode"/>), as H5_Game.exe draws that material
+    /// with the terrain (see <see cref="H5Reborn.Arena.TerrainBuilder.IsCragTerrain"/>).
+    /// </summary>
+    (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag)? Mesh(string? modelPath)
     {
         if (string.IsNullOrEmpty(modelPath)) return null;
         if (_meshCache.TryGetValue(modelPath, out var cached)) return cached;
-        (ArrayMesh, ModelAsset)? result = null;
+        (ArrayMesh, ModelAsset, ArrayMesh?)? result = null;
         try
         {
             if (Game.Instance.Fs.Exists(modelPath))
             {
                 ModelAsset model;
                 using (H5Reborn.Dev.LoadTrace.Time("model load")) model = _loader.Load(modelPath);
-                using (H5Reborn.Dev.LoadTrace.Time("mesh build")) result = (ModelBuilder.BuildMesh(model, skinned: false), model);
+                ArrayMesh mesh;
+                using (H5Reborn.Dev.LoadTrace.Time("mesh build")) mesh = ModelBuilder.BuildMesh(model, skinned: false);
+                ArrayMesh? crag = null;
+                for (int i = mesh.GetSurfaceCount() - 1; i >= 0; i--)
+                    if (ModelBuilder.IsCragTerrain(mesh.SurfaceGetMaterial(i)))
+                    {
+                        crag ??= new ArrayMesh();
+                        crag.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, mesh.SurfaceGetArrays(i));
+                        mesh.SurfaceRemove(i);
+                    }
+                result = (mesh, model, crag);
             }
         }
         catch (Exception e) { GD.PushWarning($"[H5] adventure model failed {modelPath}: {e.Message}"); }
@@ -749,6 +768,17 @@ public partial class AdvWorld : Node3D
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = entry.Mesh, InstanceCount = list.Count };
             for (int i = 0; i < list.Count; i++) mm.SetInstanceTransform(i, ObjectTransform(list[i]));
             _floors[group.Key.Floor].AddChild(new MultiMeshInstance3D { Name = System.IO.Path.GetFileNameWithoutExtension(group.Key.ModelPath), Multimesh = mm });
+            if (entry.Crag != null && _cragMaterial[group.Key.Floor] is { } crag)
+            {
+                // The CragTerrain surfaces: same instances, the terrain's material, no shadow (CastShadow false in the material).
+                var cm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = entry.Crag, InstanceCount = list.Count };
+                for (int i = 0; i < list.Count; i++) cm.SetInstanceTransform(i, mm.GetInstanceTransform(i));
+                _floors[group.Key.Floor].AddChild(new MultiMeshInstance3D
+                {
+                    Name = System.IO.Path.GetFileNameWithoutExtension(group.Key.ModelPath) + "_CragTerrain", Multimesh = cm,
+                    MaterialOverride = crag, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                });
+            }
         }
     }
 
@@ -841,14 +871,19 @@ public partial class AdvWorld : Node3D
                 if (!c.Has("idle00") && c.Player.GetAnimationList() is { Length: > 0 } clips)
                     c.Play(clips[0].Replace(Character.Lib, ""), loop: true);
                 node = c;
+                // Animated models share their mesh: their CragTerrain surfaces get the terrain's material per instance.
+                if (_cragMaterial[o.Pos.Floor] is { } crag)
+                    foreach (var mi in c.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                        for (int i = 0; i < (mi.Mesh?.GetSurfaceCount() ?? 0); i++)
+                            if (ModelBuilder.IsCragTerrain(mi.Mesh!.SurfaceGetMaterial(i))) mi.SetSurfaceOverrideMaterial(i, crag);
             }
             catch (Exception e)
             {
                 GD.PushWarning($"[H5] animated object {model}: {e.Message}");
-                node = StaticNode(model);
+                node = StaticNode(model, o.Pos.Floor);
             }
         }
-        else node = StaticNode(model);
+        else node = StaticNode(model, o.Pos.Floor);
         node.Name = $"{o.Kind}_{index}";
         node.Transform = ObjectTransform(o);
         if (o.Kind == ObjectKind.Town && Mesh(model) is { } walk) AddWalkable(node, walk.Mesh);
@@ -944,10 +979,18 @@ public partial class AdvWorld : Node3D
         return _markerSchemes;
     }
 
-    Node3D StaticNode(string model)
+    Node3D StaticNode(string model, int floor)
     {
         var node = new Node3D();
-        if (Mesh(model) is { } entry) node.AddChild(new MeshInstance3D { Name = "Mesh", Mesh = entry.Mesh });
+        if (Mesh(model) is { } entry)
+        {
+            node.AddChild(new MeshInstance3D { Name = "Mesh", Mesh = entry.Mesh });
+            if (entry.Crag != null && _cragMaterial[floor] is { } crag)
+                node.AddChild(new MeshInstance3D
+                {
+                    Name = "CragTerrain", Mesh = entry.Crag, MaterialOverride = crag, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                });
+        }
         return node;
     }
 
@@ -1126,7 +1169,7 @@ public partial class AdvWorld : Node3D
         if (h == null || !Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) || TryLoad(def.SourcePath)?.Root is not { } shared) return;
         var href = (string?)shared.Element("Selection")?.Attribute("href");
         if (string.IsNullOrEmpty(href) || Mesh(XdbRef.Parse(href, def.SourcePath).Path) is not { } entry) return;
-        _selection = new MeshInstance3D { Name = "Selection", Mesh = SelfLitDecal(entry), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _selection = new MeshInstance3D { Name = "Selection", Mesh = SelfLitDecal((entry.Mesh, entry.Model)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         if (HeroNode(h.Id) is { } hn) hn.AddChild(_selection);
         _selection.Position = new Vector3(0, 0.05f, 0);
     }
@@ -1202,8 +1245,8 @@ public partial class AdvWorld : Node3D
             return string.IsNullOrEmpty(h) ? null : XdbRef.Parse(h, table).Path;
         }
         // Heroes without a town of their own (neutral races) fall back to the Haven markers.
-        var result = Mesh(PathFor(townType) ?? PathFor("TOWN_HEAVEN"));
-        if (result is { } r) result = (SelfLitDecal(r), r.Model);
+        (ArrayMesh Mesh, ModelAsset Model)? result = null;
+        if (Mesh(PathFor(townType) ?? PathFor("TOWN_HEAVEN")) is { } r) result = (SelfLitDecal((r.Mesh, r.Model)), r.Model);
         return _plotCache[key] = result;
     }
 

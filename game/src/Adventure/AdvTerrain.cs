@@ -87,6 +87,33 @@ public static class AdvTerrain
         return new MeshInstance3D { Name = "Terrain", Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
     }
 
+    /// <summary>
+    /// The floor terrain's material for model surfaces that show the terrain under them (the CragTerrain surfaces of
+    /// terrain objects, <see cref="TerrainBuilder.IsCragTerrain"/>): same layers and weights, looked up by world position,
+    /// lit with the terrain's vertex normals. As the arena's <see cref="TerrainBuilder.WorldMapped"/>.
+    /// </summary>
+    public static ShaderMaterial WorldMapped(MeshInstance3D terrain, TerrainData t)
+    {
+        var m = (ShaderMaterial)((ShaderMaterial)terrain.Mesh.SurfaceGetMaterial(0)).Duplicate();
+        m.SetShaderParameter("world_mapped", true);
+        m.SetShaderParameter("tile_size", AdvWorld.Unit);
+        int vw = t.Heights.Width, vh = t.Heights.Height;
+        m.SetShaderParameter("map_vertices", new Vector2(vw, vh));
+        var normals = t.ComputeNormals();
+        var data = new byte[vw * vh * 3];
+        for (int i = 0; i < vw * vh; i++)
+        {
+            // Same source → Godot axis change as the terrain mesh's normals (Build).
+            var n = new Vector3(normals[i].X, normals[i].Z, -normals[i].Y);
+            data[i * 3] = (byte)Math.Clamp((int)MathF.Round((n.X * 0.5f + 0.5f) * 255f), 0, 255);
+            data[i * 3 + 1] = (byte)Math.Clamp((int)MathF.Round((n.Y * 0.5f + 0.5f) * 255f), 0, 255);
+            data[i * 3 + 2] = (byte)Math.Clamp((int)MathF.Round((n.Z * 0.5f + 0.5f) * 255f), 0, 255);
+        }
+        using var img = Image.CreateFromData(vw, vh, false, Image.Format.Rgb8, data);
+        m.SetShaderParameter("terrain_normals", ImageTexture.CreateFromImage(img));
+        return m;
+    }
+
     static ShaderMaterial BuildMaterial(TerrainData t)
     {
         _shader ??= GD.Load<Shader>("res://src/Adventure/AdvTerrain.gdshader");

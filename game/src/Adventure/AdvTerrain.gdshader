@@ -21,12 +21,20 @@ uniform sampler2D weights7 : filter_linear, repeat_disable;
 uniform int layer_count = 1;
 uniform float tiles_per_texture = 8.0;
 uniform float layer_water[32];
+// World-mapped variant (AdvTerrain.WorldMapped): a model surface textured and lit as the terrain under it (the
+// CragTerrain surfaces of terrain objects), its map position taken from the world position (map x = X / tile_size,
+// map y = -Z / tile_size) instead of UV / UV2, its normal from the terrain's vertex normals (xyz * 0.5 + 0.5).
+uniform bool world_mapped = false;
+uniform float tile_size = 2.0;
+uniform vec2 map_vertices = vec2(1.0);
+uniform sampler2D terrain_normals : filter_linear, repeat_disable;
 
 varying vec3 v_lit;
 varying vec3 v_shadow;
 varying float v_fog;
 varying float v_war;
 varying vec3 v_tex;
+varying vec2 v_map;
 
 vec4 weight_texel(int t, vec2 uv) {
 	if (t == 0) return texture(weights0, uv);
@@ -40,23 +48,30 @@ vec4 weight_texel(int t, vec2 uv) {
 }
 
 void vertex() {
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_map = vec2(wp.x, -wp.z) / tile_size;
 	vec3 wn = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	if (world_mapped) {
+		wn = normalize(textureLod(terrain_normals, (v_map + 0.5) / map_vertices, 0.0).xyz * 2.0 - 1.0);
+		NORMAL = (inverse(MODEL_MATRIX) * vec4(wn, 0.0)).xyz;
+	}
 	vec3 lit_c, shadow_c;
 	h5_vertex_colors(wn, lit_c, shadow_c);
 	v_lit = lit_c;
 	v_shadow = shadow_c;
-	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_fog = h5_fog_factor(-(VIEW_MATRIX * vec4(wp, 1.0)).z, wp.y);
 	v_war = h5_warfog_at(wp);
 }
 
 void fragment() {
-	vec2 uv = UV / tiles_per_texture;
+	vec2 map = world_mapped ? v_map : UV;
+	vec2 wuv = world_mapped ? (v_map + 0.5) / map_vertices : UV2;
+	vec2 uv = map / tiles_per_texture;
 	vec3 col = texture(layers, vec3(uv, 0.0)).rgb;
 	vec4 w4 = vec4(0.0);
 	for (int i = 1; i < layer_count; i++) {
 		int c = i % 4;
-		if (c == 0 || i == 1) w4 = weight_texel(i / 4, UV2);
+		if (c == 0 || i == 1) w4 = weight_texel(i / 4, wuv);
 		float w = c == 0 ? w4.r : (c == 1 ? w4.g : (c == 2 ? w4.b : w4.a));
 		if (w > 0.002) {
 			vec2 luv = uv;
