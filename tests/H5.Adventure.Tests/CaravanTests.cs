@@ -311,6 +311,31 @@ public class CaravanTests(Fixture f)
         var src = g.CaravanSources(town).First(x => x.Object == d.Index);
         Assert.Equal(g.CaravanDays(cost[^1]), src.Days);
     }
+    [Fact]
+    public void HoverTooltipShowsTheArmyExactlyToTheOwnerOrAScoutingHero()
+    {
+        // 00ce5d80: an SAdvMineTooltip record — the shared's name and description, the owner, the army with exact counts
+        // (00b496d0 mode 0) for the caravan's owner or a selected hero with Scouting (vf 0x174(0x14)), rough otherwise.
+        var (g, town, d) = Setup(f);
+        string cr = FirstCreature(g, d);
+        var bought = g.Apply(new BuyToCaravanCmd(d.Index, town.Object, cr, 3) { Player = g.Current.Index });
+        Assert.True(bought.Ok, bought.Error);
+        var c = g.S.Caravans.Single();
+        var mine = g.CaravanTooltip(c.Owner, null, c);
+        Assert.Equal(ObjTooltipKind.Mine, mine.Kind);
+        Assert.EndsWith("Caravan_Name.txt", mine.NameRef);
+        Assert.EndsWith("Caravan_Description.txt", mine.DescRef);
+        Assert.Equal(c.Owner, mine.Owner);
+        Assert.Equal(ArmyDetail.Exact, mine.Detail);
+        Assert.Equal((cr, 3), (mine.Army!.Single().Creature, mine.Army!.Single().Count));
+        Assert.Null(mine.Danger);
+        var other = g.S.Players.First(p => p.Index != c.Owner);
+        var scout = g.S.Heroes.First(h => h.Alive && h.Owner == other.Index);
+        scout.Perks.Remove("HERO_SKILL_SCOUTING");
+        Assert.Equal(ArmyDetail.Rough, g.CaravanTooltip(other.Index, scout, c).Detail);
+        scout.Perks.Add("HERO_SKILL_SCOUTING");
+        Assert.Equal(ArmyDetail.Exact, g.CaravanTooltip(other.Index, scout, c).Detail);
+    }
 }
 
 /// <summary>Abandoned mine resource (H5_Game.exe visit 008b5a80 at the first capture; income 008b54a0).</summary>

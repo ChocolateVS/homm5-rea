@@ -252,6 +252,28 @@ public sealed partial class Adventure
         }
     }
 
+    /// <summary>
+    /// A caravan's hover tooltip, CAdvMapCaravan's ITooltiped producer 00ce5d80: an SAdvMineTooltip record (ctor 008b6b40)
+    /// with the caravan shared's name (vf 0x94: messagesFileRef[0]) and description (00ce1820: [1]), the owner's name
+    /// (004fdb60, for a valid viewing player) and the army (00b496d0) with exact counts when the viewer is the caravan's
+    /// owner (interface vf 0x24 = the player's vf 0x2c) or the selected hero has Scouting (hero vf 0x174(0x14) &gt; 0),
+    /// rough words otherwise. The producer sets no threat level.
+    /// </summary>
+    public ObjTooltip CaravanTooltip(int viewer, HeroState? selected, CaravanState c)
+    {
+        var sh = Db.Catalog.Get(CaravanShared);
+        bool exact = viewer == c.Owner || selected != null && selected.HasPerk("HERO_SKILL_SCOUTING");
+        return new ObjTooltip
+        {
+            Kind = ObjTooltipKind.Mine,
+            NameRef = sh.Messages.Count > 0 ? sh.Messages[0] : "",
+            DescRef = sh.Messages.Count >= 2 ? sh.Messages[1] : null,
+            Owner = PlayerByIndex(viewer) != null ? c.Owner : -1,
+            Army = c.Army.Where(x => x is { Count: > 0 }).Select(x => x!).ToList(),
+            Detail = exact ? ArmyDetail.Exact : ArmyDetail.Rough,
+        };
+    }
+
     void FillArmy(ObjTooltip t, ObjState os, int owner, int viewer, HeroState? selected, bool ally)
     {
         var army = (owner < 0 ? os.Guards : os.Army.Where(x => x != null).Select(x => x!)).Where(x => x is { Count: > 0 }).ToList();

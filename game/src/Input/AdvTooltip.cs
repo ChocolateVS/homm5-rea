@@ -162,6 +162,9 @@ public partial class AdvTooltip : Control
             if (picked.Kind == ObjectKind.Monster) return ($"m{picked.Index}", full => MonsterContent(picked, full));
             if (Tooltiped(picked)) return ($"o{picked.Index}", full => ObjectContent(picked, full));
         }
+        // A caravan standing on the tile (its ITooltiped producer 00ce5d80).
+        if (s.Caravans.FirstOrDefault(c => c.Pos == tile) is { } caravan)
+            return ($"c{caravan.Id}", full => CaravanContent(caravan, full));
         var townAt = game.TownAt(tile) ?? s.Towns.FirstOrDefault(tw => _adv.Session.Map.Objects.FirstOrDefault(o => o.Index == tw.Object) is { } to
             && (to.BlockedTiles.Contains(tile) || to.ActiveTiles.Contains(tile)));
         if (townAt is { } town)
@@ -543,7 +546,18 @@ public partial class AdvTooltip : Control
     {
         var s = _adv.Session.S;
         var tt = _adv.Session.Game.ObjectTooltip(_adv.Session.Human.Index, s.Hero(_adv.SelectedHeroId), o);
-        if (tt == null) return null;
+        return tt == null ? null : RecordContent(tt, full);
+    }
+
+    /// <summary>
+    /// A caravan under the mouse (CAdvMapCaravan's producer 00ce5d80, an SAdvMineTooltip record): name, description,
+    /// owner and the army, see <see cref="H5.Adventure.Engine.Adventure.CaravanTooltip"/>.
+    /// </summary>
+    Control CaravanContent(H5.Adventure.State.CaravanState c, bool full) =>
+        RecordContent(_adv.Session.Game.CaravanTooltip(_adv.Session.Human.Index, _adv.Session.S.Hero(_adv.SelectedHeroId), c), full);
+
+    Control RecordContent(H5.Adventure.Engine.ObjTooltip tt, bool full)
+    {
         var db = Game.Instance.Db;
         string name, desc;
         if (tt.ArtifactId != null)

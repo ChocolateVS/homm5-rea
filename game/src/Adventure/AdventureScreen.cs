@@ -1336,6 +1336,14 @@ public partial class AdventureScreen : Control
             case ChoiceOffered co when HumanCaused(player) && s.Choice != null:
                 await AnswerChoice(co);
                 break;
+            case Message cg when cg.Key.StartsWith("creatures_gained:") && HumanCaused(player):
+            {
+                // Forest Guard Emblem (00b54bcb..00b54c1d) and Defend Us All (00b558d6..00b55928): "+n" (009c8920) with the creature's icon over the hero (009c9120 type 2).
+                var part = cg.Key.Split(':');
+                if (!Autoplay && int.TryParse(part[1], out int gid) && s.Hero(gid) is { } gainer)
+                    FlyTextAt(World.TileCenter(gainer.Pos), "+" + part[3], H5Reborn.Town.TownUi.CreatureIcon(part[2]));
+                break;
+            }
             case Message { Key: "already_visited" or "already_visited_week" } av when HumanCaused(player):
                 // Stock wording (Text/Game/BuildingsCommon) instead of the engine's placeholder.
                 await Dialog(done => Message("", AdvTexts.Get(av.Key == "already_visited" ? "Text/Game/BuildingsCommon/AlreadyVisited.txt" : AdvTexts.AlreadyVisited), null, done));

@@ -27,8 +27,10 @@ public class AuditSweep14Tests(Fixture f)
         h.Army[0] = new Stack("CREATURE_PEASANT", 5);
         g.S.Day = 15;                                       // day counter 14 → week 3 → 45
         int def = h.Defence;
-        g.ScriptLearnPerk(h, "HERO_SKILL_DEFEND_US_ALL");
+        var events = g.RunScriptAction(() => g.ScriptLearnPerk(h, "HERO_SKILL_DEFEND_US_ALL"));
         Assert.Equal(def + 2, h.Defence);
+        // 00b558d6..00b55928: the "+n" flyoff with the creature's icon (009c9120).
+        Assert.Contains(events, e => e is H5.Adventure.Engine.Message m && m.Key == $"creatures_gained:{h.Id}:{gob.Upgrades[0]}:45");
         Assert.Equal(45, h.Army.Live().Where(s => s.Creature == gob.Upgrades[0]).Sum(s => s.Count));
 
         // A full army that holds plain goblins gets them as goblins; the reward is given only once.

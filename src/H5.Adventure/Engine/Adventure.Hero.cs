@@ -420,7 +420,13 @@ public sealed partial class Adventure
         int n = Math.Min(120, ((S.Day - 1) / 7 + 1) * 15);
         if (DefendUsAllCreature(h.Army, "CREATURE_GOBLIN") is not { } c || n <= 0) return;
         bool added = h.Army.TryAdd(c, n);
-        if (added) Emit(new ArmyChanged(h.Id, -1));
+        if (added)
+        {
+            Emit(new ArmyChanged(h.Id, -1));
+            // 00b558d6..00b55928: with the hero on the map (world vf 0x100) "+n" (009c8920) flies with the creature's
+            // icon (004bcca0) over him (009c9120 type 2), as for Forest Guard Emblem.
+            if (!h.Garrisoned) Emit(new Message($"creatures_gained:{h.Id}:{c}:{n}", ""));
+        }
         LogCreaturesGained(h.Owner, n);   // vf 0x1c after the add (00b55972), whether or not it fitted
     }
 
@@ -428,8 +434,10 @@ public sealed partial class Adventure
     /// Forest Guard Emblem (00b54770 case 0x73, 00b54af0..00b54c75): +2 (FUN_00b4cbc0(1, 2)) and, once per hero (flag
     /// +0x2aa, set even when nothing is given), with w = day counter (world vf 0xa8, 0-based) / 7 + 1:
     /// n = 10 (w &lt; 3), 20 (w &lt; 5), 30 (w &lt; 7), 40 (w &lt; 9), else 50 creatures of FUN_0045b8e0(army,
-    /// 0x2d CREATURE_BLADE_JUGGLER) join the army (vf 0x378(stack, −1)); logger vf 0x1c (00b54c67) after the add. The
-    /// flyoff of the count (009c9120) is not shown.
+    /// 0x2d CREATURE_BLADE_JUGGLER) join the army (vf 0x378(stack, −1)); logger vf 0x1c (00b54c67) after the add. When
+    /// the add succeeded and the hero stands on the map (world vf 0x100), 00b54bcb..00b54c1d flies the count "+n"
+    /// (009c8920) with the creature's icon (004bcca0) over the hero (009c9120 type 2): the
+    /// <c>creatures_gained:hero:creature:n</c> message.
     /// </summary>
     void ForestGuardEmblemOnLearn(HeroState h)
     {
@@ -437,7 +445,11 @@ public sealed partial class Adventure
         int w = (S.Day - 1) / 7 + 1;
         int n = w < 3 ? 10 : w < 5 ? 20 : w < 7 ? 30 : w < 9 ? 40 : 50;
         if (DefendUsAllCreature(h.Army, "CREATURE_BLADE_JUGGLER") is not { } c) return;
-        if (h.Army.TryAdd(c, n)) Emit(new ArmyChanged(h.Id, -1));
+        if (h.Army.TryAdd(c, n))
+        {
+            Emit(new ArmyChanged(h.Id, -1));
+            if (!h.Garrisoned) Emit(new Message($"creatures_gained:{h.Id}:{c}:{n}", ""));
+        }
         LogCreaturesGained(h.Owner, n);
     }
 

@@ -83,13 +83,16 @@ public class AdventureGapSweep5Tests(Fixture f)
         g.S.Day = 15;                                   // d = 14 → w = 3 → 20
         var p = g.S.Players.Single(x => x.Index == h.Owner);
         int before = p.Mission.Creatures;
-        g.ScriptLearnPerk(h, "HERO_SKILL_FOREST_GUARD_EMBLEM");
+        var events = g.RunScriptAction(() => g.ScriptLearnPerk(h, "HERO_SKILL_FOREST_GUARD_EMBLEM"));
         string expect = bj.Upgrades.Count == 0 ? "CREATURE_BLADE_JUGGLER" : bj.Upgrades[0];
+        // 00b54bcb..00b54c1d: the "+n" flyoff with the creature's icon over the hero (009c9120).
+        Assert.Contains(events, e => e is Message m && m.Key == $"creatures_gained:{h.Id}:{expect}:20");
         Assert.Equal(20, h.Army.Live().Where(s => s.Creature == expect).Sum(s => s.Count));
         Assert.Equal(before + 20, p.Mission.Creatures);
         h.Perks.Remove("HERO_SKILL_FOREST_GUARD_EMBLEM");
         g.S.Day = 100;
-        g.ScriptLearnPerk(h, "HERO_SKILL_FOREST_GUARD_EMBLEM");
+        events = g.RunScriptAction(() => g.ScriptLearnPerk(h, "HERO_SKILL_FOREST_GUARD_EMBLEM"));
+        Assert.DoesNotContain(events, e => e is Message m && m.Key.StartsWith("creatures_gained:"));
         Assert.Equal(20, h.Army.Live().Where(s => s.Creature == expect).Sum(s => s.Count));
     }
 
