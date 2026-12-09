@@ -68,6 +68,40 @@ public static class TerrainBuilder
         return new MeshInstance3D { Name = "Terrain", Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
     }
 
+    /// <summary>
+    /// The terrain's material for model surfaces that show the terrain under them (<see cref="IsCragTerrain"/>): same
+    /// layers and weights, looked up by world position.
+    /// </summary>
+    public static ShaderMaterial WorldMapped(MeshInstance3D terrain, TerrainData t)
+    {
+        var m = (ShaderMaterial)((ShaderMaterial)terrain.Mesh.SurfaceGetMaterial(0)).Duplicate();
+        m.SetShaderParameter("world_mapped", true);
+        m.SetShaderParameter("tile_size", ArenaGrid.TileSize);
+        int vw = t.Heights.Width, vh = t.Heights.Height;
+        m.SetShaderParameter("map_vertices", new Vector2(vw, vh));
+        var normals = t.ComputeNormals();
+        var data = new byte[vw * vh * 3];
+        for (int i = 0; i < vw * vh; i++)
+        {
+            // Same source → Godot axis change as the terrain mesh's normals (Build).
+            var n = new Vector3(normals[i].X, normals[i].Z, -normals[i].Y);
+            data[i * 3] = (byte)Math.Clamp((int)MathF.Round((n.X * 0.5f + 0.5f) * 255f), 0, 255);
+            data[i * 3 + 1] = (byte)Math.Clamp((int)MathF.Round((n.Y * 0.5f + 0.5f) * 255f), 0, 255);
+            data[i * 3 + 2] = (byte)Math.Clamp((int)MathF.Round((n.Z * 0.5f + 0.5f) * 255f), 0, 255);
+        }
+        m.SetShaderParameter("terrain_normals", ImageTexture.CreateFromImage(Image.CreateFromData(vw, vh, false, Image.Format.Rgb8, data)));
+        return m;
+    }
+
+    /// <summary>
+    /// /_(Material)/dev/Test/Malkovsky/CragTerrain: the material H5_Game.exe hard-codes into the terrain renderer
+    /// (009d9010 loads it into a holder that the world 00b1bfb0 creates and hands to the terrain object, ctor 00a43150).
+    /// Terrain-object models (mountains, craters, hell pikes, lava cracks) carry a copy of their ground-hugging mesh with
+    /// it under the AM_OVERLAY + ProjectOnTerrain mesh, so the overlay's transparent edges show the terrain.
+    /// </summary>
+    public static bool IsCragTerrain(H5.Assets.Model.MaterialData m) =>
+        m.SourcePath != null && m.SourcePath.EndsWith("/CragTerrain.(Material).xdb", StringComparison.OrdinalIgnoreCase);
+
     static ShaderMaterial BuildMaterial(TerrainData t, IReadOnlyList<string?> layerTextures)
     {
         _shader ??= GD.Load<Shader>("res://src/Arena/Terrain.gdshader");

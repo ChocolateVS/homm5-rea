@@ -112,6 +112,7 @@ public sealed class ModelLoader(XdbLoader xdb)
 
     MaterialData ReadMaterial(XElement m, string file) => new()
     {
+        SourcePath = file,
         DiffuseTexture = TexturePath(m.Element("Texture"), file),
         BumpTexture = TexturePath(m.Element("Bump"), file),
         GlossTexture = TexturePath(m.Element("Gloss"), file),

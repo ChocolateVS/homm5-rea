@@ -105,6 +105,8 @@ public sealed class ScalarTrack
 /// <summary>Material parameters taken from the (Material) xdb; textures are pak paths.</summary>
 public sealed class MaterialData
 {
+    /// <summary>The (Material) xdb the material was read from (the model's own file for inline materials).</summary>
+    public string? SourcePath;
     public string? DiffuseTexture;
     public string? BumpTexture;
     public string? GlossTexture;

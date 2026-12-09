@@ -22,7 +22,8 @@ public partial class ArenaScene : Node3D
     /// <summary>Combat camera: Cameras/CombatArena/CombatArena.xdb (see docs/formats/arena.md).</summary>
     public const string CombatCameraPath = "Cameras/CombatArena/CombatArena.xdb";
 
-    readonly Dictionary<string, (ArrayMesh Mesh, ModelAsset Model)?> _meshCache = new(StringComparer.OrdinalIgnoreCase);
+    ShaderMaterial? _cragMaterial;
+    readonly Dictionary<string, (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag)?> _meshCache = new(StringComparer.OrdinalIgnoreCase);
 
     public static ArenaScene Create(ArenaDefinition definition)
     {
@@ -60,7 +61,9 @@ public partial class ArenaScene : Node3D
         Definition = def;
         Grid = new ArenaGrid(def);
 
-        AddChild(TerrainBuilder.Build(def.Terrain, def.LayerTextures, def.AdditionalHeight));
+        var terrain = TerrainBuilder.Build(def.Terrain, def.LayerTextures, def.AdditionalHeight);
+        AddChild(terrain);
+        _cragMaterial = TerrainBuilder.WorldMapped(terrain, def.Terrain);
         yield return 1;
         foreach (var step in BuildStatics()) yield return step;
         BuildLighting(def.Light);
@@ -126,6 +129,9 @@ public partial class ArenaScene : Node3D
             // An object's origin sits at the centre of map tile floor(Pos) (docs/formats/arena.md).
             float mx = s.X + 0.5f, my = s.Y + 0.5f;
             var node = new MeshInstance3D { Mesh = entry.Mesh };
+            // The CragTerrain surfaces (CastShadow false in the material) as their own instance that casts no shadow.
+            if (entry.Crag != null)
+                node.AddChild(new MeshInstance3D { Name = "CragTerrain", Mesh = entry.Crag, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             node.Position = ArenaGrid.MapToWorld(mx, my, Definition.Terrain.SampleHeight(mx, my) + Definition.AdditionalHeight + s.Z);
             // Rotation about map +Z maps to rotation about Godot +Y by the same angle.
             node.Rotation = new Vector3(0, s.Rot, 0);
@@ -134,14 +140,28 @@ public partial class ArenaScene : Node3D
         }
     }
 
-    (ArrayMesh Mesh, ModelAsset Model)? GetMesh(ModelLoader loader, string modelPath)
+    (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag)? GetMesh(ModelLoader loader, string modelPath)
     {
         if (_meshCache.TryGetValue(modelPath, out var cached)) return cached;
-        (ArrayMesh, ModelAsset)? result = null;
+        (ArrayMesh, ModelAsset, ArrayMesh?)? result = null;
         try
         {
             var model = loader.Load(modelPath);
-            result = (ModelBuilder.BuildMesh(model, skinned: false), model);
+            var mesh = ModelBuilder.BuildMesh(model, skinned: false);
+            // Surfaces with the CragTerrain material show the terrain (TerrainBuilder.IsCragTerrain); they move to a mesh
+            // of their own with the terrain's world-mapped material.
+            ArrayMesh? crag = null;
+            for (int i = mesh.GetSurfaceCount() - 1; i >= 0 && _cragMaterial != null; i--)
+                if (model.Mesh.Parts.FirstOrDefault(p => p.Name == mesh.SurfaceGetName(i)) is { } part
+                    && part.MaterialIndex >= 0 && part.MaterialIndex < model.Materials.Count
+                    && TerrainBuilder.IsCragTerrain(model.Materials[part.MaterialIndex]))
+                {
+                    crag ??= new ArrayMesh();
+                    crag.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, mesh.SurfaceGetArrays(i));
+                    crag.SurfaceSetMaterial(crag.GetSurfaceCount() - 1, _cragMaterial);
+                    mesh.SurfaceRemove(i);
+                }
+            result = (mesh, model, crag);
         }
         catch (Exception e)
         {
