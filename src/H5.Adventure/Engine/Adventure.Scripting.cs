@@ -375,6 +375,9 @@ public sealed partial class Adventure
         Emit(new SkillLearned(h.Id, perk, Mastery.Basic));
     }
 
+    /// <summary>GiveHeroSkill for a skill: one level through hero vf 0x1c8 (<see cref="LearnSkillLevel"/>).</summary>
+    public void ScriptGiveSkill(HeroState h, string skill) => LearnSkillLevel(h, skill);
+
     public void ScriptSetSkill(HeroState h, string skill, Mastery m)
     {
         h.Skills.RemoveAll(s => s.SkillId == skill);

@@ -250,6 +250,53 @@ public class WitchHutAndTreeTests(Fixture f)
         Assert.Contains(hut.Index, p.VisitedObjects);
     }
 
+    [StockFact]
+    public void WitchHutLearnsThroughVf1c8InPlaceWithTheOnLearnEffects()
+    {
+        // 00b02740 case 0x37 → hero vf 0x1c8 = 00b57ab0: a known skill keeps its place in the list and goes up one level,
+        // then 00b54770 runs (Enlightenment's stats at once); the slot refusal is vf 0x1b8 (00b4d380), not a count of six.
+        var g = f.NewGame("A2M1");
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        var hut = g.Map.Objects.First(o => o.Shared.Type == "BUILDING_WITCH_HUT");
+        g.S.Obj(hut.Index).SkillId = "HERO_SKILL_LEARNING";
+        h.Class = "HERO_CLASS_KNIGHT";
+        h.Level = 12;
+        h.LearningStats.Clear();
+        h.Skills.Clear();
+        h.Skills.Add(new SkillEntry("HERO_SKILL_LEARNING", Mastery.Basic));
+        h.Skills.Add(new SkillEntry("HERO_SKILL_LUCK", Mastery.Basic));
+        g.InteractWithObject(h, hut.Index);
+        Assert.Equal("HERO_SKILL_LEARNING", h.Skills[0].SkillId);
+        Assert.Equal(Mastery.Advanced, h.Skills[0].Mastery);
+        Assert.Equal(12 / 3, h.LearningStats.Count);   // level / max(2, 5 − mastery)
+
+        // A new skill on a full hero: five slot skills leave no free slot (00b4d380) and the hut refuses.
+        var other = new HeroState { Id = 998, Owner = p.Index, Alive = true, Pos = h.Pos, Class = "HERO_CLASS_KNIGHT" };
+        foreach (var s in new[] { "HERO_SKILL_LOGISTICS", "HERO_SKILL_LUCK", "HERO_SKILL_LEADERSHIP", "HERO_SKILL_OFFENCE", "HERO_SKILL_DEFENCE" })
+            other.Skills.Add(new SkillEntry(s, Mastery.Basic));
+        g.S.Heroes.Add(other);
+        g.InteractWithObject(other, hut.Index);
+        Assert.Equal(Mastery.None, other.MasteryOf("HERO_SKILL_LEARNING"));
+    }
+
+    [StockFact]
+    public void CasterCertificateGivesOneHundredManaOnce()
+    {
+        // 00b54770 case 0x51: +2 spell power (00b4cbc0(3, 2)) and, once per hero (+0x2bc), mana +0x158 += 100.
+        var g = f.NewGame("A2M1");
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        h.Mana = 5;
+        h.Perks.Remove("HERO_SKILL_CASTER_CERTIFICATE");
+        h.PerkRewardsClaimed.Remove("HERO_SKILL_CASTER_CERTIFICATE");
+        g.ScriptLearnPerk(h, "HERO_SKILL_CASTER_CERTIFICATE");
+        Assert.Equal(105, h.Mana);
+        h.Perks.Remove("HERO_SKILL_CASTER_CERTIFICATE");
+        g.ScriptLearnPerk(h, "HERO_SKILL_CASTER_CERTIFICATE");
+        Assert.Equal(105, h.Mana);
+    }
+
     [Fact]
     public void TreeOfKnowledgeGrantsOneLevelOncePerHero()
     {

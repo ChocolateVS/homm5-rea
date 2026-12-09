@@ -381,8 +381,9 @@ public sealed partial class Adventure
     /// FirstVisit, Visited = "already known", NoLinesForSkill = no free slot). The player remembers the
     /// hut's skill after a visit that teaches it.
     /// The visit (00b02740 case 0x37, 00b04e0f..00b051bd): a hero who has been here (vf 0x1f4(hut)) gets result 3; else
-    /// the refusal 00b4f760 (vf 0x1cc): 1 (a perk) ends the visit without a box, 2 (no free slot) and 3 (at Expert) give
-    /// results 2 / 3, 0 learns one level (vf 0x1c8) and marks the hero (vf 0x1f8) and the player (vf 0x100 = 004fdd50,
+    /// the refusal 00b4f760 (vf 0x1cc): 1 (a perk) ends the visit without a box, 2 (no free slot: vf 0x1b8,
+    /// <see cref="FreeSkillSlots"/>) and 3 (at Expert) give
+    /// results 2 / 3, 0 learns one level (vf 0x1c8, <see cref="LearnSkillLevel"/>: in place, with the on-learn effects) and marks the hero (vf 0x1f8) and the player (vf 0x100 = 004fdd50,
     /// the visited set +0xa8) — only then. Box (005a5d90 case 0x11): result 0 → messages[2] with the skill's name at the
     /// learned level (008755e0(skill, entry +0x18)), 2 → [4], 3 → [3] (their %s: the Basic name; the stock texts have none).
     /// </summary>
@@ -396,15 +397,12 @@ public sealed partial class Adventure
         var mastery = skill == null ? Mastery.None : h.MasteryOf(skill);
         string result;
         if (skill == null || h.VisitedOnce.Contains(o.Index) || mastery >= Mastery.Expert) result = "known";
-        else if (mastery == Mastery.None && h.Skills.Count(x => x.Mastery > Mastery.None) >= MaxSkills) result = "full";
+        else if (mastery == Mastery.None && FreeSkillSlots(h) < 1) result = "full";
         else
         {
             h.VisitedOnce.Add(o.Index);
             p.VisitedObjects.Add(o.Index);
-            var learned = mastery + 1;
-            h.Skills.RemoveAll(x => x.SkillId == skill);
-            h.Skills.Add(new SkillEntry(skill, learned));
-            Emit(new SkillLearned(h.Id, skill, learned));
+            LearnSkillLevel(h, skill);
             result = "learned";
         }
         Emit(new ObjectVisited(h.Id, o.Index, $"BUILDING_WITCH_HUT:{result}:{skill}"));

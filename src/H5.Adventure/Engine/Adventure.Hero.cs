@@ -299,6 +299,33 @@ public sealed partial class Adventure
         LevelUp(h);
     }
 
+    /// <summary>
+    /// Hero vf 0x1c8 = 00b57ab0 for a skill, one level: the entry keeps its place in the hero's list (+0x90; a new skill is
+    /// appended at Basic, a known one goes up by one, capped at Expert), then the on-learn effects 00b54770 and the book
+    /// rebuild 00b53b10 (<see cref="ApplyPerkOnLearn"/>). Used by the Witch Hut (00b02740 case 0x37), the Seer Hut's skill
+    /// award (00a7e2c0 case 10, once per step) and the script GiveHeroSkill (005c43a0 → command vtable 00e0dea4, execute
+    /// 00427960 → vf 0x1c8(world, skill)).
+    /// </summary>
+    internal Mastery LearnSkillLevel(HeroState h, string skill)
+    {
+        int at = h.Skills.FindIndex(x => x.SkillId == skill);
+        Mastery next;
+        if (at < 0)
+        {
+            next = Mastery.Basic;
+            h.Skills.Add(new SkillEntry(skill, next));
+        }
+        else
+        {
+            next = (Mastery)Math.Min((int)Mastery.Expert, Math.Max(0, (int)h.Skills[at].Mastery) + 1);
+            h.Skills[at] = new SkillEntry(skill, next);
+        }
+        Emit(new SkillLearned(h.Id, skill, next));
+        ApplyPerkOnLearn(h, skill);
+        h.MaxMovePoints = ComputeMaxMovePoints(h);
+        return next;
+    }
+
     /// <summary>Primary stats a perk gives while known (00b54770 -> 00b4cbc0; undone by 00b55d80 -> vfunc 0x1bc).</summary>
     static (string Stat, int Amount)? PerkStat(string perk) => CanonicalSkill(perk) switch
     {
@@ -313,7 +340,7 @@ public sealed partial class Adventure
     /// <summary>
     /// On-learn effects (00b54770, called by vfunc 0x1c8 after the skill/perk is stored): Enlightenment's stats; the
     /// attribute perks of <see cref="PerkStat"/>; once per hero (flags never cleared): Graduate +1000 experience through
-    /// the experience modifiers (+0x2a8), Academy Award +1000 gold (+0x2a9), Dark Revelation (+0x2ab) - with L the level
+    /// the experience modifiers (+0x2a8), Academy Award +1000 gold (+0x2a9), Caster Certificate +100 mana (+0x2bc), Dark Revelation (+0x2ab) - with L the level
     /// of the current experience (00b4c840) and M the map's level cap: L + 1 &lt; M adds one level's width
     /// (T(L + 1) - T(L)), L + 1 = M sets the experience to T(M), else nothing.
     /// </summary>
@@ -333,12 +360,18 @@ public sealed partial class Adventure
         if (id == "HERO_SKILL_FOREST_GUARD_EMBLEM") ForestGuardEmblemOnLearn(h);
         if (id == "HERO_SKILL_BODYBUILDING") BodybuildingOnLearn(h);
         PerkSpellsOnLearn(h, id);
-        if (id is not ("HERO_SKILL_STUDENT_AWARD" or "HERO_SKILL_ACADEMY_AWARD" or "HERO_SKILL_DARK_REVELATION")) return;
+        if (id is not ("HERO_SKILL_STUDENT_AWARD" or "HERO_SKILL_ACADEMY_AWARD" or "HERO_SKILL_DARK_REVELATION"
+            or "HERO_SKILL_CASTER_CERTIFICATE")) return;
         if (!h.PerkRewardsClaimed.Add(id)) return;
         switch (id)
         {
             case "HERO_SKILL_STUDENT_AWARD":
                 GainExperience(h, 1000);
+                break;
+            case "HERO_SKILL_CASTER_CERTIFICATE":
+                // 00b54770 case 0x51: once per hero (flag +0x2bc) the current mana (+0x158) += 100, not capped
+                // (Text/Game/Skills/Common/Sorcery/CasterCertificate: "+100 temporary mana as one-time bonus").
+                h.Mana += 100;
                 break;
             case "HERO_SKILL_ACADEMY_AWARD":
                 if (PlayerByIndex(h.Owner) is { } p) GiveOne(p, Purse.Gold, 1000);

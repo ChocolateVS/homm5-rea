@@ -137,7 +137,7 @@ public sealed partial class AdventureScripting
                 Change(() =>
                 {
                     if (isPerk) Game.ScriptLearnPerk(h, id);
-                    else Game.ScriptSetSkill(h, id, (Mastery)Math.Min(3, (int)h.MasteryOf(id) + 1));
+                    else Game.ScriptGiveSkill(h, id);   // command 00e0dea4, execute 00427960 → vf 0x1c8
                 });
             c.ReturnBool(can);
         });

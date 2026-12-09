@@ -389,11 +389,7 @@ public sealed partial class Adventure
                 {
                     var cur = h.MasteryOf(q.Skill);
                     if (cur > Mastery.Advanced || (cur == Mastery.None && FreeSkillSlots(h) < 1)) break;
-                    var next = cur + 1;
-                    int at = h.Skills.FindIndex(x => x.SkillId == q.Skill);
-                    if (at >= 0) h.Skills[at] = new SkillEntry(q.Skill, next);
-                    else h.Skills.Add(new SkillEntry(q.Skill, next));
-                    Emit(new SkillLearned(h.Id, q.Skill, next));
+                    LearnSkillLevel(h, q.Skill);
                 }
                 break;
             }
