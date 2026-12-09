@@ -100,6 +100,24 @@ public class SimultaneousTests
         AssertViewsMatchHost(h);
     }
 
+    /// <summary>
+    /// The test setup DevStartAdjacent moves side 1's hero next to side 0's: its owner then sees around the new tile, so
+    /// both players know the other's hero from the start (the online e2e `pvp` case tells a battle between the players
+    /// from a neutral one by the heroes it sees).
+    /// </summary>
+    [Fact]
+    public void StartAdjacentRevealsTheMovedHerosSurroundings()
+    {
+        var h = new Harness(2, s => s.DevStartAdjacent = true);
+        var g = h.Session.Game;
+        var a = g.S.Heroes.First(x => x.Alive && x.Owner == h.Session.MapPlayerOf(0));
+        var d = g.S.Heroes.First(x => x.Alive && x.Owner == h.Session.MapPlayerOf(1));
+        Assert.True(Math.Max(Math.Abs(a.Pos.X - d.Pos.X), Math.Abs(a.Pos.Y - d.Pos.Y)) == 1);
+        var p1 = g.S.Players.First(p => p.Index == d.Owner);
+        Assert.True(p1.Explored[a.Pos.Floor][a.Pos.Y * g.Map.Floor(a.Pos.Floor)!.Width + a.Pos.X]);
+        AssertViewsMatchHost(h);
+    }
+
     [Fact]
     public void ConflictCheckIsReadOnlyAndFindsAdjacentHeroes()
     {

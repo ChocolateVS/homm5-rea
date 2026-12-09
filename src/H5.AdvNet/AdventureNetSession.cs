@@ -628,7 +628,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
 
     /// <summary>
     /// Test setup (<see cref="AdvNetSettings.DevStartAdjacent"/>): moves side 1's first hero next to
-    /// side 0's first hero, so a human-versus-human battle starts with one move.
+    /// side 0's first hero (and reveals the map around it for its owner), so a human-versus-human battle starts with one move.
     /// </summary>
     void PlaceSecondHumanNextToFirst()
     {
@@ -642,6 +642,8 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             if (t == a.Pos || !floor.InBounds(t.X, t.Y) || floor.IsBlocked(t.X, t.Y) || _g.FindPath(a, t) is not { Count: > 0 }) continue;
             d.Pos = t;
             d.InTown = -1;
+            // the moved hero sees around its new tile (as after a step), so each side knows the other's hero from the start
+            _g.ScriptReveal(d.Owner, t, _g.LookRange(d));
             return;
         }
     }

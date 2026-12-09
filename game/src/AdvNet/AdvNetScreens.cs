@@ -248,6 +248,7 @@ public partial class AdvSetupScreen : UiScreen
         _set.Rmg = _selected.Rmg;
         // Network rooms use the UI/MPWait rows, kept by the host (NetGameSetup).
         _set.NetSetup = _network;
+        _set.DevStartAdjacent = _network && DevArgs.DevStartAdjacent;
         if (!_network)
         {
             AdvNetScreens.PendingHotSeat = _set;

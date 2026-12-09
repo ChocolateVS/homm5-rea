@@ -1,0 +1,42 @@
+# Allied players' heroes meet (run with --map '^The Suspicion': Maps/Scenario/A1C1M2, MMH 5.5, Freyda and Laszlo of two
+# allied players two cells apart): A creates the game, B joins; A walks Freyda onto B's Laszlo and the meeting (the
+# side-by-side hero screen, CMeetHeroCmd for a same-team hero) opens for A; closed again, no desync; both play to day 2.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to 60
+click /Menu/[^=]*=\s*Create$ 20
+screen AdvSetupScreen 30
+sleep 2
+row @MAP@ 30
+sleep 1
+click /create[^/=]*=|=\s*Create$ 10
+screen AdvWaitScreen 120
+log room .*@B@ ready 600
+sleep 2
+# the third map player (the enemy, a human-capable row left open): its state arrow Open -> Computer; then A is ready
+click Control#2/WindowSimple/open_close_right 10
+sleep 2
+click Control#0/WindowSimple/open_close_right 10
+sleep 2
+click creategamebutton 30
+screen AdventureScreen|Adventure 600
+dismiss 20
+shot @OUT@/ally-A-start.png
+hash
+mapclick hero:enemy
+sleep 1
+mapclick hero:enemy
+screen HeroScreen 60
+sleep 2
+shot @OUT@/ally-A-meeting.png
+key Escape
+screen ^(?!.*HeroScreen) 30
+nodesync
+passdays 2 900
+sleep 5
+nodesync
+hash

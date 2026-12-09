@@ -1,0 +1,83 @@
+# Player versus player on the adventure map (run with --dev-start-adjacent: the room asks the server to place B's first
+# hero next to A's, AdvNetSettings.DevStartAdjacent): A creates a Standard game (@MAP@), B joins; both walk at the other's
+# hero (`chase`) and the battle between the two players runs on auto combat on both sides; the result applies on both and
+# the adventure goes on (state hashes equal, no desync); on day 2 A orders a save ("@A@ pvp"), both play to day 3 and
+# leave; A resumes the save from the server's list, B takes its seat; the resumed state is the saved one on both.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to 60
+click /Menu/[^=]*=\s*Create$ 20
+screen AdvSetupScreen 30
+sleep 2
+row @MAP@ 30
+sleep 1
+click /create[^/=]*=|=\s*Create$ 10
+screen AdvWaitScreen 120
+log room .*@B@ ready 600
+sleep 2
+click open_close_right 10
+sleep 2
+click creategamebutton 30
+screen AdventureScreen|Adventure 600
+sleep 5
+shot @OUT@/pvp-A-start.png
+hash
+chase 900
+sleep 3
+shot @OUT@/pvp-A-battle.png
+autocombat 600
+combatend 1800
+hash
+sleep 3
+shot @OUT@/pvp-A-results.png
+click =\s*OK$ 60
+screen AdventureScreen|Adventure 120
+sleep 10
+shot @OUT@/pvp-A-after.png
+nodesync
+hash
+passdays 2 900
+click OnJog-Menu 30
+sleep 1
+click SaveBtn 10
+sleep 1
+edit /edit$ @A@ pvp
+key Enter
+sleep 2
+passdays 3 900
+sleep 5
+nodesync
+hash
+click OnJog-Menu 30
+sleep 1
+click main_menu|MainMenuBtn 10
+sleep 1
+click /ButtonOk=|=\s*(Yes|OK)$ 10
+screen MainMenu 60
+log left the running game 10
+sleep 30
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen DuelLobbyScreen 60
+click /Menu/[^=]*=\s*Create$ 20
+screen AdvSetupScreen 30
+click /load[^/=]*= 10
+screen SaveLoadScreen 30
+wait @A@ pvp 60
+sleep 1
+clicktext @A@ pvp 10
+sleep 1
+click Load_\(WindowScreen\)/load/load= 10
+screen AdvWaitScreen 120
+lognew room .*@B@ ready 900
+sleep 2
+click creategamebutton 30
+screen AdventureScreen|Adventure 600
+sleep 8
+shot @OUT@/pvp-A-resumed.png
+nodesync
+hash

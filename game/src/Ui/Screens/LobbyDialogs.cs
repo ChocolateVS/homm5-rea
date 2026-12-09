@@ -30,6 +30,41 @@ public abstract partial class MpdmDialog : UiScreen
         Bus.On("create", Confirm);
         NameEdit?.CallDeferred(Control.MethodName.GrabFocus);
         if (NameEdit != null) NameEdit.Submitted += _ => Confirm();
+        // after the subclass has chosen what it shows, and the screen is laid out
+        Callable.From(CoverHiddenControls).CallDeferred();
+    }
+
+    /// <summary>
+    /// The dialog's background texture (UI/MPDMCreate/back, drawn by the Main window) has the Locked Game check box's
+    /// frame (lockedgame, 47,125) and the combat turn speed bar's groove (CombatTurnSpeedBlock 47,192: its scroll bar at
+    /// +4,+26) painted in. The dialogs that hide those controls (the speed block always; the check box in the login,
+    /// profile, password and player-name prompts) would leave an empty box and an empty bar on the parchment, so plain
+    /// parchment of the same texture, copied from beside them, is drawn over their places.
+    /// </summary>
+    void CoverHiddenControls()
+    {
+        if (!IsInstanceValid(this) || Check?.GetParent() is not UiNode main || main.Window.Background is not { } back) return;
+        var tex = UiResources.Instance.Texture(back.DdsPath);
+        if (tex == null) return;
+        void Cover(Control? hidden, Vector2 grow, Vector2 shift)
+        {
+            if (hidden == null || hidden.Visible || hidden.GetParent() != main) return;
+            var area = new Rect2(hidden.Position - grow, hidden.Size + grow * 2);
+            var patch = new BackgroundPatch(tex, new Rect2(area.Position + shift, area.Size)) { Position = area.Position, Size = area.Size };
+            main.AddChild(patch);
+            main.MoveChild(patch, 0);
+        }
+        // the check box: the parchment to its right (the row is empty there); the speed bar: the empty parchment below
+        Cover(Check, new Vector2(4, 4), new Vector2(100, 0));
+        Cover(Find("combatturnspeed_text")?.GetParent() as Control, new Vector2(4, 4), new Vector2(0, 80));
+    }
+
+    /// <summary>A piece of a texture drawn over a window's background (<see cref="CoverHiddenControls"/>).</summary>
+    sealed partial class BackgroundPatch(Texture2D tex, Rect2 source) : Control
+    {
+        public BackgroundPatch() : this(null!, default) { }
+        public override void _Ready() => MouseFilter = MouseFilterEnum.Ignore;
+        public override void _Draw() { if (tex != null) DrawTextureRectRegion(tex, new Rect2(Vector2.Zero, Size), source); }
     }
 
     protected abstract void Confirm();

@@ -30,7 +30,7 @@ namespace H5Reborn.Dev;
 /// <item>Network adventure games: `myturn [T]` (until it is this player's turn), `day N [T]` (until day N), `mapclick
 /// hero:mine|hero:enemy|tile:X,Y` (centres the camera on the place and clicks it on the map; twice plots and goes).</item>
 /// <item>`sleep S`, `shot PATH`, `say TEXT`, `hash` (prints the running network game's state hash and desync flag),
-/// `nodesync` (fails if the network game desynced), `quit`.</item>
+/// `nodesync` (fails if the network game desynced), `dismiss T` (OK on every message box for T seconds), `quit`.</item>
 /// </list>
 /// In the browser build FILE is a URL relative to the page (fetched from the site).
 /// A failed wait prints `[UISCRIPT] FAIL …`, saves `--ui-script-fail-shot` (default none) and quits with exit code 3;
@@ -316,6 +316,14 @@ public partial class UiScript : Node
                 else Say($"hash {HashLine()}");
                 return "";
             case "nodesync": return Desynced() ? $"desynced ({HashLine()})" : "";
+            case "dismiss":
+            {
+                // for T seconds: OK on every message box over the map (a scenario's opening texts)
+                var (_, t) = Arg0();
+                var until = Time.GetTicksMsec() + (ulong)(t * 1000);
+                while (Time.GetTicksMsec() < until) { if (!await DismissNotice()) await Wait(0.5); }
+                return "";
+            }
             case "wait":
             case "gone":
             {
@@ -326,7 +334,9 @@ public partial class UiScript : Node
             case "screen":
             {
                 var (re, t) = Arg();
-                return await Until(t, () => re.IsMatch(ScreenName())) ? "" : $"timeout ({t}s), screen {ScreenName()}";
+                // (a hero screen over the adventure map is no navigator screen: its name is added)
+                string Name() => ScreenName() + (All<Hero.HeroScreen>().Any() ? "+HeroScreen" : "");
+                return await Until(t, () => re.IsMatch(Name())) ? "" : $"timeout ({t}s), screen {Name()}";
             }
             case "lognew":
             {
@@ -529,7 +539,8 @@ public partial class UiScript : Node
             ? g.Replica.View.Heroes.Where(h => h.Owner >= 0 && h.Owner != g.Replica.MyPlayer).Select(h => h.DefId).ToHashSet()
             : new HashSet<string>();
         Say($"chase: battle heroes [{string.Join(", ", heroes.Select(h => h.HeroId))}], the other player's [{string.Join(", ", others)}]");
-        if (heroes.Any(h => h.HeroId.Length > 0 && others.Contains(h.HeroId))) return null;
+        // (or two heroes: the other side's may not be in my view yet; neutral stacks have none)
+        if (heroes.Any(h => h.HeroId.Length > 0 && others.Contains(h.HeroId)) || heroes.Count(h => h.HeroId.Length > 0) >= 2) return null;
         Say("chase: a neutral stack on the way: auto combat");
         foreach (var step in new[] { "autocombat 600", "combatend 1800", "click =\\s*OK$ 60", "screen AdventureScreen|Adventure 120" })
             if (await Step(step) is { Length: > 0 } err) return $"neutral battle: {step}: {err}";

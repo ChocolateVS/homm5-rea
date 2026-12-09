@@ -431,6 +431,10 @@ public partial class LobbyService : Node
             case Welcome w: StatusChanged?.Invoke($"Connected to {w.ServerName}"); Send(new ListRooms()); break;
             case RoomList rl: Rooms = rl; break;
             case RoomState rs:
+                // A state of the room this player has just left, sent before the server took the leave (the other player's
+                // update in between): not a room to be in again. It put the player back into the left game's room, so the
+                // lobby showed nothing of the games created since (the e2e `pvp` case: the player whose hero died left first).
+                if (Room == null && rs.RoomId == _leftRoomId) break;
                 if (HostLeft(Room, rs)) { HostCanceled(); break; }
                 Room = rs;
                 // (one line per room change: who is in, ready, host; test scripts and bug reports read it)
@@ -467,7 +471,14 @@ public partial class LobbyService : Node
         MessageReceived?.Invoke(m);
     }
 
-    public void Send(Message m) => _client?.Send(m);
+    public void Send(Message m)
+    {
+        if (m is JoinRoom or CreateRoom) _leftRoomId = -1;
+        _client?.Send(m);
+    }
+
+    /// <summary>The room <see cref="LeaveRoom"/> left last (until the next join / create): its late states are ignored.</summary>
+    int _leftRoomId = -1;
 
     /// <summary>
     /// A message box owed to the player once the lobby screen is up (title, text): the room's host canceled the game.
@@ -539,6 +550,7 @@ public partial class LobbyService : Node
     public void LeaveRoom()
     {
         Send(new H5.Net.LeaveRoom());
+        _leftRoomId = Room?.RoomId ?? -1;
         Room = null;
         Started = null;
         Send(new ListRooms());

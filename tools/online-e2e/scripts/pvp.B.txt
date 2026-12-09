@@ -1,0 +1,56 @@
+# Player versus player on the adventure map, joining side (see pvp.A.txt): joins A's game, chases A's hero, the battle
+# on auto combat, plays to day 3 and leaves; joins A's resumed game (its saved seat by name); the states match A's.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to 60
+row @A@'s game 900
+click MenuJoin 10
+screen AdvWaitScreen 120
+sleep 3
+click creategamebutton 10
+log room .*@B@ ready 60
+screen AdventureScreen|Adventure 600
+sleep 5
+hash
+chase 900
+sleep 3
+shot @OUT@/pvp-B-battle.png
+autocombat 600
+combatend 1800
+hash
+sleep 3
+shot @OUT@/pvp-B-results.png
+click =\s*OK$ 60
+screen AdventureScreen|Adventure 120
+sleep 10
+shot @OUT@/pvp-B-after.png
+nodesync
+hash
+passdays 3 1800
+sleep 5
+nodesync
+hash
+click OnJog-Menu 30
+sleep 1
+click main_menu|MainMenuBtn 10
+sleep 1
+click /ButtonOk=|=\s*(Yes|OK)$ 10
+screen MainMenu 60
+log left the running game 10
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen DuelLobbyScreen 60
+row @A@'s game 1200
+click MenuJoin 10
+screen AdvWaitScreen 120
+sleep 3
+click creategamebutton 10
+screen AdventureScreen|Adventure 600
+sleep 8
+shot @OUT@/pvp-B-resumed.png
+nodesync
+hash

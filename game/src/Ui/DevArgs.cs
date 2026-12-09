@@ -15,6 +15,10 @@ public static class DevArgs
     /// (the Channel window's choice, so it does not open).</summary>
     public static string? OnlineServer, OnlineMode;
     public static bool HostOnline, JoinLanFirst, NetLoopback;
+    /// <summary>`--dev-start-adjacent`: an adventure room created from the network set-up screen asks for
+    /// <c>AdvNetSettings.DevStartAdjacent</c> (side 1's first hero starts next to side 0's: a human-versus-human battle in
+    /// one move; test only, tools/online-e2e case `pvp`).</summary>
+    public static bool DevStartAdjacent;
     public static int? Preset;
     /// <summary>`--click=x,y@seconds` (repeatable): synthetic left clicks for UI tests.</summary>
     public static readonly List<(Vector2 Pos, double At)> Clicks = new();
@@ -83,6 +87,7 @@ public static class DevArgs
             else if (a == "--host-online") { Host = true; HostOnline = true; }
             else if (a == "--join-lan-first") JoinLanFirst = true;
             else if (a == "--net-loopback") NetLoopback = true;
+            else if (a == "--dev-start-adjacent") DevStartAdjacent = true;
             else if (a == "--host") Host = true;
             else if (a == "--join-first") JoinFirst = true;
             else if (a == "--ready") Ready = true;

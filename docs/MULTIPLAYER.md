@@ -231,8 +231,11 @@ folder OUT/NAME.appdata (`H5_USERDATA`, tools/hidden-desktop/run.sh), never the 
 The two start heroes rarely meet on the shipped maps: on the 2-player maps and random maps the way between them is
 guarded by neutral stacks stronger than a starting army (`chase` attacks a guard only when the pathfinder's mode 3 says
 the army is at least as strong, and may still lose), and the campaign maps whose heroes start side by side put both
-human players in one team. A battle between the two players is covered by `duel` / `triple`; the adventure cases
-cover several days of turns, neutral battles and the per-player state checks.
+human players in one team. The `pvp` case therefore starts the room with the test setting `DevStartAdjacent`
+(`--dev-start-adjacent`, added by e2e.sh for that case: the server places B's first hero next to A's and reveals the map
+around it), so the two players' heroes meet on day 1; `duel` / `triple` cover the duel screens.
+`--server local[:PORT]` runs the case against this checkout's own dedicated server (`src/H5.Server`, built if needed,
+127.0.0.1, port 27745 by default, the target's install, saves in `OUT/server-saves`), started and stopped by e2e.sh.
 
 | Case | Flow |
 |---|---|
@@ -243,6 +246,8 @@ cover several days of turns, neutral battles and the per-player state checks.
 | `adventure-rmg` | the same with Generate a Map (Map Size Tiny, Monster Level Weak and Number of Players Two fixed by their rows' check boxes) |
 | `adventure3` | `adventure` on a map with a third player slot: the host turns that row to a computer player (its state arrow) before readying |
 | `load` | `adventure` (by days, no chase) until day 2; A orders a save (Esc → Save) and both play to day 3 and leave (Esc → Main Menu); A: Create → Load → the server's list → the save; B joins (its saved seat by name); the resumed state is the saved one (`loaded=`) on both |
+| `pvp` | `adventure` with `--dev-start-adjacent` (run with `--map '^2 player hard'` or another two-player map): both chase, the battle between the two players on auto combat on both sides, its result and the map afterwards equal on both (hash lines, no desync); then `load`'s save on day 2 (`@A@ pvp`), both to day 3, leave, A resumes it and B takes its seat: the resumed state equal on both. E.g. `tools/online-e2e/e2e.sh --server local --map '^2 player hard' pvp OUT` |
+| `ally` | (MMH 5.5, `--map '^The Suspicion'`: Maps/Scenario/A1C1M2, two allied humans) A turns the third row to a computer and starts; A walks Freyda onto B's allied Laszlo: the meeting (side-by-side hero screen) opens for A, is closed; both play to day 2 without desync |
 | `login401` | one instance against `tools/online-e2e/auth401.py PORT LOG` (`--server http://127.0.0.1:PORT`): the login dialog comes up, takes a user name and password, retries (the endpoint logs the user name it got), is refused, asks again |
 
 ### Deployment (operators)

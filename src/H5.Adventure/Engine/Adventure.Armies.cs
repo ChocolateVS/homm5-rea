@@ -18,11 +18,24 @@ public sealed partial class Adventure
     /// <summary>A town dwelling tier's weekly growth (for the fort screen's plates).</summary>
     public int WeeklyGrowthOf(TownState t, int tier) => WeeklyGrowth(t, tier);
 
+    /// <summary>
+    /// A hero whose army / war machines / artifacts an exchange command may touch: the current player's, or an allied
+    /// player's met hero. The exe's meeting opens for a hero of the same team (008e2a90: 00a85030 compares the players'
+    /// teams; CMeetHeroCmd 004307a0 → CCreateHeroMeetScreen) and its exchange commands test no owner at all (CSwapCreaturesCmd
+    /// 00431d10, CTransferCreaturesCmd 0042ae70, CSplitStackCmd 00432160, CJoinCreaturesCmd 00431e50, CSwapWarMachinesCmd
+    /// 00430d10); ours still needs one of the two sides to be the commanding player's own (<see cref="OwnSide"/>).
+    /// The allied player's TEAM_RECEIVE_CREATURES notice (00431ab0, swap / join / split and war machines) is not modelled.
+    /// </summary>
+    bool ExchangeHero(HeroState h) => h.Owner == Current.Index || Allied(h.Owner, Current.Index);
+
+    /// <summary>The command's army at this side is not an allied player's hero (a town, caravan or building is own-only).</summary>
+    bool OwnSide(int hero) => hero < 0 || S.Hero(hero)?.Owner == Current.Index;
+
     Stack?[]? ArmyAt(int hero, int town, out Tile? where, int caravan = -1)
     {
         where = null;
         if (caravan >= 0) { if (Caravan(caravan) is { } car && car.Owner == Current.Index) { where = car.Pos; return car.Army; } return null; }
-        if (hero >= 0 && S.Hero(hero) is { } h && h.Owner == Current.Index) { where = h.Pos; return h.Army; }
+        if (hero >= 0 && S.Hero(hero) is { } h && ExchangeHero(h)) { where = h.Pos; return h.Army; }
         if (town >= 0 && S.Town(town) is { } t && t.Owner == Current.Index) { where = EntranceOf(t); return t.Garrison; }
         return BuildingArmy(town, out where);
     }
@@ -44,7 +57,7 @@ public sealed partial class Adventure
     {
         var from = ArmyAt(c.FromHero, c.FromTown, out var wFrom, c.FromCaravan);
         var to = ArmyAt(c.ToHero, c.ToTown, out var wTo, c.ToCaravan);
-        if (from == null || to == null) return "invalid armies";
+        if (from == null || to == null || !OwnSide(c.FromHero) && !OwnSide(c.ToHero)) return "invalid armies";
         if (wFrom is { } a && wTo is { } b && Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) > 1) return "armies are not together";
         if (c.FromSlot is < 0 or >= Army.Slots || c.ToSlot is < 0 or >= Army.Slots) return "invalid slot";
         if (ReferenceEquals(from, to) && c.FromSlot == c.ToSlot) return "same slot";
@@ -172,7 +185,7 @@ public sealed partial class Adventure
     {
         var a = S.Hero(c.HeroId);
         var b = S.Hero(c.OtherHero);
-        if (a == null || b == null || a == b || !a.Alive || !b.Alive || a.Owner != Current.Index || b.Owner != Current.Index) return "not your heroes";
+        if (a == null || b == null || a == b || !a.Alive || !b.Alive || !ExchangeHero(a) || !ExchangeHero(b) || !OwnSide(a.Id) && !OwnSide(b.Id)) return "not your heroes";
         if (Math.Max(Math.Abs(a.Pos.X - b.Pos.X), Math.Abs(a.Pos.Y - b.Pos.Y)) > 1) return "heroes are not together";
         switch (c.Machine)
         {
@@ -190,7 +203,7 @@ public sealed partial class Adventure
     {
         var h = S.Hero(c.HeroId);
         var target = S.Hero(c.ToHero);
-        if (h == null || h.Owner != Current.Index || target == null || target.Owner != Current.Index) return "not your hero";
+        if (h == null || h.Owner != Current.Index || target == null || !ExchangeHero(target)) return "not your hero";
         if (h != target && Math.Max(Math.Abs(h.Pos.X - target.Pos.X), Math.Abs(h.Pos.Y - target.Pos.Y)) > 1) return "heroes are not together";
         if (!(c.FromBackpack ? h.Backpack : h.Artifacts).Contains(c.Artifact)) return "hero does not carry that artifact";
         if (!c.ToBackpack)

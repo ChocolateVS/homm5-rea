@@ -311,4 +311,36 @@ public class InteractionTests(Fixture f)
         }
         finally { other.Owner = owner; other.Pos = pos; }
     }
+
+    /// <summary>
+    /// A hero meeting an allied player's hero (same team, 008e2a90 → 00a85030; CMeetHeroCmd 004307a0) gets the meeting, whose
+    /// exchange commands test no owner in the exe (00431d10 / 0042ae70 / 00430d10): stacks and war machines move both
+    /// ways. Ours keeps one side the commanding player's own, and another team's hero stays out of reach.
+    /// </summary>
+    [Fact]
+    public void AnAlliedPlayersMetHeroExchangesArmyAndWarMachines()
+    {
+        var g = f.NewGame("A2M1");
+        var h = MyHero(g);
+        var other = g.S.Heroes.First(x => x.Alive && x.Owner != h.Owner);
+        var mine = g.S.Players.First(p => p.Index == h.Owner);
+        var theirs = g.S.Players.First(p => p.Index == other.Owner);
+        other.Pos = h.Pos.Offset(1, 0);
+        int slot = Array.FindIndex(h.Army, s => s is { Count: > 1 });
+        int free = Array.FindIndex(other.Army, s => s == null);
+        Assert.True(slot >= 0 && free >= 0);
+        var move = new TransferStackCmd(h.Id, -1, slot, other.Id, -1, free, 1) { Player = h.Owner };
+        // other team: refused
+        theirs.Team = mine.Team + 1;
+        Assert.False(g.Apply(move).Ok);
+        // same team: one creature to the ally and back, and a war machine slot exchanged
+        theirs.Team = mine.Team;
+        Assert.True(g.Apply(move).Ok);
+        Assert.Equal(1, other.Army[free]!.Count);
+        Assert.True(g.Apply(new TransferStackCmd(other.Id, -1, free, h.Id, -1, slot, 1) { Player = h.Owner }).Ok);
+        Assert.Null(other.Army[free]);
+        h.Ballista = true; other.Ballista = false;
+        Assert.True(g.Apply(new SwapWarMachinesCmd(h.Id, other.Id, "WAR_MACHINE_BALLISTA") { Player = h.Owner }).Ok);
+        Assert.True(other.Ballista && !h.Ballista);
+    }
 }
