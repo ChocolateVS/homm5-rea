@@ -226,7 +226,13 @@ public sealed partial class Adventure
 
     MapObject O(int index) => Map.Objects[index];
 
-    PlayerState? PlayerByIndex(int idx) => S.Players.Find(p => p.Index == idx);
+    PlayerState? PlayerByIndex(int idx)
+    {
+        // S.Players.Find(p => p.Index == idx) without the closure (the path floods ask it per tile and hero).
+        var ps = S.Players;
+        for (int i = 0; i < ps.Count; i++) if (ps[i].Index == idx) return ps[i];
+        return null;
+    }
 
     bool Allied(int a, int b) => a >= 0 && b >= 0 && PlayerByIndex(a) is { } pa && PlayerByIndex(b) is { } pb && pa.Team == pb.Team;
 

@@ -48,7 +48,12 @@ public sealed partial class Adventure
     /// <summary>A place the destination town can hire from by caravan (00ce6110 entry: source object and days).</summary>
     public readonly record struct CaravanSource(int Object, bool IsTown, int Days);
 
-    public CaravanState? CaravanAt(Tile t) => S.Caravans.Find(c => c.Pos == t);
+    public CaravanState? CaravanAt(Tile t)
+    {
+        var cs = S.Caravans;
+        for (int i = 0; i < cs.Count; i++) if (cs[i].Pos == t) return cs[i];
+        return null;
+    }
     public CaravanState? Caravan(int id) => S.Caravans.Find(c => c.Id == id);
 
     static readonly Tile Nowhere = new(-1, -1, 0);

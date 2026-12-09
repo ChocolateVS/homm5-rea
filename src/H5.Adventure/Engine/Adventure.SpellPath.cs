@@ -121,25 +121,42 @@ public sealed partial class Adventure
     public SpellFloodResult SpellFlood(HeroState h, int limit, DimensionDoorSettings dd, AiFloodSettings? ai = null)
     {
         var res = new SpellFloodResult { Start = h.Pos };
-        var main = new Dictionary<Tile, FNode>();
+        // The main grid: the per-tile array (off-floor tiles in a dictionary) answers the lookups, the order list keeps the
+        // first-reached order for the result (as the dictionary this replaced did: a later node keeps its tile's place).
+        var order = new List<Tile>();
+        Dictionary<Tile, FNode>? offGrid = null;
         var layer = new Dictionary<Tile, FNode>();
         var pq = new PriorityQueue<FNode, (int, int)>();
         int seq = 0;
         var start = new FNode { T = h.Pos, Origin = h.Pos, CanStop = true, Root = true, Boat = h.InBoat, W4 = h.MovePoints };
-        main[h.Pos] = start;
         pq.Enqueue(start, (0, seq++));
         var f = Map.Floor(h.Pos.Floor);
+        FNode?[] grid = f == null ? Array.Empty<FNode?>() : new FNode?[f.Width * f.Height];
+        bool OnGrid(Tile t) => f != null && t.Floor == h.Pos.Floor && f.InBounds(t.X, t.Y);
+        FNode? Main(Tile t) => OnGrid(t) ? grid[t.Y * f!.Width + t.X] : offGrid?.GetValueOrDefault(t);
+        void PutMain(FNode n)
+        {
+            var t = n.T;
+            if (OnGrid(t))
+            {
+                ref var cell = ref grid[t.Y * f!.Width + t.X];
+                if (cell == null) order.Add(t);
+                cell = n;
+            }
+            else
+            {
+                offGrid ??= new();
+                if (!offGrid.ContainsKey(t)) order.Add(t);
+                offGrid[t] = n;
+            }
+        }
+        PutMain(start);
         int landDay = DayMove(h, false), seaDay = DayMove(h, true);
         bool snatch = h.HasPerk(SnatchPerk);
         bool freeShip = dd.SummonBoat && NearestEmptyBoat(h) != null;
-        if (f == null) return Collect(res, main, h.MovePoints);
+        if (f == null) return Collect(res, order, Main, h.MovePoints);
         var memo = new TileMemo(this, h, f);
 
-        // The main grid: the dictionary keeps the first-reached order for the result, the array answers the lookups.
-        FNode?[] grid = f == null ? Array.Empty<FNode?>() : new FNode?[f.Width * f.Height];
-        FNode? Main(Tile t) =>
-            f != null && t.Floor == h.Pos.Floor && f.InBounds(t.X, t.Y) ? grid[t.Y * f.Width + t.X] : main.GetValueOrDefault(t);
-        if (f != null && f.InBounds(h.Pos.X, h.Pos.Y)) grid[h.Pos.Y * f.Width + h.Pos.X] = start;
 
         // Whether a node with these values would enter the main grid (checked before it is built).
         bool Accepts(Tile t, int w2, int w3, int st, long v)
@@ -159,8 +176,7 @@ public sealed partial class Adventure
         void Relax(FNode n)
         {
             if (!Accepts(n.T, n.W2, n.W3, n.State, n.Value)) return;
-            main[n.T] = n;
-            if (f != null && n.T.Floor == h.Pos.Floor && f.InBounds(n.T.X, n.T.Y)) grid[n.T.Y * f.Width + n.T.X] = n;
+            PutMain(n);
             pq.Enqueue(n, (n.W3, seq++));
         }
 
@@ -205,7 +221,7 @@ public sealed partial class Adventure
             try { Expand(cur); }
             finally { h.InBoat = wasBoat; }
         }
-        return Collect(res, main, h.MovePoints);
+        return Collect(res, order, Main, h.MovePoints);
 
         void Expand(FNode cur)
         {
@@ -303,10 +319,13 @@ public sealed partial class Adventure
         }
     }
 
-    static SpellFloodResult Collect(SpellFloodResult res, Dictionary<Tile, FNode> main, int movePoints)
+    static SpellFloodResult Collect(SpellFloodResult res, List<Tile> order, Func<Tile, FNode?> main, int movePoints)
     {
-        foreach (var (t, n) in main)
+        res.Nodes.EnsureCapacity(order.Count);
+        res.Parent.EnsureCapacity(order.Count);
+        foreach (var t in order)
         {
+            var n = main(t)!;
             res.Nodes[t] = new FloodNode(t, n.W2, n.W3, n.CanStop, n.Action, n.Boat, n.Landing, n.Casts, n.Portal, n.Summon, n.W2 > movePoints,
                                          n.Ship, n.State, n.Value);
             if (n.Parent is { } p) res.Parent[t] = p;
@@ -348,8 +367,18 @@ public sealed partial class Adventure
         return (m < 0 ? m : Math.Max(s, os), v + ov);
     }
 
-    bool OnlyMonsterAt(Tile t) =>
-        HeroAt(t) == null && BoatAt(t) == null && ObjectsAt(t).Any() && ObjectsAt(t).All(o => o.Kind == ObjectKind.Monster);
+    bool OnlyMonsterAt(Tile t)
+    {
+        if (HeroAt(t) != null || BoatAt(t) != null || ActiveAt(t) is not { } l) return false;
+        bool any = false;
+        foreach (int i in l)
+        {
+            if (S.Objects.TryGetValue(i, out var os) && os.Removed) continue;
+            if (O(i).Kind != ObjectKind.Monster) return false;
+            any = true;
+        }
+        return any;
+    }
 
     /// <summary>
     /// Guards on the way in the AI's mode-1 flood (pf +0x64 set; +0x61 = settings +0x41 = !player vf 0x18c, clear for a
@@ -441,7 +470,7 @@ public sealed partial class Adventure
         {
             int i = t.Y * _w + t.X;
             if (Known(_b2[i], 0, out bool v)) return v;
-            v = _g.ObjectsAt(t).Any() || _g.HeroAt(t, _h.Id) != null || _g.BoatAt(t) != null;
+            v = _g.AnyObjectAt(t) || _g.HeroAt(t, _h.Id) != null || _g.BoatAt(t) != null;
             _b2[i] = Put(_b2[i], 0, v);
             return v;
         }
@@ -497,6 +526,6 @@ public sealed partial class Adventure
             if (inBoat ? k != TileKind.Water : k is not (TileKind.Land or TileKind.ObjectPassable)) return false;
         }
         else if (f.IsWater(t.X, t.Y) != inBoat) return false;
-        return HeroAt(t) == null && !ObjectsAt(t).Any() && BoatAt(t) == null;
+        return HeroAt(t) == null && !AnyObjectAt(t) && BoatAt(t) == null;
     }
 }

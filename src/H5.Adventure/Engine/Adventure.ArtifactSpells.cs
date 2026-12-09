@@ -87,6 +87,15 @@ public sealed partial class Adventure
     /// a carried wand / scroll / Rune of Flame without one is a new artifact object (<see cref="NewArtifactInstance"/>),
     /// an instance whose artifact left is dropped; then a changed worn list re-derives the book (FUN_00b5a410 → 00b53b10).
     /// </summary>
+    static readonly string[] InstancedArtifacts = { WandArtifact, ScrollArtifact, RuneOfFlameArtifact };
+
+    static bool CarriesInstancedArtifact(HeroState h)
+    {
+        foreach (var a in h.Artifacts) if (Array.IndexOf(InstancedArtifacts, a) >= 0) return true;
+        foreach (var row in h.Bag) foreach (var a in row) if (a != null && Array.IndexOf(InstancedArtifacts, a) >= 0) return true;
+        return false;
+    }
+
     void SyncArtifactInstances()
     {
         foreach (var h in S.Heroes.Concat(S.OffMapHeroes)) SyncArtifactInstances(h);
@@ -94,15 +103,19 @@ public sealed partial class Adventure
 
     public void SyncArtifactInstances(HeroState h)
     {
-        foreach (var art in new[] { WandArtifact, ScrollArtifact, RuneOfFlameArtifact })
-            foreach (bool worn in new[] { true, false })
-            {
-                int n = (worn ? h.Artifacts : h.Backpack).Count(a => a == art);
-                var have = h.ArtifactInstances.Where(i => i.Artifact == art && i.Worn == worn).ToList();
-                for (int k = have.Count - 1; k >= n; k--) h.ArtifactInstances.Remove(have[k]);
-                for (int k = have.Count; k < n; k++) h.ArtifactInstances.Add(NewArtifactInstance(art, worn));
-            }
+        // Runs after every command for every hero: without an instance and without an instanced artifact carried there
+        // is nothing to add or drop.
+        if (h.ArtifactInstances.Count > 0 || CarriesInstancedArtifact(h))
+            foreach (var art in InstancedArtifacts)
+                foreach (bool worn in new[] { true, false })
+                {
+                    int n = (worn ? h.Artifacts : h.Backpack).Count(a => a == art);
+                    var have = h.ArtifactInstances.Where(i => i.Artifact == art && i.Worn == worn).ToList();
+                    for (int k = have.Count - 1; k >= n; k--) h.ArtifactInstances.Remove(have[k]);
+                    for (int k = have.Count; k < n; k++) h.ArtifactInstances.Add(NewArtifactInstance(art, worn));
+                }
         if (h.ArtifactsOn == null) { h.ArtifactsOn = h.Artifacts.ToList(); return; }
+        if (h.ArtifactsOn.Count == h.Artifacts.Count && h.ArtifactsOn.SequenceEqual(h.Artifacts)) return;   // same order: same set
         if (h.ArtifactsOn.Count == h.Artifacts.Count && h.ArtifactsOn.OrderBy(a => a, StringComparer.Ordinal)
                 .SequenceEqual(h.Artifacts.OrderBy(a => a, StringComparer.Ordinal))) return;
         h.ArtifactsOn = h.Artifacts.ToList();

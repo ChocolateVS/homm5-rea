@@ -36,13 +36,21 @@ public sealed partial class Adventure
     void KeepPlacedShareds()
     {
         if (Map?.Objects is null) return;   // engines over a bare state (tests, tools) have no map
-        foreach (var o in Map.Objects)
-            if (o.Kind is ObjectKind.Town or ObjectKind.Dwelling or ObjectKind.Treasure)
+        // Every engine (each AI simulation too) runs this: the map keeps the indexes of the kinds it touches.
+        var objs = Map.Objects;
+        lock (Map.PlacedKinds)
+        {
+            for (; Map.PlacedKindsScanned < objs.Count; Map.PlacedKindsScanned++)
+                if (objs[Map.PlacedKindsScanned].Kind is ObjectKind.Town or ObjectKind.Dwelling or ObjectKind.Treasure)
+                    Map.PlacedKinds.Add(Map.PlacedKindsScanned);
+            foreach (int i in Map.PlacedKinds)
             {
+                var o = objs[i];
                 o.PlacedShared ??= o.Shared;
                 o.PlacedSharedPath ??= o.SharedPath;
                 if (o.Kind == ObjectKind.Town) o.PlacedTownType ??= o.TownType;
             }
+        }
     }
 
     /// <summary>Resolves every random town and dwelling in map order (as 0041d360 creates them) into <see cref="AdvState.RandomObjects"/>.</summary>

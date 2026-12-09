@@ -27,7 +27,13 @@ public static class Specials
     /// Creatures boosted by a "+1 Attack/Defense every two levels" specialisation, read from the specialisation text
     /// itself so that every such hero works without a hand-written table.
     /// </summary>
-    public static List<string> FamilyFromDescription(GameDatabase db, string description)
+    public static List<string> FamilyFromDescription(GameDatabase db, string description) =>
+        new(FamilyCache.GetOrCreateValue(db).GetOrAdd(description, d => FamilyFromDescriptionUncached(db, d)));
+
+    /// <summary>The families per database and description (the regex and the creature scan ran on every hero context).</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameDatabase, System.Collections.Concurrent.ConcurrentDictionary<string, List<string>>> FamilyCache = new();
+
+    static List<string> FamilyFromDescriptionUncached(GameDatabase db, string description)
     {
         var m = FamilySpec.Match(description.Trim());
         if (!m.Success) m = FamilySpecAlt.Match(description.Trim());

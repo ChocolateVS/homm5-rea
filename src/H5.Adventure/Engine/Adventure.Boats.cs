@@ -38,7 +38,12 @@ public sealed partial class Adventure
     const string SnatchPerk = "HERO_SKILL_SNATCH";
     const string FortunateAdventurerPerk = "HERO_SKILL_FORTUNATE_ADVENTURER";
 
-    public BoatState? BoatAt(Tile t) => S.Boats.Find(b => b.Pos == t);
+    public BoatState? BoatAt(Tile t)
+    {
+        var bs = S.Boats;
+        for (int i = 0; i < bs.Count; i++) if (bs[i].Pos == t) return bs[i];
+        return null;
+    }
     public BoatState? BoatOf(HeroState h) => h.BoatId >= 0 ? S.Boats.Find(b => b.Id == h.BoatId) : null;
 
     public bool IsWaterTile(Tile t) => Map.Floor(t.Floor) is { } f && f.InBounds(t.X, t.Y) && f.IsWater(t.X, t.Y);

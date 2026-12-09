@@ -51,6 +51,10 @@ public sealed class AdvMap
     public bool DieInWeekWithoutTowns;
     public List<MapPlayer> Players = new();
     public List<MapObject> Objects = new();
+    /// <summary>Engine cache (Adventure.KeepPlacedShareds): the indexes of the towns, dwellings and treasures among the
+    /// first <see cref="PlacedKindsScanned"/> objects (objects are only appended and keep their kind).</summary>
+    internal readonly List<int> PlacedKinds = new();
+    internal int PlacedKindsScanned;
     public List<MapObjective> Objectives = new();
     /// <summary>Floor index → terrain (null if the floor does not exist).</summary>
     public MapFloor?[] Floors = new MapFloor?[2];

@@ -126,8 +126,16 @@ public sealed partial class Adventure
 
     /// <summary>The hero standing on <paramref name="t"/> (not garrisoned, not held by a sanctuary: 00cea350 skips a hero
     /// whose holder answers vf 0xc false, and the cell then resolves to the sanctuary itself).</summary>
-    HeroState? HeroAt(Tile t, int exceptId = -1) =>
-        S.Heroes.Find(h => h.Alive && h.Id != exceptId && h.Pos == t && !(h.InTown >= 0 && h.Garrisoned) && h.InSanctuary == null);
+    HeroState? HeroAt(Tile t, int exceptId = -1)
+    {
+        var hs = S.Heroes;
+        for (int i = 0; i < hs.Count; i++)
+        {
+            var h = hs[i];
+            if (h.Alive && h.Id != exceptId && h.Pos == t && !(h.InTown >= 0 && h.Garrisoned) && h.InSanctuary == null) return h;
+        }
+        return null;
+    }
 
     MapObject? MonsterAt(Tile t)
     {
