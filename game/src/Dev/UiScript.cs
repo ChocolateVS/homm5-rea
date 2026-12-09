@@ -201,8 +201,15 @@ public partial class UiScript : Node
                 var c = ActiveCombat()!;
                 if (c.Battle.State.Phase == H5.Combat.BattlePhase.Tactics)
                 {
-                    PressKey(Key.Enter);
-                    if (!await Until(t, () => c.Ended || c.Battle.State.Phase != H5.Combat.BattlePhase.Tactics)) return "the tactics phase did not end";
+                    // Enter, again every 20 s while this side's tactics are not done (a press lost on a slow page, e.g.
+                    // the browser)
+                    var until = Time.GetTicksMsec() + (ulong)(t * 1000);
+                    while (!c.Ended && c.Battle.State.Phase == H5.Combat.BattlePhase.Tactics && Time.GetTicksMsec() < until)
+                    {
+                        if (!c.Battle.State.TacticsDone[c.ViewSide]) { Say("end tactics (Enter)"); PressKey(Key.Enter); }
+                        await Until(20, () => c.Ended || c.Battle.State.Phase != H5.Combat.BattlePhase.Tactics);
+                    }
+                    if (!c.Ended && c.Battle.State.Phase == H5.Combat.BattlePhase.Tactics) return "the tactics phase did not end";
                     await Wait(1);
                 }
                 PressKey(Key.A);

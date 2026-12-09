@@ -20,7 +20,8 @@ screen DuelWaitScreen 30
 sleep 2
 # the second hero of the presets grid, then Ready
 cell 1
-sleep 1
+# the pick reaches the room state before Ready (a slow link: the browser through the relay)
+sleep 5
 click creategamebutton 10
 log room .*@B@ ready 30
 shot @OUT@/duel-B-wait.png

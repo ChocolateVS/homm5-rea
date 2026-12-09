@@ -221,8 +221,13 @@ public partial class DuelWaitScreen : UiScreen
     Texture2D? RandomBig() =>
         _heroView != null && _heroView.RelatedTextures.TryGetValue("random_big", out var t) ? UiResources.Instance.Texture(t) : null;
 
+    // A pick sent and not yet echoed in the room state: Ready right after it (a slow link, e.g. the browser through the
+    // relay) still counts it; the server gets the pick before the ready on the same connection.
+    bool _pickSent;
+
     void Pick(int index)
     {
+        _pickSent = true;
         if (_grid is { RandomCell: true } && index == PresetGridView.RandomIndex)
         {
             // 00736320: an already random page keeps its roll; FUN_00b25910 is the shared UI generator (ours: Godot's).
@@ -245,7 +250,7 @@ public partial class DuelWaitScreen : UiScreen
         if (room == null) return;
         if (!IsHost)
         {
-            if (PresetOf(Me) == null) { _log.AddSystem("Choose a hero first."); return; }
+            if (PresetOf(Me) == null && !_pickSent) { _log.AddSystem("Choose a hero first."); return; }
             LobbyService.Instance.Send(new SetReady(!(Me?.Ready ?? false)));
             return;
         }
