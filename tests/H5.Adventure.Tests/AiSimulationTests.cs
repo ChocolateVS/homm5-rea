@@ -29,28 +29,34 @@ public class AiSimulationTests(Fixture f)
     }
 
     [Fact]
-    public void Scoped_copy_shares_only_the_other_object_states()
+    public void Copy_shares_the_object_states_until_it_hands_one_out()
     {
         var g = f.NewGame("A2M1", 5);
         var ai = new OriginalAdventureAI();
         for (int turn = 0; turn < 10 && !g.S.Finished; turn++) ai.PlayTurn(g, 500UL + (ulong)turn);
         string before = g.S.ComputeHash();
-        int deep = g.S.Objects.Keys.First();
-        var copy = StateCopy.OfSharingObjects(g.S, deep);
-        Assert.Equal(g.S.Serialize(), copy.Serialize());
+        var copy = StateCopy.Of(g.S);
         Assert.Equal(g.S.Objects.Keys, copy.Objects.Keys);
         Assert.NotSame(g.S.Objects, copy.Objects);
-        foreach (var (k, v) in copy.Objects)
-            if (k == deep) Assert.NotSame(g.S.Objects[k], v); else Assert.Same(g.S.Objects[k], v);
+        int first = g.S.Objects.Keys.First(), last = g.S.Objects.Keys.Last();
+        var mine = copy.Objects[first];
+        Assert.NotSame(g.S.Objects[first], mine);
+        Assert.Same(mine, copy.Objects[first]);   // copied once, on first use
+        mine.Removed = !mine.Removed;
+        mine.VisitedBy.Add(-1);
+        Assert.True(copy.Objects.TryGetValue(last, out var other));
+        Assert.NotSame(g.S.Objects[last], other);
+        other.Guards.Clear();
+        copy.Obj(-77).Removed = true;
+        copy.Objects.Remove(g.S.Objects.Keys.Skip(1).First());
+        Assert.Equal(before, g.S.ComputeHash());
 
-        // Everything but the shared object states is private to the copy.
-        foreach (var p in copy.Players) { p.Purse.R[6] += 1000; p.VisitedObjects.Add(-5); }
-        foreach (var h in copy.Heroes) { h.Experience += 10; foreach (var s in h.Army) if (s != null) s.Count++; }
-        foreach (var t in copy.Towns) { t.Available[0] += 3; t.Built["X"] = 1; }
-        copy.Objects[deep].Removed = !copy.Objects[deep].Removed;
-        copy.Objects[deep].VisitedBy.Add(-1);
-        copy.Objects.Remove(copy.Objects.Keys.Last());
-        copy.Rng.NextU64();
+        // A copy of the copy: its writes reach neither.
+        string mid = copy.ComputeHash();
+        var copy2 = StateCopy.Of(copy);
+        Assert.Equal(mid, copy2.ComputeHash());
+        foreach (var o in copy2.Objects.Values) { o.Removed = !o.Removed; o.VisitedBy.Add(-2); }
+        Assert.Equal(mid, copy.ComputeHash());
         Assert.Equal(before, g.S.ComputeHash());
     }
 

@@ -139,7 +139,9 @@ public sealed partial class Adventure
             }
         }
         foreach (var t in S.Towns.Where(t => t.Owner == p.Index)) AddObject(TownIncome(t));
-        foreach (var (idx, os) in S.Objects)
+        // Read without copying (the AI values a player in its simulations, where the object states are copy-on-write);
+        // the warren's draw below writes through the indexer.
+        foreach (var (idx, os) in S.Objects.ReadOnly)
         {
             if (os.Owner != p.Index || os.Removed) continue;
             var o = O(idx);
@@ -178,8 +180,9 @@ public sealed partial class Adventure
                     // The drawn resource is kept (+0x60) for the tooltip (00457a30). 0045785f..0045788c: 008e7840(1, 5)
                     // on H(world seed, day counter (world vf 0xa8), warren +8) (008e7930; +8 = IAdvMapDailyUpdate −0x110),
                     // the warren's world id taken as its map object index.
-                    os.ResourceKind = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, S.Day - 1, o.Index), 1, 5);
-                    part[os.ResourceKind] = 1;
+                    var ws = S.Objects[idx];
+                    ws.ResourceKind = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, S.Day - 1, o.Index), 1, 5);
+                    part[ws.ResourceKind] = 1;
                     AddObject(part);
                     break;
                 }

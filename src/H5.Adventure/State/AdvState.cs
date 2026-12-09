@@ -682,7 +682,8 @@ public sealed class AdvState
     /// <summary>Heroes that exist but are not on the map: player reserves (DeployReserveHero), kept out of taverns.</summary>
     public List<HeroState> OffMapHeroes = new();
     public List<TownState> Towns = new();
-    public Dictionary<int, ObjState> Objects = new();
+    /// <summary>The map objects' states by object index (a copy-on-write copy in the AI's simulations, <see cref="ObjStateMap"/>).</summary>
+    public ObjStateMap Objects = new();
     /// <summary>
     /// Random towns and dwellings as the game start resolved them (object index → town type, or dwelling shared path
     /// "|" creature level); re-applied to the map objects whenever an engine is built over this state.

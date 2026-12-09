@@ -19,24 +19,18 @@ namespace H5.Adventure.AI;
 /// </summary>
 public static partial class StateCopy
 {
+    /// <summary>
+    /// The copy. Its <see cref="AdvState.Objects"/> is a copy-on-write copy (<see cref="ObjStateMap.CowCopy"/>): the
+    /// object states — most of a full copy's cost — are copied one by one as the copy first hands them out, so the
+    /// original must not change while the copy is used (a simulation runs to its end first). The content is the same.
+    /// </summary>
     public static AdvState Of(AdvState s) => (AdvState)Copy(s)!;
 
-    /// <summary>
-    /// A copy for a trial that changes no map object's state but <paramref name="deepObject"/>'s: like <see cref="Of"/>,
-    /// except that <see cref="AdvState.Objects"/> is a new dictionary (same keys, same order) sharing every
-    /// <see cref="ObjState"/> with the original but the one of <paramref name="deepObject"/>, which is copied. The object
-    /// states are most of a full copy's cost. Only for code that writes no other object's state (the purchase trial:
-    /// the market trade, its marketplace build, the recruit).
-    /// </summary>
-    public static AdvState OfSharingObjects(AdvState s, int deepObject)
-    {
-        var c = (AdvState)WithoutObjects(s);
-        var objs = s.Objects;
-        var d = new Dictionary<int, ObjState>(objs.Count, objs.Comparer);
-        foreach (var (k, v) in objs) d.Add(k, k == deepObject ? (ObjState)Copy(v)! : v);
-        c.Objects = d;
-        return c;
-    }
+    /// <summary>A copy for a trial that changes no map object's state but <paramref name="deepObject"/>'s: now the same
+    /// as <see cref="Of"/> (whose object states are copy-on-write).</summary>
+    public static AdvState OfSharingObjects(AdvState s, int deepObject) => Of(s);
+
+    static StateCopy() => ObjStateMap.DeepCopy = static o => (ObjState)Copy(o)!;
 
     static Func<object, object> WithoutObjects => WithoutObjectsGenerated;
 
@@ -124,6 +118,7 @@ public static partial class StateCopy
 
     static Func<object, object> Build(Type t)
     {
+        if (t == typeof(ObjStateMap)) return static o => ((ObjStateMap)o).CowCopy();
         if (Generated.TryGetValue(t, out var g)) return g;
         if (t.IsArray) return BuildArray(t);
         if (t.IsGenericType)

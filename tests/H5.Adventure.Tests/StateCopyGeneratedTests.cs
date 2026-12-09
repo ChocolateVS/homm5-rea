@@ -79,6 +79,7 @@ public static class StateCopyGenerator
         while (queue.Count > 0)
         {
             var t = queue.Dequeue();
+            if (t == typeof(ObjStateMap)) continue;   // copied by its own CowCopy (StateCopy.Build); ObjState is a root
             if (StateCopy.IsImmutableType(t) || !seen.Add(t)) continue;
             if (t == typeof(object)) continue;
             if (IsCollection(t, out _, out var args)) { foreach (var a in args) Enqueue(a); continue; }
