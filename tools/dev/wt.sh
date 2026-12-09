@@ -2,7 +2,7 @@
 # Usage: tools/dev/wt.sh NAME [REV] [--discard]
 # Warm per-helper worktree: creates G:/H5Reborn-wt/NAME, or resets the existing one to REV (default: main),
 # KEEPING bin/ obj/ and game/.godot (all git-ignored), so the next build is incremental instead of cold.
-# Tracked edits or untracked files left in it make the reset refuse unless --discard is given.
+# Changes left in it that are not in REV make the reset refuse unless --discard is given.
 # Prints the worktree path on stdout (everything else goes to stderr):  cd "$(tools/dev/wt.sh myname)"
 # One NAME = one helper; never share a NAME between two running helpers.
 set -euo pipefail
@@ -15,8 +15,17 @@ WT="$ROOT/$NAME"; mkdir -p "$ROOT"
 SHA=$(git -C "$REPO" rev-parse --verify "$REV^{commit}")
 if [ -e "$WT/.git" ]; then
   if [ -n "$(git -C "$WT" status --porcelain)" ]; then
-    if [ $DISCARD = 1 ]; then git -C "$WT" reset -q --hard >&2; git -C "$WT" clean -qfd >&2
-    else echo "wt.sh: $WT has uncommitted changes (commit them, or pass --discard):" >&2; git -C "$WT" status --short >&2; exit 1; fi
+    # Changes that are all in REV already (you just committed them to main) are not lost by the reset: let it through.
+    same=1; paths=()
+    while IFS= read -r p; do
+      paths+=("$p")
+      if [ -f "$WT/$p" ]; then h=$(git -C "$WT" hash-object -- "$p"); else h=missing; fi
+      [ "$h" = "$(git -C "$WT" rev-parse -q --verify "$SHA:$p" 2>/dev/null || echo missing)" ] || { same=0; break; }
+    done < <({ git -C "$WT" ls-files -m -o -d --exclude-standard; git -C "$WT" diff --cached --name-only; } | sort -u)
+    # Take REV's entries for them into this worktree's own index: the checkout then leaves the files (and their mtimes) alone.
+    if [ $same = 1 ]; then git -C "$WT" reset -q "$SHA" -- "${paths[@]}" >&2
+    elif [ $DISCARD = 1 ]; then git -C "$WT" reset -q --hard >&2; git -C "$WT" clean -qfd >&2
+    else echo "wt.sh: $WT has changes that are not in $REV (commit them, or pass --discard):" >&2; git -C "$WT" status --short >&2; exit 1; fi
   fi
   git -C "$WT" -c advice.detachedHead=false checkout -q --detach "$SHA" >&2
   echo "wt.sh: reset $WT to $REV ($(git -C "$WT" rev-parse --short HEAD)), build outputs kept" >&2
