@@ -57,8 +57,8 @@ public partial class HeroScreen
     }
 
     /// <summary>
-    /// 006c5c80..006c5cf0: dismissing needs +0x760 (a map object for the hero and no town screen underneath) and the
-    /// player's consent (vf 0x3c, untraced: ours is the engine's dismiss rule).
+    /// 006c5c80..006c5cf0: dismissing needs no second hero, +0x760 (a map object for the hero and no town screen
+    /// underneath) and the heroes pool's consent (world vf 0x74 → vf 0x3c = 00ce7890: the engine's dismiss rule).
     /// </summary>
     bool CanDismiss() => _town == null && !_hero.Garrisoned && _adv.Session.Game.CanDismiss(_hero);
 
@@ -102,8 +102,9 @@ public partial class HeroScreen
     }
 
     /// <summary>
-    /// 006c11a0: a question box (00679150, type 1) with the screen's related texts DismissHeader / DismissWarning.
-    /// What the answer runs is not traced; ours sends DismissHeroCmd on Yes and closes the screen.
+    /// 006c11a0: a question box (00679150, type 1) with the screen's related texts DismissHeader / DismissWarning; its
+    /// Yes (message 0xb92c1301, 006d0e0d) sends a CRemoveObjectCmd for the hero's map object (ours DismissHeroCmd, see
+    /// the engine's DismissHero) and closes the screen (006c41b0).
     /// </summary>
     void AskDismiss()
     {

@@ -549,14 +549,43 @@ public sealed partial class Adventure
     {
         var h = S.Hero(c.HeroId);
         if (h == null || h.Owner != Current.Index) return "not your hero";
-        if (!CanDismiss(h)) return "cannot dismiss your last hero";
-        RemoveHero(h, "dismissed");
+        if (!CanDismiss(h)) return "the hero cannot be dismissed";
+        DismissHero(h);
         return null;
     }
 
-    /// <summary>The dismiss rule of <see cref="DoDismiss"/>: not the owner's last hero while the owner has no town.</summary>
-    public bool CanDismiss(HeroState h) =>
-        h.Alive && !(S.Heroes.Count(x => x.Alive && x.Owner == h.Owner) == 1 && !S.Towns.Any(t => t.Owner == h.Owner));
+    /// <summary>
+    /// The hero screen's dismiss (006c11a0: question box DismissHeader / DismissWarning, answer 0xb92c1301 → 006d0dea):
+    /// CRemoveObjectCmd (00434bf0, execute 0042d080) for the hero's map object (world vf 0x100). Its hero branch takes
+    /// him out of a town's visiting / garrison slot (town vf 0x14), then the owner's hero death 004fe5b0 (player vf
+    /// 0x148(hero, no killer)) and the world's removal (vf 0xf0). 004fe5b0: a hero in the pool's return set (vf 0x48,
+    /// <see cref="AdvState.TavernReturnAfterDeath"/>) goes the flight path instead (vf 0x140 = 004fe770, as
+    /// <see cref="RetreatHero"/>); else the Grail he carries is taken off (vf 0x78(0x35) / vf 0x90, checker slot 18),
+    /// hero vf 0x1d4 = 00b4bf50 runs his flee handler (vf 0x1d8 = 00b52e00: the one-creature army of
+    /// <see cref="GiveStartingArmy"/>, the surrender flag cleared) and clears the hold flag, 004fe000 takes him off the
+    /// player, and — not in the player's list — the pool takes the SAME hero object back (vf 0x24(hero, 1, 1) =
+    /// 00ce7df0). So he keeps level, skills, spells and artifacts (nothing in the path takes them, the Grail aside) and
+    /// a later hire brings him back with that one creature (<see cref="HireHero"/>, <see cref="PlaceTavernHero"/>).
+    /// </summary>
+    void DismissHero(HeroState h)
+    {
+        if (S.TavernReturnAfterDeath.Contains(h.DefId)) { RetreatHero(h, surrender: false, new List<ArmySlot>(), null); return; }
+        if (BagRemove(h, GrailArtifact) || h.Artifacts.Remove(GrailArtifact)) ObjEventGrailLost(h);
+        GiveStartingArmy(h, full: false);
+        h.TavernHold = false;
+        h.InTown = -1;
+        h.Garrisoned = false;
+        // Retreat marks the object kept for a rehire (fled, surrendered or, here, dismissed).
+        h.Retreat = 1;
+        RemoveHero(h, "dismissed", toPool: !InReserve(h));
+    }
+
+    /// <summary>
+    /// The dismiss rule of <see cref="DoDismiss"/>, the hero screen's (006c5380 at 006c5c80): the heroes pool (world vf
+    /// 0x74) knows the hero (vf 0x3c = 00ce7890, its list +0x48: <see cref="InPoolList"/>). No last-hero or town test (was:
+    /// not the owner's last hero while he had no town, an invented rule).
+    /// </summary>
+    public bool CanDismiss(HeroState h) => h.Alive && InPoolList(h.DefId);
 
     /// <summary>
     /// The army a creature info screen shows a stack of (a hero's, else a town garrison's) and whether its dismiss rule
