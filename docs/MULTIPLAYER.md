@@ -213,21 +213,27 @@ connection; the client's 3 s pings keep the connection alive through Caddy / ngi
   `--shot=PATH@seconds` (repeatable) saves screenshots without quitting.
 
 ### Online end-to-end checks (two game instances, through the screens)
-`tools/online-e2e/e2e.sh [--target stock|mmh55] [--server URL] CASE OUT` runs two real game instances (off-screen and
-silent through the hidden-desktop launcher, each with its own user folder `OUT/<name>.appdata` and `--name=`) against the
-online server and drives both through the screens like players: real synthetic clicks and keys on the controls, waits on
-what is shown (`--ui-script=FILE`, game/src/Dev/UiScript.cs; commands in its header). The scripts are
-`tools/online-e2e/scripts/CASE.A.txt` (the creating player) and `CASE.B.txt` (the joining one); at the end both print the
-network game's state hash (`[UISCRIPT] hash …`), which must be equal, and `nodesync` fails a script whose game desynced.
-On the shared PC put `H5_E2E_WRAP=/g/H5Reborn-locks/heavy.sh` in front of each instance or wrap the whole pair.
+`tools/online-e2e/e2e.sh [--target stock|mmh55] [--server URL] [--timeout S] [--map REGEX] CASE OUT` runs two real game
+instances (off-screen and silent through the hidden-desktop launcher, each with its own user folder `OUT/<name>.appdata`
+and `--name=`) against the online server and drives both through the screens like players: real synthetic clicks and
+keys on the controls, waits on what is shown (`--ui-script=FILE`, game/src/Dev/UiScript.cs; commands in its header). The
+scripts are `tools/online-e2e/scripts/CASE.A.txt` (the creating player) and `CASE.B.txt` (the joining one). Each prints
+`[UISCRIPT] hash …` lines at its check points: the shared state (a duel's end state; an adventure's day and desync flag,
+the battle state at a battle's end, the server's `loaded=` hash of a resumed game). Both sides' lines, in order, must be
+equal; an adventure's own view hash differs per player (fog) and is printed apart (`[UISCRIPT] view …`), checked against
+the server's on every update (`desync=`). One side failing stops the other. On the shared PC wrap the run in
+`/g/H5Reborn-locks/heavy.sh` (one slot for the pair). `tools/online-e2e/web.sh DIST INSTALL CASE OUT` is the same with B
+as the web build in headless Chromium (tools/web/harness/smoke.mjs `online-e2e`).
 
 | Case | Flow |
 |---|---|
-| `duel` | A: Multi Player → Online → Chess Mode channel → Create → Create Game → picks a hero; B: the same channel → A's room in the list → Join → picks a hero → Ready; A: Start Game; both: auto combat (A key) to the end |
-| `triple` | the same on the 3x3 Mode channel (the pages start with three random heroes) |
-| `adventure` (`-rmg`, `-user`) | Standard channel → Create → the network set-up screen: a scenario map (a random map; a user map uploaded with the room) → the wait screen; B joins, takes a slot, Ready; A starts; both play turns (`myturn`, `mapclick`, End Turn) including a battle between their heroes |
-| `load` | after `adventure`: Create → Load → the server's save list (ServerLoadList) → the save; B joins (its saved seat by name); the resumed state's hash must be the saved one |
-| `login401` | one instance against `tools/online-e2e/auth401.py` (a local endpoint that answers 401): the login dialog comes up, takes a user name and password, retries, is refused, asks again |
+| `duel` | A: Multi Player → Online → Chess Mode channel → Create → Create Game → picks a hero; B: the same channel → A's room in the list → Join; leaves (Cancel) and joins again; picks a hero → Ready; A: Start Game; both: tactics ended, auto combat to the end |
+| `triple` | the same on the 3x3 Mode channel (one battle of three armies a side) |
+| `hostleave` | A creates, B joins, A leaves the wait screen: B is back in the lobby with "The host has canceled the game" |
+| `adventure` (`--map REGEX`) | Standard channel → Create → the network set-up screen: the map row matching REGEX (a user map is uploaded with the room) → Create → the wait screen; B joins and is Ready; A readies its own row (its state arrow) and starts; both walk their heroes at each other (`chase`: the way to the other hero through the explored map, neutral guards fought on auto combat) until they meet; the battle on auto combat; back on the map |
+| `adventure-rmg` | the same with Generate a Map (2 players and the size fixed in the generator) |
+| `load` | `adventure` until day 2; A orders a save (Esc → Save) and both play to day 3 and leave (Esc → Main Menu); A: Create → Load → the server's list → the save; B joins (its saved seat by name); the resumed state is the saved one (`loaded=`) on both |
+| `login401` | one instance against `tools/online-e2e/auth401.py PORT LOG` (`--server http://127.0.0.1:PORT`): the login dialog comes up, takes a user name and password, retries (the endpoint logs the user name it got), is refused, asks again |
 
 ### Deployment (operators)
 * **Where**: `ssh server`, `/opt/containers/config/apps/h5reborn-web` (docker compose project of the web build, its own

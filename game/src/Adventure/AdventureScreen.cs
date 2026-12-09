@@ -473,6 +473,7 @@ public partial class AdventureScreen : Control
     void ReturnToMainMenu()
     {
         AdvCursors.Reset();
+        if (Session.IsRemote) Ui.Net.LobbyService.Instance.LeaveGame();
         if (Profiles.HallOfFame.Pending != null) MainMenu.ReturnScreen = "halloffame";
         GetTree().ChangeSceneToFile("res://scenes/MainMenu.tscn");
     }

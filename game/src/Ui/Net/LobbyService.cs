@@ -453,6 +453,7 @@ public partial class LobbyService : Node
                 break;
             case GameEnded: Started = null; break;
             case ErrorMsg e:
+                GD.Print($"[net] server error {e.Code}: {e.Text}");
                 StatusChanged?.Invoke(e.Text);
                 if (e.Code == "data_mismatch" && OnlineMode)
                 ErrorRaised?.Invoke("Cannot join", $"The online server plays other game data than yours ({(Game.Instance.Install.IsMmh55 ? "MMH 5.5" : "stock Tribes of the East 3.1")}). "
@@ -519,6 +520,20 @@ public partial class LobbyService : Node
                 .Replace("<value=players_in_game>", List("players_in_game"));
         }
         catch (Exception) { return json; }
+    }
+
+    /// <summary>
+    /// Leaving a running network game (the in-game menu's Main Menu, or its end): the player leaves the game's room, as
+    /// the exe's client drops the session when it exits to the main menu; the server keeps the game (its autosave once
+    /// everyone has left) and the player can resume it from the Load list.
+    /// </summary>
+    public void LeaveGame()
+    {
+        if (Room == null && Adventure == null && Combat == null) return;
+        GD.Print("[net] left the running game");
+        if (Room != null) LeaveRoom();
+        Adventure = null;
+        Combat = null;
     }
 
     public void LeaveRoom()

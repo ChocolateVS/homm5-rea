@@ -1,0 +1,43 @@
+# Server saves, joining side: joins A's game, plays to day 3, leaves (Esc -> Main Menu); then joins A's resumed game
+# from the list (its saved seat by name) and is ready; the resumed state must match A's.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to H5Reborn 60
+row @A@'s game 900
+click MenuJoin 10
+screen AdvWaitScreen 120
+sleep 3
+click creategamebutton 10
+screen AdventureScreen|Adventure 600
+sleep 5
+passdays 3 1800
+sleep 5
+hash
+key Escape
+sleep 1
+click main_menu|MainMenuBtn 10
+sleep 1
+click =\s*(Yes|OK)$ 10
+screen MainMenu 60
+log left the running game 10
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to H5Reborn 60
+# (the resumed room has the set-up screen's name again)
+row @A@'s game 1200
+click MenuJoin 10
+screen AdvWaitScreen 120
+sleep 3
+click creategamebutton 10
+screen AdventureScreen|Adventure 600
+sleep 8
+shot @OUT@/load-B-resumed.png
+nodesync
+hash

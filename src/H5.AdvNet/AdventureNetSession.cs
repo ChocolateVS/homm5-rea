@@ -55,7 +55,8 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps, NetSaveSt
         if (s.Map != null && s.Map.StartsWith("user:", StringComparison.OrdinalIgnoreCase) && maps.Upload(s.UserMapHash) == null
             && MapCatalog.Find(maps.Fs, maps.Install, s.Map) == null)
             return $"The host does not have the map '{s.Map["user:".Length..]}'; send it with the room (userMapData).";
-        if (s.Rmg != null && !maps.Rmg.Templates.ContainsKey(s.Rmg.Template)) return $"Unknown random map template '{s.Rmg.Template}'.";
+        // the settings carry RmgData.KeyOf (a template's Name, its path only when names clash): Find resolves both
+        if (s.Rmg != null && maps.Rmg.Find(s.Rmg.Template) == null) return $"Unknown random map template '{s.Rmg.Template}'.";
         if (s.Map != null && MapCatalog.Find(maps.Fs, null, s.Map) == null && !s.Map.StartsWith("user:")) return $"Map '{s.Map}' is not installed on the host.";
         return null;
     }

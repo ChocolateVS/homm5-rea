@@ -1,0 +1,33 @@
+# Standard (adventure map), joining side: Online -> Standard channel -> A's game from the list -> the wait screen ->
+# Ready; the game starts; walks the hero at A's turn by turn until they meet; the battle to the end; the states match.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to H5Reborn 60
+row @A@'s game 900
+click MenuJoin 10
+screen AdvWaitScreen 120
+sleep 3
+shot @OUT@/adv-B-wait.png
+click creategamebutton 10
+log room .*@B@ ready 60
+screen AdventureScreen|Adventure 600
+sleep 5
+hash
+chase 2400
+sleep 3
+shot @OUT@/adv-B-battle.png
+autocombat 600
+combatend 1800
+hash
+sleep 3
+shot @OUT@/adv-B-results.png
+click =\s*OK$ 60
+screen AdventureScreen|Adventure 120
+sleep 10
+shot @OUT@/adv-B-after.png
+nodesync
+hash

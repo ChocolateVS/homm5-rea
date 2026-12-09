@@ -84,6 +84,8 @@ public partial class AdvSetupScreen : UiScreen
             new ListRowsView.Column(538 - ox + (network ? 0 : 1), 93, ""),
         }, 0, 0, 52, 20);
         Find("maps")?.AddChild(_list);
+        // the maps window's scroll bar scrolls the list (more maps than rows: without it only the first page was reachable)
+        _list.Bar = ListRowsView.FindBar(Find("maps"));
         // Map name and description go in the description panel's scroll area.
         foreach (var n in new[] { "mapname", "mapdescheader", "mapdesc" }) SetVisible(n, false);
         if (Find("mapinfo/container") is { } descBox) descBox.AddChild(_desc);
@@ -432,6 +434,12 @@ public partial class AdvWaitScreen : UiScreen
                 var from = LobbyService.Instance.Room?.Players.FirstOrDefault(p => p.PlayerId == c.FromPlayerId)?.Name ?? $"#{c.FromPlayerId}";
                 _log.AddChat(from, c.Text);
                 H5Reborn.Audio.AudioSystem.PlayNamed("CHAT_GET_MESSAGE_SOUND"); // new chat line (00726630)
+                break;
+            case ErrorMsg { Code: "settings" or "mode" } e when LobbyService.Instance.Room == null:
+                // the server refused to create the room (a dedicated server checks the map and settings; the exe's own
+                // host cannot refuse): back to the lobby with the reason, like the canceled-game notice
+                LobbyService.Instance.PendingNotice = (MpText("error_connecting_header"), e.Text, true);
+                UiNavigator.Goto("lobby");
                 break;
             case ErrorMsg { Code: "kicked" }:
                 LobbyService.Instance.LeaveRoom();

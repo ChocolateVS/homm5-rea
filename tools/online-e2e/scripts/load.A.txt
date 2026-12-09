@@ -1,0 +1,74 @@
+# Server saves: A creates a Standard game (@MAP@), B joins; on day 2 A orders a save ("@A@ e2e"); both play on to day 3 and
+# leave (Esc -> Main Menu); A opens Online -> Standard -> Create -> Load, picks the save, B joins it; the resumed game
+# must be the saved state on both (hash lines, with the server's loaded= hash).
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to H5Reborn 60
+click /Menu/[^=]*=\s*Create$ 20
+screen AdvSetupScreen 30
+sleep 2
+dump
+row @MAP@ 30
+sleep 1
+click /create[^/=]*=|=\s*Create$ 10
+screen AdvWaitScreen 120
+log room .*@B@ ready 600
+sleep 2
+# the host is ready too: its own row's state arrow (0071f3d0 case 1 -> 0071d3e0), then Start Game
+click open_close_right 10
+sleep 2
+click creategamebutton 30
+screen AdventureScreen|Adventure 600
+sleep 5
+passdays 2 900
+key Escape
+sleep 1
+click SaveBtn 10
+sleep 1
+dump
+edit /edit$ @A@ e2e
+key Enter
+sleep 2
+shot @OUT@/load-A-saved.png
+passdays 3 900
+sleep 5
+hash
+key Escape
+sleep 1
+click main_menu|MainMenuBtn 10
+sleep 1
+dump
+click =\s*(Yes|OK)$ 10
+screen MainMenu 60
+log left the running game 10
+# B leaves too (its script waits for day 3 as well); then resume from the server's list
+sleep 30
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to H5Reborn 60
+click /Menu/[^=]*=\s*Create$ 20
+screen AdvSetupScreen 30
+click /load[^/=]*= 10
+screen SaveLoadScreen 30
+wait @A@ e2e 60
+sleep 1
+shot @OUT@/load-A-list.png
+clicktext @A@ e2e 10
+sleep 1
+dump
+click SaveLoadScreen.*/load[^/=]*= 10
+screen AdvWaitScreen 120
+log room .*@B@ ready 900
+click creategamebutton 10
+screen AdventureScreen|Adventure 600
+sleep 8
+shot @OUT@/load-A-resumed.png
+nodesync
+hash

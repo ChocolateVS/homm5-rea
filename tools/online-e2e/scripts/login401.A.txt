@@ -1,12 +1,19 @@
-# Online with a server that answers 401: the login dialog asks for a user name and password; OK retries with them
-# (the test endpoint logs the user name it received) and is refused again, so the dialog comes back.
-screen MainMenu 60
-click OnlineBtn|Online 30
+# Online with a server that answers 401 (run tools/online-e2e/auth401.py PORT LOG and pass --online-server=http://127.0.0.1:PORT):
+# the lobby asks for a user name and password; OK retries with them (the test endpoint logs the user name it got)
+# and is refused again, so the dialog comes back.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Chess Mode 30
+click ButtonJoin 10
 wait User name for 60
+sleep 1
 shot @OUT@/login-dialog.png
-edit NameEdit|name e2euser
-edit PasswordEdit|password notthepassword
-click CreateButton|OK 10
-sleep 4
+edit /name$ e2euser
+edit /password$ notthepassword
+click /create= 10
+sleep 3
 wait User name for 30
+sleep 1
 shot @OUT@/login-again.png

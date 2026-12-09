@@ -16,6 +16,10 @@ namespace H5Reborn.Dev;
 /// <item>`screen REGEX [T]`: until the current screen's (or the top overlay's) class name matches.</item>
 /// <item>`click REGEX [T]`: clicks the first reachable button whose "node path=data name caption" matches.</item>
 /// <item>`autocombat [T]`: on a network battle, ends the tactics phase (Enter) and turns auto combat on (A).</item>
+/// <item>`combatend [T]`: the battle on the combat screen is over.</item>
+/// <item>`chase [T]`: adventure: each of my turns walks my hero at the nearest enemy hero and ends the turn, until a battle opens.</item>
+/// <item>`passdays DAY [T]`: adventure: ends each of my turns until the day is DAY.</item>
+/// <item>`clickin ROWTEXT||KEYREGEX [T]`: the button matching KEYREGEX in the row showing ROWTEXT.</item>
 /// <item>`ended [T]`: until the network game (battle or adventure map) has ended.</item>
 /// <item>`row REGEX [T]` / `dblrow REGEX [T]`: clicks / double-clicks the first list row whose cells match.</item>
 /// <item>`cell N|random`: clicks a cell of the duel presets grid.</item>
@@ -192,7 +196,8 @@ public partial class UiScript : Node
                 // As a player on the combat screen: ends the tactics phase (Enter) if it is on, then turns auto combat on
                 // (A) once the battle proper runs.
                 var (_, t) = Arg0();
-                if (LobbyService.Instance.Combat is not { } c) return "no network battle";
+                if (!await Until(t, () => ActiveCombat() != null)) return "no battle";
+                var c = ActiveCombat()!;
                 if (c.Battle.State.Phase == H5.Combat.BattlePhase.Tactics)
                 {
                     PressKey(Key.Enter);
@@ -202,7 +207,96 @@ public partial class UiScript : Node
                 PressKey(Key.A);
                 return "";
             }
-            case "hash": Say($"hash {HashLine()}"); return "";
+            case "combatend":
+            {
+                // the battle on the combat screen (a duel or a battle on the adventure map) is over
+                var (_, t) = Arg0();
+                return await Until(t, () => ActiveCombat()?.Ended == true) ? "" : $"timeout ({t}s), {HashLine()}";
+            }
+            case "chase":
+            {
+                // Adventure: on each of my turns walks my hero at the nearest enemy hero (click to set the route, click again
+                // to go), ends the turn (E) once the hero stops, until a battle opens (a CombatScreen) or T runs out.
+                var (_, t) = Arg0();
+                var until = Time.GetTicksMsec() + (ulong)(t * 1000);
+                while (Time.GetTicksMsec() < until)
+                {
+                    if (CombatScreenUp())
+                    {
+                        if (await NeutralBattle() is { } nb) { if (nb.Length > 0) return nb; continue; }
+                        return "";
+                    }
+                    if (LobbyService.Instance.Adventure is not { } g) return "no network adventure game";
+                    if (!(g.Replica.IsMyTurn && !g.Busy) || All<Adventure.AdventureScreen>().FirstOrDefault() is null) { await Wait(0.5); continue; }
+                    if (await DismissNotice()) continue;
+                    var me = g.Replica.MyPlayer;
+                    H5.Adventure.Map.Tile? Pos() => g.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Owner == me && !h.Garrisoned)?.Pos;
+                    var start = Pos();
+                    // the enemy hero when it is seen; else the reachable explored tile nearest the mirror of my hero's tile
+                    // (where the opponent starts on a symmetric map): the walk reveals the way
+                    var target = ChaseTarget(g);
+                    {
+                        var hero = g.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Owner == me && !h.Garrisoned);
+                        Say($"chase: day {g.Replica.View.Day}, hero at {start} move {hero?.MovePoints}/{hero?.MaxMovePoints}, target {target ?? "none"}");
+                        if (_failShot != null && g.Replica.View.Day <= 12)
+                            GetViewport().GetTexture()?.GetImage()?.SavePng(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_failShot))!,
+                                $"{Path.GetFileNameWithoutExtension(_failShot)}-chase-d{g.Replica.View.Day}.png"));
+                    }
+                    // (a click can land on a passing notice, e.g. "Save completed": tried again a few times before the turn ends)
+                    for (int click = 0; click < 6 && Pos() == start && !CombatScreenUp() && target != null; click++)
+                    {
+                        if (click == 2 || click == 4) { await DismissNotice(); await Wait(1.5); }
+                        if (await Step(target) is { Length: > 0 } err) { Say($"chase: {err}"); break; }
+                        await Wait(1.5);
+                    }
+                    if (Pos() == start) _chaseGoal = null;   // it did not get going: another goal next time
+                    // let the walk finish: the position stops changing and nothing is pending
+                    var last = Pos(); var still = 0;
+                    while (still < 6 && !CombatScreenUp() && Time.GetTicksMsec() < until)
+                    {
+                        await Wait(0.5);
+                        var now = Pos();
+                        still = now == last && !g.Busy ? still + 1 : 0;
+                        last = now;
+                    }
+                    if (CombatScreenUp()) continue;   // the loop's top tells a neutral battle from the other player's
+                    if (await DismissNotice()) continue;
+                    Say($"chase: day {g.Replica.View.Day}, hero {start} -> {Pos()}, end turn");
+                    PressKey(Key.E);
+                    await Until(30, () => !g.Replica.IsMyTurn || CombatScreenUp());
+                }
+                return $"no battle ({HashLine()})";
+            }
+            case "passdays":
+            {
+                // Adventure: ends each of my turns (E) until the day is DAY.
+                var parts = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                int day = int.Parse(parts[0]);
+                double t = parts.Length > 1 ? double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture) : 600;
+                var until = Time.GetTicksMsec() + (ulong)(t * 1000);
+                while (Time.GetTicksMsec() < until)
+                {
+                    if (LobbyService.Instance.Adventure is not { } g) return "no network adventure game";
+                    if (g.Replica.View.Day >= day) return "";
+                    if (g.Replica.IsMyTurn && !g.Busy && !CombatScreenUp() && All<Adventure.AdventureScreen>().Any())
+                    {
+                        await Wait(1);
+                        if (await DismissNotice()) continue;
+                        Say($"passdays: day {g.Replica.View.Day}, end turn");
+                        PressKey(Key.E);
+                        await Until(30, () => !g.Replica.IsMyTurn);
+                    }
+                    await Wait(0.5);
+                }
+                return $"timeout ({t}s), {HashLine()}";
+            }
+            case "hash":
+                // the shared state (equal on every player's side); an adventure view is per player (fog) and goes apart,
+                // checked against the server's own hash of it on every update (desync=)
+                if (LobbyService.Instance.Adventure is { } av) Say($"view {av.Replica.ViewHash} (this player's)");
+                if (ActiveCombat() is { } ac && LobbyService.Instance.Adventure != null) Say($"hash battle state={ac.Battle.State.ComputeHash()} ended={ac.Ended}");
+                else Say($"hash {HashLine()}");
+                return "";
             case "nodesync": return Desynced() ? $"desynced ({HashLine()})" : "";
             case "wait":
             case "gone":
@@ -231,6 +325,70 @@ public partial class UiScript : Node
                 ClickAt(target!.GetGlobalRect().GetCenter());
                 return "";
             }
+            case "combo":
+            {
+                // combo ROWTEXT||ITEMREGEX [T]: the drop-down list in the row showing ROWTEXT: a click opens it, a click
+                // on the item matching ITEMREGEX picks it (UiComboBox's list: 3 px border, 24 px rows under the box)
+                var (re, t) = Arg();
+                var parts = re.ToString().Split("||", 2);
+                if (parts.Length < 2) return "usage: combo ROWTEXT||ITEMREGEX [T]";
+                var rowRe = new Regex(parts[0], RegexOptions.IgnoreCase);
+                var itemRe = new Regex(parts[1], RegexOptions.IgnoreCase);
+                UiComboBox? box = null;
+                bool InRow(Node c)
+                {
+                    Node? a = c.GetParent();
+                    for (int up = 0; up < 3 && a != null; up++, a = a.GetParent())
+                        if (Texts(a)) return true;
+                    return false;
+                    bool Texts(Node n) => n.GetChildren().Any(ch => ch is UiNode u && u.IsVisibleInTree() && u is not UiComboBox && rowRe.IsMatch(u.PlainText) || Texts(ch));
+                }
+                IEnumerable<UiComboBox> Boxes(Node n) => n.GetChildren().SelectMany(ch => ch is UiComboBox cb ? new[] { cb }.Concat(Boxes(ch)) : Boxes(ch));
+                if (!await Until(t, () => (box = Boxes(GetTree().Root).FirstOrDefault(cb => cb.IsVisibleInTree() && cb.Enabled && InRow(cb))) != null))
+                    return $"no such drop-down list ({t}s)";
+                int item = box!.Items.FindIndex(itemRe.IsMatch);
+                if (item < 0) return $"no item {parts[1]} in [{string.Join(", ", box.Items)}]";
+                var r = box.GetGlobalRect();
+                float scale = box.GetGlobalTransform().Scale.Y;
+                Say($"combo {KeyOf(box)}: {box.Items[item]}");
+                ClickAt(r.GetCenter());
+                await Wait(2);
+                ClickAt(new Vector2(r.GetCenter().X, r.End.Y + (3 + (item + 0.5f) * 24) * scale));
+                await Wait(2);
+                return box.Selected == item ? "" : $"the list shows {(box.Selected >= 0 ? box.Items[box.Selected] : "nothing")}";
+            }
+            case "clickin":
+            {
+                // clickin ROWTEXT|KEYREGEX [T]: the button matching KEYREGEX inside the row (a nearby ancestor) that shows
+                // a text matching ROWTEXT, e.g. a list row's check box next to its name
+                var (re, t) = Arg();
+                var parts = re.ToString().Split("||", 2);
+                if (parts.Length < 2) return "usage: clickin ROWTEXT||KEYREGEX [T]";
+                var rowRe = new Regex(parts[0], RegexOptions.IgnoreCase);
+                var keyRe = new Regex(parts[1], RegexOptions.IgnoreCase);
+                Control? target = null;
+                bool InRow(Control c)
+                {
+                    Node? a = c.GetParent();
+                    for (int up = 0; up < 3 && a != null; up++, a = a.GetParent())
+                        if (FindText(a)) return true;
+                    return false;
+                    bool FindText(Node n)
+                    {
+                        foreach (var ch in n.GetChildren())
+                        {
+                            if (ch is UiNode u && u.IsVisibleInTree() && rowRe.IsMatch(u.PlainText)) return true;
+                            if (FindText(ch)) return true;
+                        }
+                        return false;
+                    }
+                }
+                if (!await Until(t, () => (target = Buttons().FirstOrDefault(b => keyRe.IsMatch(b.Key) && InRow(b.Control)).Control) != null))
+                    return $"no such button ({t}s)";
+                Say($"click {KeyOf(target!)}");
+                ClickAt(target!.GetGlobalRect().GetCenter());
+                return "";
+            }
             case "clicktext":
             {
                 var (re, t) = Arg();
@@ -245,8 +403,19 @@ public partial class UiScript : Node
             {
                 var (re, t) = Arg();
                 Vector2? at = null;
-                if (!await Until(t, () => (at = Rows().Where(x => re.IsMatch(x.Text)).Select(x => (Vector2?)x.At).FirstOrDefault()) != null))
+                (Ui.Screens.ListRowsView View, int Row)? hit = null;
+                if (!await Until(t, () => (hit = RowHits().FirstOrDefault(x => re.IsMatch(x.Text)) is { View: not null } h ? (h.View, h.Row) : null) != null))
                     return $"no such row ({t}s)";
+                // a row below the shown ones: scroll it into view first (the wheel over the list, as a player would)
+                var (view, row) = hit!.Value;
+                for (int k = 0; k < 400 && !view.RowShown(row); k++)
+                {
+                    bool down = RowBelow(view, row);
+                    DevArgs.SendMouse("wheel", view.GetGlobalRect().GetCenter(), down ? 1 : -1, quiet: true);
+                    await Wait(0.05);
+                }
+                if (!view.RowShown(row)) return "the row cannot be scrolled into view";
+                at = view.GetGlobalTransform() * view.RowCenter(row);
                 if (cmd == "row") ClickAt(at!.Value);
                 else DevArgs.SendMouse("dblclick", at!.Value);
                 return "";
@@ -311,11 +480,134 @@ public partial class UiScript : Node
     {
         var lobby = LobbyService.Instance;
         if (lobby.Adventure is { } adv)
-            return $"adventure view={adv.Replica.ViewHash} day={adv.Replica.View.Day} desync={adv.Desynced}"
+            return $"adventure day={adv.Replica.View.Day} desync={adv.Desynced}"
+                   + (lobby.Started?.Setup is System.Text.Json.Nodes.JsonObject su && su["loaded"]?["hash"] is { } lh ? $" loaded={lh}" : "")
                    + (adv.Replica.Battle is { } b ? $" battle={b.Battle.State.ComputeHash()}" : "");
         if (lobby.Combat is { } c) return $"combat state={c.Battle.State.ComputeHash()} ended={c.Ended} desync={c.Desynced}";
         return "none";
     }
+
+    /// <summary>
+    /// `chase` on a battle: null when it is the battle against the other player (a hero on both sides; the script goes on
+    /// with it), else a neutral stack on the way fought to the end on auto combat and closed with OK ("" when back on
+    /// the map, or the failure).
+    /// </summary>
+    async Task<string?> NeutralBattle()
+    {
+        await Wait(1);
+        if (ActiveCombat() is not { } c) return null;
+        var heroes = c.Battle.State.Heroes;
+        // the battle against the other player: one of its heroes (by definition id) is in it
+        var others = LobbyService.Instance.Adventure is { } g
+            ? g.Replica.View.Heroes.Where(h => h.Owner >= 0 && h.Owner != g.Replica.MyPlayer).Select(h => h.DefId).ToHashSet()
+            : new HashSet<string>();
+        Say($"chase: battle heroes [{string.Join(", ", heroes.Select(h => h.HeroId))}], the other player's [{string.Join(", ", others)}]");
+        if (heroes.Any(h => h.HeroId.Length > 0 && others.Contains(h.HeroId))) return null;
+        Say("chase: a neutral stack on the way: auto combat");
+        foreach (var step in new[] { "autocombat 600", "combatend 1800", "click =\\s*OK$ 60", "screen AdventureScreen|Adventure 120" })
+            if (await Step(step) is { Length: > 0 } err) return $"neutral battle: {step}: {err}";
+        await Wait(2);
+        return "";
+    }
+
+    /// <summary>A message box over the map (a start-of-week notice, an event's text): its OK, as a player clicks it.</summary>
+    async Task<bool> DismissNotice()
+    {
+        var ok = Buttons().FirstOrDefault(b => Regex.IsMatch(b.Key, @"/ButtonOk$", RegexOptions.IgnoreCase)
+                                                 || Regex.IsMatch(b.Label, @"(^|\s)OK\s*$", RegexOptions.IgnoreCase));
+        if (ok.Control == null) return false;
+        Say($"notice: OK ({ok.Key})");
+        ClickAt(ok.Control.GetGlobalRect().GetCenter());
+        await Wait(1);
+        return true;
+    }
+
+    readonly HashSet<H5.Adventure.Map.Tile> _chaseTried = new();
+    H5.Adventure.Map.Tile? _chaseGoal;
+
+    /// <summary>
+    /// Where `chase` walks: the enemy hero once its tile is explored (the click attacks it); else an explored, reachable tile
+    /// on the edge of the unexplored, nearest the enemy hero's last known tile (or the mirror of mine: the opponent's start
+    /// on a symmetric map), not one tried before (a dead end is left for the next edge).
+    /// </summary>
+    string? ChaseTarget(AdvNet.AdvNetGame g)
+    {
+        var v = g.Replica.View;
+        var me = g.Replica.MyPlayer;
+        var mine = v.Heroes.FirstOrDefault(h => h.Alive && h.Owner == me && !h.Garrisoned);
+        if (mine == null || All<Adventure.AdventureScreen>().FirstOrDefault() is not { } screen || g.Replica.Map.Map.Floor(mine.Pos.Floor) is not { } f) return null;
+        var world = screen.World;
+        var enemy = v.Heroes.FirstOrDefault(h => h.Alive && h.Owner != me && h.Owner >= 0 && !h.Garrisoned && h.Pos.Floor == mine.Pos.Floor);
+        if (enemy != null && world.IsExplored(enemy.Pos))
+        {
+            var route = screen.Session.Game.FindPath(mine, enemy.Pos);
+            Say($"chase: enemy hero at {enemy.Pos}, route {(route == null ? "none" : route.Count.ToString())}");
+            if (route != null) return "mapclick hero:enemy";
+        }
+        // the way to a free tile next to the enemy hero (the map is known; only its display is fogged): walk to the
+        // furthest explored tile along it, as a player heading there clicks
+        if (enemy != null)
+        {
+            List<H5.Adventure.Map.Tile>? best = null;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = enemy.Pos.X + dx, ny = enemy.Pos.Y + dy;
+                    if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= f.Width || ny >= f.Height || f.Blocked[ny * f.Width + nx]) continue;
+                    var n = new H5.Adventure.Map.Tile(nx, ny, enemy.Pos.Floor);
+                    if (n == mine.Pos) continue;
+                    if (screen.Session.Game.FindPath(mine, n, guardRatio: true) is { Count: > 0 } r && (best == null || r.Count < best.Count)) best = r;
+                }
+            if (best != null)
+            {
+                // a neutral stack guarding the way: attack it (the walk stops at its zone anyway)
+                foreach (var t in best)
+                {
+                    if (!world.IsExplored(t)) break;
+                    if (screen.Session.Game.GuardingMonster(t) is { } guard && world.IsExplored(guard.Pos))
+                    {
+                        Say($"chase: a guard at {guard.Pos} on the way");
+                        return $"mapclick tile:{guard.Pos.X},{guard.Pos.Y},{guard.Pos.Floor}";
+                    }
+                }
+                var step = best.LastOrDefault(world.IsExplored);
+                Say($"chase: way to the enemy hero {best.Count} tiles, explored up to {step}");
+                if (step != default && step != mine.Pos) return $"mapclick tile:{step.X},{step.Y},{step.Floor}";
+            }
+            else Say("chase: no way to the enemy hero");
+        }
+        // the edge tile picked before, until the hero is there (a walk can take days)
+        if (_chaseGoal is { } goal && goal != mine.Pos && screen.Session.Game.FindPath(mine, goal, guardRatio: true) is { Count: > 0 })
+            return $"mapclick tile:{goal.X},{goal.Y},{goal.Floor}";
+        _chaseGoal = null;
+        int tx = enemy?.Pos.X ?? f.Width - 1 - mine.Pos.X, ty = enemy?.Pos.Y ?? f.Height - 1 - mine.Pos.Y;
+        bool Explored(int x, int y) => x < 0 || y < 0 || x >= f.Width || y >= f.Height || world.IsExplored(new H5.Adventure.Map.Tile(x, y, mine.Pos.Floor));
+        var candidates = new List<(int D, bool Edge, H5.Adventure.Map.Tile T)>();
+        for (int y = 0; y < f.Height; y++)
+            for (int x = 0; x < f.Width; x++)
+            {
+                var t = new H5.Adventure.Map.Tile(x, y, mine.Pos.Floor);
+                if (t == mine.Pos || f.Blocked[y * f.Width + x] || !world.IsExplored(t) || _chaseTried.Contains(t)) continue;
+                bool edge = false;
+                for (int dy = -1; dy <= 1 && !edge; dy++)
+                    for (int dx = -1; dx <= 1 && !edge; dx++)
+                        if (!Explored(x + dx, y + dy)) edge = true;
+                candidates.Add(((x - tx) * (x - tx) + (y - ty) * (y - ty), edge, t));
+            }
+        foreach (var (_, _, t) in candidates.OrderBy(c => c.Edge ? 0 : 1).ThenBy(c => c.D).Take(120))
+            if (screen.Session.Game.FindPath(mine, t, guardRatio: true) is { Count: > 0 })
+            {
+                _chaseTried.Add(t);
+                _chaseGoal = t;
+                return $"mapclick tile:{t.X},{t.Y},{t.Floor}";
+            }
+        return null;
+    }
+
+    static Combat.CombatSession? ActiveCombat() =>
+        (((SceneTree)Engine.GetMainLoop()).CurrentScene as Combat.CombatScreen)?.Session ?? LobbyService.Instance.Combat;
+
+    static bool CombatScreenUp() => ((SceneTree)Engine.GetMainLoop()).CurrentScene is Combat.CombatScreen;
 
     static bool Desynced() => LobbyService.Instance.Adventure?.Desynced == true || LobbyService.Instance.Combat?.Desynced == true;
 
@@ -351,6 +643,21 @@ public partial class UiScript : Node
             if (!string.IsNullOrWhiteSpace(text)) list.Add((text.Trim(), c.GetGlobalRect().GetCenter()));
         }
         list.AddRange(Rows());
+        return list;
+    }
+
+    static bool RowBelow(Ui.Screens.ListRowsView v, int row)
+    {
+        for (int r = 0; r < row; r++) if (v.RowShown(r)) return true;
+        return false;
+    }
+
+    List<(string Text, Ui.Screens.ListRowsView View, int Row)> RowHits()
+    {
+        var list = new List<(string, Ui.Screens.ListRowsView, int)>();
+        foreach (var v in All<Ui.Screens.ListRowsView>())
+            for (int r = 0; r < v.RowCount; r++)
+                list.Add((string.Join(" | ", v.RowCells(r).Select(UiResources.StripMarkup)), v, r));
         return list;
     }
 

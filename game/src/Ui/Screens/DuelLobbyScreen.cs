@@ -62,6 +62,7 @@ public partial class DuelLobbyScreen : UiScreen
             new(12, 144, H(0)), new(158, 74, H(1)), new(234, 186, H(2)), new(422, 104, H(3)), new(528, 76, H(4)),
         }, headerY: 33, headerH: 22, rowsY: 57, rowH: 20);
         Find("Games")?.AddChild(_games);
+        _games.Bar = ListRowsView.FindBar(Find("Games"));
         _games.RowActivated += _ => Join();
         Find("MPCommonChatLog")?.AddChild(_log);
         if (Find("PlayersList") is { } pl) { pl.AddChild(_players); _players.Position = new Vector2(4, 30); _players.Size = new Vector2(200, 280); }

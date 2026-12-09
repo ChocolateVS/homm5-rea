@@ -1,0 +1,59 @@
+# Standard on a random map (RMG), creating side: Online -> Standard channel -> Create -> the network set-up screen ->
+# the map (@MAP@) -> Create -> the wait screen; B joins and is ready; Start Game; both walk their heroes at each
+# other turn by turn until they meet; the battle (auto combat) to the end; back on the map, the states must match.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to H5Reborn 60
+click /Menu/[^=]*=\s*Create$ 20
+screen AdvSetupScreen 30
+sleep 2
+dump
+shot @OUT@/adv-A-setup.png
+# a random map: Generate a Map -> the generator: the rows' check boxes fix Map Size (option0: Tiny), Monster Level
+# (option2: Weak, the first item) and Number of Players (option4: Two) -> Create -> Close; the generated map is the
+# list's selected row
+click =\s*Generate a Map$ 20
+screen RmgDialog 30
+sleep 1
+click /option0/CheckBox= 10
+click /option2/CheckBox= 10
+click /option4/CheckBox= 10
+sleep 1
+click RMGScreen.*/CreateBtn= 10
+sleep 5
+shot @OUT@/adv-A-rmg.png
+click RMGScreen.*/BackBtn= 10
+screen AdvSetupScreen 30
+sleep 1
+shot @OUT@/adv-A-map.png
+click /create[^/=]*=|=\s*Create$ 10
+screen AdvWaitScreen 120
+log room .*@B@ ready 600
+sleep 2
+shot @OUT@/adv-A-wait.png
+# the host is ready too: its own row's state arrow (0071f3d0 case 1 -> 0071d3e0), then Start Game
+click open_close_right 10
+sleep 2
+click creategamebutton 30
+screen AdventureScreen|Adventure 600
+sleep 5
+shot @OUT@/adv-A-map-start.png
+hash
+chase 2400
+sleep 3
+shot @OUT@/adv-A-battle.png
+autocombat 600
+combatend 1800
+hash
+sleep 3
+shot @OUT@/adv-A-results.png
+click =\s*OK$ 60
+screen AdventureScreen|Adventure 120
+sleep 10
+shot @OUT@/adv-A-after.png
+nodesync
+hash
