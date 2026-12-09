@@ -8,4 +8,11 @@
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- Shared/ParallelFixtureCollections.cs: classes of a [ClassesRunInParallel] collection run in parallel. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="Xunit.CollectionBehaviorAttribute">
+      <_Parameter1>H5.TestSupport.ParallelFixtureCollections</_Parameter1>
+      <_Parameter2>$(MSBuildProjectName)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
 </Project>

@@ -3,6 +3,9 @@
   <RunConfiguration>
     <EnvironmentVariables>
       <H5_TARGET>stock</H5_TARGET>
+      <!-- 128 MB gen-0 budget: the parallel map-generation / AI suites allocate ~3 GB/s, and with the default budget
+           the (stop-the-world) gen-0 collections took half their wall time. -->
+      <DOTNET_GCgen0size>0x8000000</DOTNET_GCgen0size>
     </EnvironmentVariables>
   </RunConfiguration>
 </RunSettings>

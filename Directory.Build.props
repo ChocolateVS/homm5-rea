@@ -7,4 +7,12 @@
   <PropertyGroup Condition="'$(Configuration)' == 'ExportRelease'">
     <Optimize>true</Optimize>
   </PropertyGroup>
+  <!--
+    Debug builds are optimized too (DEBUG stays defined, PDBs stay): the tests and the editor run the same JIT-optimized
+    rules/AI code the exported game ships, and the CPU-bound suites (AI turns, map generation, net soak) run about
+    twice as fast. For stepping through engine code in a debugger build with -p:H5Unoptimized=true.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug' and '$(H5Unoptimized)' != 'true'">
+    <Optimize>true</Optimize>
+  </PropertyGroup>
 </Project>

@@ -100,20 +100,20 @@ public class ImaAdpcmTests
         GameInstall install;
         try { install = GameInstall.Locate(); } catch (DirectoryNotFoundException) { return; }
         using var fs = PakFileSystem.OpenInstall(install);
-        int waves = 0;
-        var failures = new List<string>();
-        foreach (var path in fs.Enumerate("bin/Sounds"))
+        // Decoded on every core; the failures keep the archive order of the sequential loop.
+        var results = fs.Enumerate("bin/Sounds").ToList().AsParallel().AsOrdered().Select((bool Wave, string? Failure) (path) =>
         {
             var bytes = fs.ReadAllBytes(path);
-            if (!ImaAdpcm.IsRiffWave(bytes)) continue;
-            waves++;
+            if (!ImaAdpcm.IsRiffWave(bytes)) return (false, null);
             try
             {
                 var a = ImaAdpcm.DecodeWav(bytes);
-                if (a.FrameCount == 0 || a.SampleRate < 8000) failures.Add($"{path}: empty or bad rate");
+                return (true, a.FrameCount == 0 || a.SampleRate < 8000 ? $"{path}: empty or bad rate" : null);
             }
-            catch (Exception e) { failures.Add($"{path}: {e.Message}"); }
-        }
+            catch (Exception e) { return (true, $"{path}: {e.Message}"); }
+        }).ToList();
+        int waves = results.Count(r => r.Wave);
+        var failures = results.Where(r => r.Failure != null).Select(r => r.Failure!).ToList();
         Assert.True(waves > 1000, $"only {waves} WAVE files found");
         Assert.True(failures.Count == 0, string.Join("\n", failures.Take(20)));
     }

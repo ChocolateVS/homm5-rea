@@ -7,23 +7,38 @@ using H5.Core.IO;
 
 namespace H5.Adventure.Tests;
 
-/// <summary>Loads the game data and a reference map once for all tests.</summary>
+/// <summary>
+/// The game data and the reference maps of ONE test class: xunit makes one instance per class of the "adv"
+/// collection (<see cref="ClassesRunInParallelAttribute"/>), and the classes run in parallel. Each instance loads its
+/// own databases (~1 s) because they are not read-only: loading a map registers its heroes in the
+/// <see cref="GameDatabase"/> (MapLoader), and tests edit the <see cref="AdvMap"/> they get from <see cref="Map"/>.
+/// Only the archives (<see cref="Fs"/>, read-only and thread-safe) are shared by the whole process.
+/// </summary>
 public sealed class Fixture
 {
-    public readonly GameInstall Install = GameInstall.Locate();
-    public readonly PakFileSystem Fs;
-    public readonly GameDatabase Core;
-    public readonly AdventureDb Db;
-    public readonly MapLoader Loader;
+    static readonly Lazy<(GameInstall Install, PakFileSystem Fs)> Archives = new(() =>
+    {
+        var install = GameInstall.Locate();
+        return (install, PakFileSystem.OpenInstall(install));
+    });
+
+    readonly Lazy<GameDatabase> _core;
+    readonly Lazy<AdventureDb> _db;
+    readonly Lazy<MapLoader> _loader;
     readonly Dictionary<string, AdvMap> _maps = new();
 
     public Fixture()
     {
-        Fs = PakFileSystem.OpenInstall(Install);
-        Core = GameDatabase.Load(Fs);
-        Db = AdventureDb.Load(Core, Fs);
-        Loader = new MapLoader(Core, Fs);
+        _core = new(() => GameDatabase.Load(Fs));
+        _db = new(() => AdventureDb.Load(Core, Fs));
+        _loader = new(() => new MapLoader(Core, Fs));
     }
+
+    public GameInstall Install => Archives.Value.Install;
+    public PakFileSystem Fs => Archives.Value.Fs;
+    public GameDatabase Core => _core.Value;
+    public AdventureDb Db => _db.Value;
+    public MapLoader Loader => _loader.Value;
 
     public AdvMap Map(string id)
     {
@@ -38,7 +53,7 @@ public sealed class Fixture
         Engine.Adventure.NewGame(Db, Map(mapId), GameSetup.AllPlayers(Map(mapId), humans, seed)).Game;
 }
 
-[CollectionDefinition("adv")]
+[CollectionDefinition("adv"), ClassesRunInParallel]
 public sealed class AdvCollection : ICollectionFixture<Fixture> { }
 
 [Collection("adv")]

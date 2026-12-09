@@ -6,7 +6,7 @@ namespace H5.Combat.Tests;
 /// Battle-start auto placement per H5_Game.exe FUN_0085a190 (iterative placer FUN_00859eb0, even spread FUN_00857380);
 /// worked examples of docs/rules/audit/combat_abilities_d.md (regular 12×10 field, no obstacles, 2 deploy columns).
 /// </summary>
-[Collection("game")]
+[Collection("game-exclusive")]   // EvenSpreadWhenTheConsoleVariableIsOff flips ExeAutoPlacement.CombatNewAutoplacing
 public class ExeAutoPlacementTests(GameDataFixture f)
 {
     BattleState Field(bool hero0 = true)

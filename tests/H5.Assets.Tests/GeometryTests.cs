@@ -219,16 +219,18 @@ public class GameDataTextureTests : IClassFixture<InstallFixture>
     public void EveryStockTextureDecodes()
     {
         if (_fs == null) return;
-        var failures = new List<string>();
-        foreach (var path in _fs.Paths.Where(p => p.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)).ToList())
-        {
-            try
+        // Decoded on every core; the failures keep the archive order of the sequential loop.
+        var fs = _fs;
+        var failures = fs.Paths.Where(p => p.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)).ToList()
+            .AsParallel().AsOrdered().Select(path =>
             {
-                var img = DdsDecoder.Decode(_fs.ReadAllBytes(path));
-                if (img.Width <= 0 || img.Height <= 0) failures.Add(path + ": empty");
-            }
-            catch (Exception e) { failures.Add($"{path}: {e.Message}"); }
-        }
+                try
+                {
+                    var img = DdsDecoder.Decode(fs.ReadAllBytes(path));
+                    return img.Width <= 0 || img.Height <= 0 ? path + ": empty" : null;
+                }
+                catch (Exception e) { return $"{path}: {e.Message}"; }
+            }).Where(x => x != null).ToList();
         Assert.True(failures.Count == 0, string.Join("\n", failures.Take(20)) + $"\n({failures.Count} failures)");
     }
 

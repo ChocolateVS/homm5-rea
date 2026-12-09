@@ -21,15 +21,36 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
 - Explicit paths only; never `git add -A`; never stage in the main index; never rewrite or reset other commits.
 - If HEAD moved since your test run, re-apply your patch on the new HEAD (3-way) and re-check. Verify with
   `git show --stat` that the commit only touches your files. Other helpers' WIP may be in the tree — never commit it.
-- Before each code commit: a clean checkout (worktree under your scratch dir, no junctions, removed afterwards)
-  builds the solution and game/H5Reborn.csproj, and `dotnet test H5Reborn.sln` passes.
+- Before each code commit: `tools/dev/quick.sh --both` passes in your worktree (see "Build & test loop"); a change to
+  shared engine code also needs the full suite on both data sets.
 - Do not push (the coordinator pushes) unless your task says so.
 - Commit messages end with the attribution lines your own system reminder gives (do not edit this rule file).
 
 - Known, harmless: `git fsck`/auto-gc report tree 575ae451 / object 16faaf32 ("scripts" blob vs tree). That object is only in
   old pre-repair commits kept by the local reflog; main and origin are clean. Don't report it; use `git -c gc.auto=0` if gc is in the way.
 
-- Keep ALL your scratch files (worktree, Ghidra project copy, outputs) under your own named subfolder of the scratchpad; never read from or write to another helper's folder.
+- Keep ALL your scratch files (Ghidra project copy, outputs) under your own named subfolder of the scratchpad; never read from or write to another helper's folder.
+  Your code worktree is the warm one below (`G:/H5Reborn-wt/<name>`), the only place outside the scratchpad you write to.
+
+## Build & test loop
+- Worktree: `cd "$(tools/dev/wt.sh <your-name>)"` creates, or resets to main, `G:/H5Reborn-wt/<your-name>` and KEEPS bin/obj, so
+  builds are incremental (~10 s; a fresh worktree is a cold build + restore, minutes on a busy PC). One name per helper, reused
+  across tasks, never deleted. It refuses to reset over uncommitted work (`--discard` drops it).
+- Iterate with `tools/dev/quick.sh` (`--mmh` default, `--stock`, `--both`; `--filter "FullyQualifiedName~MyTests"`,
+  `--only Adventure,Combat`, `--slow 20`): one incremental build of the affected projects (+ game/H5Reborn.csproj when src/ or
+  game/ changed), then only the test assemblies your changed files (committed + uncommitted vs main) reach through the
+  ProjectReference graph, in parallel; one line per assembly and data set. docs/tools-only changes run nothing.
+  Do not wrap it in heavy.sh: a big run takes a slot by itself.
+- Before a commit: `tools/dev/quick.sh --both`. A change to shared engine code (src/H5.Core, H5.Combat, H5.Adventure: DetMath,
+  state, rules) also needs the full suite on both data sets: `tools/remote/test.sh` when it exists, else
+  `tools/dev/quick.sh --both --all`. After the commit, `tools/dev/wt.sh <your-name>` again: it lists what you forgot to
+  commit, and main must still build there (`dotnet build H5Reborn.sln`).
+- Tests: the classes of the `adv` / `game` / `save` collections run in PARALLEL, one fixture instance per class
+  (`[ClassesRunInParallel]`, tests/Shared/ParallelFixtureCollections.cs). `adv` / `save` classes own their databases and maps;
+  `game` (H5.Combat.Tests) classes share ONE read-only GameDatabase and must not change it. A test that changes an engine
+  static goes in a `DisableParallelization` collection (`game-exclusive`); a long one of those also in tests/shards.txt.
+  No `Thread.Sleep` / long `Task.Delay` waits in tests.
+- Debug builds are JIT-optimized like the exported game (Directory.Build.props); `-p:H5Unoptimized=true` to step through code.
 
 ## Machine
 - The user uses this PC. Every Godot run (game, editor, import, tests that open a window) goes through the hidden-desktop launcher

@@ -1,0 +1,7 @@
+# tools/dev/quick.sh: each test listed here (assembly, FullyQualifiedName substring) runs in its own test process,
+# next to the process with the rest of its assembly. For long tests of a DisableParallelization collection: in one
+# process they run one by one after everything else (AdvNet's soaks: ~150 s of its ~230 s); a process of their own
+# keeps them just as alone. `dotnet test` on the solution is not affected.
+H5.AdvNet.Tests Soak.SoakTests.TwoPlayersSimultaneousPest
+H5.AdvNet.Tests Soak.SoakTests.ServerSaveResumedAfterLeaving
+H5.AdvNet.Tests Soak.SoakTests.ServerRestartResumesTheRunningGame

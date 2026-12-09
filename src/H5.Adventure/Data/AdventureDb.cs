@@ -148,9 +148,10 @@ public sealed partial class AdventureDb
     /// </summary>
     public IReadOnlyList<string> SharedGroup(string id)
     {
-        if (_sharedGroups == null)
+        if (_sharedGroups is not { } groups)
         {
-            _sharedGroups = new(StringComparer.Ordinal);
+            // Filled before it is published: the database is shared by games on other threads (server rooms, tests).
+            groups = new(StringComparer.Ordinal);
             if (_xdb != null && _xdb.FileSystem.Exists("GameMechanics/RPGStats/RPGRoot.xdb"))
                 foreach (var item in _xdb.Load("GameMechanics/RPGStats/RPGRoot.xdb").Root?.Element("SharedGroups")?.Elements("Item") ?? Enumerable.Empty<XElement>())
                 {
@@ -159,10 +160,11 @@ public sealed partial class AdventureDb
                     if (gp.Length > 0 && _xdb.FileSystem.Exists(gp))
                         foreach (var l in _xdb.Load(gp).Root?.Element("links")?.Elements("Item") ?? Enumerable.Empty<XElement>())
                             links.Add(XdbRef.Parse((string?)l.Attribute("href"), gp).Path);
-                    _sharedGroups[item.Str("ID")] = links;
+                    groups[item.Str("ID")] = links;
                 }
+            _sharedGroups = groups;
         }
-        return _sharedGroups.GetValueOrDefault(id) ?? new List<string>();
+        return groups.GetValueOrDefault(id) ?? new List<string>();
     }
 
     /// <summary>

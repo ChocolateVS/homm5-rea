@@ -4,19 +4,23 @@ using H5.Combat;
 
 namespace H5.Combat.Tests;
 
-/// <summary>Loads the rules database once from the user's installed game (tests require the game install).</summary>
+/// <summary>
+/// The rules database from the user's installed game (tests require the game install), loaded once per test process:
+/// every instance is a view of the same read-only data, so the test classes run in parallel
+/// (<see cref="ClassesRunInParallelAttribute"/>). Tests must not change it.
+/// </summary>
 public sealed class GameDataFixture : IDisposable
 {
-    public PakFileSystem Fs { get; }
-    public GameDatabase Db { get; }
-
-    public GameDataFixture()
+    static readonly Lazy<(PakFileSystem Fs, GameDatabase Db)> Shared = new(() =>
     {
-        Fs = PakFileSystem.OpenInstall(GameInstall.Locate());
-        Db = GameDatabase.Load(Fs);
-    }
+        var fs = PakFileSystem.OpenInstall(GameInstall.Locate());
+        return (fs, GameDatabase.Load(fs));
+    });
 
-    public void Dispose() => Fs.Dispose();
+    public PakFileSystem Fs => Shared.Value.Fs;
+    public GameDatabase Db => Shared.Value.Db;
+
+    public void Dispose() { }   // shared by the whole process
 
     /// <summary>Battle without heroes, one stack per side, on an empty field.</summary>
     public Battle Duel(string a, int countA, string b, int countB, ulong seed = 1, Cell? posA = null, Cell? posB = null)
@@ -31,5 +35,9 @@ public sealed class GameDataFixture : IDisposable
     }
 }
 
-[CollectionDefinition("game")]
+[CollectionDefinition("game"), ClassesRunInParallel]
 public sealed class GameCollection : ICollectionFixture<GameDataFixture> { }
+
+/// <summary>For a test class that changes an engine static: runs alone, after the parallel classes.</summary>
+[CollectionDefinition("game-exclusive", DisableParallelization = true)]
+public sealed class ExclusiveGameCollection : ICollectionFixture<GameDataFixture> { }

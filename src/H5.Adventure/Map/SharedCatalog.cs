@@ -16,13 +16,17 @@ public sealed class SharedCatalog(XdbLoader xdb)
     public SharedDef Get(string path, Func<string, XElement?>? localLoader = null)
     {
         path = PakFileSystem.Normalize(path);
-        if (_shared.TryGetValue(path, out var d)) return d;
-        XElement? root = null;
-        if (xdb.FileSystem.Exists(path)) root = xdb.Load(path).Root;
-        else root = localLoader?.Invoke(path);
-        d = root == null ? new SharedDef { Path = path, Tag = "missing" } : Parse(root, path);
-        _shared[path] = d;
-        return d;
+        // One catalog serves every game on its database (server rooms, parallel tests): one definition per path.
+        lock (_shared)
+        {
+            if (_shared.TryGetValue(path, out var d)) return d;
+            XElement? root = null;
+            if (xdb.FileSystem.Exists(path)) root = xdb.Load(path).Root;
+            else root = localLoader?.Invoke(path);
+            d = root == null ? new SharedDef { Path = path, Tag = "missing" } : Parse(root, path);
+            _shared[path] = d;
+            return d;
+        }
     }
 
     static List<(int, int)> Tiles(XElement r, string name) =>
@@ -88,10 +92,13 @@ public sealed class SharedCatalog(XdbLoader xdb)
     public string TileType(string tilePath)
     {
         tilePath = PakFileSystem.Normalize(tilePath);
-        if (_tileTypes.TryGetValue(tilePath, out var t)) return t;
-        t = xdb.FileSystem.Exists(tilePath) ? xdb.Load(tilePath).Root.Str("Type") : "";
-        _tileTypes[tilePath] = t;
-        return t;
+        lock (_tileTypes)
+        {
+            if (_tileTypes.TryGetValue(tilePath, out var t)) return t;
+            t = xdb.FileSystem.Exists(tilePath) ? xdb.Load(tilePath).Root.Str("Type") : "";
+            _tileTypes[tilePath] = t;
+            return t;
+        }
     }
 
     /// <summary>Movement class of a tile type (fan manual p.299: roads, native terrains, water).</summary>

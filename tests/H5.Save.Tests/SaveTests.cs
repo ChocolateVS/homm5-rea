@@ -9,19 +9,33 @@ using H5.Scripting.Runtime;
 
 namespace H5.Save.Tests;
 
+/// <summary>
+/// The game data of ONE test class: xunit makes one instance per class of the "save" collection
+/// (<see cref="ClassesRunInParallelAttribute"/>), and the classes run in parallel. Each instance loads its own databases
+/// (~1 s) because loading a map registers its heroes in the <see cref="GameDatabase"/> (MapLoader). Only the archives
+/// (<see cref="Fs"/>, read-only and thread-safe) are shared by the whole process.
+/// </summary>
 public sealed class Fixture
 {
-    public readonly GameInstall Install = GameInstall.Locate();
-    public readonly PakFileSystem Fs;
-    public readonly GameDatabase Core;
-    public readonly AdventureDb Db;
+    static readonly Lazy<(GameInstall Install, PakFileSystem Fs)> Archives = new(() =>
+    {
+        var install = GameInstall.Locate();
+        return (install, PakFileSystem.OpenInstall(install));
+    });
+
+    readonly Lazy<GameDatabase> _core;
+    readonly Lazy<AdventureDb> _db;
 
     public Fixture()
     {
-        Fs = PakFileSystem.OpenInstall(Install);
-        Core = GameDatabase.Load(Fs);
-        Db = AdventureDb.Load(Core, Fs);
+        _core = new(() => GameDatabase.Load(Fs));
+        _db = new(() => AdventureDb.Load(Core, Fs));
     }
+
+    public GameInstall Install => Archives.Value.Install;
+    public PakFileSystem Fs => Archives.Value.Fs;
+    public GameDatabase Core => _core.Value;
+    public AdventureDb Db => _db.Value;
 
     public (MapFiles Files, AdvMap Map) Open(string id)
     {
@@ -37,7 +51,7 @@ public sealed class Fixture
     }
 }
 
-[CollectionDefinition("save")]
+[CollectionDefinition("save"), ClassesRunInParallel]
 public sealed class SaveCollection : ICollectionFixture<Fixture> { }
 
 public class ArchiveTests
