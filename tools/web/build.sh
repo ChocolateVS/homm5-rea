@@ -75,8 +75,13 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 cp -R "$BUNDLE/." "$OUT/"
 rm -f "$OUT/.stamp"
-COMMIT="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-DIRTY="$(git -C "$REPO" status --porcelain -- game src web 2>/dev/null | head -1)"
+# H5_WEB_COMMIT / H5_WEB_DIRTY (true|false): the commit when the sources are not a git checkout (tools/remote/web.sh).
+if [ -n "${H5_WEB_COMMIT:-}" ]; then
+  COMMIT="$H5_WEB_COMMIT"; DIRTY=""; [ "${H5_WEB_DIRTY:-false}" = true ] && DIRTY=1
+else
+  COMMIT="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  DIRTY="$(git -C "$REPO" status --porcelain -- game src web 2>/dev/null | head -1)"
+fi
 cat > "$OUT/build-info.json" <<JSON
 { "commit": "$COMMIT", "dirty": $([ -n "$DIRTY" ] && echo true || echo false), "built": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "aot": $AOT, "dotnetSdk": "$("$DOTNET" --version)", "twoDog": "4.7.2.124", "twoDogNatives": "4.7.2.28", "godot": "4.7.2" }

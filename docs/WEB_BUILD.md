@@ -50,6 +50,10 @@ tools/web/build.sh --out /srv/h5   # -> any folder
 tools/web/build.sh --interp        # Mono interpreter only: quick build for checks (about half the speed)
 ```
 
+On the build server instead of this PC (docs/AGENT_RULES.md, "Remote verification"): `tools/remote/web.sh [REV|--dirty]
+[--interp] [--out DIR] [--deploy]` runs the same script for a commit in a container there (image `h5ci-sdk`: the pinned
+SDK and workload) and fetches the folder and / or deploys it to the hosted site.
+
 What it does:
 1. **Stage** `web/.build/game/` = `game/project.godot`, `game/scenes`, `game/src` + the web overlay `web/game/`
    (a .NET 10 `H5Reborn.csproj` that compiles the `src/H5.*` library sources in, the `H5Reborn.web` 2dog host,

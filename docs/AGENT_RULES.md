@@ -85,3 +85,40 @@ Final report: commits, ledger counts, remaining gaps — concise.
   src/H5.Adventure/State/AdvStateCompat.cs; the old-save fixtures in tests/H5.Save.Tests/Fixtures/OldSaves must keep loading.
 - Game runs for tests must not write into the user's real profile (%APPDATA%/Godot/app_userdata/H5Reborn): no saves, Hall of Fame
   entries or net settings left behind there.
+
+## Remote verification (build server)
+The user's PC is short on resources; the home server (`ssh server`: 12 cores, capped containers) does the heavy runs.
+- **Full suites run on the server, not on the PC**: `tools/remote/test.sh [REV|--dirty] [--stock|--mmh|--both] [--filter X]`
+  (default: `HEAD` of your worktree, both data sets, one after the other). It sends `git archive` of the commit (it need not
+  be pushed; `--dirty` = HEAD + your uncommitted tracked changes, new files after `git add -N`), builds `H5Reborn.sln` and
+  `game/H5Reborn.csproj` and runs `dotnet test H5Reborn.sln` per data set in a container with the Windows PCs' toolchain
+  (.NET SDK 8.0.415, runtime 8.0.21), prints build errors, each assembly's totals, the failed tests and a `RESULT` line,
+  exits non-zero on a failure and cleans up. This is the full suite on both data sets that "Build & test loop" asks for
+  after a change to shared engine code, determinism goldens included (they are the Windows goldens: DetMath is managed
+  code, and the suite passes there unchanged). Measured on main 0b84910c, 2026-12-10: stock 1928 passed in 8 min,
+  MMH 5.5 1774 passed + 136 stock-only skipped in 11 min; a filtered run about 1.5 min. `--results DIR` fetches the
+  per-test outcomes and logs; `--mem MB` lowers the container's cap when the server is short (a filtered run fits 2500).
+- **Local runs** are `tools/dev/quick.sh` (the affected tests) and Godot / screenshot work (the hidden-desktop launcher);
+  whole suites go to the server.
+- A test that fails in the full run is run once more alone; "passed only when rerun alone" is reported and does not fail
+  the run. Today that is two lobby tests of H5.AdvNet.Tests (`NetworkedGameAndReconnectReplay`,
+  `RequestsGoThroughTheHostAndReachTheStartedGame`: a client never gets connected while the whole assembly starts on
+  8 CPUs; they pass alone). A golden or rules failure fails both times.
+- **Web build**: `tools/remote/web.sh [REV|--dirty] [--interp] [--out DIR] [--deploy]` runs `tools/web/build.sh` on the
+  server; `--deploy` puts it on the hosted site. Use `--interp` there: the AOT build's last step (wasm-opt over the 90 MB
+  module) needs more than 9 GB, which the server cannot spare (it is killed at the 6 GB cap after ~9 min), so the AOT
+  build for the site still comes from a PC (`tools/web/build.sh`).
+- **CI**: the server tests every new `main` head by itself (GitHub's main, polled each minute; `tools/remote/ci-push.sh`
+  hands a commit over at once): both data sets, then the interpreter web build as a build check. Deploying is off by
+  default (not yet run end to end): with `{"deployServers": true}` in `~/h5ci/ci/config.json` a green run redeploys both
+  game servers when `src/` / `deploy/server/` changed and the protocol version did not (a protocol change needs the
+  site's AOT build deployed with them: by hand); `{"web": "aot", "deploySite": true}` would deploy the site too. A red run is bisected back to the last green commit
+  (failed tests only) and names the first bad commit. `tools/remote/ci-status.sh` prints the last results
+  (`--log [SHA]`, `--wait SHA`); also `https://<site>/ci/status.json` and `/ci/<sha>.log`. One run at a time.
+  `tools/remote/ci-install.sh` (`--stop` / `--start` / `--retest`) manages the service.
+- **On the server** everything of ours lives in `~/h5ci` and in `h5ci-*` containers / images / volumes; the game data of
+  the h5reborn-web app is mounted read-only (plus `~/h5ci/testdata`: the music and video folders two tests read,
+  `tools/remote/sync-testdata.sh`). Do not touch other containers or `/opt/containers/config`; keep the caps
+  (8 CPUs, 4.5 GB a test container, no swap; a run starts only while 3 GB of the host's memory stay free, waits otherwise, and is
+  stopped if the host gets low all the same). Never print the app's `.env` / basic-auth secrets; never copy game data
+  anywhere else.
