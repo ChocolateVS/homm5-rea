@@ -97,6 +97,12 @@ public sealed class BankDef
     public string Id = "";
     public List<BankVariant> Variants = new();
     public int RechargesCount, DaysForRecharge, LuckLossOnEmpty, MoraleLossOnEmpty;
+    /// <summary>
+    /// SearchDialog (bank record +0x20, read by the visit 009ccce0): 0 = no question (guards are fought at once), 1 = the
+    /// search question with messagesFileRef[2] (CSearchGuardedDialogLogEntry 009cdc10, asked of an empty bank as well),
+    /// 2 = RPGRoot ADVENTURE_DO_YOU_WANT_TO_FIGHT_GUARDS (entry 009a7980) while the bank has guards.
+    /// </summary>
+    public int SearchDialog;
 }
 
 /// <summary>
@@ -482,6 +488,7 @@ public sealed partial class AdventureDb
             {
                 Id = b.Name.LocalName, RechargesCount = b.Int("RechargesCount"), DaysForRecharge = b.Int("DaysForRecharge"),
                 LuckLossOnEmpty = b.Int("LuckLossOnEmpty"), MoraleLossOnEmpty = b.Int("MoraleLossOnEmpty"),
+                SearchDialog = b.Int("SearchDialog"),
             };
             foreach (var v in b.Items("Variants"))
             {

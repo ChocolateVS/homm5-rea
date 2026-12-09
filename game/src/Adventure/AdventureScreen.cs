@@ -1622,6 +1622,11 @@ public partial class AdventureScreen : Control
                 case "bank_search":
                     await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), ObjectMessage(c.Object, 2), null, y => { accept = y; done(); }));
                     break;
+                case "fight_guards":
+                    // 005a5d90 type 6 (entry 009a7980, from the dwelling 009a5c30 and SearchDialog 2 banks 009ccce0): a
+                    // question box titled with the object's name, text RPGRoot ADVENTURE_DO_YOU_WANT_TO_FIGHT_GUARDS.
+                    await Dialog(done => AdvDialogs.YesNo(_dialogLayer, ObjectName(c.Object), AdvTexts.Rpg("ADVENTURE_DO_YOU_WANT_TO_FIGHT_GUARDS"), null, y => { accept = y; done(); }));
+                    break;
                 case "border_guard":
                 {
                     // BorderguardBox (006ab6f0, 005a5d90 case 0x13): ID_BORDERGUARD texts by key colour, Accept / Refuse.

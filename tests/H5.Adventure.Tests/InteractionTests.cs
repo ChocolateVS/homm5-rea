@@ -197,17 +197,73 @@ public class InteractionTests(Fixture f)
     [Fact]
     public void CreatureBankAsksBeforeTheFight()
     {
+        // 009ccce0: the bank record's SearchDialog (+0x20) picks the question — 1 the search prompt [2], 2 RPGRoot
+        // ADVENTURE_DO_YOU_WANT_TO_FIGHT_GUARDS.
         var g = f.NewGame("A2M1");
         var h = MyHero(g);
         var bank = g.Map.Objects.First(o => o.Kind == ObjectKind.Building && H5.Adventure.Data.AdventureDb.BankFor(o.Shared.Type) != null && o.ActiveTiles.Any());
+        var def = g.Db.Banks[H5.Adventure.Data.AdventureDb.BankFor(bank.Shared.Type)!];
+        string kind = def.SearchDialog == 1 ? "bank_search" : "fight_guards";
         VisitFromEntrance(g, h, bank);
-        Assert.Equal("bank_search", g.S.Choice?.Kind);
+        Assert.Equal(kind, g.S.Choice?.Kind);
         g.Apply(new AnswerChoiceCmd(false, 0) { Player = h.Owner });
         Assert.Null(g.S.Battle);
         VisitFromEntrance(g, h, bank);
-        Assert.Equal("bank_search", g.S.Choice?.Kind);
+        Assert.Equal(kind, g.S.Choice?.Kind);
         g.Apply(new AnswerChoiceCmd(true, 0) { Player = h.Owner });
         Assert.NotNull(g.S.Battle);
+    }
+
+    [Fact]
+    public void BankSearchDialogModesFollowTheData()
+    {
+        var g = f.NewGame("A2M1");
+        Assert.Equal(1, g.Db.Banks["BankCrypt"].SearchDialog);
+        Assert.Equal(1, g.Db.Banks["BankPyramid"].SearchDialog);
+        Assert.Equal(2, g.Db.Banks["BankDragonUtopia"].SearchDialog);
+        Assert.Equal(2, g.Db.Banks["BankMagiVault"].SearchDialog);
+    }
+
+    [Fact]
+    public void AnEmptySearchBankAsksFirstAndTheLossComesWithTheAnswer()
+    {
+        // SearchDialog 1 (crypt, pyramid, demolish, unkempt): 009ccce0 posts CSearchGuardedDialogLogEntry with its empty
+        // flag and returns; the morale / luck loss and [3] follow the accepted search. SearchDialog 2: [3] and the loss
+        // at once.
+        bool Is(H5.Adventure.Engine.Adventure g, MapObject o, int mode) => o.Kind == ObjectKind.Building && o.ActiveTiles.Any()
+            && H5.Adventure.Data.AdventureDb.BankFor(o.Shared.Type) is { } id && g.Db.Banks[id].SearchDialog == mode;
+        int seen = 0;
+        foreach (var map in new[] { "A2M1", "A1M2", "A2M5", "A2M13", "A1M3", "A1M5" })
+        {
+            var g = f.NewGame(map);
+            var h = MyHero(g);
+            foreach (int mode in new[] { 1, 2 })
+            {
+                if ((seen & mode) != 0 || g.Map.Objects.FirstOrDefault(o => Is(g, o, mode)) is not { } bank) continue;
+                seen |= mode;
+                var def = g.Db.Banks[H5.Adventure.Data.AdventureDb.BankFor(bank.Shared.Type)!];
+                var os = g.S.Obj(bank.Index);
+                os.Guards.Clear();
+                os.TimesLooted = 1;
+                os.RechargeDay = g.S.Day + 10;
+                int morale = h.NextBattleMorale, luck = h.NextBattleLuck;
+                VisitFromEntrance(g, h, bank);
+                if (mode == 1)
+                {
+                    Assert.Equal("bank_search", g.S.Choice?.Kind);
+                    g.Apply(new AnswerChoiceCmd(false, 0) { Player = h.Owner });
+                    Assert.Equal((morale, luck), (h.NextBattleMorale, h.NextBattleLuck));
+                    VisitFromEntrance(g, h, bank);
+                    g.Apply(new AnswerChoiceCmd(true, 0) { Player = h.Owner });
+                    Assert.Null(g.S.Battle);
+                    Assert.True(def.MoraleLossOnEmpty + def.LuckLossOnEmpty > 0);
+                }
+                else Assert.Null(g.S.Choice);
+                Assert.Equal((morale - def.MoraleLossOnEmpty, luck - def.LuckLossOnEmpty), (h.NextBattleMorale, h.NextBattleLuck));
+            }
+            if (seen == 3) return;
+        }
+        Assert.Fail($"banks of both SearchDialog modes not found on the sampled maps ({seen})");
     }
 
     [Fact]

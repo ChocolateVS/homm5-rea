@@ -41,10 +41,17 @@ public sealed partial class Adventure
         var os = S.Obj(o.Index);
         var p = PlayerByIndex(h.Owner)!;
         // Guarded objects (artifacts, mines, banks…) must be fought for first.
-        // Creature banks ask first (messagesFileRef[2] "Search": search the place?).
-        if (os.Guards.Count > 0 && o.Kind == ObjectKind.Building && AdventureDb.BankFor(o.Shared.Type) != null)
+        // Creature banks (009ccce0) ask by their SearchDialog mode; a guarded one never reaches the building visit.
+        if (os.Guards.Count > 0 && o.Kind == ObjectKind.Building && AdventureDb.BankFor(o.Shared.Type) is { } guardedBank)
         {
-            Offer(h, o, "bank_search");
+            OfferBank(h, o, os, Db.Banks.GetValueOrDefault(guardedBank));
+            return;
+        }
+        // A guarded dwelling (009a5c30): unless its owner is the visitor's ally (00a85030), the yes / no question RPGRoot
+        // ADVENTURE_DO_YOU_WANT_TO_FIGHT_GUARDS (entry 009a7980, 005a5d90 type 6) comes before the fight.
+        if (os.Guards.Count > 0 && o.Kind == ObjectKind.Dwelling && !Allied(os.Owner, p.Index))
+        {
+            Offer(h, o, "fight_guards");
             return;
         }
         // Troops an enemy left in its flagged building defend it.
@@ -756,16 +763,43 @@ public sealed partial class Adventure
         {
             if (os.RechargeDay > S.Day || (bank.RechargesCount == 0 && os.TimesLooted > 0))
             {
-                // Looting an empty site costs morale/luck (BankXxx/Luck|MoraleLossOnEmpty).
-                h.NextBattleMorale -= bank.MoraleLossOnEmpty;
-                h.NextBattleLuck -= bank.LuckLossOnEmpty;
-                // messagesFileRef[3] "SearchedEmpty".
-                Emit(new ObjectVisited(h.Id, o.Index, "bank:empty"));
+                // Looting an empty site costs morale/luck (BankXxx/Luck|MoraleLossOnEmpty) with messagesFileRef[3]
+                // "SearchedEmpty"; a SearchDialog 1 bank asks its search question first (009ccce0).
+                if (bank.SearchDialog == 1) Offer(h, o, "bank_search");
+                else BankSearchedEmpty(h, o, bank);
                 return;
             }
             RollBank(o, bankId);
-            if (os.Guards.Count > 0) Offer(h, o, "bank_search");
+            if (os.Guards.Count > 0) OfferBank(h, o, os, bank);
         }
+    }
+
+    /// <summary>
+    /// The creature bank visit 009ccce0 by the bank record's SearchDialog (+0x20). 1: CSearchGuardedDialogLogEntry
+    /// (009cdc10; 005a5d90 type 8: a question box titled with the bank's name, text messagesFileRef[2]) whether or not
+    /// guards are there — the entry carries the empty flag (+0x28), and an empty bank's morale / luck loss comes only
+    /// with the answer. 2: with guards the question RPGRoot ADVENTURE_DO_YOU_WANT_TO_FIGHT_GUARDS (entry 009a7980, type
+    /// 6); empty → the [3] box and the loss at once. 0: the fight at once (00b0f550); empty as 2.
+    /// </summary>
+    void OfferBank(HeroState h, MapObject o, ObjState os, BankDef? bank)
+    {
+        switch (bank?.SearchDialog ?? 1)
+        {
+            case 1: Offer(h, o, "bank_search"); break;
+            case 2: Offer(h, o, "fight_guards"); break;
+            default:
+                if (!Refused(h, -1, o.Index))
+                    StartBattle(h, -1, o.Index, h.Pos, os.Guards.Select(g => new Stack(g.Creature, g.Count)).ToList(), siege: false);
+                break;
+        }
+    }
+
+    /// <summary>An empty bank searched: the morale / luck loss (bank record +0x18 / +0x1c, 00af9a10) and [3] SearchedEmpty.</summary>
+    void BankSearchedEmpty(HeroState h, MapObject o, BankDef bank)
+    {
+        h.NextBattleMorale -= bank.MoraleLossOnEmpty;
+        h.NextBattleLuck -= bank.LuckLossOnEmpty;
+        Emit(new ObjectVisited(h.Id, o.Index, "bank:empty"));
     }
 
     /// <summary>
@@ -992,8 +1026,15 @@ public sealed partial class Adventure
                 }
                 break;
             case "bank_search":
-                if (c.Accept && S.Obj(ch.Object).Guards.Count > 0 && !Refused(h, -1, ch.Object))
-                    StartBattle(h, -1, ch.Object, h.Pos, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList(), siege: false);
+            case "fight_guards":
+                if (!c.Accept) break;
+                if (S.Obj(ch.Object).Guards.Count > 0)
+                {
+                    if (!Refused(h, -1, ch.Object))
+                        StartBattle(h, -1, ch.Object, h.Pos, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList(), siege: false);
+                }
+                else if (ch.Kind == "bank_search" && AdventureDb.BankFor(O(ch.Object).Shared.Type) is { } emptyBank && Db.Banks.TryGetValue(emptyBank, out var eb))
+                    BankSearchedEmpty(h, O(ch.Object), eb);
                 break;
             case "sanctuary":
                 if (c.Accept) EnterSanctuary(h, ch.Object);
