@@ -47,7 +47,7 @@ public sealed partial class TownHireScreen : TownSubScreen
         foreach (var w in new[] { "creature_info", "CreaturepediaButton" }) Ui.SetVisible(w, false);
         // The caravan tabs (TownHireScreen.Caravans.cs).
         InitCaravanTabs();
-        Ui.Bus.On("dwellings", () => { HideCaravanWindow(0); Ui.SetVisible("hire_window", true); Ui.SetVisible("creature_info", false); SetCount(MaxCount()); });
+        Ui.Bus.On("dwellings", () => { HideCaravanWindow(0); _selTab = 0; Ui.SetVisible("hire_window", true); Ui.SetVisible("creature_info", false); SetCount(MaxCount()); });
         Ui.Bus.On("creature", () => { HideCaravanWindow(1); Ui.SetVisible("hire_window", false); Ui.SetVisible("creature_info", true); SetCount(MaxCount()); });
         for (int t = 1; t <= 7; t++) if (G.DwellingCreature(owner.Town, t, 0) != null) _tiers.Add(t);
         for (int i = 0; i < 7; i++)
@@ -120,6 +120,9 @@ public sealed partial class TownHireScreen : TownSubScreen
         base._Ready();
         Refresh();
         if (DevTab is { } tab) { DevTab = null; ShowCaravanTab(tab switch { "castles" => 2, "dwellings" => 3, _ => 4 }); }
+        // Dev (screenshot checks): `--hire-dev-creature-tab` then opens the creature tab on the selection made so far.
+        if (OS.GetCmdlineUserArgs().Contains("--hire-dev-creature-tab"))
+        { HideCaravanWindow(1); Ui.SetVisible("hire_window", false); Ui.SetVisible("creature_info", true); SetCount(MaxCount()); }
         // Dev (screenshot checks): H5_HIRE_CREATURE=row,col[,WEEK_OF_…] selects that column (in that week) and opens the creature tab.
         if (OS.GetEnvironment("H5_HIRE_CREATURE") is { Length: > 0 } dev && dev.Split(',') is { Length: >= 2 } d
             && int.TryParse(d[0], out int dr) && int.TryParse(d[1], out int dc))
@@ -174,8 +177,8 @@ public sealed partial class TownHireScreen : TownSubScreen
     /// <summary>006dd9d0: min(pool, purse / cost).</summary>
     int MaxCount()
     {
-        if (InCaravanHire) return CaravanMaxCount();
         if (_tab == 4) return 0;
+        if (_selTab != 0) return CaravanMaxCount();
         if (CreatureAt(_row, _column[TierOf(_row) - 1]) is not { } c || !Game.Instance.Db.Creatures.TryGetValue(c, out var def)) return 0;
         return Math.Max(0, Math.Min(Pool(_row), H5.Adventure.Engine.Adventure.Affordable(Me.Purse, def.Cost)));
     }
@@ -252,12 +255,16 @@ public sealed partial class TownHireScreen : TownSubScreen
                 Callable.From(() => _devTip.GlobalPosition = at.GlobalPosition + new Vector2(at.Size.X, 0)).CallDeferred();
             }
         }
-        var sel = CreatureAt(_row, _column[TierOf(_row) - 1]);
+        // The screen keeps ONE current creature item (+0x1a0), written by 006dd9d0 whenever a shown list places its
+        // selection (006de1e0: the town rows and both caravan hire lists; the tab switch 006de3c0 runs it for the tab
+        // shown, the creature tab and the caravans statistics leave it alone). The cost strip (006dc380) and the
+        // creature page (006de3c0, tab 1 → 0078e870 on that item) both read it, so they follow a caravan row too.
+        var sel = CurrentCreature();
         if (sel != null && db.Creatures.TryGetValue(sel, out var cd))
         {
             // 006de3c0 (creature tab) → 0078e870: the selected creature's SCreatureInfoTooltip (004bd5d0) without a
             // hero (its second argument is 0) fills creature_info as the creature info window does (0078d1a0).
-            H5Reborn.Interaction.CreatureInfoWindow.Fill(Ui, "creature_info", cd, Pool(_row), null, G.S.MoonWeek);
+            H5Reborn.Interaction.CreatureInfoWindow.Fill(Ui, "creature_info", cd, CurrentPool(), null, G.S.MoonWeek);
             int[] unit = { cd.Cost.Wood, cd.Cost.Ore, cd.Cost.Mercury, cd.Cost.Crystal, cd.Cost.Sulfur, cd.Cost.Gem, cd.Cost.Gold };
             TownUi.SetCostStrip(Ui.Find("CreatureCountHolder"), unit.Select(u => u * Math.Max(1, _count)).ToArray(), Me);
         }

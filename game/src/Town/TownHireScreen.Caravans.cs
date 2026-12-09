@@ -37,8 +37,16 @@ public sealed partial class TownHireScreen
     /// <summary>Dev only (TownLauncher `--town-caravans=`): the caravan tab opened with the screen.</summary>
     public static string? DevTab;
 
+    /// <summary>The list whose selection is the screen's current creature (+0x1a0, 006dd9d0): 0 the town rows, 2 / 3 a
+    /// caravan hire list. The creature tab and the caravans statistics keep the one before them.</summary>
+    int _selTab;
+
     bool InCaravanHire => _tab is 2 or 3;
-    List<CaravanRow> CaravanRows => _tab == 2 ? _castles : _dwellings;
+    List<CaravanRow> CaravanRows => (InCaravanHire ? _tab : _selTab) == 2 ? _castles : _dwellings;
+
+    string? CurrentCreature() => _selTab == 0 ? CreatureAt(_row, _column[TierOf(_row) - 1])
+        : _crow < CaravanRows.Count ? CaravanRows[_crow].Creatures[_ccol] : null;
+    int CurrentPool() => _selTab == 0 ? Pool(_row) : _crow < CaravanRows.Count ? CaravanPoolCount(CaravanRows[_crow]) : 0;
 
     void InitCaravanTabs()
     {
@@ -109,11 +117,12 @@ public sealed partial class TownHireScreen
     void ShowCaravanTab(int tab)
     {
         _tab = tab;
+        if (tab is 2 or 3) _selTab = tab;
         SetTabStates(Ui, tab);
         Ui.SetVisible("hire_window", false);
         Ui.SetVisible("creature_info", false);
         Ui.SetVisible(CaravanWindow, true);
-        _crow = 0; _ccol = FirstColumn(0);
+        if (tab is 2 or 3) { _crow = 0; _ccol = FirstColumn(0); }
         FillCaravanRows();
         SetCount(MaxCount());
     }
@@ -258,7 +267,7 @@ public sealed partial class TownHireScreen
 
     int CaravanMaxCount()
     {
-        if (CaravanCreature() is not { } c || !Game.Instance.Db.Creatures.TryGetValue(c, out var def)) return 0;
+        if (CurrentCreature() is not { } c || !Game.Instance.Db.Creatures.TryGetValue(c, out var def)) return 0;
         return Math.Max(0, Math.Min(CaravanPoolCount(CaravanRows[_crow]), H5.Adventure.Engine.Adventure.Affordable(Me.Purse, def.Cost)));
     }
 
