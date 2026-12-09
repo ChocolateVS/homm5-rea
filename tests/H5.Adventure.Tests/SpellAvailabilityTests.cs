@@ -208,6 +208,24 @@ public class SpellAvailabilityTests(Fixture f)
     }
 
     [Fact]
+    public void ForcedLearnsKeepTheExesRefusals()
+    {
+        // 00b545a0 refuses SPELL_ABILITY_CUSTOM1..4 (00a34220) and what the Blood Rage test 00b4b810 rejects, also for
+        // forced learns (scripts, awards, artifacts).
+        var g = Game();
+        var h = Hero(g);
+        h.Spells.Clear();
+        h.SpellSources.Clear();
+        h.Skills.RemoveAll(x => x.SkillId is "HERO_SKILL_DEMONIC_RAGE" or "HERO_SKILL_RUNELORE");
+        h.Perks.Remove("HERO_SKILL_DEMONIC_RAGE");
+        var warcry = g.Core.Spells.Values.First(x => x.School == "MAGIC_SCHOOL_WARCRIES").Id;
+        Assert.False(g.ScriptLearnSpell(h, warcry));
+        Assert.False(g.ScriptLearnSpell(h, "SPELL_ABILITY_CUSTOM1"));
+        Assert.Empty(h.Spells);
+        Assert.True(g.ScriptLearnSpell(h, "SPELL_HASTE"));
+    }
+
+    [Fact]
     public void EmpoweredSpellsGivesTheEmpoweredVersionsOfKnownSpells()
     {
         // 00b54770 case 0x46: FUN_00a34060 over the known list +0x204.

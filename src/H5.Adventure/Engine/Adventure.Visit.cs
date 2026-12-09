@@ -864,6 +864,9 @@ public sealed partial class Adventure
     /// </summary>
     bool LearnSpell(HeroState h, string spell, bool force, string? source = null)
     {
+        // 00b545a0 (hero vf 0xe8 / 0xec, every learn, forced ones included) refuses SPELL_ABILITY_CUSTOM1..4 (00a34220:
+        // 0x15c..0x15f) and a spell the Blood Rage test 00b4b810 rejects, before anything else.
+        if (spell.StartsWith("SPELL_ABILITY_CUSTOM", StringComparison.Ordinal) || !SpellFitsRage(h, spell)) return false;
         if (!force && !CanLearnSpell(h, spell)) return false;
         if (source != null)
         {
