@@ -1,0 +1,418 @@
+using System.Text.RegularExpressions;
+using H5.Adventure.Engine;
+using H5.Adventure.Map;
+using H5.Adventure.State;
+
+namespace H5.Scripting.Runtime;
+
+/// <summary>
+/// Dev / tests: drives a scripted (campaign) mission towards its end without a client, to prove it can be completed.
+/// The human's heroes get an army no guard can stop and unlimited movement; each round the driver walks a hero with
+/// ordinary move commands (so the engine's visits, captures, battles and the region / object / hero triggers happen as
+/// in play) to the map script's trigger targets, the objects, heroes and regions the script names, the hostile towns and
+/// heroes, and — when nothing moves on — the map's artifacts and the remaining named objects. Only after three days
+/// without progress may it place a hero next to an unreachable target (SetObjectPosition; counted in
+/// <see cref="Teleports"/>). An active BUILD_BUILDING_IN_TOWN / BUILD_TOWN_LEVEL objective gets resources and a building
+/// a day. A round without progress ends the day; computer players pass their turns, their level-ups answered. Blocked
+/// regions (SetRegionBlocked) are respected; objects the script disabled without a touch trigger are left alone. Map
+/// scripts' UI requests are answered "yes" (AutoAnswerUi). The result says how the game ended.
+/// </summary>
+public sealed class MissionDriver
+{
+    public Adventure.Engine.Adventure G { get; }
+    public AdventureScripting H { get; }
+    public int Me { get; }
+    public int MaxDays { get; init; } = 150;
+    public int MaxActions { get; init; } = 1500;
+    public readonly List<string> Log = new();
+    public bool Verbose { get; init; }
+    readonly string _src;
+    ulong _seed = 1;
+    readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    int _actions;
+
+    public MissionDriver(Adventure.Engine.Adventure g, AdventureScripting h, string? scriptSource)
+    {
+        G = g;
+        H = h;
+        Me = g.S.Players.First(p => p.Human).Index;
+        _src = scriptSource ?? "";
+        h.AutoAnswerUi = true;
+    }
+
+    public enum Outcome { Won, Lost, Stuck }
+
+    public sealed record Result(Outcome Outcome, int Day, int Actions, string Reason, List<string> OpenPrimaries);
+
+    PlayerState MeP => G.S.Players.First(p => p.Index == Me);
+
+    bool Over => G.S.Finished || !MeP.Alive;
+
+    Result Finish(string reason)
+    {
+        var open = OpenPrimaries();
+        if (G.S.Finished && G.S.WinnerTeam is { } t && t == MeP.Team && MeP.Alive) return new(Outcome.Won, G.S.Day, _actions, reason, open);
+        if (Over) return new(Outcome.Lost, G.S.Day, _actions, reason, open);
+        return new(Outcome.Stuck, G.S.Day, _actions, reason, open);
+    }
+
+    /// <summary>The human's primary objectives not completed (engine objectives, not ignored, named).</summary>
+    public List<string> OpenPrimaries() => G.Objectives
+        .Where(o => o.Player == Me && !o.Secondary && !o.Ignore && o.Name.Length > 0 && o.State != Adventure.Engine.Adventure.ObjCompleted)
+        .Select(o => $"{o.Name}={o.State}").ToList();
+
+    void Note(string s)
+    {
+        Log.Add($"[day {G.S.Day}] {s}");
+        if (Verbose) Console.WriteLine($"    {_clock.Elapsed.TotalSeconds,6:F1}s [day {G.S.Day}] {s}");
+    }
+
+    /// <summary>Runs the scripts until nothing waits: blocked game, pending battle / choice / level-ups.</summary>
+    void Settle(int segments = 25)
+    {
+        int blockedTicks = 0;
+        H.Tick(segments);
+        for (int round = 0; round < 400 && !Over; round++)
+        {
+            bool busy = Resolve();
+            if (!busy && !H.World.GameBlocked) break;
+            // A blocked game (BlockGame) only advances script time, like the original; the open windows are answered.
+            if (H.World.GameBlocked) { if (blockedTicks > 3000) break; H.Tick(10); blockedTicks += 10; }
+        }
+        if (H.World.GameBlocked && !_blockedNoted) { _blockedNoted = true; Note($"game stays blocked by the scripts ({H.World.GameBlocks}); heroes {string.Join(" ", G.S.Heroes.Where(x => x.Alive && x.Owner == Me).Select(x => $"{x.DefId}@{x.Pos} lvlups {x.PendingLevelUps.Count}"))}; log {string.Join(" | ", H.Log.Where(l => l.Contains("path") || l.Contains("ERROR")).TakeLast(6))}"); }
+    }
+
+    /// <summary>Answers the open battle, choice and level-ups (a human would); true when something was answered.</summary>
+    bool Resolve()
+    {
+        bool busy = false;
+        if (G.S.Battle != null)
+        {
+            int def = G.S.Battle.DefenderObject;
+            var res = H.Apply(QuickCombat.Resolve(G, _seed++));
+            if (Verbose) Note($"battle {(def >= 0 ? G.Map.Objects[def].Name : "")} {(res.Ok ? "resolved" : res.Error)}");
+            busy = res.Ok;
+        }
+        else if (G.S.Choice is { } c)
+        {
+            var res = H.Apply(new AnswerChoiceCmd(true) { Player = G.Current.Index });
+            if (Verbose) Note($"choice {c.Kind}: {(res.Ok ? "ok" : res.Error)}");
+            busy = res.Ok;
+        }
+        foreach (var h in G.S.Heroes.Where(h => h.Alive && h.PendingLevelUps.Count > 0 && G.Player(h.Owner) != null).ToList())
+            for (int i = 0; i < 30 && h.PendingLevelUps.Count > 0; i++)
+                if (H.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner }).Ok) busy = true; else break;
+        return busy;
+    }
+
+    /// <summary>An army no map guard stands up to: every stack × 100 (at least 300).</summary>
+    void Empower()
+    {
+        foreach (var h in G.S.Heroes.Where(h => h.Alive && h.Owner == Me))
+        {
+            if (h.Army.StackCount() == 0) continue;
+            foreach (var s in h.Army.Live()) if (s.Count < 3000) s.Count = Math.Max(300, s.Count * 100);
+        }
+    }
+
+    bool _blockedNoted;
+    int _blockedRounds, _dayStuck;
+    readonly HashSet<string> _powered = new();
+
+    void Refresh(HeroState h)
+    {
+        if (h.Army.StackCount() > 0 && _powered.Add($"{h.Id}:{string.Join(",", h.Army.Live().Select(s => s.Creature))}")) Empower();
+        h.MovePoints = Math.Max(h.MovePoints, 100000);
+    }
+
+    IEnumerable<HeroState> MyHeroes() => G.S.Heroes.Where(h => h.Alive && h.Owner == Me && h.Army.StackCount() > 0)
+        .OrderByDescending(h => h.Experience).ThenBy(h => h.Id);
+
+    /// <summary>A signature of what scripts and objectives care about; a change counts as progress.</summary>
+    string Signature()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var o in G.Objectives) sb.Append(o.Name).Append(o.Player).Append(o.State).Append(o.Visible ? 1 : 0).Append(';');
+        foreach (var kv in H.World.Objectives.OrderBy(k => k.Key, StringComparer.Ordinal)) sb.Append(kv.Key).Append(kv.Value.State).Append(';');
+        foreach (var k in H.World.Triggers.OrderBy(k => k.Key, StringComparer.Ordinal)) sb.Append(k.Key).Append('=').Append(k.Value).Append(';');
+        foreach (var k in H.World.BlockedRegions.OrderBy(k => k.Key, StringComparer.Ordinal)) sb.Append(k.Key).Append(';');
+        foreach (var h in G.S.Heroes.Where(h => h.Alive).OrderBy(h => h.Id)) sb.Append(h.DefId).Append(h.Owner).Append(';');
+        foreach (var t in G.S.Towns.OrderBy(t => t.Object)) sb.Append(t.Owner).Append(',');
+        return sb.ToString();
+    }
+
+    // ------------------------------------------------------------------ targets
+
+    abstract record Target(string Key);
+    sealed record RegionTarget(string Key, MapRegion Region) : Target(Key);
+    sealed record ObjectTarget(string Key, int Object) : Target(Key);
+    sealed record HeroTarget(string Key, string Hero) : Target(Key);
+
+    List<string>? _literals;
+
+    IEnumerable<string> Literals() => _literals ??= Regex.Matches(_src, "\"([^\"\\n]{1,80})\"|'([^'\\n]{1,80})'")
+        .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Distinct().ToList();
+
+    Target? ByName(string name)
+    {
+        if (H.Data.RegionByName.TryGetValue(name, out var r)) return new RegionTarget("R:" + name, r);
+        if (G.HeroByName(name) is { } h) return h.Owner == Me ? null : new HeroTarget("H:" + name, name);
+        // An object the scripts disabled (SetObjectEnabled nil) without a touch trigger is scenery for a cut-scene: leave it
+        // (A2C2M3's civil-war soldiers; the scene errors when one is gone and keeps the game blocked).
+        if (G.ObjectByName(name) is { } o && o.Kind != ObjectKind.Hero &&
+            (G.ScriptHooks?.DisabledObjectMode(o) == null || H.World.Triggers.ContainsKey($"{TriggerTypes.ObjectTouch}|{name}")))
+            return new ObjectTarget("O:" + name, o.Index);
+        return null;
+    }
+
+    List<Target> Targets(int stuck)
+    {
+        var list = new List<Target>();
+        // The script's triggers (Trigger()) and the editor-set ones.
+        foreach (var key in H.World.Triggers.Keys.ToList())
+        {
+            var parts = key.Split('|', 2);
+            if (parts.Length < 2 || parts[1].Length == 0 || !int.TryParse(parts[0], out int type)) continue;
+            if (type is TriggerTypes.RegionEnterAndStop or TriggerTypes.RegionEnterWithoutStop or TriggerTypes.ObjectTouch
+                or TriggerTypes.ObjectCapture or TriggerTypes.HeroTouch or TriggerTypes.TownHeroDeploy)
+                if (ByName(parts[1]) is { } t) list.Add(t);
+        }
+        foreach (var r in H.Data.Regions.Where(r => r.EnterAndStop.Length > 0 || r.EnterWithoutStop.Length > 0))
+            list.Add(new RegionTarget("R:" + r.Name, r));
+        foreach (var o in G.Map.Objects.Where(o => o.Name.Length > 0 && H.Data.ObjectTriggers.ContainsKey(o.Uid)))
+            if (ByName(o.Name) is { } t) list.Add(t);
+        // Hostile towns and heroes.
+        foreach (var t in G.S.Towns.Where(t => t.Owner != Me && !G.ArePlayersAllied(t.Owner, Me)))
+            list.Add(new ObjectTarget("T:" + t.Object, t.Object));
+        foreach (var h in G.S.Heroes.Where(h => h.Alive && h.Owner >= 0 && h.Owner != Me && !G.ArePlayersAllied(h.Owner, Me)))
+            list.Add(new HeroTarget("H:" + h.DefId, h.DefId));
+        // Names in the script.
+        foreach (var s in Literals()) if (ByName(s) is { } t) list.Add(t);
+        if (stuck >= 2)
+        {
+            foreach (var o in G.Map.Objects.Where(o => o.Kind is ObjectKind.Artifact))
+                if (!(G.S.Objects.TryGetValue(o.Index, out var os) && os.Removed)) list.Add(new ObjectTarget("O#" + o.Index, o.Index));
+            foreach (var o in G.Map.Objects.Where(o => o.Name.Length > 0 && o.Kind != ObjectKind.Hero && o.Kind != ObjectKind.Static))
+                if (ByName(o.Name) is { } t) list.Add(t);
+        }
+        return list.GroupBy(t => t.Key).Select(g => g.First()).ToList();
+    }
+
+    // ------------------------------------------------------------------ moves
+
+    bool Standable(Tile t, int heroId)
+    {
+        var f = G.Map.Floor(t.Floor);
+        if (f == null || !f.InBounds(t.X, t.Y) || f.IsBlocked(t.X, t.Y) || f.IsWater(t.X, t.Y)) return false;
+        if (H.IsTileBlocked(Me, t)) return false;
+        if (G.HeroAtTile(t) is { } other && other.Id != heroId) return false;
+        if (G.ObjectsAtTile(t).Any()) return false;
+        return true;
+    }
+
+    /// <summary>Teleports used (a last resort when no walk reaches a target: they skip the map's own gating).</summary>
+    public int Teleports { get; private set; }
+    bool _teleport;
+
+    /// <summary>
+    /// Walks the hero to <paramref name="goal"/> with an ordinary move (any distance: the movement points are topped up);
+    /// when no path leads there and teleports are allowed, puts it on a free cell near the goal (outside
+    /// <paramref name="avoid"/> and the trigger regions) first. True when it moved.
+    /// </summary>
+    bool WalkTo(HeroState h, Tile goal, MapRegion? avoid)
+    {
+        if (!h.Alive || Over) return false;
+        if (goal.Floor == h.Pos.Floor && G.FindPath(h, goal) is { Count: > 1 }) return Walk(h, goal);
+        if (!_teleport) return false;
+        var starts = new List<Tile>();
+        for (int radius = 1; radius <= 6 && starts.Count < 4; radius++)
+            for (int dy = -radius; dy <= radius; dy++)
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+                    var s = new Tile(goal.X + dx, goal.Y + dy, goal.Floor);
+                    if (avoid != null && avoid.Contains(s)) continue;
+                    if (H.Data.Regions.Any(r => r.Contains(s) && TriggerRegion(r))) continue;
+                    if (!Standable(s, h.Id)) continue;
+                    starts.Add(s);
+                }
+        foreach (var s in starts.Take(4))
+        {
+            if (!h.Alive || Over) return false;
+            if (h.Pos != s)
+            {
+                H.L.DoString($"SetObjectPosition('{h.DefId}', {s.X}, {s.Y}, {s.Floor})", "driver");
+                Teleports++;
+                Settle(5);
+                if (Over || !h.Alive) return true;
+                if (h.Pos != s) continue;
+            }
+            if (G.FindPath(h, goal) is not { Count: > 1 }) continue;
+            return Walk(h, goal);
+        }
+        return false;
+    }
+
+    bool TriggerRegion(MapRegion r) => r.EnterAndStop.Length > 0 || r.EnterWithoutStop.Length > 0 ||
+        H.World.Triggers.ContainsKey($"{TriggerTypes.RegionEnterAndStop}|{r.Name}") || H.World.Triggers.ContainsKey($"{TriggerTypes.RegionEnterWithoutStop}|{r.Name}");
+
+    bool Walk(HeroState h, Tile goal)
+    {
+        bool any = false;
+        // A guard, a visit or a script stops the walk; go on while a path is left.
+        for (int leg = 0; leg < 4 && h.Alive && !Over && h.Pos != goal; leg++)
+        {
+            Refresh(h);
+            var from = h.Pos;
+            var r = H.Apply(new MoveHeroCmd(h.Id, goal) { Player = Me });
+            _actions++;
+            Settle();
+            if (!r.Ok) break;
+            any = true;
+            if (!h.Alive || h.Pos == from || G.FindPath(h, goal) is not { Count: > 1 }) break;
+        }
+        return any;
+    }
+
+    bool Act(Target t, HeroState h)
+    {
+        switch (t)
+        {
+            case RegionTarget rt:
+            {
+                if (rt.Region.Contains(h.Pos))
+                {
+                    // Leave and come back.
+                    if (NearOutside(rt.Region) is { } outside) WalkTo(h, outside, null);
+                }
+                var tiles = rt.Region.Tiles().Where(x => Standable(x, h.Id)).ToList();
+                if (tiles.Count == 0) return false;
+                var centre = tiles.OrderBy(x => Math.Abs(x.X - (rt.Region.X1 + rt.Region.X2) / 2) + Math.Abs(x.Y - (rt.Region.Y1 + rt.Region.Y2) / 2)).First();
+                return WalkTo(h, centre, rt.Region);
+            }
+            case ObjectTarget ot:
+            {
+                var o = G.Map.Objects[ot.Object];
+                if (G.S.Objects.TryGetValue(o.Index, out var os) && os.Removed) return false;
+                var goal = o.Kind == ObjectKind.Monster ? o.Pos : o.ActiveTiles.FirstOrDefault(o.Pos);
+                if (G.S.Town(o.Index) != null) goal = o.ActiveTiles.FirstOrDefault(o.Pos);
+                return WalkTo(h, goal, null);
+            }
+            case HeroTarget ht:
+            {
+                if (G.HeroByName(ht.Hero) is not { } other || other.Owner == Me) return false;
+                if (other.InTown >= 0) return WalkTo(h, G.Map.Objects[other.InTown].ActiveTiles.FirstOrDefault(other.Pos), null);
+                return WalkTo(h, other.Pos, null);
+            }
+        }
+        return false;
+    }
+
+    Tile? NearOutside(MapRegion r)
+    {
+        for (int d = 1; d < 6; d++)
+            foreach (var t in new[] { new Tile(r.X1 - d, r.Y1, r.Floor), new Tile(r.X2 + d, r.Y2, r.Floor), new Tile(r.X1, r.Y1 - d, r.Floor), new Tile(r.X2, r.Y2 + d, r.Floor) })
+                if (Standable(t, -1)) return t;
+        return null;
+    }
+
+    /// <summary>
+    /// An active BUILD_BUILDING_IN_TOWN / BUILD_TOWN_LEVEL objective of the human: with resources given, builds its
+    /// building in its town when the human owns it, else (prerequisites, town level) the first building the town takes.
+    /// </summary>
+    void BuildForObjectives()
+    {
+        foreach (var o in G.Objectives.Where(o => o.Player == Me && o.State == Adventure.Engine.Adventure.ObjActive &&
+                     o.Kind is Adventure.Engine.Adventure.KindBuildBuilding or Adventure.Engine.Adventure.KindBuildTownLevel).ToList())
+        {
+            string? name = o.Kind == Adventure.Engine.Adventure.KindBuildBuilding ? o.Params.ElementAtOrDefault(0) : o.Params.ElementAtOrDefault(1);
+            var town = name != null && G.ObjectByName(name) is { } to ? G.S.Town(to.Index) : G.S.Towns.FirstOrDefault(t => t.Owner == Me);
+            if (town == null || town.Owner != Me || town.BuiltToday) continue;
+            H.Apply(new AddPlayerMoneyCmd(new[] { 500, 500, 500, 500, 500, 500, 200000 }) { Player = Me });
+            if (o.Kind == Adventure.Engine.Adventure.KindBuildBuilding && int.TryParse(o.Params.ElementAtOrDefault(1), out int id) &&
+                G.Db.EnumName("TownBuildingType", id) is { } b && H.Apply(new BuildCmd(town.Object, b) { Player = Me }).Ok)
+            { Note($"built {b} in {name}"); continue; }
+            var types = G.Db.Buildings.TryGetValue(town.Type, out var defs) ? defs.Select(d => d.Type).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList() : new();
+            foreach (var t in types)
+                if (H.Apply(new BuildCmd(town.Object, t) { Player = Me }).Ok) { Note($"built {t} in {name ?? "a town"}"); break; }
+        }
+    }
+
+    void EndDay()
+    {
+        var start = G.S.Day;
+        string? err = null;
+        for (int guard = 0; guard < 20 && !Over && G.S.Day == start; guard++)
+        {
+            for (int g2 = 0; H.World.GameBlocked && g2 < 3000; g2++) H.Tick();
+            var cur = G.Current.Index;
+            Resolve();
+            var r = H.Apply(new EndTurnCmd { Player = cur });
+            if (!r.Ok) err = r.Error;
+            Settle(10);
+        }
+        Note(G.S.Day != start ? "new day" : $"the day does not end: {err} (player {G.Current.Index}, battle {G.S.Battle != null}, choice {G.S.Choice?.Kind}, blocked {H.World.GameBlocked})");
+        if (G.S.Day == start) _dayStuck++;
+    }
+
+    public Result Run()
+    {
+        Empower();
+        Settle(50);
+        Empower();
+        int stuck = 0;
+        var tried = new Dictionary<string, int>();
+        while (!Over && G.S.Day <= MaxDays && _actions < MaxActions)
+        {
+            while (!Over && !G.Current.Human && _dayStuck < 5) { Resolve(); EndDay(); }
+            if (_dayStuck >= 5) return Finish("the turn does not end");
+            if (Over) break;
+            if (H.World.GameBlocked)
+            {
+                // Nothing can be ordered: only script time passes.
+                Settle(50);
+                if (H.World.GameBlocked && ++_blockedRounds > 3) return Finish("the scripts keep the game blocked");
+                continue;
+            }
+            _teleport = stuck >= 3;
+            BuildForObjectives();
+            string before = Signature();
+            bool progress = false;
+            foreach (var t in Targets(stuck))
+            {
+                if (Over || _actions >= MaxActions) break;
+                var heroes = MyHeroes().ToList();
+                if (heroes.Count == 0) break;
+                int n = tried.GetValueOrDefault(t.Key);
+                if (n >= heroes.Count * 2) continue;
+                tried[t.Key] = n + 1;
+                var h = heroes[n % heroes.Count];
+                string sig = Signature();
+                bool ok = Act(t, h);
+                if (Over) break;
+                if (Signature() != sig)
+                {
+                    Note($"{t.Key} by {h.DefId}: progress");
+                    progress = true;
+                    tried.Clear();
+                    break;   // re-plan with the new state
+                }
+                else if (Verbose) Note($"{t.Key} by {h.DefId}@{h.Pos}{(h.InBoat ? " in a boat" : "")} mp {h.MovePoints}: {(ok ? "no change" : "not reached")}");
+            }
+            if (Over) break;
+            if (!progress && Signature() == before)
+            {
+                stuck++;
+                if (stuck % 2 == 0) tried.Clear();
+                EndDay();
+                Settle(50);
+            }
+            else
+            {
+                if (Verbose && !progress) Note("the state changed on its own");
+                stuck = 0;
+            }
+        }
+        return Finish(Over ? "" : G.S.Day > MaxDays ? "day limit" : "action limit");
+    }
+}

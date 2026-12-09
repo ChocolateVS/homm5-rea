@@ -242,12 +242,16 @@ public sealed partial class Adventure
         if (newOwner >= 0) ObjCheck(newOwner, KindBuildBuilding, 1);
     }
 
-    /// <summary>Slots 13 / 14 (00afde40 / 00afde70): a building built (flags 1) or lost (flags 2) — BUILD_GRAAL and BUILD_BUILDING_IN_TOWN.</summary>
+    /// <summary>
+    /// Slots 13 / 14 (00afde40 / 00afde70): a building built (flags 1) or lost (flags 2) — every player's BUILD_GRAAL and
+    /// BUILD_BUILDING_IN_TOWN (system vf 4 (+0xc, 5 / 0xd, flags, 0), the all-players check as slot 16's; the building
+    /// objective names its town, whoever owns it).
+    /// </summary>
     void ObjEventBuilding(int owner, bool built)
     {
         if (owner < 0) return;
-        ObjCheck(owner, KindBuildGraal, built ? 1 : 2);
-        ObjCheck(owner, KindBuildBuilding, built ? 1 : 2);
+        ObjCheckAll(KindBuildGraal, built ? 1 : 2);
+        ObjCheckAll(KindBuildBuilding, built ? 1 : 2);
     }
 
     /// <summary>Slot 18 (00afdf20), from a hero's death (004fe5b0) when the Grail is taken off him: the player's BUILD_GRAAL, flags 3, with the hero.</summary>

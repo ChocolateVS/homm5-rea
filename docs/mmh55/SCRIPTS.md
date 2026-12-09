@@ -302,7 +302,7 @@ note a residual gap.
 
 | Native | Group | exe VA | Status | Note |
 |---|---|---|---|---|
-| BlockGame | core | 0x005deeb0 | MATCH | IAdventureMap vf0x58(arg); our block counter (arg unused, as no semantics traced for it) |
+| BlockGame | core | 0x005deeb0 | MATCH | IAdventureMap vf0x58(arg) = CAdventureController 00607cf0: counter +0x70; the first block stops every moving hero (command vtable 00e0d70c, execute 00426e20 → hero vf 0x68) and the interface (+0x80 vf 0x2c); unblock vf 0x5c = 006036a0, test vf 0x54 = 00603460. Our block counter (arg unused, as no semantics traced for it); new orders are refused while blocked, but answers to windows already open (level-up, join / flee choice, battle result) go through — refusing the level-up left it pending, which refuses the script's own MoveHeroRealTime, and A2C0M1's guard scene stayed blocked for ever (campaign completion sweep) |
 | GetCurrentMoonWeek | core | 0x005d2cc0 | MATCH | world vf0xb0 moon week id |
 | GetCurrentPlayer | core | 0x005d73d0 | FIXED | returns -1 (not 0) when there is no current player (FUN_0098d480 null) |
 | GetDate | core | 0x005d7170 | FIXED | WEEK = (d/7)%4+1 (week of month), MONTH = (d/28)%12+1 (were absolute week/month); DAY, DAY_OF_WEEK match; error text matches |

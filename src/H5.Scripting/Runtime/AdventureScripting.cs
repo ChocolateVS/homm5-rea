@@ -241,8 +241,15 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
     /// <summary>Applies a player/AI command to the engine and fires the script triggers it causes.</summary>
     public AdvResult Apply(AdvCommand cmd)
     {
-        // BlockGame stops the interface and the AI: nothing can be ordered until UnblockGame.
-        if (World.GameBlocked) return AdvResult.Reject("the game is blocked by a script");
+        // BlockGame stops the interface and the AI: nothing can be ordered until UnblockGame. The exe's BlockGame
+        // (IAdventureMap vf 0x58 = CAdventureController 00607cf0) counts +0x70, on the first block stops every moving
+        // hero (command vtable 00e0d70c, execute 00426e20 → hero vf 0x68) and tells the interface (+0x80 vf 0x2c); the
+        // commands themselves are not checked. Answers to windows already open — the level-up, the join / flee choice,
+        // the battle's result — are not new orders and go through: refusing them left a hero's level-up pending, which
+        // refuses the script's own MoveHeroRealTime ("resolve the level-up first"), and the blocking script waited for
+        // that walk for ever (A2C0M1: IsCyclopsGuardKilled, the guard killed in a battle that levels Quroq up).
+        if (World.GameBlocked && cmd is not (ChooseLevelUpCmd or AnswerChoiceCmd or ResolveBattleCmd))
+            return AdvResult.Reject("the game is blocked by a script");
         var heroesBefore = HeroSnapshot();
         var r = Game.Apply(cmd);
         if (r.Ok) Dispatch(r.Events, heroesBefore);

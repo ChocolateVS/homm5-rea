@@ -170,9 +170,24 @@ public sealed class MapLoader
     {
         var href = root.Href("MapScript");
         if (href == null) return;
-        var scriptXdb = files.Resolve(href);
-        if (!files.Exists(scriptXdb)) return;
-        var s = files.LoadXml(scriptXdb).Root;
+        // The Script resource is either a file of its own or written inline in the map (C1M2, C1M4, C2M1, … of the
+        // HoMM V campaigns in MMH 5.5: <MapScript href="#n:inline(Script)" id=…><Script><FileName href="MapScript.lua"/>),
+        // which the reference resolver takes as the record inside map.xdb itself (00b9d3a0 on "#n:inline(Type)" →
+        // 009156e0, as for the random-object records); the file name is relative to the xdb holding the record.
+        XElement? s;
+        string scriptXdb;
+        if (href.StartsWith("#n:inline(", StringComparison.Ordinal))
+        {
+            s = root.Element("MapScript")?.Elements().FirstOrDefault();
+            scriptXdb = files.MapXdbPath;
+            if (s == null) return;
+        }
+        else
+        {
+            scriptXdb = files.Resolve(href);
+            if (!files.Exists(scriptXdb)) return;
+            s = files.LoadXml(scriptXdb).Root;
+        }
         var file = s.Href("FileName");
         var lua = file != null ? files.Resolve(file, scriptXdb) : scriptXdb[..scriptXdb.LastIndexOf('.')] + ".lua";
         m.ScriptPath = lua;
