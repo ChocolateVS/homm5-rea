@@ -203,7 +203,9 @@ public sealed partial class Adventure
         if (S.Choice != null) return "a choice must be answered first";
         int saved = h.MovePoints;
         if (ignoreMovePoints) h.MovePoints = int.MaxValue / 2;
-        var err = DoMove(new MoveHeroCmd(h.Id, to) { Player = h.Owner });
+        // MoveHeroRealTime (005cf310) checks the hero's owner exists, not that it is the owner's turn: A1C1M1 walks
+        // the computer's Caldwell_DSU off the map on the human's day 1 (he stayed, and the script's wait never ended).
+        var err = DoMove(new MoveHeroCmd(h.Id, to) { Player = h.Owner }, scripted: true);
         if (ignoreMovePoints) h.MovePoints = saved;
         return err;
     }

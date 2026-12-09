@@ -39,6 +39,24 @@ public class MapStartTests(Fixture f)
         Assert.DoesNotContain(g.S.Players, p => p.Tavern.Contains("Bersy"));
     }
 
+    /// <summary>
+    /// MoveHeroRealTime (005cf310) moves a hero of any player, whoever's turn it is. A1C1M1's script walks the computer's
+    /// Caldwell_DSU to (74,18) on the human's day 1 and waits for him there before removing him; ours refused the move
+    /// ("not your hero"), so he stayed and the wait never ended.
+    /// </summary>
+    [Fact]
+    public void AScriptedRealTimeMoveMovesAHeroOutsideItsOwnersTurn()
+    {
+        if (Map.MapCatalog.Find(f.Fs, f.Install, "Maps/Scenario/A1C1M1") is null) return;   // the original campaigns ship with MMH 5.5 only
+        var map = f.Map("Maps/Scenario/A1C1M1");
+        var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.SinglePlayer(map, 1, campaign: true)).Game;
+        var h = g.S.Heroes.Single(x => x.DefId == "Caldwell_DSU");
+        Assert.NotEqual(g.Current.Index, h.Owner);
+        var to = new Map.Tile(74, 18, 0);
+        Assert.Null(g.ScriptMoveHero(h, to, ignoreMovePoints: true));
+        Assert.Equal(to, h.Pos);
+    }
+
     [Fact]
     public void SinglePlayerMakesTheFirstHumanCapablePlayerHuman()
     {

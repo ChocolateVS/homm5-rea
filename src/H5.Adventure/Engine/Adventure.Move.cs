@@ -518,17 +518,17 @@ public sealed partial class Adventure
         h.WalkPath = at >= 0 && at < wp.Count - 1 && h.Alive ? wp.GetRange(at, wp.Count - at) : null;
     }
 
-    string? DoMove(MoveHeroCmd c)
+    string? DoMove(MoveHeroCmd c, bool scripted = false)
     {
-        var err = DoMoveSteps(c);
+        var err = DoMoveSteps(c, scripted);
         if (err == null && S.Hero(c.HeroId) is { } mh) TrimWalkPath(mh, c.To);
         return err;
     }
 
-    string? DoMoveSteps(MoveHeroCmd c)
+    string? DoMoveSteps(MoveHeroCmd c, bool scripted)
     {
         var h = S.Hero(c.HeroId);
-        if (h == null || h.Owner != Current.Index) return "not your hero";
+        if (h == null || (!scripted && h.Owner != Current.Index)) return "not your hero";
         if (h.PendingLevelUps.Count > 0) return "resolve the level-up first";
         if (c.To == h.Pos) return VisitTile(h, h.Pos) ? null : "nothing to do here";
         var path = c.Route is { } given ? GivenRoute(h, c.To, given) : FindPath(h, c.To);
