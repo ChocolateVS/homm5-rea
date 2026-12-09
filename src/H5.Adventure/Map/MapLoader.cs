@@ -462,7 +462,15 @@ public sealed class MapLoader
             case ObjectKind.Prison:
                 o.OverrideMask = e.Int("OverrideMask");
                 if (o.Kind == ObjectKind.Prison) o.RandomHero = e.Bool("RandomHero");
-                if (o.Kind == ObjectKind.Hero || (e.Element("Editable") != null && !o.RandomHero))
+                // AdvMapPrison (reader 00a09a70): the prisoner is the inline AdvMapHero under PrisonedHero (every campaign
+                // prison: C6M3's Godric, A1C2M3's Ottar, A2C1M5's RedHeavenHero03); it was read only from an Editable
+                // directly under the prison, which no shipped map has, so those prisons were empty.
+                if (o.Kind == ObjectKind.Prison && !o.RandomHero && e.Element("PrisonedHero")?.Element("AdvMapHero") is { } ph && ph.Element("Shared") != null)
+                {
+                    o.OverrideMask = ph.Int("OverrideMask");
+                    o.Hero = LoadHero(ph, files);
+                }
+                else if (o.Kind == ObjectKind.Hero || (e.Element("Editable") != null && !o.RandomHero))
                     o.Hero = LoadHero(e, files);
                 break;
         }

@@ -49,6 +49,13 @@ public sealed partial class AdventureScripting
         // 0x005da500, command CEnableHeroAICmd (Execute 0x0042f2f0: AI settings +0).
         Reg("EnableHeroAI", c =>
         {
+            // A pool hero is found by name too and has no owner: the command is posted (A1C2M4's "Brem").
+            if (c.Str(0) is { Length: > 0 } pool && Game.PoolHeroExists(pool))
+            {
+                bool on = c.Bool(1);
+                Game.SetPoolHeroAi(pool, on);
+                return;
+            }
             var h = AiHeroArg(c, 0);
             if (h.Owner >= 0 && Game.Player(h.Owner) is { Human: true }) throw c.Error($"Hero \"{c.Str(0)}\" is not belong to AI player");
             h.AiEnabled = c.Bool(1);

@@ -696,6 +696,20 @@ public sealed partial class Adventure
         if (S.Heroes.Count(x => x.Alive && x.Owner == h.Owner) >= (Player(h.Owner) is { } hp ? MaxHeroesFor(hp) : MaxHeroesPerPlayer)) { Emit(new ObjectVisited(h.Id, o.Index, "prison:full")); return; }
         if (PrisonExitTile(h, o) is not { } exit) { Emit(new ObjectVisited(h.Id, o.Index, "prison:noexit")); return; }
         HeroState freed;
+        // The prisoner built at the game start (SetupHeroes; a save from before that has none: built now).
+        if (o.Hero != null && S.Heroes.Find(x => !x.Alive && x.Owner < 0 && x.Retreat == 0 && x.DefId == (o.Hero.Shared?.Id ?? "")) is { } held)
+        {
+            held.Alive = true;
+            held.Owner = h.Owner;
+            held.Pos = exit;
+            held.MaxMovePoints = ComputeMaxMovePoints(held);
+            held.MovePoints = held.MaxMovePoints;
+            RejoinHeroList(held);
+            S.HeroPool.Remove(held.DefId);
+            os.PrisonerFreed = true;
+            Emit(new HeroHired(held.Id, held.DefId, -1));
+            return;
+        }
         if (o.Hero != null) freed = HeroFromInstance(o.Hero, h.Owner, exit);
         else
         {

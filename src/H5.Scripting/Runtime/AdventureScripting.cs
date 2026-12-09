@@ -279,11 +279,19 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
     /// <summary>Script segments to run after each command (headless drivers; a real client ticks by time).</summary>
     public int SegmentsPerCommand { get; set; }
 
+    /// <summary>
+    /// Headless drivers: no script time once the game has ended. A client leaves the map then; a driver that went on
+    /// ticking logged the scripts' own Win() / Loose() after the engine's end ("No player!", 005d69d0 / 005d6ed0: no
+    /// active human player is left) as if the mission had errors.
+    /// </summary>
+    public bool HaltWhenFinished { get; set; }
+
     /// <summary>Advances the script scheduler by the given number of game segments.</summary>
     public void Tick(int segments = 1)
     {
         for (int i = 0; i < segments; i++)
         {
+            if (HaltWhenFinished && (Game.S.Finished || !Game.S.Players.Any(p => p.Human && p.Alive))) return;
             L.Step();
             Pump();
         }

@@ -86,6 +86,23 @@ public sealed partial class Adventure
         ?? S.OffMapHeroes.Find(h => h.DefId == name || h.Name == name)
         ?? S.Heroes.Find(h => h.DefId == name || h.Name == name);
 
+    /// <summary>
+    /// Whether the name is a hero of the heroes pool that has not been in play: the game start (0041ecd0) registers every
+    /// hero the pool build 00ce8220 returns — the map's AvailableHeroes, or HEROES_ANY when that list is empty — in the
+    /// names table (world vf 0x140 → vf 0xc = 00c00080), so the hero natives' lookup (IAdventureMap vf 0x14 = 006033c0 →
+    /// 00bffd40) finds them; no hero is ever taken out of that table. Ours keeps such heroes as ids only.
+    /// A ScenarioHero of the list is built as well: 00ce8220 only leaves him out of the rollable list (vf 0x40).
+    /// </summary>
+    public bool PoolHeroExists(string name) =>
+        name.Length > 0 && Core.Heroes.TryGetValue(name, out var d) && HeroByNameAnywhere(name) == null &&
+        (InPoolList(name) || (Map.AvailableHeroes.Count == 0 ? Db.InHeroesAny(d) : Map.AvailableHeroes.Contains(d.Id)));
+
+    /// <summary>EnableHeroAI on a pool hero (<see cref="PoolHeroExists"/>): the flag he has when he enters play.</summary>
+    public void SetPoolHeroAi(string defId, bool enabled)
+    {
+        if (enabled) S.PoolAiDisabled.Remove(defId); else S.PoolAiDisabled.Add(defId);
+    }
+
     public MapObject? ObjectByName(string name) =>
         string.IsNullOrEmpty(name) ? null : Map.Objects.Find(o => o.Name == name && !(S.Objects.TryGetValue(o.Index, out var os) && os.Removed));
 

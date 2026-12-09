@@ -46,7 +46,7 @@ sealed class CampaignInventoryCommand : ICommand
 sealed class CampaignCompleteCommand : ICommand
 {
     public string Name => "campaign-complete";
-    public string Help => "campaign-complete [CAMPAIGN|all] [FROM_MISSION] [-v] [--days=N] [--seed=N] [--no-chain]  - drive every campaign mission to its end headless and chain the campaign (carried heroes)";
+    public string Help => "campaign-complete [CAMPAIGN|all] [FROM_MISSION] [-v] [--days=N] [--seed=N] [--no-chain] [--one]  - drive every campaign mission to its end headless and chain the campaign (carried heroes)";
 
     public int Run(ToolContext ctx, string[] args)
     {
@@ -71,6 +71,7 @@ sealed class CampaignCompleteCommand : ICommand
         {
             foreach (var m in c.Missions.Where(m => m.Index >= from || which == "all"))
             {
+                if (args.Contains("--one") && m.Index != from) continue;
                 total++;
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 string line = $"{c.InternalName,-5} M{m.Index + 1} {m.MapId,-8}";

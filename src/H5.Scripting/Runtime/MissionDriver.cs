@@ -38,6 +38,7 @@ public sealed class MissionDriver
         Me = g.S.Players.First(p => p.Human).Index;
         _src = scriptSource ?? "";
         h.AutoAnswerUi = true;
+        h.HaltWhenFinished = true;
     }
 
     public enum Outcome { Won, Lost, Stuck }
@@ -127,6 +128,9 @@ public sealed class MissionDriver
     void Refresh(HeroState h)
     {
         if (h.Army.StackCount() > 0 && _powered.Add($"{h.Id}:{string.Join(",", h.Army.Live().Select(s => s.Creature))}")) Empower();
+        // Losses are made good before every walk: a long row of battles (and a town's garrison the script grows) wore
+        // the army down until a siege was lost (A2C3M4, Zehir at the first hostile town).
+        foreach (var s in h.Army.Live()) if (s.Count < 3000) s.Count = 3000;
         h.MovePoints = Math.Max(h.MovePoints, 100000);
     }
 
@@ -161,7 +165,8 @@ public sealed class MissionDriver
     Target? ByName(string name)
     {
         if (H.Data.RegionByName.TryGetValue(name, out var r)) return new RegionTarget("R:" + name, r);
-        if (G.HeroByName(name) is { } h) return h.Owner == Me ? null : new HeroTarget("H:" + name, name);
+        if (G.HeroByName(name) is { } h)
+            return h.Owner == Me || Scripted(h) && _stuck < 2 && !H.World.Triggers.ContainsKey($"{TriggerTypes.HeroTouch}|{name}") ? null : new HeroTarget("H:" + name, name);
         // An object the scripts disabled (SetObjectEnabled nil) without a touch trigger is scenery for a cut-scene: leave it
         // (A2C2M3's civil-war soldiers; the scene errors when one is gone and keeps the game blocked).
         if (G.ObjectByName(name) is { } o && o.Kind != ObjectKind.Hero &&
@@ -170,8 +175,13 @@ public sealed class MissionDriver
         return null;
     }
 
+    int _stuck;
+
+    bool Scripted(HeroState h) => !h.AiEnabled && h.Owner >= 0 && h.Owner != Me && !G.ArePlayersAllied(h.Owner, Me);
+
     List<Target> Targets(int stuck)
     {
+        _stuck = stuck;
         var list = new List<Target>();
         // The script's triggers (Trigger()) and the editor-set ones.
         foreach (var key in H.World.Triggers.Keys.ToList())
@@ -189,7 +199,9 @@ public sealed class MissionDriver
         // Hostile towns and heroes.
         foreach (var t in G.S.Towns.Where(t => t.Owner != Me && !G.ArePlayersAllied(t.Owner, Me)))
             list.Add(new ObjectTarget("T:" + t.Object, t.Object));
-        foreach (var h in G.S.Heroes.Where(h => h.Alive && h.Owner >= 0 && h.Owner != Me && !G.ArePlayersAllied(h.Owner, Me)))
+        // A hostile hero the scripts took from the AI (EnableHeroAI nil) is an actor of a scene to come: fought only when
+        // nothing else moves on (A1C1M5's Sarge: killed early, the scene that walks him errors and never unblocks the game).
+        foreach (var h in G.S.Heroes.Where(h => h.Alive && h.Owner >= 0 && h.Owner != Me && !G.ArePlayersAllied(h.Owner, Me) && !(Scripted(h) && stuck < 2)))
             list.Add(new HeroTarget("H:" + h.DefId, h.DefId));
         // Names in the script.
         foreach (var s in Literals()) if (ByName(s) is { } t) list.Add(t);

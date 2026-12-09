@@ -328,6 +328,21 @@ public sealed partial class Adventure
             if (TownAt(o.Pos) is { } t && t.Owner == owner) h.InTown = t.Object;
             S.Heroes.Add(h);
         }
+        // A prison's editor hero is a hero of the game from the start: the CAdvMapPrison constructor (00455ea0, RandomHero
+        // +0x8c clear) builds him (009aaed0), adds him to the heroes pool (world vf 0x74 → vf 0), attaches him (hero vf
+        // 0x2c(world, 1)), registers his name (world vf 0x140 → CObjectsNamesTable vf 0xc = 00c00080) and generates his
+        // army when the editor gave none (00455ea0: 0045a320 < 1 → vf 0x1f0(1)). He has no owner and is on no player's
+        // list: the hero natives find him by name (IAdventureMap vf 0x14 → names table 00bffd40), the object lookup
+        // 005eaba0 does not (005eab50 wants an owner whose vf 0xbc holds the hero). Kept as a hero that is not alive.
+        foreach (var o in Map.OfKind(ObjectKind.Prison))
+        {
+            if (o.RandomHero || o.Hero?.Shared == null) continue;
+            string id = o.Hero.Shared.Id;
+            if (S.Heroes.Any(x => x.DefId == id) || S.OffMapHeroes.Any(x => x.DefId == id)) continue;
+            var h = HeroFromInstance(o.Hero, -1, o.Pos);
+            h.Alive = false;
+            S.Heroes.Add(h);
+        }
         // Player reserves exist from the start but stay off the map until scripts deploy them. 0041c600 (game start
         // 0041ecd0): each player's ReserveHeroes (map player +0x34, stride 8) are built through 0041c4b0, handed to the
         // player (vf 0x16c) and then given hero vfunc 0x1f0(true): a generated full army replaces the editor's army.
@@ -458,6 +473,7 @@ public sealed partial class Adventure
             Ballista = d.Ballista, FirstAidTent = d.FirstAidTent, AmmoCart = d.AmmoCart,
             FavoriteEnemies = d.FavoriteEnemies.ToList(),
         };
+        if (S.PoolAiDisabled.Contains(d.Id)) h.AiEnabled = false;
         if (d.PrimarySkill is { } ps && h.Skills.All(s => s.SkillId != ps.SkillId)) h.Skills.Insert(0, ps);
         h.Mana = MaxMana(h);
         return h;

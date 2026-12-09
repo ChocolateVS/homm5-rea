@@ -778,6 +778,11 @@ public sealed class AdvState
     /// vf 0x44 = 00ce7d20(name, a, b)): +0x54 holds the name iff a (vf 0x48), +0x60 iff a and b (vf 0x4c).
     /// </summary>
     public HashSet<string> TavernReturnAfterDeath = new(StringComparer.Ordinal), TavernKeepAfterDeath = new(StringComparer.Ordinal);
+    /// <summary>
+    /// Pool heroes (never in play yet) whose AI a script switched off (EnableHeroAI, 005da500): the exe's pool heroes are
+    /// hero objects from the game start (00ce8220) and carry the flag themselves; ours get it when they enter play.
+    /// </summary>
+    public HashSet<string> PoolAiDisabled = new(StringComparer.Ordinal);
     /// <summary>The rumours' plain list and the players' last events (CRumours, see Adventure.Rumours).</summary>
     public RumoursState Rumours = new();
     public PendingBattle? Battle;
