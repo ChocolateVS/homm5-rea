@@ -297,6 +297,9 @@ public partial class AdventureScreen : Control
     }
 
 
+    /// <summary>The kingdom overview's Cast (MissionBoxScreen.CastFrom, 005b3d00): selects the hero before its book opens.</summary>
+    public void SelectForSpellbook(HeroState h) => Select(h);
+
     public void SelectHeroAt(int i)
     {
         var heroes = MyHeroes();

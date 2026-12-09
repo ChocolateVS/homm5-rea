@@ -52,6 +52,7 @@ public sealed partial class MissionBoxScreen : Control
         bus.On("kingdom_overview_towns", () => { SaveKingdomPos(); _heroes = false; Refresh(); });
         bus.On("kingdom_overview_heroes", () => { SaveKingdomPos(); _heroes = true; Refresh(); });
         bus.On("puzzle", () => { Close(); _adv.ShowPuzzleMap(); });
+        bus.On("spell_book", (_, source) => CastFrom(source));
         foreach (var t in new[] { "townview1", "heroview1" }) _ui.SetVisible(t, false);
         // 005bba30: scroll_area takes the screen's scroll_of_views bar (container slot 14).
         _area = _ui.Find("scroll_area") as UiScrollableContainer;
@@ -83,6 +84,21 @@ public sealed partial class MissionBoxScreen : Control
 
     void Close() => QueueFree();
 
+    /// <summary>The hero of each shown Cast button (005b3650 finds the hero of the clicked window).</summary>
+    readonly Dictionary<UiNode, HeroState> _casters = new();
+
+    /// <summary>
+    /// spell_book (005b3d00, kingdom tab only): the hero of the clicked view is selected (when 006cbbf0 allows it; ours:
+    /// the player's own hero), its adventure spell book opens (00688f90) and the box closes (00838c10).
+    /// </summary>
+    void CastFrom(UiNode? source)
+    {
+        if (_tab != "TabKingdom" || source == null || !_casters.TryGetValue(source, out var hero) || !hero.Alive) return;
+        Close();
+        if (hero.Owner == Me.Index) _adv.SelectForSpellbook(hero);
+        _adv.OpenSpellbookFor(hero, _adv.DialogLayer);
+    }
+
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventKey { Pressed: true, Keycode: Key.Escape })
@@ -96,6 +112,7 @@ public sealed partial class MissionBoxScreen : Control
     {
         foreach (var v in _views) _ui.RemoveInstance(v);
         _views.Clear();
+        _casters.Clear();
         foreach (var c in new[] { _area, _left, _right }) c?.ClearItems();
         if (_tab == "TabKingdom") RefreshKingdom();
         else if (_tab == "TabObjectives") RefreshObjectives();
@@ -284,6 +301,8 @@ public sealed partial class MissionBoxScreen : Control
         Slot(F(v, "TownSlotGarrison"), guard != null ? T("PanelTown/TownSlotHeader_GuardingHero.txt", "Guarding hero") : T("PanelTown/TownSlotHeader_Garrison.txt", "Garrison"),
             guard, guard?.Army ?? t.Garrison);
         Slot(F(v, "TownSlotVisiting"), T("PanelTown/TownSlotHeader_VisitingHero.txt", "Visiting hero"), visitor, visitor?.Army);
+        if (guard != null && F(v, "TownSlotGarrison/Cast") is { } gc) _casters[gc] = guard;
+        if (visitor != null && F(v, "TownSlotVisiting/Cast") is { } vc) _casters[vc] = visitor;
         return v;
     }
 
