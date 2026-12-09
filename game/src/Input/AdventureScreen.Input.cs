@@ -74,6 +74,10 @@ public partial class AdventureScreen
             if (_modal > 0) return false;
             var actions = KeyBindings.Actions(AdvSection, k);
             if (actions.Count == 0) actions = KeyBindings.Actions(KeyBindings.Global, k);
+            // One key event reaches the screen's observers in the order they were added (0059e770 walks the table
+            // filled by 0059a210) and stops at the first whose handler returns 1: flip_floor (added at 0059a3a2,
+            // 00597c10 always returns 1) comes before adv_show_town (0059ae70), so a key bound to both only flips.
+            if (actions.Contains("flip_floor")) actions.Remove("adv_show_town");
             bool any = false;
             foreach (var a in actions)
             {
