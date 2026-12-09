@@ -103,6 +103,8 @@ public sealed class MarketArtifactsPage
             // The page shows the hero screen's inventory panel (Attributes) over the face block (006bf580).
             if (p.Window.FindChild("HeroInfo", true, false) is UiNode info) info.Visible = false;
             if (p.Window.FindChild("InvDragIcon", true, false) is UiNode drag) drag.Visible = false;
+            // The panel's Cast button: its message is not traced on this screen (0062d320 drops it), so not shown.
+            if (p.Window.FindChild("Cast", true, false) is UiNode cast) cast.Visible = false;
             if (p.Window.FindChild("artifact_selection", true, false) is UiNode sel) sel.Visible = false;
             p.Selected = FirstArtifact(p);
         }
