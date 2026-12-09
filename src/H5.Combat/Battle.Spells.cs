@@ -46,10 +46,26 @@ public sealed partial class Battle
         MassToBase.TryGetValue(id, out var b) ? b : id.StartsWith("SPELL_EMPOWERED_") ? "SPELL_" + id["SPELL_EMPOWERED_".Length..] : id;
     static bool IsMass(string id) => MassToBase.ContainsKey(id);
 
+    /// <summary>
+    /// How a cast is aimed. The exe's book pick (00542f40) and Special button (00544f60) cast a spell whose record is not
+    /// IsAimed (+0xcc, FUN_00a344a0) at once (00542420) and arm an aimed one for the cursor (00548270), so None is
+    /// exactly "not IsAimed" in the data (MMH55 aims Battlecry: it is cast on a friendly stack there). An empowered
+    /// spell is aimed like its base spell (FUN_00a33f70).
+    /// </summary>
     public SpellTargeting TargetingOf(SpellDef sp)
+    {
+        var tg = TargetingByKind(sp);
+        if (!sp.IsCombatSchool || sp.School == "MAGIC_SCHOOL_RUNIC") return tg;
+        if (tg == SpellTargeting.None && sp.IsAimed) return SpellTargeting.Unit;
+        if (tg != SpellTargeting.None && !sp.IsAimed) return SpellTargeting.None;
+        return tg;
+    }
+
+    SpellTargeting TargetingByKind(SpellDef sp)
     {
         string id = sp.Id;
         if (IsMass(id)) return AreaMass.Contains(id) ? SpellTargeting.Cell : SpellTargeting.None;
+        if (id.StartsWith("SPELL_EMPOWERED_")) id = BaseSpell(id);
         return id switch
         {
             "SPELL_ARMAGEDDON" or "SPELL_HOLY_WORD" or "SPELL_UNHOLY_WORD" or "SPELL_SUMMON_ELEMENTALS" or "SPELL_CONJURE_PHOENIX" or AvatarOfDeathSpell

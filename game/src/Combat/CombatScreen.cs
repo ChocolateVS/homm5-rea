@@ -43,6 +43,8 @@ public partial class CombatScreen : Control
     InputMode _mode = InputMode.Normal;
     SpellOption? _pendingSpell;
     AbilityOption? _pendingAbility;
+    /// <summary>Teleport's picked stack (screen +0x38c): set by the first click, the second aims the destination.</summary>
+    int? _teleportUnit;
     int? _deploySelected;
     bool _resultsShown;
     /// <summary>The battle's playback has finished and the results window is up.</summary>
@@ -524,6 +526,41 @@ public partial class CombatScreen : Control
         if (la == null) return;
         int? id;
         if (kind.StartsWith("spellok:")) kind = "spell:" + kind[8..] + ":ok";
+        if (kind.StartsWith("teleport:"))
+        {
+            // "teleport:pick|aim|cast[:DX,DY]": on the hero's turn arm Teleport and hover its first own stack (pick); aim also
+            // picks it and hovers the cell DX, DY from its anchor; cast also clicks there after 1 s.
+            if (!la.IsHero) { if (!Session.Busy && !_playing) Session.Submit(new DefendCmd(la.Actor) { Side = la.Side }); return; }
+            var tp = kind.Split(':');
+            CombatLauncher.HoverTarget = null;
+            if (la.Spells.Find(o => o.Spell == "SPELL_TELEPORT") is not { } topt
+                || topt.Targets.Select(t => Session.Battle.State.Unit(t)).FirstOrDefault(u => u is { IsWarMachine: false } && u.Side == la.Side) is not { } mine)
+            {
+                GD.Print($"[H5] hover-target: Teleport not castable; spells: {string.Join(", ", la.Spells.Select(o => o.Spell))}");
+                return;
+            }
+            ChooseSpell(topt);
+            if (_fakeCursor == null) { _fakeCursor = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ZIndex = 100 }; AddChild(_fakeCursor); }
+            var anchor = new Vector2I(mine.Pos.X + mine.Size - 1, mine.Pos.Y + mine.Size - 1);
+            if (tp[1] == "pick")
+            {
+                CombatLauncher.FakeMouse = Arena.Camera.UnprojectPosition(Arena.Grid.StackCenter(new Vector2I(mine.Pos.X, mine.Pos.Y), mine.Size));
+                GD.Print($"[H5] teleport pick: unit {mine.Id} at {mine.Pos}");
+                return;
+            }
+            _teleportUnit = mine.Id;
+            var d = tp[2].Split(',').Select(int.Parse).ToArray();
+            var to = new Vector2I(anchor.X + d[0], anchor.Y + d[1]);
+            CombatLauncher.FakeMouse = Arena.Camera.UnprojectPosition(Arena.Grid.CellCenter(to));
+            GetTree().CreateTimer(1.0).Timeout += () =>
+            {
+                var m = CombatLauncher.FakeMouse!.Value;
+                var act = Resolve(Arena.CellAtScreen(m, bordered: true), m, out var cur, out _);
+                GD.Print($"[H5] teleport {tp[1]} unit {mine.Id} {mine.Pos} -> cell {to}: {act?.Command} cursor {cur}");
+                if (tp[1] == "cast" && act != null) Submit(act.Command);
+            };
+            return;
+        }
         if (kind.StartsWith("grid:") || kind.StartsWith("gridclick:"))
         {
             // "grid[click]:unit|unit2|target|abs:DX,DY": the mouse on the ground point (grid units) DX, DY from the low cell of the
@@ -550,7 +587,7 @@ public partial class CombatScreen : Control
                 var m = CombatLauncher.FakeMouse!.Value;
                 var act = Resolve(Arena.CellAtScreen(m, bordered: true), m, out var cur, out _);
                 GD.Print($"[H5] hover-grid {gp[1]} {unitPos} +({gp[2]}) -> cell {Arena.CellAtScreen(m, bordered: true)}: {act?.Command} cursor {cur}");
-                if (kind.StartsWith("gridclick:") && act != null) Submit(act.Command);
+                if (kind.StartsWith("gridclick:") && act != null) { if (act.Kind == TeleportPick) { _teleportUnit = act.Target; _lastHover = null; } else Submit(act.Command); }
             };
             return;
         }
@@ -966,6 +1003,7 @@ public partial class CombatScreen : Control
             v.Idle();
             return;
         }
+        if (CombatLauncher.MoveFrames is { } mfl) GD.Print($"[H5] move {_moveCount + 1}: {(flying ? "fly" : "walk")} {string.Join(" ", path)}");
         if (CombatLauncher.MoveFrames is { } mf && ++_moveCount == mf.N)
             for (int i = 0; i < mf.Count; i++)
             {
@@ -999,32 +1037,18 @@ public partial class CombatScreen : Control
             await v.TurnTo(SegYaw(points[0], points[1]));
             if (v.Has("move")) v.Play("move", loop: true);
 
-            // Along the path the facing follows each segment; at a corner the unit turns toward the
-            // next segment at the in-place turn rate while it keeps walking (inferred from the turn
-            // routine; the path track's own corner handling was not traced).
-            int seg = 0;
-            float yaw = v.Rotation.Y, targetYaw = yaw;
-            double last = 0;
+            // The path is the exe's animation path (00b15dc0 → 00a44150, H5.Combat.ExePathSpline): a Catmull-Rom
+            // curve through the cell points walked by chord length, the facing the curve's tangent (no turn rate).
+            // GAP: the tangent's pitch (atan2(−tz, |txy|) unless record +0x48) and the fixed-yaw flag +0x49 depend on
+            // the move builder's arguments, which are not traced: the stack stays upright and ends on the last segment.
+            var sp = points.Select(q => (q.X, q.Y, q.Z)).ToList();
+            var chord = ExePathSpline.Lengths(sp);
             var tw = CreateTween();
             tw.TweenMethod(Callable.From<float>(dist =>
             {
-                while (seg < points.Count - 2 && dist > lengths[seg + 1])
-                {
-                    seg++;
-                    targetYaw = SegYaw(points[seg], points[seg + 1]);
-                }
-                float segLen = lengths[seg + 1] - lengths[seg];
-                float k = segLen > 0 ? (dist - lengths[seg]) / segLen : 1f;
-                v.Position = points[seg].Lerp(points[seg + 1], Mathf.Clamp(k, 0f, 1f));
-
-                double now = Time.GetTicksMsec() / 1000.0;
-                float dt = last == 0 ? 0f : (float)(now - last);
-                last = now;
-                float delta = UnitView.YawDelta(yaw, targetYaw);
-                float fullTurn = v.TurnSeconds(Mathf.Pi);
-                float maxStep = fullTurn > 0 ? Mathf.Pi / fullTurn * dt : Mathf.Pi;
-                yaw += Mathf.Clamp(delta, -maxStep, maxStep);
-                v.Rotation = new Vector3(0, yaw, 0);
+                var (pos, tan) = ExePathSpline.At(sp, chord, dist);
+                v.Position = new Vector3(pos.X, pos.Y, pos.Z);
+                if (tan.X * tan.X + tan.Z * tan.Z > 1e-8f) v.Rotation = new Vector3(0, Mathf.Atan2(tan.X, tan.Z), 0);
             }), 0f, total, total / unitsPerSecond);
             await ToSignal(tw, Tween.SignalName.Finished);
             v.Rotation = new Vector3(0, SegYaw(points[^2], points[^1]), 0);
@@ -1833,6 +1857,8 @@ public partial class CombatScreen : Control
     }
 
     /// <summary>A command the player would issue by clicking, with a description for the prediction box.</summary>
+    const string TeleportPick = "\u0001teleport-pick";
+
     sealed record PlannedAction(BattleCommand Command, string Kind, int? Target, CombatPredictions.Prediction? Pred = null);
 
     /// <summary>
@@ -1883,6 +1909,25 @@ public partial class CombatScreen : Control
 
         if (_mode == InputMode.Spell && _pendingSpell is { } sp)
         {
+            // Teleport (00a34270, spell 0x20) is aimed twice (00548270): first the stack — hover kind 10, CURSOR_FINGER
+            // (00540ef0: kinds 2 and 10 → cursor 0x31), no action yet — and, once the screen holds it (+0x38c, state
+            // 0x100 by 005446c0), the destination: the cast test FUN_00982010 on that stack with the cursor cell, kind 7
+            // (CURSOR_CAST), action position = the stack's, destination (+0x48) = the cursor cell, cell list +0x60 = the
+            // cursor cell and the stack's own cells (00a77ee0, vf 0xc4 → 00a744f0). 00540a80 drops the whole cast when
+            // the picked stack has died. GAP: the click that stores +0x38c was not located (only its readers).
+            if (sp.Targeting == Battle.SpellTargeting.UnitAndCell && _teleportUnit is int tu)
+            {
+                if (s.Unit(tu) is not { Alive: true } moved) { CancelTargeting(); cursor = CombatCursor.Default; return null; }
+                // The cursor cell is the stack's anchor, its footprint's maximum corner (00a744f0: anchor − (0..n−1)).
+                var low = new Cell(cell.X - (moved.Size - 1), cell.Y - (moved.Size - 1));
+                var castT = new CastSpellCmd(la.Actor, sp.Spell, moved.Id, low) { Side = side, Wand = sp.Wand };
+                if (!s.InBounds(cell) || !s.InBounds(low) || low == moved.Pos || !CommandAccepted(b, castT)) { cursor = CombatCursor.CantCast; return null; }
+                cursor = CombatCursor.Cast;
+                hl.Add((cell, 1, CellMark.Affected));
+                hl.Add((moved.Pos, moved.Size, CellMark.Affected));
+                return new PlannedAction(castT, SpellName(sp.Spell), moved.Id,
+                    CombatPredictions.Spell(b, castT, CombatLogText.Escape(SpellName(sp.Spell)), CombatLogText.Escape(CombatLogText.UnitName(this, moved.Id))));
+            }
             switch (sp.Targeting)
             {
                 case Battle.SpellTargeting.Unit:
@@ -1896,6 +1941,12 @@ public partial class CombatScreen : Control
                     // including immune stacks, which the original never lets you pick.
                     string? refusal = occupant == null ? null : b.SpellTargetRefusalKey(la.Actor, side, sp.Spell, sp.Mastery, occupant.Id);
                     if (refusal != null) { _refusal = new CombatPredictions.Prediction(CombatPredictions.Str(refusal), null); cursor = CombatCursor.CantCast; return null; }
+                    if (occupant != null && sp.Targets.Contains(occupant.Id) && sp.Targeting == Battle.SpellTargeting.UnitAndCell)
+                    {
+                        // Kind 10: the pick, not a cast — the click stores the stack (HandleClick).
+                        cursor = CombatCursor.Interact;
+                        return new PlannedAction(new CastSpellCmd(la.Actor, sp.Spell, occupant.Id, occupant.Pos) { Side = side, Wand = sp.Wand }, TeleportPick, occupant.Id);
+                    }
                     if (occupant != null && sp.Targets.Contains(occupant.Id))
                     {
                         cursor = CombatCursor.Cast;
@@ -2163,6 +2214,13 @@ public partial class CombatScreen : Control
             if (s.Phase == BattlePhase.Tactics) { _deploySelected = null; _dragFrom = null; _lastHover = null; ShowStaticHighlights(null); }
             return;
         }
+        if (action.Kind == TeleportPick)
+        {
+            _teleportUnit = action.Target;
+            _lastHover = null;
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         Submit(action.Command);
         GetViewport().SetInputAsHandled();
     }
@@ -2234,6 +2292,7 @@ public partial class CombatScreen : Control
         _mode = InputMode.Normal;
         _pendingSpell = null;
         _pendingAbility = null;
+        _teleportUnit = null;
         _lastHover = null;
         if (cmd is DeployCmd) { _deploySelected = null; _dragFrom = null; }
         DevSubmitted?.Invoke(cmd);
@@ -2257,6 +2316,7 @@ public partial class CombatScreen : Control
         _mode = InputMode.Normal;
         _pendingSpell = null;
         _pendingAbility = null;
+        _teleportUnit = null;
         _lastHover = null;
     }
 
@@ -2428,6 +2488,7 @@ public partial class CombatScreen : Control
         if (sp.Targeting == Battle.SpellTargeting.None) { Submit(new CastSpellCmd(la.Actor, sp.Spell) { Side = side, Wand = sp.Wand }); return; }
         _mode = InputMode.Spell;
         _pendingSpell = sp;
+        _teleportUnit = null;
         _lastHover = null;
     }
 
