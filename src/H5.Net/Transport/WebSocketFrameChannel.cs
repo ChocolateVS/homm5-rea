@@ -40,6 +40,16 @@ public sealed class WebSocketFrameChannel : IFrameChannel
         // the socket is already open; give such a frame time to end before calling it unanswered (the browser has
         // its own connect timeout for hosts that really do not answer).
         if (OperatingSystem.IsBrowser() && timeout < TimeSpan.FromSeconds(45)) timeout = TimeSpan.FromSeconds(45);
+        // "wss://user:password@host/path": a desktop client behind an HTTP basic-auth proxy (the hosted server's public
+        // name, docs/MULTIPLAYER.md "Online (hosted server)"). The credentials go in the Authorization header, not the
+        // request line. A browser page sends the credentials it was opened with by itself (and cannot set headers).
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            if (!OperatingSystem.IsBrowser())
+                ws.Options.SetRequestHeader("Authorization", "Basic " + Convert.ToBase64String(
+                    System.Text.Encoding.UTF8.GetBytes(Uri.UnescapeDataString(uri.UserInfo))));
+            uri = new UriBuilder(uri) { UserName = "", Password = "" }.Uri;
+        }
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
         try { await ws.ConnectAsync(uri, cts.Token); }

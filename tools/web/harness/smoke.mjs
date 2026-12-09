@@ -1,6 +1,6 @@
 // Headless smoke test of the web build: serves <dist>, opens it in a headless Chromium (never a visible window),
 // feeds it the local game install through the page's folder picker, and screenshots each scenario.
-//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
+//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
 //                         [--map-arg --adventure=<map>] [--duel-arg --combat-vs-ai=1,2] [--det-arg --determinism-check=trace] [--gpu] [--coi] [--init extra-init-script.js]
 //                         [--record-shaders web/game/H5Reborn.web/wwwroot/h5shaders.json]
 // --pick-delay <s>: seconds between the page being ready and the folder being picked.
@@ -431,6 +431,21 @@ if (only.includes('lobby-wss')) {
       await ctx.close();
     } finally { await b.close(); tlsServer.close(); }
   });
+}
+// lobby-online: the DEPLOYED page (--online-site, default https://h5reborn.int.rowansserver.com/) joins the hosted
+// h5server through its wss:// route (--online-server, default <site>/play/; docs/MULTIPLAYER.md "Online (hosted
+// server)"). Reaching "Connected" means the browser's data fingerprint (from the picked --install) matched the server's.
+if (only.includes('lobby-online')) {
+  const site = opt('--online-site', 'https://h5reborn.int.rowansserver.com/');
+  const wss = opt('--online-server', site.replace(/^http/, 'ws') + 'play/');
+  const b = await launch(LAUNCH);
+  try {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
+    const page = await ctx.newPage();
+    await run('lobby-online', page, { base: site, marker: /\[H5\] web: lobby: Connected to /, settle: 3,
+      query: '?nocache&args=' + encodeURIComponent(`--goto=create --connect=${wss}`) });
+    await ctx.close();
+  } finally { await b.close(); }
 }
 if (only.includes('persist')) {
   // user:// in IndexedDB: visit 1 quicksaves on an adventure map; visit 2 (same browser profile) must list the save,

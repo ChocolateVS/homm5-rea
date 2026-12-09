@@ -164,7 +164,8 @@ its port, or list it on a master.
 
 ## Online (hosted server)
 
-A permanent `h5server` runs on the LAN server (docker container `h5reborn-server`, next to the web build), so players
+A permanent `h5server` runs on the LAN server (docker container `h5reborn-server`, next to the web build; a second one,
+`h5reborn-server-stock`, on the stock 3.1 data), so players
 can play duels, triple duels and adventure maps against each other without anyone hosting. Every room on it is created
 by a player (the creator is the room's host: it picks the map / settings and presses start); the server runs the
 authoritative session headless.
@@ -175,15 +176,48 @@ authoritative session headless.
 | **Server URL (LAN / WireGuard)** | `wss://h5reborn.int.rowansserver.com/play/` (trailing `/` matters) |
 | **Server URL (internet)** | `wss://h5reborn.rowansserver.com/play/` — outside the LAN Caddy asks for HTTP basic auth: a browser page opened from that origin already carries the credentials; a desktop client puts them in the URL, `wss://user:password@h5reborn.rowansserver.com/play/` (`WebSocketFrameChannel` sends them as an `Authorization: Basic` header) |
 | **Desktop on the LAN** | also `192.168.178.124:27615` (native TCP; UDP on the same port) |
+| **Stock 3.1 players** | `wss://h5reborn.int.rowansserver.com/play-stock/` (`wss://h5reborn.rowansserver.com/play-stock/`), LAN `192.168.178.124:27625` — the same server on the unmodded Tribes of the East 3.1 data. A client can offer the one whose data matches (MMH 5.5 install → `/play/`, stock → `/play-stock/`; `GameInstall.IsMmh55`), or try `/play/` and fall back on `data_mismatch` |
 | Transport | `WebSocketFrameChannel.ConnectAsync(uri)` — one binary WebSocket message per frame (desktop and browser alike); `NetClient.ConnectAsync(connector, name, fingerprint)` |
 | Protocol | the normal lobby protocol (`src/H5.Net/Protocol.cs`, version `ProtocolInfo.Version`): `Hello` → `Welcome` (keep the resume token), `ListRooms` → `RoomList`, `CreateRoom` / `JoinRoom` / `SetPlayerOptions` / `SetReady` / `StartGame` / `GameCommand`, exactly as with a desktop host |
 | Room modes | `duel` (2 players, options `{"preset":N}`), `triple` (2 players, options `{"triple":[{"preset","random"}×3]}`), `adventure` (1–8 players, settings = `AdvNetSettings` JSON: a map id from the map catalogue — the paks' maps, MMH55's SP / ARMG maps, the user's `Maps/*.h5m` that were copied to the server (`user:<file name>`) — or `"rmg":{…}` for a random map; setup rows go through `SetupRequest` as on a desktop host) |
-| Data check | the server runs the user's **MMH 5.5** data (same `data/*.pak`, `UserMODs`, `UserCampaigns` as `G:/HoMM 5 - Tribes of the East (5.5)`); a client with other data gets `ErrorMsg("data_mismatch")` right after `Hello` |
+| User maps | for a `user:<name>` map the creator also sends its file: settings field `userMapData` = base64 of the `.h5m` (≤ 5 MB) in `CreateRoom` (or `SetRoomSettings`). The server keeps it and the room's settings come back with `userMapHash` instead (send that unchanged in later `SetRoomSettings`); the game start carries the bytes to every player, so the others need not have the map. Without it, a user map the server does not have is refused (`settings`: "…send it with the room (userMapData)") |
+| Data check | `/play/` runs the user's **MMH 5.5** data (same `data/*.pak`, `UserMODs`, `UserCampaigns` as `G:/HoMM 5 - Tribes of the East (5.5)`; fingerprint `E8D03855E6D7720C`), `/play-stock/` the stock 3.1 install (`6039F252EBFDF9CD`); a client with other data gets `ErrorMsg("data_mismatch")` right after `Hello`. A browser that picked the same install matches (checked by `smoke.mjs --only lobby-online`) |
 | Errors | `ErrorMsg(code, text)`: `version`, `data_mismatch`, `mode`, `settings` (e.g. a map the server does not have), `room`, `password`, `start` |
 | Saves | not available on the hosted server (dedicated servers cannot store saves) |
 
 The client needs nothing else: no master server, no join code. Refreshing the room list is `ListRooms` on the open
 connection; the client's 3 s pings keep the connection alive through Caddy / nginx (1 h idle timeout).
+
+### Deployment (operators)
+* **Where**: `ssh server`, `/opt/containers/config/apps/h5reborn-web` (docker compose project of the web build, its own
+  git repo). Services `h5reborn-server` (MMH 5.5, port 27615) and `h5reborn-server-stock` (stock 3.1, port 27625), one
+  image `h5reborn-server:latest` built from `deploy/server/Dockerfile` (`dotnet publish src/H5.Server`, runtime
+  `mcr.microsoft.com/dotnet/runtime:8.0`, `h5server --game-dir /gamedata --no-lan`). nginx (`h5reborn-web`) forwards
+  `location /play/` and `/play-stock/` to them over the compose network `game`, so Caddy's TLS and the public name's
+  basic auth apply; the ports are also published on the LAN (TCP + UDP).
+* **Update / redeploy** after a change to the server code (from this repository, any machine with `ssh server`):
+  `deploy/server/deploy.sh` (sources of `HEAD`; `deploy.sh <rev>` another commit, `deploy.sh --dirty` the working tree).
+  It sends `src/`, `Directory.Build.props` and `deploy/server/` to the app folder's `server-src/` (git-ignored), builds
+  the image there and recreates both containers (running games end). `server-src/REVISION` says what is deployed.
+  Protocol changes (`ProtocolInfo.Version`) need the web build (`site/`) and the players' desktop builds updated too.
+* **Game data**: `deploy/server/sync-gamedata.sh` (MMH 5.5, default `G:/HoMM 5 - Tribes of the East (5.5)` →
+  `gamedata/`) and `deploy/server/sync-gamedata.sh "G:/HoMM 5 - Tribes of the East" gamedata-stock`. They copy only what
+  the server reads — `data/*.pak`, `UserMODs/*.h5u|zip`, `UserCampaigns/*.h5c` (all of them: they make up the
+  fingerprint), `Maps/*.h5m`, `DuelPresets/*.h5p` — into git-ignored, mode-750 folders outside `site/`, mounted
+  read-only. Re-run after the install changes (a new MMH55 version, new user maps), then
+  `docker compose restart h5reborn-server` on the server. Never commit game data.
+* **Logs**: `docker logs -f h5reborn-server` (rooms created / started / ended, connections). `docker compose ps` for state.
+* **Check it end to end** (from a LAN PC with the same installs; skips when the server is unreachable):
+  ```
+  H5_ONLINE=1 H5_GAME_DIR="G:/HoMM 5 - Tribes of the East (5.5)" dotnet test tests/H5.AdvNet.Tests --filter FullyQualifiedName~OnlineServerTests --logger "console;verbosity=detailed"
+  H5_ONLINE=1 H5_ONLINE_WSS=wss://h5reborn.int.rowansserver.com/play-stock/ H5_ONLINE_TCP=192.168.178.124:27625 dotnet test tests/H5.AdvNet.Tests --filter FullyQualifiedName~OnlineServerTests
+  node tools/web/harness/smoke.mjs <any dir> --install "G:/HoMM 5 - Tribes of the East (5.5)" --only lobby-online
+  ```
+  The tests connect one client over the `wss://` route (Caddy → nginx → server) and one over native TCP to the LAN port,
+  play a duel and a triple duel to the end (state hashes must agree), an adventure map (A2M1, two humans side by side,
+  5 days: every update's hash checked, a copy corrupted and resynced, a connection cut and resumed) and start a game on
+  an uploaded user map. The smoke scenario opens the deployed page in headless Chromium, picks the install and joins
+  `/play/` (the browser's data fingerprint must match the server's).
 
 ## Decisions
 

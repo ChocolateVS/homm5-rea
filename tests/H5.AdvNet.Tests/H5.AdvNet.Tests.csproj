@@ -27,6 +27,7 @@
     <ProjectReference Include="..\..\src\H5.Core\H5.Core.csproj" />
     <ProjectReference Include="..\..\src\H5.Adventure\H5.Adventure.csproj" />
     <ProjectReference Include="..\..\src\H5.Combat\H5.Combat.csproj" />
+    <ProjectReference Include="..\..\src\H5.Duel\H5.Duel.csproj" />
   </ItemGroup>
 
 </Project>

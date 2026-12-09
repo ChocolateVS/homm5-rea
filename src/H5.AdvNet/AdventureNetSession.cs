@@ -34,6 +34,24 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps) : IGameSe
     {
         var s = AdvNetSettings.From(settings);
         if (s.Validate() is { } err) return err;
+        if (s.UserMapData != null && settings != null)
+        {
+            // The creator's copy of a user map (a dedicated server has only its own): kept by the map source, and the
+            // settings the room stores and broadcasts carry its hash instead of the bytes.
+            if (s.Map == null || !s.Map.StartsWith("user:", StringComparison.OrdinalIgnoreCase)) return "Only a user map can be sent with the room.";
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(s.UserMapData); }
+            catch (FormatException) { return "The map file is damaged."; }
+            if (bytes.Length > AdvMapSource.MaxUploadBytes) return "The map file is too large.";
+            var hash = maps.AddUpload(bytes);
+            foreach (var k in settings.Select(kv => kv.Key).Where(k => k.Equals("userMapData", StringComparison.OrdinalIgnoreCase) || k.Equals("userMapHash", StringComparison.OrdinalIgnoreCase)).ToList())
+                settings.Remove(k);
+            settings["userMapHash"] = hash;
+            return null;
+        }
+        if (s.Map != null && s.Map.StartsWith("user:", StringComparison.OrdinalIgnoreCase) && maps.Upload(s.UserMapHash) == null
+            && MapCatalog.Find(maps.Fs, maps.Install, s.Map) == null)
+            return $"The host does not have the map '{s.Map["user:".Length..]}'; send it with the room (userMapData).";
         if (s.Rmg != null && !maps.Rmg.Templates.ContainsKey(s.Rmg.Template)) return $"Unknown random map template '{s.Rmg.Template}'.";
         if (s.Map != null && MapCatalog.Find(maps.Fs, null, s.Map) == null && !s.Map.StartsWith("user:")) return $"Map '{s.Map}' is not installed on the host.";
         return null;

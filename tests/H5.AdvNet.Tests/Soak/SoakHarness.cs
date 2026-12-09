@@ -117,9 +117,12 @@ sealed class SoakClient : IAsyncDisposable
     readonly bool _webSocket;
     readonly string _host, _fingerprint;
     readonly int _port;
+    readonly Uri? _wsUri;
 
-    public SoakClient(int index, string name, string host, int port, string fingerprint, bool webSocket, int seed)
+    /// <param name="wsUri">The WebSocket client's URL when it is not ws://host:port/ (e.g. the hosted server's wss:// route).</param>
+    public SoakClient(int index, string name, string host, int port, string fingerprint, bool webSocket, int seed, Uri? wsUri = null)
     {
+        _wsUri = wsUri;
         Index = index;
         Name = name;
         _host = host;
@@ -131,7 +134,7 @@ sealed class SoakClient : IAsyncDisposable
     }
 
     public Task ConnectAsync() => Net.ConnectAsync(async ct => Channel = _webSocket
-        ? await WebSocketFrameChannel.ConnectAsync(new Uri($"ws://{_host}:{_port}/"), TimeSpan.FromSeconds(8), ct)
+        ? await WebSocketFrameChannel.ConnectAsync(_wsUri ?? new Uri($"ws://{_host}:{_port}/"), TimeSpan.FromSeconds(8), ct)
         : await TcpFrameChannel.ConnectAsync(_host, _port, TimeSpan.FromSeconds(8), ct), Name, _fingerprint);
 
     void OnMessage(Message m)
@@ -335,6 +338,8 @@ sealed record SoakPlan(string Map, int Players, int Days)
     public bool DeepCheck { get; init; } = true;
     /// <summary>host:port of a running server (h5server) to play on instead of an in-process one; no saves there.</summary>
     public string? Server { get; init; }
+    /// <summary>With <see cref="Server"/>: the WebSocket client (P1) connects to this URL instead (e.g. wss://…/play/ through a proxy).</summary>
+    public string? ServerWs { get; init; }
     public override string ToString() => $"{Map} x{Players} {Days}d simul={Simultaneous} pest={Pest}{(Ghost ? " ghost" : "")}{(QuickCombat ? " quick" : "")}{(StartAdjacent ? " adjacent" : "")}{(Scripts ? " scripts" : "")}";
 }
 
@@ -410,7 +415,8 @@ sealed class SoakRun : IAsyncDisposable
         try
         {
             _clients = Enumerable.Range(0, Plan.Players)
-                .Select(i => new SoakClient(i, $"P{i}", _host, _port, _fingerprint, webSocket: i == 1, seed: (int)Plan.Seed * 31 + i)).ToArray();
+                .Select(i => new SoakClient(i, $"P{i}", _host, _port, _fingerprint, webSocket: i == 1, seed: (int)Plan.Seed * 31 + i,
+                    wsUri: i == 1 && Plan.ServerWs != null ? new Uri(Plan.ServerWs) : null)).ToArray();
             foreach (var c in _clients) await c.ConnectAsync();
             await Pump(() => _clients.All(c => c.Net.Connected), "connections");
             await StartRoom(Settings());

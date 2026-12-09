@@ -108,6 +108,15 @@ public sealed class AdvNetSettings
     /// <summary>The host's rows (one per active map player); null until the room exists.</summary>
     public List<NetSetupRow>? Setup { get; set; }
 
+    /// <summary>
+    /// A dedicated server (h5server) has only its own user maps: the room creator sends its copy of a <c>user:</c> map
+    /// here (base64 .h5m) with CreateRoom / SetRoomSettings. The server keeps the bytes (<see cref="AdvMapSource.AddUpload"/>)
+    /// and replaces this field with <see cref="UserMapHash"/>, so the room settings that go to every player stay small.
+    /// </summary>
+    public string? UserMapData { get; set; }
+    /// <summary>The uploaded user map the room plays (<see cref="MapHash.Bytes"/> of it); it wins over a same-named map of the host's.</summary>
+    public string? UserMapHash { get; set; }
+
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     public static AdvNetSettings From(JsonObject? o) =>
@@ -166,6 +175,30 @@ public sealed class AdvMapSource
     public AdventureDb Db => _db ??= AdventureDb.Load(_core, _fs);
     public RmgDatabase Rmg => _rmg ??= RmgDatabase.Load(new XdbLoader(_fs));
     public PakFileSystem Fs => _fs;
+    public GameInstall? Install => _install;
+
+    /// <summary>User maps uploaded by room creators (<see cref="AdvNetSettings.UserMapData"/>), by hash; the oldest go first.</summary>
+    readonly List<(string Hash, byte[] Bytes)> _uploads = new();
+    public const int MaxUploads = 32;
+    public const int MaxUploadBytes = 5 * 1024 * 1024;   // base64 must fit a frame (ProtocolInfo.MaxFrameBytes)
+
+    public string AddUpload(byte[] bytes)
+    {
+        var hash = MapHash.Bytes(bytes);
+        lock (_uploads)
+        {
+            _uploads.RemoveAll(u => u.Hash == hash);
+            _uploads.Add((hash, bytes));
+            if (_uploads.Count > MaxUploads) _uploads.RemoveAt(0);
+        }
+        return hash;
+    }
+
+    public byte[]? Upload(string? hash)
+    {
+        if (hash == null) return null;
+        lock (_uploads) return _uploads.FirstOrDefault(u => u.Hash == hash).Bytes;
+    }
 
     public IReadOnlyList<MapCatalog.MapRef> Catalog() => MapCatalog.All(_fs, _install);
 
@@ -181,7 +214,10 @@ public sealed class AdvMapSource
             // on the exe's RMGTemp/CurrentMap/map.xdb.
             return new LoadedMap(db, map, MapFiles.Generated(_fs), null);
         }
-        var r = MapCatalog.Find(_fs, _install, s.Map!);
+        // An uploaded user map (dedicated server) is played even when the host has a map of the same name.
+        var uploaded = s.Map!.StartsWith("user:", StringComparison.OrdinalIgnoreCase) ? Upload(s.UserMapHash) : null;
+        if (uploaded != null) userMapBytes = uploaded;
+        var r = uploaded != null ? null : MapCatalog.Find(_fs, _install, s.Map!);
         if (r == null && userMapBytes != null && s.Map!.StartsWith("user:", StringComparison.OrdinalIgnoreCase))
         {
             Directory.CreateDirectory(_tempDir);
