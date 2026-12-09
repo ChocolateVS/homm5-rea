@@ -214,8 +214,9 @@ public partial class ConnectDialog : MpdmDialog
         catch (Exception e)
         {
             GD.Print($"[UI] connect failed: {e.Message}");
-            if (IsInstanceValid(this) && Label != null && IsInstanceValid(Label))
-                Label.SetText($"<body_bright><color=FFFF6040>{ChatLogView.Escape(e.Message)}");
+            // (the dialog may be gone by now: see above)
+            if (IsInstanceValid(this) && IsInsideTree() && Label is { } label && IsInstanceValid(label) && label.IsInsideTree())
+                label.SetText($"<body_bright><color=FFFF6040>{ChatLogView.Escape(e.Message)}");
         }
     }
 

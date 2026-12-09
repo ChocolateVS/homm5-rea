@@ -322,6 +322,10 @@ public partial class SavesListView : Control
 
     static Rect2 RowRect(int r) => new(0, r * RowH, RowW, RowH);
 
+    /// <summary>The rows' save names and centres (local), for the UI-script driver (game/src/Dev/UiScript.cs).</summary>
+    public IEnumerable<(string Name, Vector2 Center)> RowNames() =>
+        _entries.Select((e, r) => (e.Header.Name, RowRect(r).GetCenter()));
+
     public void Select(int index)
     {
         SelectedIndex = index >= 0 && index < _entries.Count ? index : null;

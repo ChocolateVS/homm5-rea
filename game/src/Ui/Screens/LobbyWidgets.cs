@@ -157,8 +157,8 @@ public partial class ListRowsView : Control
     {
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown or MouseButton.WheelUp } w)
         {
-            if (_bar != null && _bar.Enabled) _bar.Wheel(UiScrollBar.WheelNotches(w) ?? 0);
-            else SetTop(_top + (w.ButtonIndex == MouseButton.WheelDown ? 1 : -1));
+            // one row a notch (the bar's index is the top row; SetTop moves the bar with it)
+            SetTop(_top + (w.ButtonIndex == MouseButton.WheelDown ? 1 : -1));
             AcceptEvent();
             return;
         }

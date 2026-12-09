@@ -26,6 +26,7 @@ namespace H5Reborn.Dev;
 /// <item>`clicktext REGEX [T]`: clicks a visible text that matches; `at X,Y`: clicks game pixel X,Y.</item>
 /// <item>`edit REGEX TEXT`: clicks the edit line whose node path matches, clears it and types TEXT; `key NAME` presses a key.</item>
 /// <item>`log REGEX [T]`: until a printed log line (since the script started) matches.</item>
+/// <item>`lognew REGEX [T]`: the same for lines printed after this step starts.</item>
 /// <item>Network adventure games: `myturn [T]` (until it is this player's turn), `day N [T]` (until day N), `mapclick
 /// hero:mine|hero:enemy|tile:X,Y` (centres the camera on the place and clicks it on the map; twice plots and goes).</item>
 /// <item>`sleep S`, `shot PATH`, `say TEXT`, `hash` (prints the running network game's state hash and desync flag),
@@ -310,6 +311,14 @@ public partial class UiScript : Node
                 var (re, t) = Arg();
                 return await Until(t, () => re.IsMatch(ScreenName())) ? "" : $"timeout ({t}s), screen {ScreenName()}";
             }
+            case "lognew":
+            {
+                // lognew REGEX [T]: like log, but only lines logged after this step starts (a second game in one run)
+                var (re, t) = Arg();
+                int from;
+                lock (LogLines) from = LogLines.Count;
+                return await Until(t, () => { lock (LogLines) return LogLines.Skip(from).Any(l => !l.StartsWith("[UISCRIPT]") && re.IsMatch(l)); }) ? "" : $"timeout ({t}s)";
+            }
             case "log":
             {
                 var (re, t) = Arg();
@@ -414,7 +423,8 @@ public partial class UiScript : Node
                     DevArgs.SendMouse("wheel", view.GetGlobalRect().GetCenter(), down ? 1 : -1, quiet: true);
                     await Wait(0.05);
                 }
-                if (!view.RowShown(row)) return "the row cannot be scrolled into view";
+                if (!view.RowShown(row))
+                    return $"the row cannot be scrolled into view (row {row}, under the mouse: {(GetViewport().GuiGetHoveredControl() is { } hc ? KeyOf(hc) : "nothing")}, bar {(view.Bar is { } vb ? $"enabled={vb.Enabled}" : "none")})";
                 at = view.GetGlobalTransform() * view.RowCenter(row);
                 if (cmd == "row") ClickAt(at!.Value);
                 else DevArgs.SendMouse("dblclick", at!.Value);
@@ -667,6 +677,14 @@ public partial class UiScript : Node
         foreach (var v in All<Ui.Screens.ListRowsView>())
             for (int r = 0; r < v.RowCount; r++)
                 list.Add((string.Join(" | ", v.RowCells(r).Select(UiResources.StripMarkup)), v.GetGlobalTransform() * v.RowCenter(r)));
+        // the save lists (drawn rows): the rows shown in their scroll window
+        foreach (var v in All<H5Reborn.Save.SavesListView>())
+        {
+            if (!v.IsVisibleInTree()) continue;
+            var clip = v.Container is { } c ? c.GetGlobalRect() : v.GetGlobalRect();
+            foreach (var (name, at) in v.RowNames())
+                if (v.GetGlobalTransform() * at is var g && clip.HasPoint(g)) list.Add((name, g));
+        }
         return list;
     }
 

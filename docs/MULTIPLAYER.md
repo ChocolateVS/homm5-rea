@@ -225,14 +225,21 @@ the server's on every update (`desync=`). One side failing stops the other. On t
 `/g/H5Reborn-locks/heavy.sh` (one slot for the pair). `tools/online-e2e/web.sh DIST INSTALL CASE OUT` is the same with B
 as the web build in headless Chromium (tools/web/harness/smoke.mjs `online-e2e`).
 
+The two start heroes rarely meet on the shipped maps: on the 2-player maps and random maps the way between them is
+guarded by neutral stacks stronger than a starting army (`chase` attacks a guard only when the pathfinder's mode 3 says
+the army is at least as strong, and may still lose), and the campaign maps whose heroes start side by side put both
+human players in one team. A battle between the two players is covered by `duel` / `triple`; the adventure cases
+cover several days of turns, neutral battles and the per-player state checks.
+
 | Case | Flow |
 |---|---|
 | `duel` | A: Multi Player → Online → Chess Mode channel → Create → Create Game → picks a hero; B: the same channel → A's room in the list → Join; leaves (Cancel) and joins again; picks a hero → Ready; A: Start Game; both: tactics ended, auto combat to the end |
 | `triple` | the same on the 3x3 Mode channel (one battle of three armies a side) |
 | `hostleave` | A creates, B joins, A leaves the wait screen: B is back in the lobby with "The host has canceled the game" |
 | `adventure` (`--map REGEX`) | Standard channel → Create → the network set-up screen: the map row matching REGEX (a user map is uploaded with the room) → Create → the wait screen; B joins and is Ready; A readies its own row (its state arrow) and starts; both walk their heroes at each other (`chase`: the way to the other hero through the explored map, neutral guards fought on auto combat) until they meet; the battle on auto combat; back on the map |
-| `adventure-rmg` | the same with Generate a Map (2 players and the size fixed in the generator) |
-| `load` | `adventure` until day 2; A orders a save (Esc → Save) and both play to day 3 and leave (Esc → Main Menu); A: Create → Load → the server's list → the save; B joins (its saved seat by name); the resumed state is the saved one (`loaded=`) on both |
+| `adventure-rmg` | the same with Generate a Map (Map Size Tiny, Monster Level Weak and Number of Players Two fixed by their rows' check boxes) |
+| `adventure3` | `adventure` on a map with a third player slot: the host turns that row to a computer player (its state arrow) before readying |
+| `load` | `adventure` (by days, no chase) until day 2; A orders a save (Esc → Save) and both play to day 3 and leave (Esc → Main Menu); A: Create → Load → the server's list → the save; B joins (its saved seat by name); the resumed state is the saved one (`loaded=`) on both |
 | `login401` | one instance against `tools/online-e2e/auth401.py PORT LOG` (`--server http://127.0.0.1:PORT`): the login dialog comes up, takes a user name and password, retries (the endpoint logs the user name it got), is refused, asks again |
 
 ### Deployment (operators)

@@ -17,19 +17,19 @@ sleep 5
 passdays 3 1800
 sleep 5
 hash
-key Escape
+click OnJog-Menu 30
+sleep 1
+dump
 sleep 1
 click main_menu|MainMenuBtn 10
 sleep 1
-click =\s*(Yes|OK)$ 10
+click /ButtonOk=|=\s*(Yes|OK)$ 10
 screen MainMenu 60
 log left the running game 10
 click MultiPlayerBtn 30
 click OnlineBtn 30
-screen ChannelDialog 60
-row ^Standard 30
-click ButtonJoin 10
-wait Connected to H5Reborn 60
+# still connected to the Standard channel: Online goes straight back to its lobby
+screen DuelLobbyScreen 60
 # (the resumed room has the set-up screen's name again)
 row @A@'s game 1200
 click MenuJoin 10
