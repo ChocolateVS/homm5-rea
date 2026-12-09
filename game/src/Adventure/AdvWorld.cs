@@ -880,12 +880,7 @@ public partial class AdvWorld : Node3D
         if (node != null && AdvHud.IsFlagged(o))
         {
             var s = _session.S;
-            int owner = s.Town(index)?.Owner ?? (os != null && os.Owner >= 0 ? os.Owner : o.Owner);
-            var player = owner >= 0 ? s.Players.Find(p => p.Index == owner) : null;
-            int race = player == null ? 0 : TownTypeValue(player.Race) is int t and >= 3 and < 11 ? t - 3 : 8;
-            var schemes = MarkerSchemes();
-            if (schemes.TryGetValue(player?.Colour is { Length: > 0 } c ? c : "PCOLOR_NEUTRAL", out var list) && race < list.Count)
-                href = list[race] is { Length: > 0 } m ? m : null;
+            href = MarkerHref(s.Town(index)?.Owner ?? (os != null && os.Owner >= 0 ? os.Owner : o.Owner));
         }
         bool ownerChanged = false;
         if (_markers.TryGetValue(index, out var cur))
@@ -906,6 +901,17 @@ public partial class AdvWorld : Node3D
         _markers[index] = (href, fx);
         if (ownerChanged && AdvTexts.RpgEffect("FLAGGED_CHANGEOWNER") is { } dust)
             Effects.EffectPlayer.PlayAt(dust, _floors[o.Pos.Floor], origin, o.Rot);
+    }
+
+    /// <summary>The PossesionMarker effect of <paramref name="owner"/> (−1 none): its colour's scheme, item by race
+    /// (TownType − 3, else 8); no owner is PCOLOR_NEUTRAL item 0.</summary>
+    public string? MarkerHref(int owner)
+    {
+        var player = owner >= 0 ? _session.S.Players.Find(p => p.Index == owner) : null;
+        int race = player == null ? 0 : TownTypeValue(player.Race) is int t and >= 3 and < 11 ? t - 3 : 8;
+        if (MarkerSchemes().TryGetValue(player?.Colour is { Length: > 0 } c ? c : "PCOLOR_NEUTRAL", out var list) && race < list.Count)
+            return list[race] is { Length: > 0 } m ? m : null;
+        return null;
     }
 
     static readonly string[] TownTypes =

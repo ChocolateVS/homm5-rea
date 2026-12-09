@@ -19,6 +19,7 @@ public partial class BoatLayer : Node3D
     readonly AdvWorld _world;
     readonly AdventureSession _session;
     readonly Dictionary<int, Node3D> _boats = new();
+    readonly Dictionary<int, (string? Href, Effects.EffectPlayer? Fx)> _marks = new();
 
     public BoatLayer(AdvWorld world, AdventureSession session)
     {
@@ -35,6 +36,7 @@ public partial class BoatLayer : Node3D
         {
             _boats[id].QueueFree();
             _boats.Remove(id);
+            _marks.Remove(id);
         }
         var sailing = new HashSet<int>();
         foreach (var b in s.Boats)
@@ -60,9 +62,38 @@ public partial class BoatLayer : Node3D
                 node.Rotation = new Vector3(0, b.Rot, 0);
                 node.Visible = b.Pos.Floor == _world.Floor;
             }
+            SyncMarker(b, node);
         }
         foreach (var h in s.Heroes)
             if (_world.HeroNode(h.Id) is { } hn) SetHeroModelVisible(hn, !sailing.Contains(h.Id));
+    }
+
+    /// <summary>
+    /// The ship's possession marker: the flagged owner set (00452500, forced by the refresh 00451c90 that every new ship
+    /// gets, CBuildShipCmd 0042de80 → flagged vf 0 = 008da1d0) plays the PossesionMarker of the owner (neutral without
+    /// one) through 00452320 at the ship's PossessionMarkerTile (0, 0 for all three ships: its own tile); an owner
+    /// change plays it anew with the FLAGGED_CHANGEOWNER dust, as for the flagged map objects.
+    /// GAP-detail: whether the marker follows a sailing ship is not traced; ours is a child of the ship's node.
+    /// </summary>
+    void SyncMarker(BoatState b, Node3D node)
+    {
+        var href = _world.MarkerHref(b.Owner ?? -1);
+        bool changed = false;
+        if (_marks.TryGetValue(b.Id, out var cur))
+        {
+            if (cur.Href == href && (cur.Fx == null ? href == null : IsInstanceValid(cur.Fx))) return;
+            changed = cur.Href != null && href != null;
+            if (cur.Fx != null && IsInstanceValid(cur.Fx)) cur.Fx.QueueFree();
+        }
+        Effects.EffectPlayer? fx = null;
+        if (href != null)
+        {
+            fx = Effects.EffectPlayer.PlayAt(href, node, Vector3.Zero);
+            if (fx != null) fx.AutoFree = false;
+            if (changed && AdvTexts.RpgEffect("FLAGGED_CHANGEOWNER") is { } dust)
+                Effects.EffectPlayer.PlayAt(dust, node, Vector3.Zero);
+        }
+        _marks[b.Id] = (href, fx);
     }
 
     static void Reparent(Node3D node, Node3D parent)

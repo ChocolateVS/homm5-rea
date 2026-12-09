@@ -313,4 +313,20 @@ public class BoatTests(Fixture f)
         Assert.Equal("BankUnkempt", Data.AdventureDb.BankFor("BUILDING_UNKEMPT"));
         Assert.Null(Data.AdventureDb.BankFor(Engine.Adventure.ShipBuildingType));
     }
+
+    [Fact]
+    public void A_ship_has_no_owner_when_built_and_keeps_its_json_without_one()
+    {
+        // CBuildShipCmd 0042de80: the ship (ctor 008e3320, flagged base 00452ba0 with no owner) gets the owner refresh
+        // (flagged vf 0 = 008da1d0 → 00451c90): no player → owner 0. Boarding (008e0d40) does not change it.
+        var g = Game(f);
+        var yard = ReadyShipyard(g);
+        Assert.True(Do(g, new BuildShipCmd(yard.Index)).Ok);
+        var b = g.BoatAt(g.SlipwayOf(yard.Index)!.Value)!;
+        Assert.Null(b.Owner);
+        Assert.DoesNotContain("\"Owner\"", System.Text.Json.JsonSerializer.Serialize(b, AdvState.Json));
+        b.Owner = g.Current.Index;
+        var back = AdvState.Deserialize(g.S.Serialize());
+        Assert.Equal(g.Current.Index, back.Boats.Single(x => x.Id == b.Id).Owner);
+    }
 }

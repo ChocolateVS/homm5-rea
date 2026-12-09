@@ -410,7 +410,8 @@ public partial class AdvHud : Control
     /// as Town_1 (00c1d090); flagged objects (list +0x134: neutral or owned by a player, 00c1d2c0) through 00c1cd70 —
     /// a town Town_%d, a mine or abandoned mine (type ids 0x16130cc3 / 0x16130cc5 = AdvMapMineShared / AdvMapAbanMineShared)
     /// Mine_%d, anything else Object_%d, %d being the owner's colour (0 neutral); the viewing player's caravans
-    /// (Caravan_%d / Caravan_stopped_%d); the heroes on the floor (Hero_%d, owner's colour, at their tile, 005ac2e0).
+    /// (Caravan_%d / Caravan_stopped_%d); the empty ships (Object_%d by their owner's colour); the heroes on the floor
+    /// (Hero_%d, owner's colour, at their tile, 005ac2e0).
     /// Objects are placed at their footprint centre (00c1c720: tile + the mean of the object's cell offsets).
     /// </summary>
     Image MinimapIconLayer(int floor, int border, int iw, int ih)
@@ -440,6 +441,12 @@ public partial class AdvHud : Control
         foreach (var cv in s.Caravans)
             if (cv.Owner == me && cv.Pos.Floor == floor)
                 Blit(layer, (cv.Stopped ? "Caravan_stopped_" : "Caravan_") + Colour(me), At(new Vector2(cv.Pos.X, cv.Pos.Y)));
+        // The ships (world vf 0x84, the list 00865230 also reads): one without a hero aboard (vf 0 = 0) on this floor
+        // (vf 0xac) as Object_%d, %d its IAdvMapFlagged colour (vf 0xc = 00cbca20: +0x20), at 00c1c720 — a ship has no
+        // passable or blocked cells, so its tile.
+        foreach (var b in s.Boats)
+            if (b.HeroId < 0 && b.Pos.Floor == floor)
+                Blit(layer, "Object_" + Colour(b.Owner ?? -1), At(new Vector2(b.Pos.X, b.Pos.Y)));
         foreach (var h in s.Heroes)
             if (h.Alive && !h.Garrisoned && h.Pos.Floor == floor)
                 Blit(layer, "Hero_" + Colour(h.Owner), At(new Vector2(h.Pos.X, h.Pos.Y)));
@@ -451,7 +458,7 @@ public partial class AdvHud : Control
     /// CAdvMapMine, CAdvMapAbanMine, CAdvMapDwarvenWarren, CAdvMapGarrison, CAdvMapDwelling (CAdvMapArmyHolder /
     /// CAdvMapMineBase bases), CAdvMapBuildingFlagged — which the map loader 0041d360 makes only for the building types
     /// 0x1a BUILDING_LIGHTHOUSE and 0x26 BUILDING_DEN_OF_THIEVES (ctor 00bca960) — and CAdvMapShip (our boats are not map
-    /// objects and have no owner: GAP). CAdvMapShipyard is not flagged.
+    /// objects: <see cref="H5.Adventure.State.BoatState.Owner"/>, drawn by the boat layer and the minimap's ship pass). CAdvMapShipyard is not flagged.
     /// </summary>
     internal static bool IsFlagged(MapObject o) => o.Kind is ObjectKind.Town or ObjectKind.Mine or ObjectKind.AbandonedMine
         or ObjectKind.DwarvenWarren or ObjectKind.Garrison or ObjectKind.Dwelling
