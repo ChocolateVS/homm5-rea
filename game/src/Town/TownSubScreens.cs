@@ -724,6 +724,7 @@ public sealed partial class MarketScreen : TownSubScreen
 {
     readonly MarketController _market;
     readonly MarketArtifactsPage _artifacts;
+    readonly MailPage _mail;
 
     public MarketScreen(TownScreen owner) : base(owner, "UI/MarketplaceAndMail.(WindowScreen).xdb")
     {
@@ -732,6 +733,9 @@ public sealed partial class MarketScreen : TownSubScreen
         // 006183c0 → 0062d690: the town's two hero slots as the screen's heroes, no altar (sell mode).
         _artifacts = new MarketArtifactsPage(this, Ui, owner.Session, () => Me, owner.VisitingHero()?.Id, owner.GarrisonHero()?.Id, -1,
             () => { TownUi.SetResourceBar(Ui, Me); Owner.Refresh(); }, Close, _market.Show);
+        _mail = new MailPage(this, Ui, owner.Session, () => Me, () => { TownUi.SetResourceBar(Ui, Me); Owner.Refresh(); }, Close,
+            () => { _market.Show(false); _artifacts.Leave(); });
+        _artifacts.PageActivated += () => _mail.Show(false);
     }
 
     public override void _Ready()
@@ -739,12 +743,14 @@ public sealed partial class MarketScreen : TownSubScreen
         base._Ready();
         Callable.From(_market.DevClicks).CallDeferred();
         Callable.From(_artifacts.DevClicks).CallDeferred();
+        Callable.From(_mail.DevClicks).CallDeferred();
     }
 
     public override void Refresh()
     {
         base.Refresh();
-        if (_artifacts?.Active != true) _market?.Refresh();
+        if (_artifacts?.Active != true && _mail?.Shown != true) _market?.Refresh();
         _artifacts?.Refresh();
+        _mail?.Refresh();
     }
 }

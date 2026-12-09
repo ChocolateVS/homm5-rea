@@ -185,12 +185,26 @@ public sealed class MarketArtifactsPage
     /// <summary>The hero page shown, or null for the market page.</summary>
     public bool Active => _active != null;
 
+    /// <summary>Raised when a page of this screen is chosen (market or a hero page): the mail page hides (0062c760's peers).</summary>
+    public event Action? PageActivated;
+
+    /// <summary>The mail page was chosen (0062c760): no hero page stays visible.</summary>
+    public void Leave()
+    {
+        _active = null;
+        foreach (var p in _pages) p.Window.Visible = false;
+        _jog.Visible = false;
+        SetBookmark("Hero1Artifacts", false);
+        SetBookmark("Hero2Artifacts", false);
+    }
+
     HeroState? HeroOf(Page p) => _session.S.Hero(p.HeroId);
 
     /// <summary>0062c530 / 0062c680: one page visible, its bookmark in state 0, the others in state 1.</summary>
     void Activate(Page? page)
     {
         if (page == null && Sacrifice) return;
+        PageActivated?.Invoke();
         _active = page;
         foreach (var p in _pages) p.Window.Visible = p == page;
         _jog.Visible = page != null;

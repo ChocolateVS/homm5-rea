@@ -39,7 +39,7 @@ public sealed class MarketController
     bool _shown = true;
 
     const string ResTable = "GameMechanics/RefTables/ResourcesInfo.xdb";
-    static readonly string[] Ids = { "E_WOOD", "E_ORE", "E_MERCURY", "E_CRYSTAL", "E_SULFUR", "E_GEM", "E_GOLD" };
+    internal static readonly string[] Ids = { "E_WOOD", "E_ORE", "E_MERCURY", "E_CRYSTAL", "E_SULFUR", "E_GEM", "E_GOLD" };
 
     public MarketController(Control host, UiScreen ui, AdventureSession session, Func<PlayerState> me, int marketObject, Action changed, Action close)
     {
@@ -264,7 +264,7 @@ public sealed class MarketController
         if (_jog?.Find("button_2") is { } exBtn) exBtn.Enabled = _received > 0;
     }
 
-    static void SetRowText(UiNode row, string prefix, string amount, string suffix)
+    internal static void SetRowText(UiNode row, string prefix, string amount, string suffix)
     {
         if (row.FindChild("Text", true, false) is not UiNode text) return;
         text.SetValue("Prefix", prefix);
@@ -275,8 +275,8 @@ public sealed class MarketController
     static XElement? ResItem(int i) =>
         Game.Instance.Xdb.Load(ResTable).Root!.Element("objects")!.Elements("Item").FirstOrDefault(x => (string?)x.Element("ID") == Ids[i])?.Element("obj");
 
-    static Texture2D? SmallIcon(int i) => Icon(i, "SmallIcon");
-    static Texture2D? BigIcon(int i) => Icon(i, "Icon");
+    internal static Texture2D? SmallIcon(int i) => Icon(i, "SmallIcon");
+    internal static Texture2D? BigIcon(int i) => Icon(i, "Icon");
 
     static Texture2D? Icon(int i, string element)
     {
@@ -284,7 +284,7 @@ public sealed class MarketController
         return string.IsNullOrEmpty(href) ? null : Game.Instance.LoadTexture(XdbRef.Parse(href, ResTable).Path);
     }
 
-    static string ResName(string id)
+    internal static string ResName(string id)
     {
         int i = Array.IndexOf(Ids, id);
         var href = (string?)ResItem(i)?.Element("NameFileRef")?.Attribute("href");

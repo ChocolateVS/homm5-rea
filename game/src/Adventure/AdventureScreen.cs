@@ -1214,6 +1214,11 @@ public partial class AdventureScreen : Control
                 PostTeamAnnouncement("TEAM_RECEIVE_ARTIFACT", ArtifactIcon(ta.Artifact), ("hero", rh.Name), ("artifact", ArtifactName(ta.Artifact)),
                     ("meet_hero", gh.Name), ("player", TeamPlayerName(gh.Owner)));
                 break;
+            case TeamResourceReceived tr when tr.Player == Session.Human.Index:
+                // 00430a40: RPGRoot TEAM_RECEIVE_RESOURCE (amount, resource, player = the sender), per resource sent.
+                PostTeamAnnouncement("TEAM_RECEIVE_RESOURCE", Town.MarketController.BigIcon(tr.Resource), ("amount", tr.Amount),
+                    ("resource", Town.MarketController.ResName(Town.MarketController.Ids[tr.Resource])), ("player", TeamPlayerName(tr.FromPlayer)));
+                break;
             case TeamCombatResult tc when tc.Player == Session.Human.Index && s.Hero(tc.HeroId) is { } ch && s.Hero(tc.WithHeroId) is { } wh:
                 // 00af5dd0: RPGRoot TEAM_COMBAT_WON / _LOST with the RPGRoot icon COMBAT_WON / COMBAT_LOST (00bcb8b0).
                 PostTeamAnnouncement(tc.Won ? "TEAM_COMBAT_WON" : "TEAM_COMBAT_LOST", AdvTexts.RpgIcon(tc.Won ? "COMBAT_WON" : "COMBAT_LOST"),

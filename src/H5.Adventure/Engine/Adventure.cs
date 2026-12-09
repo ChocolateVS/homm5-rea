@@ -164,6 +164,7 @@ public sealed partial class Adventure
             CastAdventureSpellCmd c => DoCastAdventureSpell(c),
             BuildShipCmd c => DoBuildShip(c),
             ExchangeResourcesCmd c => DoExchange(c),
+            SendResourcesCmd c => DoSendResources(c),
             SellArtifactCmd c => DoSellArtifact(c),
             UpgradeCreatureCmd c => DoUpgradeCreature(c),
             BuyFactoryWarMachineCmd c => DoBuyFactoryWarMachine(c),

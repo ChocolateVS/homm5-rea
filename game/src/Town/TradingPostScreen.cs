@@ -33,6 +33,13 @@ public sealed partial class TradingPostScreen : Control
         _artifacts = new MarketArtifactsPage(this, ui, session, () => session.S.Players.First(p => p.Index == playerIndex), heroId, null, altar,
             () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex)); adv.Hud.Refresh(); }, Close, _market.Show);
         if (altar >= 0) _market.Show(false);
+        else
+        {
+            var mail = new MailPage(this, ui, session, () => session.S.Players.First(p => p.Index == playerIndex),
+                () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex)); adv.Hud.Refresh(); }, Close,
+                () => { _market.Show(false); _artifacts.Leave(); });
+            _artifacts.PageActivated += () => mail.Show(false);
+        }
         _artifacts.Refresh();
         Callable.From(_artifacts.DevClicks).CallDeferred();
     }
