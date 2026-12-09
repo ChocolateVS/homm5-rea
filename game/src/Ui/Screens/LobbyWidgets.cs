@@ -59,6 +59,9 @@ public partial class ListRowsView : Control
         TextureFilter = TextureFilterEnum.ParentNode;
     }
 
+    /// <summary>Selects a row from code (no event).</summary>
+    public void Select(int row) { _selected = row; QueueRedraw(); }
+
     public void SetRows(List<string[]> rows)
     {
         _rows = rows;

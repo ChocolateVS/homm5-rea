@@ -188,6 +188,30 @@ authoritative session headless.
 The client needs nothing else: no master server, no join code. Refreshing the room list is `ListRooms` on the open
 connection; the client's 3 s pings keep the connection alive through Caddy / nginx (1 h idle timeout).
 
+### In the game (Multi Player → Online)
+* **Online** sits in the MultiPlayer panel's free row (between Local Network and Back) and sends the exe's `ubi_com`
+  message. It skips the ubi.com login and connects straight to the server (`LobbyService.ConnectOnlineAsync`):
+  the browser build uses the page's own origin (`location.origin`, so `https://…/` becomes `wss://…/play/`);
+  the desktop build uses the **Online server** of *Profile* (user://net_settings.json `OnlineServer`, default
+  `https://h5reborn.int.rowansserver.com`). An address without a path gets the instance matching the player's data:
+  `/play/` for an MMH 5.5 install, `/play-stock/` for stock 3.1 (`GameInstall.IsMmh55`); `http(s)` becomes `ws(s)`.
+  A `data_mismatch` answer is shown as a message box naming the server's data and the player's.
+* **Login**: when the server answers HTTP 401 (desktop, public URL behind basic auth) the lobby asks for a user name and
+  password; they are stored only in user://net_settings.json (`OnlineUser` / `OnlinePassword`) and put in the URL's
+  user info, which `WebSocketFrameChannel` sends as an `Authorization: Basic` header (a refused login, HTTP 401, raises
+  `UnauthorizedAccessException`). Credentials written in the server address (`https://user:password@host`) work too.
+  Nothing is built in.
+* **Channel** (the stock *Available Channels* window, `UI/MPChangeChannel`) picks the mode whose rooms are listed:
+  *Standard* (`adventure`: scenario, random map; listed on the stock `UI/Lobby` "Standard mode" lobby), *Chess Mode*
+  (`duel`) and *3x3 Mode* (`triple`, both on `UI/MPDMLobby`). It opens when Online is entered; the lobby's menu is the
+  data's ubi.com menu (Join / Create / Profile / Channel / Exit). *Create* opens the channel's create screen
+  (adventure set-up, or the Create Game dialog with the 3x3 box fixed); *Join* joins the selected room. Creating an
+  adventure room on a `user:` map sends the map file with it (`userMapData`, base64 of the player's `Maps/<file>`).
+* Test switches: `--goto=online` (open the Online lobby), `--online-server=URL` (instead of the setting / page origin),
+  `--online-mode=duel|triple|adventure` (channel picked up front), with the lobby's `--create-room=NAME`,
+  `--join-first`, `--preset=N`, `--ready`, `--autostart` and the battle's `--autoplay`.
+  `--shot=PATH@seconds` (repeatable) saves screenshots without quitting.
+
 ### Deployment (operators)
 * **Where**: `ssh server`, `/opt/containers/config/apps/h5reborn-web` (docker compose project of the web build, its own
   git repo). Services `h5reborn-server` (MMH 5.5, port 27615) and `h5reborn-server-stock` (stock 3.1, port 27625), one

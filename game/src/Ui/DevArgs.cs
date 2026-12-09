@@ -11,6 +11,9 @@ public static class DevArgs
     /// `--join-lan-first`, `--net-loopback` (bind hosts/LAN discovery to 127.0.0.1 only, so automated
     /// tests never open the machine's network ports).</summary>
     public static string? Master, JoinCode;
+    /// <summary>Online path test switches: `--online-server=URL` (instead of the setting / page origin), `--online-mode=duel|triple|adventure`
+    /// (the Channel window's choice, so it does not open).</summary>
+    public static string? OnlineServer, OnlineMode;
     public static bool HostOnline, JoinLanFirst, NetLoopback;
     public static int? Preset;
     /// <summary>`--click=x,y@seconds` (repeatable): synthetic left clicks for UI tests.</summary>
@@ -75,6 +78,8 @@ public static class DevArgs
             }
             else if (a.StartsWith("--master=")) Master = V("--master=");
             else if (a.StartsWith("--join-code=")) JoinCode = V("--join-code=");
+            else if (a.StartsWith("--online-server=")) OnlineServer = V("--online-server=");
+            else if (a.StartsWith("--online-mode=")) OnlineMode = V("--online-mode=");
             else if (a == "--host-online") { Host = true; HostOnline = true; }
             else if (a == "--join-lan-first") JoinLanFirst = true;
             else if (a == "--net-loopback") NetLoopback = true;

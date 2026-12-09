@@ -230,6 +230,120 @@ public partial class LobbyService : Node
         });
     }
 
+    // ---- online (the hosted server) ---------------------------------------------------
+
+    /// <summary>
+    /// The desktop build's default online server: the project's own hosted server (docs/MULTIPLAYER.md, "Online (hosted
+    /// server)"). The browser build always uses the origin it was loaded from.
+    /// </summary>
+    public const string DefaultOnlineServer = "https://h5reborn.int.rowansserver.com";
+
+    /// <summary>
+    /// Path on the online server's origin that its reverse proxy forwards to the game server (h5server) whose data matches
+    /// this install: `/play/` runs the MMH 5.5 data, `/play-stock/` stock 3.1 (docs/MULTIPLAYER.md "Online (hosted server)").
+    /// </summary>
+    public static string OnlineGamePath => Game.Instance.Install.IsMmh55 ? "/play/" : "/play-stock/";
+
+    /// <summary>True while the lobby screens run the Online path (MultiPlayer → Online; the exe's ubi_com, net mode 1).</summary>
+    public bool OnlineMode { get; private set; }
+
+    /// <summary>The online "channel" chosen in the Channel window: the game mode whose games the lobby lists (null = none yet).</summary>
+    public string? OnlineChannel { get; private set; }
+
+    /// <summary>Enters (true: MultiPlayer → Online) or leaves (false: Local Network) the Online path.</summary>
+    public void SetOnlineMode(bool on)
+    {
+        OnlineMode = on;
+        if (!on) OnlineChannel = null;
+    }
+
+    public void SetOnlineChannel(string? mode) => OnlineChannel = mode;
+
+    /// <summary>
+    /// The online server in use: the page's own origin in the browser build; otherwise `--online-server=URL`, then the
+    /// "Online server" setting (user://net_settings.json), then <see cref="DefaultOnlineServer"/>.
+    /// </summary>
+    public string OnlineServer
+    {
+        get
+        {
+            if (DevArgs.OnlineServer is { Length: > 0 } dev) return dev;
+            if (OperatingSystem.IsBrowser() && PageOrigin() is { Length: > 0 } origin) return origin;
+            return string.IsNullOrWhiteSpace(Settings.OnlineServer) ? DefaultOnlineServer : Settings.OnlineServer!;
+        }
+    }
+
+    /// <summary>
+    /// The game server's WebSocket URL for an online server address: http(s) becomes ws(s); an address without a path gets
+    /// <see cref="OnlineGamePath"/> (the proxy path), one with a path is used as given; a bare host name means https.
+    /// </summary>
+    public static Uri OnlineGameUri(string server)
+    {
+        server = server.Trim();
+        if (!server.Contains("://")) server = "https://" + server;
+        var b = new UriBuilder(server);
+        b.Scheme = b.Scheme.ToLowerInvariant() switch { "https" or "wss" => "wss", _ => "ws" };
+        if (b.Uri.IsDefaultPort) b.Port = -1;
+        if (b.Path is "" or "/") b.Path = OnlineGamePath;
+        b.UserName = ""; b.Password = "";
+        return b.Uri;
+    }
+
+    /// <summary>
+    /// The game server URL with the login: credentials written in the server address win, else the stored online user
+    /// name / password go in the user info, which WebSocketFrameChannel sends as an `Authorization: Basic` header.
+    /// </summary>
+    Uri WithLogin(Uri uri, string server)
+    {
+        if (OperatingSystem.IsBrowser()) return uri;   // the page sends the credentials it was opened with
+        if (Uri.TryCreate(server.Contains("://") ? server : "https://" + server, UriKind.Absolute, out var u) && u.UserInfo.Length > 0)
+        {
+            var parts = u.UserInfo.Split(':', 2);
+            static string Esc(string x) => Uri.EscapeDataString(Uri.UnescapeDataString(x));
+            return new UriBuilder(uri) { UserName = Esc(parts[0]), Password = parts.Length > 1 ? Esc(parts[1]) : "" }.Uri;
+        }
+        if (string.IsNullOrEmpty(Settings.OnlineUser)) return uri;
+        return new UriBuilder(uri) { UserName = Uri.EscapeDataString(Settings.OnlineUser), Password = Uri.EscapeDataString(Settings.OnlinePassword ?? "") }.Uri;
+    }
+
+    /// <summary>
+    /// Connects to the online server's game server over WebSocket (wss through the server's TLS proxy). Throws
+    /// <see cref="UnauthorizedAccessException"/> when the server asks for a login (desktop, public URL behind basic auth).
+    /// </summary>
+    public async Task ConnectOnlineAsync()
+    {
+        await DisconnectAsync();
+        var server = OnlineServer;
+        var uri = OnlineGameUri(server);
+        if (OperatingSystem.IsBrowser() && PageIsSecure() && uri.Scheme != "wss")
+            throw new InvalidOperationException("This page is https: the online server must be a wss:// (https://) address");
+        var withLogin = WithLogin(uri, server);
+        var label = uri.Host;
+        await ConnectChannelAsync(label, async ct => await WebSocketFrameChannel.ConnectAsync(withLogin, TimeSpan.FromSeconds(10), ct));
+    }
+
+    public void SetOnlineServer(string? url)
+    {
+        url = string.IsNullOrWhiteSpace(url) ? null : url.Trim();
+        if (url == DefaultOnlineServer) url = null;
+        Settings = Settings with { OnlineServer = url };
+        Settings.Save();
+    }
+
+    /// <summary>Stores the online server's login (user://net_settings.json only; empty user = none).</summary>
+    public void SetOnlineLogin(string? user, string? password)
+    {
+        Settings = Settings with { OnlineUser = string.IsNullOrWhiteSpace(user) ? null : user.Trim(), OnlinePassword = string.IsNullOrEmpty(user) ? null : password };
+        Settings.Save();
+    }
+
+    /// <summary>Browser: the page's origin ("https://host[:port]"), or null.</summary>
+    static string? PageOrigin()
+    {
+        try { return JavaScriptBridge.Eval("location.origin", false).AsString(); }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>Browser: the page was opened over https:// (only wss:// sockets are allowed from it).</summary>
     static bool PageIsSecure()
     {
@@ -318,7 +432,10 @@ public partial class LobbyService : Node
             case GameEnded: Started = null; break;
             case ErrorMsg e:
                 StatusChanged?.Invoke(e.Text);
-                if (e.Code is "version" or "data_mismatch") ErrorRaised?.Invoke("Cannot join", e.Text);
+                if (e.Code == "data_mismatch" && OnlineMode)
+                ErrorRaised?.Invoke("Cannot join", $"The online server plays other game data than yours ({(Game.Instance.Install.IsMmh55 ? "MMH 5.5" : "stock Tribes of the East 3.1")}). "
+                    + "Both data sets have their own server (/play/ for MMH 5.5, /play-stock/ for 3.1); check the Online server in Profile.\n\n" + e.Text);
+            else if (e.Code is "version" or "data_mismatch") ErrorRaised?.Invoke("Cannot join", e.Text);
                 if (e.Code == "not_in_save") ErrorRaised?.Invoke(LobbyText("NotInSaveHeader", "Error"), NotInSaveText(e.Text));
                 break;
         }
@@ -359,9 +476,11 @@ public partial class LobbyService : Node
         Send(new ListRooms());
     }
 
-    public void SetPlayerName(string name)
+    /// <summary>Sets the player name; <paramref name="save"/> false (the `--name=` test switch) keeps net_settings.json as it is.</summary>
+    public void SetPlayerName(string name, bool save = true)
     {
         PlayerName = string.IsNullOrWhiteSpace(name) ? "Player" : name.Trim();
+        if (!save) return;
         Settings = Settings with { PlayerName = PlayerName };
         Settings.Save();
     }
@@ -397,7 +516,10 @@ public partial class LobbyService : Node
 /// runs their own (see docs/MULTIPLAYER.md).
 /// </summary>
 /// <para>TripleHeroes: the Create Game dialog's triple_heroes box (the exe's duel_triple_heroes_default, 0072f260).</para>
-public sealed record NetSettings(string? PlayerName = null, string? MasterUrl = null, bool MapRouterPorts = true, bool TripleHeroes = false)
+/// <para>OnlineServer: the Online path's server (null = <see cref="LobbyService.DefaultOnlineServer"/>; the browser build uses its
+/// page's origin); OnlineUser / OnlinePassword: its HTTP basic-auth login, typed by the player and kept only in this file.</para>
+public sealed record NetSettings(string? PlayerName = null, string? MasterUrl = null, bool MapRouterPorts = true, bool TripleHeroes = false,
+    string? OnlineServer = null, string? OnlineUser = null, string? OnlinePassword = null)
 {
     const string FilePath = "user://net_settings.json";
 

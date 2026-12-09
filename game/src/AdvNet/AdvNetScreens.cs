@@ -257,6 +257,21 @@ public partial class AdvSetupScreen : UiScreen
             try { await lobby.HostAsync(); }
             catch (Exception e) { UiNavigator.ShowOverlay(new MessageNotice(e.Message)); return; }
         }
+        // A dedicated server (the Online path's hosted server) has only its own user maps: send ours with the room
+        // (userMapData, docs/MULTIPLAYER.md "Online (hosted server)"); the server answers with userMapHash.
+        _set.UserMapData = null;
+        if (!lobby.IsHosting && _set.Map is { } userMap && userMap.StartsWith("user:", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var file = H5.Adventure.Map.MapCatalog.Find(Game.Instance.Fs, Game.Instance.Install, userMap)?.Source;
+                var bytes = file != null ? System.IO.File.ReadAllBytes(file) : null;
+                if (bytes == null || bytes.Length > H5.AdvNet.AdvMapSource.MaxUploadBytes)
+                { UiNavigator.ShowOverlay(new MessageNotice(bytes == null ? $"Cannot read the map {userMap["user:".Length..]}." : "The map is too large to send to the server (5 MB at most).")); return; }
+                _set.UserMapData = Convert.ToBase64String(bytes);
+            }
+            catch (Exception e) { UiNavigator.ShowOverlay(new MessageNotice(e.Message)); return; }
+        }
         var name = (Find("name") as UiEditLine)?.Value ?? "";
         var password = (Find("password") as UiEditLine)?.Value;
         lobby.Send(new CreateRoom(name, "adventure", Math.Max(2, _selected.Humans), string.IsNullOrEmpty(password) ? null : password, _set.ToJson()));

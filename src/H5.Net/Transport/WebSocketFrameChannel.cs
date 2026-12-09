@@ -29,13 +29,20 @@ public sealed class WebSocketFrameChannel : IFrameChannel
         RemoteName = remoteName;
     }
 
-    /// <summary>Connects to ws:// or wss:// (e.g. "wss://master.example.com/ws/join?code=ABC123").</summary>
+    /// <summary>
+    /// Connects to ws:// or wss:// (e.g. "wss://master.example.com/ws/join?code=ABC123"). A refused login (HTTP 401 from a
+    /// basic-auth proxy, desktop) is reported as <see cref="UnauthorizedAccessException"/>.
+    /// </summary>
     public static async Task<WebSocketFrameChannel> ConnectAsync(Uri uri, TimeSpan timeout, CancellationToken ct = default)
     {
         var ws = new ClientWebSocket();
         // Browsers manage WebSocket pings themselves; setting ClientWebSocketOptions there throws
         // PlatformNotSupportedException (found by the web spike, docs/WEB_SPIKE.md).
-        if (!OperatingSystem.IsBrowser()) ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+        if (!OperatingSystem.IsBrowser())
+        {
+            ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+            ws.Options.CollectHttpResponseDetails = true;   // HttpStatusCode of a refused upgrade (401 → ask for a login)
+        }
         // Browser: one thread, so a long synchronous step (loading a screen) can hold the page for many seconds while
         // the socket is already open; give such a frame time to end before calling it unanswered (the browser has
         // its own connect timeout for hosts that really do not answer).
@@ -60,7 +67,9 @@ public sealed class WebSocketFrameChannel : IFrameChannel
         }
         catch (WebSocketException e)
         {
+            bool unauthorized = !OperatingSystem.IsBrowser() && ws.HttpStatusCode == System.Net.HttpStatusCode.Unauthorized;
             ws.Dispose();
+            if (unauthorized) throw new UnauthorizedAccessException($"{uri.Host} asks for a user name and password", e);
             throw new IOException($"Could not connect to {uri.Host}: {e.Message}", e);
         }
         return new WebSocketFrameChannel(ws, uri.Authority);

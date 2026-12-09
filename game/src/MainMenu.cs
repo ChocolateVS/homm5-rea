@@ -67,6 +67,7 @@ public partial class MainMenu : Control
         ReturnScreen = null;
         UiNavigator.Goto(start);
         if (DevArgs.Goto == "create") UiNavigator.Goto("lobby");
+        if (DevArgs.Goto == "online") Ui.Screens.MainMenuScreen.EnterOnline();
         DevArgs.ScheduleInput(GetTree(), fromMenu: true);
         Dev.LoadTrace.Mark("menu screen");
         // Browser build: the backdrop is built over frames (MainMenuBackground.Staged); the screen stays black, as while

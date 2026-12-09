@@ -30,8 +30,11 @@ public partial class MainMenuScreen : UiScreen
             ShowOnly("Main", Panels);
             if (fromMulti) Audio.MenuAudio.SwitchMenuMusic("MAIN_MENU_MUSIC_ID");
         });
-        Bus.On("lan", () => UiNavigator.Goto("lobby"));
-        Bus.On("ubi_com", () => UiNavigator.Goto("lobby"));
+        AddOnlineButton();
+        // 00699580 (lan): net mode 0, the LAN lobby. 00699350 (ubi_com): net mode 1, then the ubi.com login; here the
+        // Online path goes straight to the online server's lobby (documented deviation, docs/rules/AUDIT_FRONTEND.md).
+        Bus.On("lan", () => { Net.LobbyService.Instance.SetOnlineMode(false); UiNavigator.Goto("lobby"); });
+        Bus.On("ubi_com", EnterOnline);
         Bus.On("options", () => UiNavigator.Goto("options"));
         // Credits roll (CCreditsScreen): its own screen with the Magic Guild backdrop; Esc returns here.
         Bus.On("credits", () => UiNavigator.Goto("credits"));
@@ -61,6 +64,39 @@ public partial class MainMenuScreen : UiScreen
         Bus.On("profile_select", () => SetVisible("SinglePlayer/ChangeProfile", false));
         // Profiles (ChangeProfile panel, first-run name), Load Game and Hall of Fame (game/src/Profiles).
         Profiles.ProfileMenu.Attach(this);
+    }
+
+    /// <summary>MultiPlayer → Online: the online lobby (a `--online-mode=` test switch picks its channel up front).</summary>
+    public static void EnterOnline()
+    {
+        var lobby = Net.LobbyService.Instance;
+        lobby.SetOnlineMode(true);
+        if (DevArgs.OnlineMode is { } mode) lobby.SetOnlineChannel(mode);
+        UiNavigator.Goto("lobby");
+    }
+
+    /// <summary>
+    /// The 3.1 data's MultiPlayer panel has Hot-Seat, Local Network, a free row, the hidden Load Game and Back; the exe
+    /// still handles the ubi.com entry's message `ubi_com` (00699740 → 00699350). The Online button is a copy of the
+    /// Local Network button (same textures and font) in the free row (y + 36, the panel's button pitch) that sends
+    /// `ubi_com`; its caption and tooltip are ours.
+    /// </summary>
+    void AddOnlineButton()
+    {
+        var lan = Find("MultiPlayer/MenuPanel/LANBtn");
+        var panel = Find("MultiPlayer/MenuPanel");
+        if (lan == null || panel == null || Find("MultiPlayer/MenuPanel/OnlineBtn") != null) return;
+        var template = H5Reborn.Ui.UiWindowCopy.Deep(lan.Window);
+        template.TooltipPath = null;
+        template.ButtonStates = lan.Window.ButtonStates.Select(st => new H5.Core.Ui.UiButtonState
+        {
+            Name = st.Name,
+            OnEnter = st.OnEnter.Select(c => c.Argument == "lan" ? c with { Argument = "ubi_com" } : c).ToList(),
+            OnRightClick = st.OnRightClick, OnDoubleClick = st.OnDoubleClick, OnVisualEnter = st.OnVisualEnter, Visuals = st.Visuals,
+        }).ToList();
+        var pos = new H5.Core.Ui.Int2(lan.Window.Rect.X - panel.Window.Rect.X, lan.Window.Rect.Y - panel.Window.Rect.Y + 36);
+        var node = Instantiate(template, panel.Window, pos, "OnlineBtn");
+        node.SetText("Online");
     }
 
     public override void _Ready()

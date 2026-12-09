@@ -81,3 +81,24 @@ Traced with a private Ghidra copy (scratch `triple/`). Tests: `tests/H5.Combat.T
 | Network triple duel: choosing it | Create Game dialog (0072f3d0): check box `triple_heroes` (window +0x18c) set from `duel_triple_heroes_default` (state 0 when set); OK (0072f260) stores the box back into the variable | the box shown and remembered (`NetSettings.TripleHeroes`); checked → room mode `triple` | FIXED |
 | Network triple duel: set-up | `CMPDMWaitScreen<CTripleHeroesView>` + `CDMMultiplayerHost/ClientLogic<CTripleHeroesView>`; `CSetPresets<…SState>` (vtable 00e3bfa4, serialiser 007415d0: field 2 the page state, field 3 an int); `CStartDMGame<…SState>` (vtable 00e3bf84, serialiser 00741c80: field 2 settings, 3 host state, 4 client state, 5 CPlayersStartInfo) | `TripleDuelWaitScreen`: own page only (host page 0, guest page 1), same drag / drop / re-roll as the hot seat, the page sent as player options; H5.Duel `TripleDuelSessionFactory` (mode `triple`) checks three distinct presets and builds the battle of the three pairs (heroes per pair with seed + i, as the hot seat) | FIXED / UNVERIFIED: field 3 of CSetPresets, the start's settings field and the ready / start rules (taken from the duel screen) |
 
+
+## Online path (MultiPlayer → Online)
+
+Traced with a private Ghidra copy of `tools/ghidra-projects/frontend` (scratch `online-menu/`). The 3.1 data has no
+ubi.com entry any more, but the exe still handles it. Ours connects to the project's hosted game server instead of
+ubi.com (docs/MULTIPLAYER.md, "Online (hosted server)"). Test: one game plus a scripted `NetClient` through a local
+`h5server` (create / join a duel and play it to the end).
+
+| Item | Original (evidence) | Ours | Status |
+|---|---|---|---|
+| MultiPlayer panel | `UI/MainMenu2/MultiPlayer/MenuPanel`: Hot-Seat (y 491), Local Network (527), a free row (563), Load Game (599, hidden), Back (635); no ubi.com button in the 3.1 data | the free row holds an **Online** button: a copy of LANBtn (same textures / font) that sends `ubi_com`; caption "Online" and no tooltip (ours) | ADDITION |
+| Menu messages | 00699740: `lan` → 00699580 (net manager vf 0x1c(0) = LAN mode, then the lobby command, vtable 00e31c1c); `ubi_com` → 00699350 (vf 0x1c(1) = ubi.com mode, 006f25a0, 00838c10, object vtable 00e3acb8 = the ubi.com login flow, menu vf 8(0)) | `lan` → `LobbyService.SetOnlineMode(false)` + lobby; `ubi_com` → `SetOnlineMode(true)` + lobby. The ubi.com login (CD key, account, `UI/MPRegister`, `UI/MPProfile`) is skipped | DEVIATION (ubi.com is gone) |
+| Lobby menu by mode | 006f7dc0: net manager vf 0x20 == 0 → "MenuLan" shown, "Menu" hidden; else the reverse (vf 0x44) | same: Online shows "Menu" (Join / Create / Profile / Channel / Exit) | MATCH |
+| Channel | `channel` reaction of "Menu"; `UI/MPChangeChannel` "Available Channels": channels table (Name / Mode / Players), Join / Cancel, channel-name line; channel modes in its texts: Standard (training.txt), Rating, Chess Mode (duel.txt) | `ChannelDialog` on the stock window: channels = the server's game modes Standard (adventure: scenario, random map, saved network game), Chess Mode (duel), 3x3 Mode (triple duel); Players = players in that mode's rooms; channel-name line hidden; opened on entering Online until a channel is picked | ADDITION (window stock, contents ours; the exe's channel list handler not traced) |
+| Lobby screen per channel | LAN: Standard Mode / Chess Mode buttons switch between `UI/Lobby` ("Standard mode: Servers list") and `UI/MPDMLobby` ("Chess Mode: Servers List") | Standard channel on `UI/Lobby`, Chess / 3x3 on `UI/MPDMLobby` (header "3x3 Mode: Servers List" for 3x3, ours) | MATCH (screens) / ADDITION (3x3 header) |
+| Games list | ubi.com rooms of the channel | the game server's rooms of the channel's mode (`RoomList`, mode column = channel name) | DEVIATION |
+| Server | ubi.com lobby servers (`ubi_servers.ini`, gsconnect.ubisoft.com) | the hosted h5server of the player's data: `/play/` (MMH 5.5) or `/play-stock/` (3.1) on the page origin (browser) or the Profile's server (desktop, default the LAN name); `data_mismatch` explained in a message box; a `user:` map is sent with the room (`userMapData`) | DEVIATION |
+| Create | ubi.com room creation (not traced) | Standard → the network set-up screen (`advcreate`, UI/MPCreate); Chess → stock Create Game (UI/MPDMCreate) with the 3x3 box hidden; 3x3 → same with the box fixed on | ADDITION |
+| Profile | `profile` → ubi.com profile (`UI/MPProfile`) | player name + online server address (desktop; the browser uses its page's origin) on the MPDMCreate parts | DEVIATION |
+| Login | ubi.com account login | only when the server answers HTTP 401 (desktop, public URL behind basic auth): user name / password dialog, stored in user://net_settings.json | DEVIATION |
+| Friend List / Player List tabs | ubi.com friends / lobby members | not filled (the info text shows name, server, ping, channel) | GAP |

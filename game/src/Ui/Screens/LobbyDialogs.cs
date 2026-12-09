@@ -49,13 +49,17 @@ public abstract partial class MpdmDialog : UiScreen
 /// online server is configured, the stock "Autosave" box becomes "List online (join code)".
 /// The triple_heroes box (dialog 0072f3d0: state 0 = checked when duel_triple_heroes_default is set; stored again on OK,
 /// 0072f260) makes the room a network triple duel (mode "triple", <see cref="TripleDuelWaitScreen"/>).
+/// From the online lobby the channel fixes the mode (<paramref name="triple"/>): the box is then hidden.
 /// </summary>
 public partial class CreateGameDialog : MpdmDialog
 {
     readonly UiNode? _online, _triple;
 
-    public CreateGameDialog()
+    readonly bool? _fixedTriple;
+
+    public CreateGameDialog(bool? triple = null)
     {
+        _fixedTriple = triple;
         var lobby = LobbyService.Instance;
         if (NameEdit != null) NameEdit.Value = $"{lobby.PlayerName}'s duel";
         if (PasswordEdit != null) PasswordEdit.Password = true;
@@ -66,7 +70,7 @@ public partial class CreateGameDialog : MpdmDialog
         _triple = Find("triple_heroes");
         if (_triple != null)
         {
-            _triple.Visible = true;
+            _triple.Visible = triple == null;
             _triple.SetState(lobby.Settings.TripleHeroes ? 0 : 1);
         }
         _online = Find("realtime");
@@ -84,8 +88,8 @@ public partial class CreateGameDialog : MpdmDialog
     {
         var lobby = LobbyService.Instance;
         var password = Check?.State == 0 ? PasswordEdit?.Value : null;
-        bool triple = _triple is { Visible: true, State: 0 };
-        lobby.SetTripleHeroes(triple);
+        bool triple = _fixedTriple ?? _triple is { Visible: true, State: 0 };
+        if (_fixedTriple == null) lobby.SetTripleHeroes(triple);
         var mode = triple ? "triple" : "duel";
         lobby.Send(new CreateRoom(NameEdit?.Value ?? "", mode, 2, string.IsNullOrEmpty(password) ? null : password, null));
         Close();

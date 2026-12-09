@@ -16,6 +16,12 @@ namespace H5Reborn.Ui.Screens;
 /// on this computer; the Standard Mode button (relabelled "Connect...") opens the
 /// address / join-code dialog. Connected: the list shows that server's game rooms,
 /// and joining or creating a room moves to the duel options screen (UI/MPDMWait).
+///
+/// Online (MultiPlayer → Online, the exe's ubi_com: net mode 1, 00699350): the screen connects to the online server's
+/// game server and shows the data's ubi.com menu "Menu" (Join / Create / Profile / Channel / Exit) instead of "MenuLan",
+/// as 006f7dc0 picks it by the net mode. The ubi.com login is skipped (documented deviation): the list shows the
+/// server's game rooms of the channel picked in the stock Channel window (UI/MPChangeChannel, <see cref="ChannelDialog"/>);
+/// the Standard channel uses the stock standard-mode lobby (UI/Lobby, "Standard mode: Servers list").
 /// </summary>
 public partial class DuelLobbyScreen : UiScreen
 {
@@ -34,10 +40,21 @@ public partial class DuelLobbyScreen : UiScreen
 
     static string H(int i) => UiResources.Instance.Text($"UI/Lobby/Texts/Games/GameColumnHeader_{i}.txt") ?? "";
 
-    public DuelLobbyScreen() : base("UI/MPDMLobby.(WindowScreen).xdb")
+    readonly bool _online;
+    bool _connecting;
+
+    /// <summary>The screen of the Online path's channel: Standard (adventure) games on UI/Lobby, duels on UI/MPDMLobby.</summary>
+    static string ScreenFor(bool online) =>
+        online && LobbyService.Instance.OnlineChannel == ChannelDialog.Standard ? "UI/Lobby.(WindowScreen).xdb" : "UI/MPDMLobby.(WindowScreen).xdb";
+
+    public DuelLobbyScreen() : this(LobbyService.Instance.OnlineMode) { }
+
+    DuelLobbyScreen(bool online) : base(ScreenFor(online))
     {
-        SetVisible("Menu", false);
-        SetVisible("MenuLan", true);
+        _online = online;
+        // 006f7dc0: "MenuLan" in LAN mode (net mode 0), the ubi.com "Menu" otherwise.
+        SetVisible("Menu", online);
+        SetVisible("MenuLan", !online);
 
         // Column cells of the stock Games panel background (local to the 'Games' window).
         _games = new ListRowsView(new ListRowsView.Column[]
@@ -70,6 +87,9 @@ public partial class DuelLobbyScreen : UiScreen
         Bus.On("changename", () => UiNavigator.ShowOverlay(new PlayerNameDialog()));
         Bus.On("standardmode", () => UiNavigator.ShowOverlay(new ConnectDialog()));
         Bus.On("disconnect", Exit);
+        // Online menu: Profile (player name, online server and its login) and Channel (the game mode listed).
+        Bus.On("profile", () => UiNavigator.ShowOverlay(new OnlineProfileDialog(ConnectOnline)));
+        Bus.On("channel", () => UiNavigator.ShowOverlay(new ChannelDialog()));
         Bus.On("show_running", () => { _showRunning = true; Refresh(); });
         Bus.On("hide_running", () => { _showRunning = false; Refresh(); });
         Bus.On("show_observable", () => { _showFull = true; Refresh(); });
@@ -85,14 +105,50 @@ public partial class DuelLobbyScreen : UiScreen
         lobby.StatusChanged += OnStatus;
         lobby.Disconnected += OnDisconnected;
         lobby.ErrorRaised += OnError;
+        if (DevArgs.Name != null) lobby.SetPlayerName(DevArgs.Name, save: false);
+        if (_online)
+        {
+            SetHeader();
+            if (lobby.Connected) lobby.Send(new ListRooms());
+            else ConnectOnline();
+            if (lobby.OnlineChannel == null) UiNavigator.ShowOverlay(new ChannelDialog());
+            Refresh();
+            return;
+        }
         lobby.StartLanBrowsing();
-        if (DevArgs.Name != null) lobby.SetPlayerName(DevArgs.Name);
         if (lobby.Connected) { lobby.Send(new ListRooms()); return; }
         if (DevArgs.Host) _ = Run(lobby.HostAsync(publishOnline: DevArgs.HostOnline));
         else if (DevArgs.JoinCode != null) _ = Run(lobby.JoinOnlineAsync(DevArgs.JoinCode));
         else if (DevArgs.Connect != null) { var (h, p) = ConnectDialog.ParseAddress(DevArgs.Connect); _ = Run(lobby.ConnectAsync(h, p)); }
         else _log.AddSystem("Games on your network appear below. Use Connect... to join by address or join code.");
         Refresh();
+    }
+
+    /// <summary>Online: the stock header of the channel's lobby; the duel lobby's names the 3x3 channel as such.</summary>
+    void SetHeader()
+    {
+        if (LobbyService.Instance.OnlineChannel == ChannelDialog.Triple && Find("HeaderView") is { } h)
+            h.SetText($"<h1> {ChannelDialog.ModeName(ChannelDialog.Triple)}: Servers List");
+    }
+
+    /// <summary>Online: connects to the online server (asking for its login when it answers 401).</summary>
+    async void ConnectOnline()
+    {
+        var lobby = LobbyService.Instance;
+        if (_connecting) return;
+        _connecting = true;
+        try
+        {
+            _log.AddSystem($"Connecting to {lobby.OnlineServer} ...");
+            await lobby.ConnectOnlineAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _log.AddSystem("The online server asks for a user name and password.");
+            if (UiNavigator.Current == this) UiNavigator.ShowOverlay(new OnlineLoginDialog(ConnectOnline));
+        }
+        catch (Exception e) { _log.AddSystem(e.Message); OnError("Network", e.Message); }
+        finally { _connecting = false; Refresh(); }
     }
 
     async Task Run(Task t)
@@ -108,7 +164,7 @@ public partial class DuelLobbyScreen : UiScreen
         lobby.StatusChanged -= OnStatus;
         lobby.Disconnected -= OnDisconnected;
         lobby.ErrorRaised -= OnError;
-        lobby.StopLanBrowsing();
+        if (!_online) lobby.StopLanBrowsing();
     }
 
     public override void _Process(double delta)
@@ -120,7 +176,7 @@ public partial class DuelLobbyScreen : UiScreen
             _refresh = 0;
             lobby.Send(new ListRooms());
         }
-        if (!lobby.Connected)
+        if (!lobby.Connected && !_online)
         {
             // Browser mode: refresh when the LAN/online lists change.
             var key = string.Join("|", lobby.LanGames.Select(g => g.Id + g.Players + g.OpenRooms))
@@ -149,7 +205,12 @@ public partial class DuelLobbyScreen : UiScreen
         {
             case Welcome:
                 Refresh();
-                if (DevArgs.CreateRoom is { } room) { DevArgs.CreateRoom = null; LobbyService.Instance.Send(new CreateRoom(room, "duel", 2, null, null)); }
+                if (DevArgs.CreateRoom is { } room)
+                {
+                    DevArgs.CreateRoom = null;
+                    var mode = _online && LobbyService.Instance.OnlineChannel == ChannelDialog.Triple ? "triple" : "duel";
+                    LobbyService.Instance.Send(new CreateRoom(room, mode, 2, null, null));
+                }
                 break;
             case RoomList:
                 Refresh();
@@ -173,6 +234,7 @@ public partial class DuelLobbyScreen : UiScreen
         if (lobby.Connected)
         {
             _shown = (lobby.Rooms?.Rooms ?? Array.Empty<RoomSummary>())
+                .Where(r => !_online || ChannelDialog.InChannel(r.Mode, lobby.OnlineChannel))
                 .Where(r => (_showRunning || !r.InProgress) && (_showFull || r.Players < r.MaxPlayers))
                 .Select(r => (Row)new RoomRow(r)).ToList();
         }
@@ -187,7 +249,7 @@ public partial class DuelLobbyScreen : UiScreen
             RoomRow { Room: var r } => new[]
             {
                 Field(r.Name + (r.HasPassword ? " *" : "")), Count(r.Players, r.MaxPlayers),
-                $"<center>{Field(r.InProgress ? "Duel (running)" : "Duel")}", $"<center>{Field("-")}", $"<center>{Field("3.1")}",
+                $"<center>{Field(ChannelDialog.ModeName(r.Mode) + (r.InProgress ? " (running)" : ""))}", $"<center>{Field("-")}", $"<center>{Field("3.1")}",
             },
             LanRow { Game: var g } => new[]
             {
@@ -207,8 +269,12 @@ public partial class DuelLobbyScreen : UiScreen
         {
             var ping = lobby.PingMs >= 0 ? $"<br><body>Ping: <body_bright>{lobby.PingMs} ms" : "";
             var code = lobby.OnlineCode is { } c ? $"<br><body>Join code: <body_bright>{c}" : "";
-            info = $"<body_bright>{ChatLogView.Escape(lobby.PlayerName)}<br><body>{ChatLogView.Escape(lobby.ServerAddress ?? "")}{(lobby.IsHosting ? " (host)" : "")}{ping}{code}";
+            var channel = _online ? $"<br><body>Channel: <body_bright>{ChatLogView.Escape(ChannelDialog.ModeName(lobby.OnlineChannel))}" : "";
+            info = $"<body_bright>{ChatLogView.Escape(lobby.PlayerName)}<br><body>{ChatLogView.Escape(lobby.ServerAddress ?? "")}{(lobby.IsHosting ? " (host)" : "")}{ping}{code}{channel}";
         }
+        else if (_online)
+            info = $"<body_bright>{ChatLogView.Escape(lobby.PlayerName)}<br><body>Online server: {ChatLogView.Escape(lobby.OnlineServer)}"
+                   + (_connecting ? "<br><body>Connecting..." : "<br><color=FFFF6040>Not connected");
         else
         {
             var server = string.IsNullOrWhiteSpace(lobby.Settings.MasterUrl) ? "none (set one in Connect...)" : lobby.Settings.MasterUrl!;
@@ -223,7 +289,7 @@ public partial class DuelLobbyScreen : UiScreen
         var lobby = LobbyService.Instance;
         if (_games.Selected < 0 || _games.Selected >= _shown.Count)
         {
-            if (lobby.Connected) _log.AddSystem("Select a game to join.");
+            if (lobby.Connected || _online) _log.AddSystem("Select a game to join.");
             else UiNavigator.ShowOverlay(new ConnectDialog());
             return;
         }
@@ -249,6 +315,20 @@ public partial class DuelLobbyScreen : UiScreen
     async void Create()
     {
         var lobby = LobbyService.Instance;
+        if (_online)
+        {
+            if (!lobby.Connected) { _log.AddSystem("Not connected to the online server."); ConnectOnline(); return; }
+            // The channel decides the game type: Standard opens the adventure set-up (scenario, random map or a saved
+            // network game), Chess / 3x3 the stock Create Game dialog.
+            switch (lobby.OnlineChannel)
+            {
+                case ChannelDialog.Standard: UiNavigator.Goto("advcreate"); break;
+                case ChannelDialog.Duel: UiNavigator.ShowOverlay(new CreateGameDialog(triple: false)); break;
+                case ChannelDialog.Triple: UiNavigator.ShowOverlay(new CreateGameDialog(triple: true)); break;
+                default: UiNavigator.ShowOverlay(new AdvNet.GameTypeDialog()); break;
+            }
+            return;
+        }
         if (!lobby.Connected)
         {
             try { await lobby.HostAsync(); }

@@ -1,6 +1,6 @@
 // Headless smoke test of the web build: serves <dist>, opens it in a headless Chromium (never a visible window),
 // feeds it the local game install through the page's folder picker, and screenshots each scenario.
-//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
+//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,online,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
 //                         [--map-arg --adventure=<map>] [--duel-arg --combat-vs-ai=1,2] [--det-arg --determinism-check=trace] [--gpu] [--coi] [--init extra-init-script.js]
 //                         [--record-shaders web/game/H5Reborn.web/wwwroot/h5shaders.json]
 // --pick-delay <s>: seconds between the page being ready and the folder being picked.
@@ -446,6 +446,23 @@ if (only.includes('lobby-online')) {
       query: '?nocache&args=' + encodeURIComponent(`--goto=create --connect=${wss}`) });
     await ctx.close();
   } finally { await b.close(); }
+}
+// online: Multi Player → Online in the browser build. The page over https with the hosted server's proxy path
+// (/play/ -> the server, as on the LAN server, docs/MULTIPLAYER.md "Online (hosted server)"); no address is given: the
+// game must derive wss://<page origin>/play/ itself, connect and list the server's rooms (Chess Mode channel).
+if (only.includes('online')) {
+  await withServer('online', async (port) => {
+    const tlsServer = await serve(dist, 0, { coi: argv.includes('--coi'), tls: selfSignedCert(), proxy: { '/play/': `127.0.0.1:${port}` } });
+    const tlsBase = `https://127.0.0.1:${tlsServer.address().port}/`;
+    const b = await launch(KIND === 'firefox' ? LAUNCH : { ...LAUNCH, args: [...LAUNCH.args, '--ignore-certificate-errors'] });
+    try {
+      const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, ignoreHTTPSErrors: true });
+      const page = await ctx.newPage();
+      await run('online', page, { base: tlsBase, marker: LOBBY_MARKER, settle: 3,
+        query: '?nocache&args=' + encodeURIComponent('--goto=online --online-mode=duel') });
+      await ctx.close();
+    } finally { await b.close(); tlsServer.close(); }
+  });
 }
 if (only.includes('persist')) {
   // user:// in IndexedDB: visit 1 quicksaves on an adventure map; visit 2 (same browser profile) must list the save,

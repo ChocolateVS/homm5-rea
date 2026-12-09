@@ -78,6 +78,8 @@ public partial class Game : Node
     // viewport after the given seconds and quits. Used for automated visual checks.
     string? _screenshotPath;
     double _screenshotAfter = 3.0, _elapsed;
+    /// <summary>`--shot=PATH@seconds` (repeatable): saves the viewport at that time and goes on (multi-screen flows).</summary>
+    readonly List<(string Path, double At)> _shots = new();
 
     public override void _Ready()
     {
@@ -85,6 +87,8 @@ public partial class Game : Node
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
             if (arg.StartsWith("--screenshot=")) _screenshotPath = arg["--screenshot=".Length..];
+            else if (arg.StartsWith("--shot=") && arg.LastIndexOf('@') is var at && at > 7)
+                _shots.Add((arg[7..at], double.Parse(arg[(at + 1)..], System.Globalization.CultureInfo.InvariantCulture)));
             else if (arg.StartsWith("--screenshot-after="))
                 _screenshotAfter = double.Parse(arg["--screenshot-after=".Length..], System.Globalization.CultureInfo.InvariantCulture);
             else if (arg.StartsWith("--view-model="))
@@ -109,7 +113,7 @@ public partial class Game : Node
             else if (arg.StartsWith("--anim-time="))
                 Dev.ModelViewer.AnimTime = float.Parse(arg["--anim-time=".Length..], System.Globalization.CultureInfo.InvariantCulture);
         }
-        SetProcess(_screenshotPath != null);
+        SetProcess(_screenshotPath != null || _shots.Count > 0);
         // The developer console (show_console; see Ui.ConsoleWindow).
         AddChild(new Ui.ConsoleWindow());
     }
@@ -126,6 +130,12 @@ public partial class Game : Node
     public override void _Process(double delta)
     {
         _elapsed += delta;
+        for (int i = _shots.Count - 1; i >= 0; i--)
+        {
+            if (_elapsed < _shots[i].At) continue;
+            if (GetViewport().GetTexture()?.GetImage() is { } img && !img.IsEmpty()) { img.SavePng(_shots[i].Path); GD.Print($"[H5] Screenshot saved to {_shots[i].Path}"); }
+            _shots.RemoveAt(i);
+        }
         if (_screenshotPath == null || _elapsed < _screenshotAfter) return;
         // Headless (dummy renderer) has no framebuffer to read back: just quit on time.
         if (DisplayServer.GetName() != "headless" && GetViewport().GetTexture()?.GetImage() is { } shot && !shot.IsEmpty())

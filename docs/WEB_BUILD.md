@@ -677,7 +677,7 @@ reads, parsed xdb documents and their size) to the browser console.
 ```sh
 cd tools/web/harness && npm install
 node smoke.mjs ../../../web/dist --install "/path/to/Tribes of the East" [--gpu] [--coi] \
-     [--only menu,duel,adventure,endturn,persist,decoded,audio,lobby,remember] [--map-arg --adventure=A2M1] \
+     [--only menu,duel,adventure,endturn,persist,decoded,audio,lobby,online,remember] [--map-arg --adventure=A2M1] \
      [--server src/H5.Server/bin/.../H5.Server.dll] [--out DIR] [--pick-delay s] [--init extra.js] [--record-shaders file]      [--browser chromium|firefox] [--query noshaderwarm&nodecoded]
 ```
 
@@ -697,6 +697,8 @@ from IndexedDB (visit 2), round-trips it through the export zip and import, and 
 before / after a key press (`?audiotest` taps the Web Audio output); `intro` plays the intro movies.
 `lobby` starts the desktop dedicated server (`--server <H5.Server.dll>`) on a random local port and joins it from
 the page over WebSocket (`--goto=create --connect=ws://127.0.0.1:<port>/`).
+`online` is *Multi Player → Online*: the page over https with the hosted server's proxy path `/play/` → the server
+(as on the LAN server); the game derives `wss://<page origin>/play/` itself (`--goto=online --online-mode=duel`, no address).
 `--query` adds page flags to every scenario. results.json also lists each page's frames longer than 400 ms (`longFrames`:
 page time in s, length in ms) next to `maxFrameGapMs`.
 
