@@ -979,7 +979,15 @@ public partial class AdventureScreen : Control
                 {
                     var kv = part.Split('=');
                     int field = int.Parse(kv[0]), amount = int.Parse(kv[1]);
-                    FlyTextAt(at, field == 4 ? AdvTexts.Get(AdvTexts.RpgPath("APPLY_HIT_POINTS_EFFECT_FORMAT"), ("hit_points", amount)) : $"+{amount}");
+                    // The field's icon: 00af9a10 ICON_MORALE / ICON_LUCK, 00af9ba0 ICON_OFFENCE / ICON_DEFENCE, 00af9d30
+                    // ICON_HITPOINTS, 00af9e80 ICON_INITIATIVE / ICON_SPEED (009c9120 type 2).
+                    string? iconKey = field switch
+                    {
+                        0 => "ICON_LUCK", 1 => "ICON_MORALE", 2 => "ICON_OFFENCE", 3 => "ICON_DEFENCE",
+                        4 => "ICON_HITPOINTS", 5 => "ICON_INITIATIVE", 6 => "ICON_SPEED", _ => null,
+                    };
+                    FlyTextAt(at, field == 4 ? AdvTexts.Get(AdvTexts.RpgPath("APPLY_HIT_POINTS_EFFECT_FORMAT"), ("hit_points", amount)) : $"+{amount}",
+                        iconKey == null ? null : AdvTexts.RpgIcon(iconKey));
                 }
                 Hud.Refresh();
                 break;
@@ -1986,6 +1994,18 @@ public partial class AdventureScreen : Control
         bool own = type.EndsWith(":own");
         if (own) type = type[..^4];
         var hero = Selected ?? MyHeroes().FirstOrDefault();
+        if (type.StartsWith("perk:") && hero != null)
+        {
+            // `--adventure-visit-test=perk:HERO_SKILL_X`: the selected hero learns the perk through the skill cheat
+            // (its basic skill first), for the on-learn flyoffs.
+            string perk = type["perk:".Length..];
+            World.Camera.CenterOn(hero.Pos);
+            if (Session.Game.Db.Perks.TryGetValue(perk, out var pd) && !pd.IsSkill && hero.MasteryOf(pd.BasicSkill) == H5.Core.Data.Mastery.None)
+                Session.Apply(new GiveSkillCmd(hero.Id, pd.BasicSkill) { Player = Session.Human.Index });
+            var learned = Session.Apply(new GiveSkillCmd(hero.Id, perk) { Player = Session.Human.Index });
+            GD.Print($"[H5] visit test: {perk} {(learned.Ok ? "learned" : learned.Error)}");
+            return;
+        }
         var o = Session.Map.Objects.FirstOrDefault(x => (x.Shared.Type == type || x.Kind.ToString() == type) && !(s.Objects.TryGetValue(x.Index, out var os) && os.Removed));
         if (hero == null || o == null) { GD.PushWarning($"[H5] visit test: no hero or no {type} on this map"); return; }
         // Dev: H5_DEV_VISIT_TOWN=TOWN_HEAVEN gives the visitor another race (altar artifact / creature page checks).

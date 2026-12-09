@@ -348,11 +348,13 @@ public sealed partial class Adventure
             {
                 // Case 0x14: one hero per week per spring (the object's weekly flag +0xe8, cleared by its
                 // IAdvMapWeeklyUpdate 009ce1e0): set → [4]; 2 · max mana − mana < 1 → [3]; otherwise the flag, mana =
-                // 2 · max (vcall 0x128) with an ICON_MANA flyoff; [3] / [4] fly (009c90e0).
+                // 2 · max (vcall 0x128) with an ICON_MANA flyoff; [3] / [4] fly (009c90e0). The visitor's player gets
+                // the week mark (player vf 0x108, see WeekMark) with the drink and when he finds the spring used
+                // (vf 0x104 false → 0x108), not when the hero's mana is already full.
                 int twice = 2 * MaxMana(h);
-                if (os.LastVisitWeek == S.Week) Emit(new ObjectVisited(h.Id, o.Index, "fly:4"));
+                if (os.LastVisitWeek == S.Week) { os.VisitedBy.Add(h.Owner); Emit(new ObjectVisited(h.Id, o.Index, "fly:4")); }
                 else if (twice - h.Mana < 1) Emit(new ObjectVisited(h.Id, o.Index, "fly:3"));
-                else { int gain = twice - h.Mana; os.LastVisitWeek = S.Week; h.Mana = twice; Emit(new ObjectVisited(h.Id, o.Index, $"mana:{gain}")); }
+                else { int gain = twice - h.Mana; WeekMark(os, h.Owner); h.Mana = twice; Emit(new ObjectVisited(h.Id, o.Index, $"mana:{gain}")); }
                 break;
             }
 
@@ -361,11 +363,11 @@ public sealed partial class Adventure
             // Adventurer (vcall 0x178).
             case "BUILDING_WINDMILL":
                 // Resource rand(1..5) (ore, mercury, crystal, sulfur, gems), rand(3..6) of it.
-                Weekly(o, os, () => GiveOne(p, S.Rng.Range(1, 5), FortunateAdventurer(h, S.Rng.Range(3, 6))));
+                Weekly(o, os, () => GiveOne(p, S.Rng.Range(1, 5), FortunateAdventurer(h, S.Rng.Range(3, 6))), p.Index);
                 break;
             case "BUILDING_WATER_WHEEL":
                 // 500 gold in the first week of the first month (FUN_005d6990 / 0058bce0), else 1000.
-                Weekly(o, os, () => GiveOne(p, Purse.Gold, FortunateAdventurer(h, S.Week == 1 ? 500 : 1000)));
+                Weekly(o, os, () => GiveOne(p, Purse.Gold, FortunateAdventurer(h, S.Week == 1 ? 500 : 1000)), p.Index);
                 break;
             case "BUILDING_MYSTICAL_GARDEN":
                 // rand(1..2): 1 → 500 gold, else 5 gems.
@@ -373,7 +375,7 @@ public sealed partial class Adventure
                 {
                     if (S.Rng.Range(1, 2) == 1) GiveOne(p, Purse.Gold, FortunateAdventurer(h, 500));
                     else GiveOne(p, Purse.Gem, FortunateAdventurer(h, 5));
-                });
+                }, p.Index);
                 break;
 
             // One-off loot.
@@ -527,12 +529,26 @@ public sealed partial class Adventure
         Emit(new ObjectVisited(h.Id, o.Index, "battlebonus:" + string.Join(",", bonus.Select(b => $"{b.Field}={b.Amount}"))));
     }
 
-    void Weekly(MapObject o, ObjState os, Action effect)
+    void Weekly(MapObject o, ObjState os, Action effect, int player = -1)
     {
         if (os.LastVisitWeek == S.Week) { Emit(new Message("already_visited_week", "Come back next week.")); return; }
-        os.LastVisitWeek = S.Week;
+        WeekMark(os, player);
         effect();
         Emit(new ObjectVisited(-1, o.Index, o.Shared.Type));
+    }
+
+    /// <summary>
+    /// Sets the object's weekly flag (+0xe8) and the visiting player's mark for it: 00b02740 cases 8, 9, 0x14 and 0x44
+    /// (water wheel, windmill, spring, garden) call player vf 0x108 = 004fdd80, which adds the object to the player's
+    /// set +0xa4 (007177f0); the building tooltip asks vf 0x104 = 004fd200 for it. The set is emptied by the player's
+    /// 004fbe90 (vf 0x10c = 004fde80 → 007c39d0) — UNVERIFIED: taken as the new week, with the objects' weekly flags.
+    /// Kept in <see cref="ObjState.VisitedBy"/>, valid while the flag is of this week.
+    /// </summary>
+    void WeekMark(ObjState os, int player)
+    {
+        if (os.LastVisitWeek != S.Week) os.VisitedBy.Clear();
+        os.LastVisitWeek = S.Week;
+        if (player >= 0) os.VisitedBy.Add(player);
     }
 
     /// <summary>The loot sites' looted flag (object +0xe9): set on the first visit; afterwards the visit shows [3].</summary>

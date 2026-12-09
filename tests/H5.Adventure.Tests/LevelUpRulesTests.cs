@@ -189,4 +189,26 @@ public class LevelUpRulesTests(Fixture f)
         Assert.Equal(exp2, h.Experience);        // the +0x2a8 flag stays set
         Assert.Equal(k2, h.Knowledge);
     }
+    [Fact]
+    public void AForgottenPerkTakesItsSpellsAlong()
+    {
+        // 00b55d80 → 00b53fa0(perk): the perk leaves the sources of the book entries; an entry with none left goes.
+        var g = f.NewGame("A2M1");
+        var h = Knight(g);
+        h.Level = 5; h.Experience = g.Core.Experience.For(5);
+        h.Skills.Add(new SkillEntry("HERO_SKILL_DESTRUCTIVE_MAGIC", Mastery.Basic));
+        h.Spells.Clear(); h.SpellSources.Clear();
+        g.ScriptLearnPerk(h, "HERO_SKILL_SECRETS_OF_DESTRUCTION");
+        var given = Assert.Single(h.SpellSources).Key;
+        Assert.Contains(given, h.Spells);
+        // A second source keeps the entry; the hero's own spells stay.
+        string own = g.Core.Spells.Values.First(sp => sp.Id != given && sp.Level == 1 && sp.Stock).Id;
+        h.Spells.Add(own);
+        g.Current.Purse = new Purse(new Resources(0, 0, 0, 0, 0, 0, 100000));
+        h.PendingLevelUps.Clear();
+        Assert.True(g.Apply(new UnlearnHeroSkillCmd(h.Id, "HERO_SKILL_SECRETS_OF_DESTRUCTION") { Player = h.Owner }).Ok);
+        Assert.DoesNotContain(given, h.Spells);
+        Assert.Empty(h.SpellSources);
+        Assert.Contains(own, h.Spells);
+    }
 }

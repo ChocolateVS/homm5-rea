@@ -201,6 +201,8 @@ public sealed partial class Adventure
                     var os = S.Obj(o.Index);
                     int mult = 0;
                     var creature = o.Creature ?? RandomMonster(o.MonsterRandomLevel, o.RacesRandomGroupId, out mult);
+                    // 0041ca20 returns 0 when the races filter leaves no candidate: no monster is created.
+                    if (creature == null) { os.Removed = true; break; }
                     os.Creature = creature;
                     os.Guards.Add(new Stack(creature, MonsterStackCount(creature, o.CustomAmount, o.Amount, o.Amount2, mult)));
                     for (int i = 0; i < o.AdditionalStacks.Count; i++)
@@ -631,10 +633,11 @@ public sealed partial class Adventure
     /// is drawn as u % n among the group's creatures with SubjectOfRandomGeneration (<see cref="AdventureDb.MonsterGroups"/>).
     /// When the monster's RacesRandomGroupID (+0x104) indexes the map's RacesRandomGroups (map +0x2d0), a creature
     /// whose CreatureTown (+0x98) is among that item's BannedRaces is left out (0041cb07..0041cb24: std::find over
-    /// [group +4, group +8) must return the end) — the filter comes before the draw, so it changes n.
+    /// [group +4, group +8) must return the end) — the filter comes before the draw, so it changes n; with no
+    /// candidate left 0041ca20 returns 0 and no monster is made (null here).
     /// UNVERIFIED: the RNG — the exe uses its world stream, ours the game RNG.
     /// </summary>
-    string RandomMonster(int level, int racesGroup, out int mult)
+    string? RandomMonster(int level, int racesGroup, out int mult)
     {
         mult = 1;
         string primary = level is >= 1 and <= 7 ? $"MONSTER_{level}" : "MONSTER_ANY";
@@ -647,7 +650,10 @@ public sealed partial class Adventure
             mult = 2;
         }
         if (pool != null && racesGroup >= 0 && racesGroup < Map.RacesRandomGroups.Count && Map.RacesRandomGroups[racesGroup] is { Count: > 0 } banned)
+        {
             pool = pool.Where(c => !banned.Contains(Core.Creatures[c].Town)).ToList();
+            if (pool.Count == 0) return null;
+        }
         if (pool is { Count: > 0 }) return pool[(int)(NextU32() % (uint)pool.Count)];
         // No group data: any stock creature of the tier with a map model.
         var any = Core.Creatures.Values

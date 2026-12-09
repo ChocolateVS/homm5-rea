@@ -58,4 +58,25 @@ public class RandomMonsterTests(Fixture f)
         // A map with no groups keeps every creature of the group (A2M1).
         Assert.Empty(f.NewGame("A2M1").Map.RacesRandomGroups);
     }
+    [Fact]
+    public void AGroupThatBansEveryRaceMakesNoMonster()
+    {
+        // 0041ca20 returns 0 when no candidate passes the BannedRaces filter: 0041d360 then creates no monster.
+        var map = f.Map("A2C1M2");
+        var group = map.RacesRandomGroups[0];
+        var kept = group.ToList();
+        try
+        {
+            foreach (var c in f.Core.Creatures.Values) group.Add(c.Town);
+            var g = f.NewGame("A2C1M2");
+            var random = g.Map.Objects.Where(o => o.Kind == ObjectKind.Monster && o.Creature == null).ToList();
+            if (!DataFixture.Mmh55) Assert.NotEmpty(random);
+            Assert.All(random, o => Assert.True(g.S.Obj(o.Index).Removed));
+        }
+        finally
+        {
+            group.Clear();
+            foreach (var t in kept) group.Add(t);
+        }
+    }
 }

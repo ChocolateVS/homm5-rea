@@ -273,8 +273,9 @@ public sealed partial class Adventure
         switch (BuildingMarkGroup(o.Shared.Type))
         {
             case "player_week":
-                // TODO(exe): player vf 0x104 reads the player's set +0xa8 (filler not traced); the object's weekly flag stands in.
-                if (p != null) t.Mark = Pick(os.LastVisitWeek != 0 && os.LastVisitWeek == S.Week);
+                // Player vf 0x104 = 004fd200: the viewing player's own mark (set +0xa4, filled by vf 0x108 at the visit,
+                // see WeekMark) — another player's visit does not show.
+                if (p != null) t.Mark = Pick(os.LastVisitWeek != 0 && os.LastVisitWeek == S.Week && os.VisitedBy.Contains(p.Index));
                 break;
             case "player":
                 if (p != null) t.Mark = Pick(playerVisited);

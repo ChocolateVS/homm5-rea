@@ -130,6 +130,14 @@ public partial class AdventureScreen
             }
             return;
         }
+        if (parts[0] == "Caravan")
+        {
+            // `--adventure-hover=Caravan`: the fake mouse on the first caravan's tile (its tooltip, 00ce5d80).
+            if (Session.S.Caravans.FirstOrDefault() is not { } caravan) return;
+            if (_devHoverFrames++ < 240) World.Camera.CenterOn(caravan.Pos);
+            FakeMouse = World.Camera.UnprojectPosition(World.TileCenter(caravan.Pos));
+            return;
+        }
         if (!Enum.TryParse<ObjectKind>(parts[0], true, out var kind)) return;
         var o = Session.Map.Objects
             .Where(x => x.Kind == kind && x.Pos.Floor == hero.Pos.Floor && x.ActiveTiles.Any()

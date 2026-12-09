@@ -526,11 +526,28 @@ public sealed partial class Adventure
         }
     }
 
-    /// <summary>00b55d80 (Memory Mentor): takes back the stats of <see cref="ApplyPerkOnLearn"/>; one-time rewards stay.</summary>
+    /// <summary>
+    /// 00b55d80 (Memory Mentor, from 00b56050): takes back the stats of <see cref="ApplyPerkOnLearn"/> (vf 0x1bc with the
+    /// negated amount); one-time rewards stay. The spell-giving perks (cases 0x2e..0x33, 0x37, 0x38, 0x3a, 0x3c, 0x3f,
+    /// 0x40, 0x42..0x44, 0x46, 0x47, 0x4b, 0x61, 0x6c, 0x77, 0x84, 0x88..0x8b, 0x8f, 0x90, 0x92, 0x98, 0xa6, 0xaf) call
+    /// 00b53fa0(perk): the perk leaves the source list (+8..+0xc) of every book entry (+0x1e0, 0x14 bytes each) that
+    /// names it, and an entry left with no source and no artifact object goes unless hero vf 0xdc(spell) holds —
+    /// UNVERIFIED: 0xdc taken as "the hero learned it himself", which an entry with sources never is here. Leadership
+    /// (4, 0x80) and Luck (5) only refresh (00b4be60(0) / 00b51290(0)); case 0x19 recomputes hero +0x15c (00b4bc30),
+    /// not modelled.
+    /// </summary>
     void RevertOnUnlearn(HeroState h, string skill)
     {
         var id = CanonicalSkill(skill);
         if (id == "HERO_SKILL_LEARNING") { RevokeLearningBonus(h); return; }
         if (PerkStat(id) is { } st) AddStat(h, st.Stat, -st.Amount);
+        foreach (var spell in h.SpellSources.Where(kv => kv.Value.Contains(id)).Select(kv => kv.Key).ToList())
+        {
+            var sources = h.SpellSources[spell];
+            sources.Remove(id);
+            if (sources.Count > 0) continue;
+            h.SpellSources.Remove(spell);
+            h.Spells.Remove(spell);
+        }
     }
 }

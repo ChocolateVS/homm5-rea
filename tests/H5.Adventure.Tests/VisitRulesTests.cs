@@ -85,6 +85,37 @@ public class VisitRulesTests(Fixture f)
     }
 
     [Fact]
+    public void TheWeekMarkIsTheVisitingPlayersOwn()
+    {
+        // 00b02740 case 0x14: player vf 0x108 (004fdd80, set +0xa4) with the drink, and for a player who finds the
+        // spring used (vf 0x104 false); not when the hero's mana is full. The tooltip asks the viewer's vf 0x104.
+        var (g, h, springs) = Setup(f, "BUILDING_MAGIC_SPRING");
+        var spring = springs[0];
+        var os = g.S.Obj(spring.Index);
+        int other = g.S.Players.First(p => p.Index != h.Owner).Index;
+        string? Mark(int viewer) => g.ObjectTooltip(viewer, null, spring)!.Mark;
+        string? fresh = Mark(h.Owner);
+        h.Mana = 2 * g.MaxMana(h);
+        Visit(g, h, spring);                                   // full: [3], no mark
+        Assert.DoesNotContain(h.Owner, os.VisitedBy);
+        Assert.Equal(fresh, Mark(h.Owner));
+        h.Mana = 0;
+        Visit(g, h, spring);                                   // the drink
+        Assert.Contains(h.Owner, os.VisitedBy);
+        Assert.NotEqual(fresh, Mark(h.Owner));
+        Assert.Equal(fresh, Mark(other));                      // another player does not see it
+        os.VisitedBy.Clear();
+        Visit(g, h, spring);                                   // used this week: [4], the mark all the same
+        Assert.Contains(h.Owner, os.VisitedBy);
+        // A new week's flag drops the old marks.
+        os.VisitedBy.Add(other);
+        os.LastVisitWeek = 0;
+        h.Mana = 0;
+        Visit(g, h, spring);
+        Assert.Equal(new[] { h.Owner }, os.VisitedBy.ToArray());
+    }
+
+    [Fact]
     public void StablesGiveTheMovementOnceAWeekWithTheirTexts()
     {
         var (g, h, st) = Setup(f, "BUILDING_STABLES");
