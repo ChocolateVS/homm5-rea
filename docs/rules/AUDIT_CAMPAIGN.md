@@ -116,6 +116,28 @@ Screenshots (off-screen, 1920×1080, MMH55 install): `tools/camp/out/campmenu3.p
 | MMH55 | A2C2 | A2C2M1 → A2C2M2: Gottai → Kujin | MATCH (flow) |
 | MMH55 | A2C3 | A2C3M1 → A2C3M2: Zehir | MATCH (flow) |
 
+### Headless completion sweep (`h5tool campaign-complete`)
+
+`h5tool campaign-complete [CAMPAIGN|all] [FROM] [-v] [--days=N] [--seed=N] [--no-chain]` (`MissionDriver`,
+src/H5.Scripting/Runtime; `campaign-inventory` lists each mission's objectives and Win() calls) plays every mission of
+the standard set without a client: the first offered bonus, the map script running, the human heroes made unbeatable,
+walked with ordinary move commands to the script's trigger regions / objects / heroes and the hostile towns (a hero is
+placed next to a target only after three days without progress), and on a win the HeroesPool / ExtraHeroes records
+carried as `CampaignFlow.OnMissionEnded` does. A mission it does not win is a lead, not a verdict: the driver is not a
+player (races, survival and "avoid" objectives, boats, grails). Test `CampaignCompletionTests` (A2C0M1 won; a level-up
+answered while the game is blocked). Sweep of 2026-12-09 (seed 1):
+
+| Data | Won | Not won (driver result) |
+|---|---|---|
+| stock 3.1 (15) | A2C0M1, A2C1M1–M3, A2C2M1, M2, M4, M5, A2C3M1, M4 | A2C1M4 (portal objective SEC_04 not reached), A2C1M5 (lost at once: OrnellaNecro not carried, A2C1M4 not won), A2C2M3 (blocked: see AUDIT_ADVENTURE "Disabled monster as a guard", GAP), A2C3M2 (grail), A2C3M3 |
+| MMH55 (60) | C1M1–M3, C2M1, C2M3–M5, C3M4, C3M5, C4M1, C4M3, C4M4, C5M2, C6M1, C6M4, A1C1M1–M3, A1C2M2, A1C2M5, A1C3M1–M4, A2C0M1, A2C1M1, A2C1M3, A2C2M1, A2C2M2, A2C2M4, A2C2M5, A2C3M1 | C1M4, C1M5 (needs C1M4's heroes), C2M2 (race: Veyer reaches crypt2 first), C3M1 (Berein lost on day 3), C3M2, C3M3, C4M2, C4M5, C5M1, C5M3, C5M4 (blocked), C5M5, C6M2, C6M3, C6M5, A1C1M4, A1C1M5, A1C2M1, A1C2M3, A1C2M4, A1C3M5, A2C1M2 (a battle and a Sanctuary choice both open: the turn cannot end), A2C1M4, A2C1M5, A2C2M3 (as stock), A2C3M2, A2C3M3, A2C3M4 |
+
+Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
+map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
+BlockGame); building events checked only the owner's objectives (AUDIT_ADVENTURE "Building objective event"). Client
+sample (`--campaign-flow-check=A2C3,3,1`, stock): A2C3M4 (Zehir level 30 from the map) won → results → main menu; no
+Hall of Fame entry, as 0068e970 gives none unless every mission of the campaign is completed in the profile.
+
 ## 2. Save / load
 
 | Item | Original (evidence) | Ours | Status |
