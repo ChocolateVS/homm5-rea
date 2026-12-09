@@ -11,6 +11,14 @@ namespace H5.AdvNet.Tests;
 
 static class Env
 {
+    /// <summary>
+    /// The idle limit of the tests' servers and clients. These tests are not about dead connections, and their own
+    /// loops (which poll the clients, and so send the pings) can be held up for longer than the real limits (server
+    /// 30 s, client 60 s) when the runner's workers are busy with other tests: the server then dropped a client that was
+    /// only waiting to be polled, and the test waited for a connection that was gone.
+    /// </summary>
+    public static readonly TimeSpan NoIdleTimeout = TimeSpan.FromMinutes(30);
+
     static readonly Lazy<(PakFileSystem Fs, GameDatabase Db, GameInstall Install)> Data = new(() =>
     {
         var install = GameInstall.Locate();

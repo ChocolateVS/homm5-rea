@@ -92,9 +92,9 @@ public class NetGameSetupTests
     public async Task RequestsGoThroughTheHostAndReachTheStartedGame()
     {
         var factory = new AdventureSessionFactory(Env.Maps);
-        await using var server = new LobbyServer(new IGameSessionFactory[] { factory });
+        await using var server = new LobbyServer(new IGameSessionFactory[] { factory }) { IdleTimeout = Env.NoIdleTimeout };
         server.Start(0, System.Net.IPAddress.Loopback);
-        var clients = new[] { new NetClient(), new NetClient() };
+        var clients = new[] { new NetClient { IdleTimeout = Env.NoIdleTimeout }, new NetClient { IdleTimeout = Env.NoIdleTimeout } };
         var inbox = new[] { new List<Message>(), new List<Message>() };
         for (int i = 0; i < 2; i++)
         {

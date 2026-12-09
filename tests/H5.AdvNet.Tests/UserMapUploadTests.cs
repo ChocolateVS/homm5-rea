@@ -43,9 +43,9 @@ public class UserMapUploadTests
     {
         var temp = Path.Combine(Path.GetTempPath(), "h5-upload-" + Guid.NewGuid().ToString("N"));
         var maps = new AdvMapSource(Env.Maps.Db.Core, Env.Maps.Fs, null, temp);   // a server with no user maps
-        await using var server = new LobbyServer(new IGameSessionFactory[] { new AdventureSessionFactory(maps) });
+        await using var server = new LobbyServer(new IGameSessionFactory[] { new AdventureSessionFactory(maps) }) { IdleTimeout = Env.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
-        var a = new NetClient(); var b = new NetClient();
+        var a = new NetClient { IdleTimeout = Env.NoIdleTimeout }; var b = new NetClient { IdleTimeout = Env.NoIdleTimeout };
         var inbox = new[] { new List<Message>(), new List<Message>() };
         a.MessageReceived += m => inbox[0].Add(m);
         b.MessageReceived += m => inbox[1].Add(m);

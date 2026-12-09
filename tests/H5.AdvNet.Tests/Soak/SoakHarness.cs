@@ -105,7 +105,7 @@ sealed class SoakClient : IAsyncDisposable
 {
     public readonly string Name;
     public readonly int Index;
-    public readonly NetClient Net = new();
+    public readonly NetClient Net = new() { IdleTimeout = Env.NoIdleTimeout };
     public readonly ConcurrentQueue<Message> Log = new();
     public readonly List<Message> Inbox = new();
     public AdventureNetReplica? Replica;
@@ -412,7 +412,7 @@ sealed class SoakRun : IAsyncDisposable
 
     LobbyServer NewServer(int port)
     {
-        var server = new LobbyServer(new IGameSessionFactory[] { _factory }, "soak", log: s => { lock (ServerLog) ServerLog.Add(s); });
+        var server = new LobbyServer(new IGameSessionFactory[] { _factory }, "soak", log: s => { lock (ServerLog) ServerLog.Add(s); }) { IdleTimeout = Env.NoIdleTimeout };
         server.Start(port, IPAddress.Loopback);
         return server;
     }

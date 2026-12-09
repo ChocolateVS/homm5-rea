@@ -338,7 +338,7 @@ public class LoopbackTests
     public async Task NetworkedGameAndReconnectReplay()
     {
         var factory = new AdventureSessionFactory(Env.Maps);
-        await using var server = new LobbyServer(new IGameSessionFactory[] { factory });
+        await using var server = new LobbyServer(new IGameSessionFactory[] { factory }) { IdleTimeout = Env.NoIdleTimeout };
         server.Start(0, System.Net.IPAddress.Loopback);
 
         var clients = new NetClient[2];
@@ -349,7 +349,7 @@ public class LoopbackTests
         for (int i = 0; i < 2; i++)
         {
             int k = i;
-            clients[i] = new NetClient();
+            clients[i] = new NetClient { IdleTimeout = Env.NoIdleTimeout };
             clients[i].MessageReceived += m =>
             {
                 switch (m)

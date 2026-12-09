@@ -18,10 +18,23 @@ public static class PortSharing
         var stream = tcp.GetStream();
         var remote = tcp.Client.RemoteEndPoint?.ToString() ?? "?";
         var head = new byte[4];
+        // A connection that sends nothing is dropped after 10 s of time in which this process could run, counted as the
+        // server's idle sweep counts it (LobbyServer.SweepLoop): a wake that comes late counts for at most 1 s. With
+        // the thread pool busy (long game starts and computer turns of other rooms, a loaded machine) the first bytes
+        // of a live client are read late, and a plain 10 s timer closed its connection before they were.
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
-            await stream.ReadExactlyAsync(head, timeout.Token);
+            var read = stream.ReadExactlyAsync(head, timeout.Token).AsTask();
+            long waited = 0, last = Environment.TickCount64;
+            while (!read.IsCompleted && !ct.IsCancellationRequested && waited <= 10_000)
+            {
+                await Task.WhenAny(read, Task.Delay(500, ct));
+                long now = Environment.TickCount64;
+                waited += Math.Clamp(now - last, 0, 1000);
+                last = now;
+            }
+            if (!read.IsCompleted) timeout.Cancel();
+            await read;
         }
         if (head.AsSpan().SequenceEqual("GET "u8))
         {
