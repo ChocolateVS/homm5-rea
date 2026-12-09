@@ -890,6 +890,13 @@ public partial class CombatScreen : Control
                 else if (at.Ability == "HERO_SKILL_ELEMENTAL_VISION") _elementalVision = at;
                 // The moat's own entry is its damage line (CCombatLogMoatDamage, CombatLogText.Damage); no ability text.
                 else if (at.Ability is "MOAT" or "MOAT_MINE") { }
+                // Banish: the activation writes nothing, the cast's single entry follows its damage (00984a00 case 0x42).
+                else if (at.Ability == "BANISH") { }
+                else if (at.Ability == Battle.BanishDone) { if (CombatLogText.Unsummon(this, at) is { } banishLine) Hud.Log.AddLine(banishLine); }
+                // The Arcane Crystal's explosion logs an attack entry per stack hit (00a60e20), no ability text.
+                else if (at.Ability == "SPELL_ARCANE_CRYSTAL" && Session.Battle.State.Unit(at.UnitId) is { CreatureId: "ARCANE_CRYSTAL" }) { }
+                // A catapult shot's entry is its hit on the building (00b3b7d0, BuildingDamaged below), with the shot's luck.
+                else if (at.Ability == "CATAPULT_SHOT") { _catapultShot = (at.UnitId, Hud.PendingLuck); Hud.PendingLuck = 0; }
                 else if (CombatLogText.Ability(this, at, _lastCast) is { } abilityLine) Hud.Log.AddLine(abilityLine);
                 if (at.Ability == "ABILITY_DEADLY_STRIKE" && View(at.Target ?? at.UnitId) is { } dsv) _signs.Event(dsv, dsv.SignAnchor, "DeadlyStrike");
                 if (at.Ability == "CATAPULT_SHOT" && View(at.UnitId) is { } cat) await AnimateCatapult(cat);
@@ -911,6 +918,9 @@ public partial class CombatScreen : Control
 
             case BuildingDamaged bd:
                 await FinishAttack();
+                if (bd.By == "CATAPULT" && _catapultShot is { } shot && CombatLogText.CatapultHit(this, shot.Unit, bd, shot.Luck) is { } catLine)
+                    Hud.Log.AddLine(catLine);
+                _catapultShot = null;
                 _siege?.OnDamaged(bd);
                 await Delay(0.3);
                 break;
@@ -1263,6 +1273,9 @@ public partial class CombatScreen : Control
         }
         return CombatLogText.BonusElemental(this, ev.UnitId, d.Target, spell, bonus, dead);
     }
+
+    /// <summary>The catapult shot in flight: the catapult and the shot's luck (1 good, −1 bad), for its log entry.</summary>
+    (int Unit, int Luck)? _catapultShot;
 
     int _shotCount, _spellCount, _moveCount, _heroStrikeCount, _heroAfterCount;
 

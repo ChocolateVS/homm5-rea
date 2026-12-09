@@ -54,10 +54,16 @@ public sealed partial class Battle
             // ComputeDamage folds Vorpal Sword in as one extra creature's HP; the prediction shows it as +1 kill instead.
             bool vorpal = primary && !ranged && HasAbilityNow(a, Ab.Vorpal) && !target.IsWarMachine && !target.IsObject
                           && !target.Has("ABILITY_CRYSTAL_SCALES");
+            // Axe of Slaughter (attacker ability 0x80): 00a63020 adds target count (vf 0x1d8) × RPGStats +0x238 per target
+            // AFTER Cold Steel and Fiery Wrath, which are worked out on the blow without it (00a634fb..00a63540), and it
+            // takes no part in the share. ComputeDamage has it inside its result: taken out here, added back below.
+            int axe = !ranged && HasAbilityNow(a, Ab.AxeOfSlaughter) ? (int)Stats.Get("combat/Creatures/Inferno/AxeOfSlaughterDamageHits", 2) * target.Count : 0;
+            lo -= axe; hi -= axe;
             if (vorpal) { lo = Math.Max(1, lo - MaxHealthOf(target)); hi = Math.Max(1, hi - MaxHealthOf(target)); }
             if (factor != 1) { lo = (int)(lo * (float)factor); hi = (int)(hi * (float)factor); }   // share truncated (exe 00a67bf3)
-            // Cold Steel / Fiery Wrath, the Ballista's shots, then Arcane Armor and Blood Rage on the total (00a634a1..00a6361a).
-            lo = PredictedTargetDamage(a, target, lo, damageShots); hi = PredictedTargetDamage(a, target, hi, damageShots);
+            // Cold Steel / Fiery Wrath, Axe of Slaughter, the Ballista's shots, then Arcane Armor and Blood Rage on the total
+            // (00a634a1..00a6361a).
+            lo = PredictedTargetDamage(a, target, lo, damageShots, axe); hi = PredictedTargetDamage(a, target, hi, damageShots, axe);
             int klo = KillsFor(lo, target), khi = KillsFor(hi, target);
             if (vorpal) { klo = Math.Min(target.Count, klo + 1); khi = Math.Min(target.Count, khi + 1); }
             dMin += lo; dMax += hi; kMin += klo; kMax += khi;

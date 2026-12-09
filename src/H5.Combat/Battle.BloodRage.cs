@@ -36,7 +36,7 @@ public sealed partial class Battle
     /// the 00a5ed90 call), both added; × <paramref name="shots"/> (a Ballista's shots, vf 0x1c0); then Arcane Armor's share
     /// and Blood Rage's absorption of that total are taken off (00a635e8..00a6361a).
     /// </summary>
-    internal int PredictedTargetDamage(Unit a, Unit target, int blow, int shots)
+    internal int PredictedTargetDamage(Unit a, Unit target, int blow, int shots, int flat = 0)
     {
         int cold = 0, fire = 0;
         if (blow > 0 && !target.IsObject)
@@ -48,7 +48,8 @@ public sealed partial class Battle
             if ((ah.HasPerk(Sk.FieryWrath) || ah.HasPerk(Sk.BarbFieryWrath)) && !a.IsWarMachine)
                 fire = PerkElementalAmount(X87.Mul(PerkBasis(target, blow + cold), 0.1f), target, "SPELL_FIREBALL", simulate: true);
         }
-        int total = unchecked((blow + cold + fire) * shots);
+        // flat: Axe of Slaughter's per-target amount, added after the two perks (00a63540).
+        int total = unchecked((blow + cold + fire + flat) * shots);
         if (total < 1) return 0;
         total -= ArcaneArmorShare(target, total);
         return total - BloodRageAbsorbed(target, total);

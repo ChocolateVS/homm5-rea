@@ -28,8 +28,56 @@ public static class CombatLogText
         var u = s.Session.Battle.State.Unit(id);
         if (u == null) return $"#{id}";
         var name = Game.Instance.Db.Creatures.TryGetValue(u.CreatureId, out var c) && c.Name.Length > 0 ? c.Name
-                 : WarMachineName(u.CreatureId) ?? u.Name;
+                 : WarMachineName(u.CreatureId) ?? TowerName(s, u) ?? SpawnName(u.CreatureId) ?? u.Name;
         return Escape(name);
+    }
+
+    /// <summary>
+    /// A siege tower's name: the unit interface's name slot (vtable 00e88034 +0x34 → 00bfde40) reads the text of the
+    /// building's SArenaBuilding +0xac = NameFileRef ("Center tower").
+    /// </summary>
+    static string? TowerName(CombatScreen s, Unit u) =>
+        s.Session.Battle.State.Siege?.Buildings.Find(b => b.TowerUnit == u.Id) is { } b ? BuildingName(s, b) : null;
+
+    static string? BuildingName(CombatScreen s, SiegeBuilding b)
+    {
+        var siege = s.Session.Battle.State.Siege;
+        if (siege == null || !Game.Instance.Db.TownCombat.TryGetValue(siege.Town, out var layout) || b.DefIndex < 0 || b.DefIndex >= layout.Buildings.Count) return null;
+        var name = Game.Instance.Xdb.ReadText(layout.Buildings[b.DefIndex].NameText, null)?.Trim();
+        return string.IsNullOrEmpty(name) ? null : name;
+    }
+
+    /// <summary>
+    /// A catapult shot's hit: exe 00b3b7d0 builds a CCombatLogAttackRetaliate (00b3bb07) when the building hit was still
+    /// standing (building vf 0x5c = health 0, read before the hit; the engine reports no damage to a ruin) — source the
+    /// catapult, target the building (its NameFileRef name), damage = the hit points taken (trunc(roll · luck)), dead =
+    /// the building's damage slot's result (00bfdec0: 1 when this hit destroyed it, else 0), and the shot's luck factor
+    /// (text index luck + 1).
+    /// </summary>
+    public static string? CatapultHit(CombatScreen s, int catapult, BuildingDamaged bd, int luck)
+    {
+        if (s.Session.Battle.State.Siege?.Buildings.Find(b => b.Id == bd.Building) is not { } b) return null;
+        string tname = luck > 0 ? "AttackGoodLuck" : luck < 0 ? "AttackBadLuck" : "Attack";
+        var line = FillEntry(s, Template(tname), catapult, null, null, bd.Damage, bd.Destroyed ? 1 : 0);
+        return Fill(line, ("target_color", Color(1)), ("target", Escape(BuildingName(s, b) ?? "")));
+    }
+
+    static readonly Dictionary<string, string?> _spawnNames = new();
+
+    /// <summary>
+    /// A spell-spawned object's name (Arcane Crystal, Hive, Blade Barrier): its name slot (vtable 00e502ac +0x34 →
+    /// 008b0e20) reads its CreatureVisual's +0x44 CreatureNameFileRef; the visual is DefaultStats combat/Spells/*/Object.
+    /// </summary>
+    static string? SpawnName(string id)
+    {
+        string? node = id switch { "ARCANE_CRYSTAL" => "ArcaneCrystal", "SUMMON_HIVE" => "SummonHive", "BLADE_BARRIER" => "BladeBarrier", _ => null };
+        if (node == null) return null;
+        if (_spawnNames.TryGetValue(id, out var cached)) return cached;
+        string? name = null;
+        var visual = XdbRef.Parse((string?)Game.Instance.Db.Stats.Node($"combat/Spells/{node}/Object")?.Attribute("href"), null).Path;
+        if (!string.IsNullOrEmpty(visual) && Game.Instance.Fs.Exists(visual))
+            name = Game.Instance.Xdb.ReadText((string?)Game.Instance.Xdb.Load(visual).Root?.Element("CreatureNameFileRef")?.Attribute("href"), visual)?.Trim();
+        return _spawnNames[id] = string.IsNullOrEmpty(name) ? null : name;
     }
 
     static readonly Dictionary<string, string?> _machineNames = new();
@@ -105,14 +153,21 @@ public static class CombatLogText
             // texts 2 and 3).
             // Hellfire is dealt in the same function as Fiery Wrath (00a5ed90) and logs the same entry.
             if (d.By == "MOAT") return MoatDamage(s, d);
+            // Arrow towers and the Arcane Crystal's explosion write a plain attack entry, CCombatLogAttackRetaliate (ctor
+            // 00c9a590) with the tower / the crystal as the source and luck factor 1.0 (index 1, "Attack"): the tower shot
+            // 00b3bd40 (00b3bfc0 takes it for unit type 4 = ArenaBuildingType 3 / 4 / 6, 00bff800) at 00b3be8d, the
+            // explosion 00a60e20 at 00a60f9a, one per stack hit.
+            if (d.By is "TOWER" or "ARCANE_CRYSTAL")
+                return FillEntry(s, Template("Attack"), d.Source, d.Target, null, d.Damage, d.Killed);
+            // Banish writes one entry for the whole cast (Unsummon below), none per stack.
+            if (d.By == "BANISH") return null;
             if (d.By is "FIERY_WRATH" or "COLD_STEEL" or "HELLFIRE")
                 return FillEntry(s, Template(d.By == "COLD_STEEL" ? "BonusColdDamage" : "BonusFireDamage"), src, d.Target, null, d.Damage, d.Killed);
             if (texts is { Count: > 0 } && HasDamage(texts[0]))
                 return FillEntry(s, texts[0], src, d.Target, name != null ? Escape(name) : null, d.Damage, d.Killed);
             if (spellId != null && name != null)
                 return FillEntry(s, Template(d.Damage > 0 ? "CastSpellTargetedDamage" : "CastSpellTargetedNoDamage"), src, d.Target, Escape(name), d.Damage, d.Killed);
-            // Sources without a traced entry (moat: COMBAT_LOG_MOAT_DAMAGE needs its <value=mine>; tower shots; Banish;
-            // Arcane Crystal; Armageddon rocks; scripted kills) write nothing rather than an invented line.
+            // Sources without a traced entry (Armageddon rocks, scripted kills) write nothing rather than an invented line.
             return null;
         }
         string tname = d.Kind == AttackKind.Retaliation ? "Retaliate" : "Attack";
@@ -135,6 +190,14 @@ public static class CombatLogText
         string mine = s.Session.Battle.State.Siege is { } sg ? MineName(sg.Town) : "";
         return Fill(FillEntry(s, t[0], null, d.Target, null, d.Damage, d.Killed, SideOfActor(s, d.Target)), ("mine", Escape(mine)));
     }
+
+    /// <summary>
+    /// Banish (book entry SPELL_ABILITY_UNSUMMON 0x42): exe 00984a00 case 0x42 builds one CCombatLogSpell (00c9a6a0 at
+    /// 009853b0, text index 0 of the spell's CombatLogTexts, selector 00c99fd0) after the loop over the summoned stacks,
+    /// with the hero as the source, no target and the summed damage and dead.
+    /// </summary>
+    public static string? Unsummon(CombatScreen s, AbilityTriggered a) =>
+        SpellLogTexts("SPELL_ABILITY_UNSUMMON") is { Count: > 0 } texts ? FillEntry(s, texts[0], a.UnitId, null, null, a.Value, a.Dead) : null;
 
     static readonly Dictionary<string, string> _mineNames = new();
 

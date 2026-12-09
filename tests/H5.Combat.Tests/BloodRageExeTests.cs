@@ -297,4 +297,29 @@ public class BloodRageExeTests(GameDataFixture f)
         Assert.Equal(total - b.BloodRageAbsorbed(g, total), b.PredictedTargetDamage(a, g, blow, 1));
         Assert.True(cold > 0 && fire > 0);
     }
+
+    /// <summary>
+    /// exe 00a63020 (00a634fb..00a63540): Cold Steel is worked out on the blow without Axe of Slaughter's flat amount
+    /// (target count × AxeOfSlaughterDamageHits), which is added after the perks.
+    /// </summary>
+    [Fact]
+    public void PredictionAddsAxeOfSlaughterAfterColdSteel()
+    {
+        int Predict(bool axe, bool cold)
+        {
+            var b = f.Duel("CREATURE_FOOTMAN", 50, "CREATURE_PEASANT", 400);
+            var a = b.State.Units[0];
+            var t = b.State.Units.First(u => u.Side == 1);
+            a.Pos = new Cell(4, 4); t.Pos = new Cell(5, 4);
+            if (axe) a.Abilities.Add(Ab.AxeOfSlaughter);
+            var h = b.State.Heroes[0];
+            h.Present = true;
+            if (cold) h.Perks.Add(Sk.ColdSteel);
+            return b.PredictAttack(a.Id, t.Id, null, ranged: false)!.MinDamage;
+        }
+        int plain = Predict(false, false), axeOnly = Predict(true, false), coldOnly = Predict(false, true), both = Predict(true, true);
+        int axeAmount = axeOnly - plain, coldAmount = coldOnly - plain;
+        Assert.True(axeAmount >= 400 && coldAmount > 0);
+        Assert.Equal(plain + coldAmount + axeAmount, both);
+    }
 }

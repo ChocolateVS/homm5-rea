@@ -260,5 +260,10 @@ public class AuditSweep4Tests(GameDataFixture f)
         int per = DataFixture.Pick(10, 40);
         Assert.Equal(per * 5 + per * (int)h.SkillLevel(Sk.Summoning),
             r.Events.OfType<Damaged>().Single(d => d.Target == p.Id && d.By == "BANISH").Damage);
+        // The cast's single log entry (exe 009853b0): the summed damage and dead, after the damage.
+        var hit = r.Events.OfType<Damaged>().Single(d => d.By == "BANISH");
+        var done = r.Events.OfType<AbilityTriggered>().Single(a => a.Ability == Battle.BanishDone);
+        Assert.Equal((Actor.Hero(0), hit.Damage, hit.Killed), (done.UnitId, done.Value, done.Dead));
+        Assert.True(r.Events.IndexOf(done) > r.Events.IndexOf(hit));
     }
 }

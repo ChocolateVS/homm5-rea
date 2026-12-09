@@ -10,6 +10,8 @@ public sealed partial class Battle
 {
     const string LinkCounterspell = "COUNTERSPELL", LinkMarkOfWizard = Sk.MarkOfWizard, FxSeducing = "FX_SEDUCING";
     const string UnsummonAbility = "SPELL_ABILITY_UNSUMMON";
+    /// <summary>AbilityTriggered id after a Banish resolved: Value = the summed damage, Dead = the summed dead.</summary>
+    public const string BanishDone = "BANISH_DONE";
     double _spellDamageScale = 1;
 
     IEnumerable<AbilityInfo> HeroAbilities2(HeroState h)
@@ -71,8 +73,15 @@ public sealed partial class Battle
                 int dmg = (int)(Stats.Get("combat/HeroSkills/Wizard/Unsummon_DamagePerHeroLevel", 10) * h.Level
                               + Stats.Get("combat/HeroSkills/Wizard/Unsummon_DamagePerSkillMastery", 10) * (int)h.SkillLevel(Sk.Summoning));
                 // exe 00984a00 case 0x42: the opposing army's (vf 0x10 → vf 0x64) summoned stacks and spawns, by army not controller.
+                int mark = _ev.Count;
                 foreach (var u in S.Living.Where(u => u.Summoned && u.Side != h.Side).ToList())
                     DealDamage(u, dmg, Actor.Hero(h.Side), AttackKind.Ability, "BANISH");
+                // The cast's single log entry (009853b0: CCombatLogSpell with the summed damage and dead): the totals
+                // for the client.
+                int dealt = 0, dead = 0;
+                for (int i = mark; i < _ev.Count; i++)
+                    if (_ev[i] is Damaged { By: "BANISH" } bd) { dealt += bd.Damage; dead += bd.Killed; }
+                Emit(new AbilityTriggered(Actor.Hero(h.Side), BanishDone, null, dealt, dead));
                 return true;
             }
         }
