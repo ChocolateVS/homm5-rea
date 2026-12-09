@@ -1,0 +1,547 @@
+using H5.Adventure.Map;
+using H5.Adventure.State;
+
+namespace H5.Adventure.Engine;
+
+/// <summary>
+/// The objectives system (NWorld::CObjectivesSystem, created by the world at 009917c0 into world +0xd8) as H5_Game.exe
+/// runs it.
+/// <list type="bullet">
+/// <item>Objectives: aff210 reads the map's primary and secondary groups, common and player-specific (afe090), into
+/// one objective per player (ctor 00c60eb0: kind +0x54, shown +0x58 = IsInitialyVisible, state +0x5c = 2 when
+/// IsInitialyActive else 1, CanUncomplete +0x78 (forced for kinds 2, 8, 0x12), secondary +0x7c, InstantVictory +0x84,
+/// IsHidden +0x94 (not shown), Ignore +0x95, ShowCompleted +0x154, NeedComplete +0x155; kind 0 is state 0 and shown).
+/// The condition (factory 00b45b70) is wrapped by CTimeout (Timeout ≥ 0), CHoldout (Holdout ≥ 0) and CCheckDelay
+/// (CheckDelay ≥ 0), in that order; a wrapped objective sets +0xac.</item>
+/// <item>Defaults (00afebd0): a team none of whose players has a primary objective other than the survival kinds
+/// (vf 0x74: 2, 8, 0x15) gets DEFEAT_ALL for each player (active, not shown); every player STAY_UNDEFEATED (active,
+/// hidden); a player whose DieInWeekWithoutTowns is set (common or own) CAPTURE_ANY_TOWN_IN_WEEK named
+/// OBJ_CAPTURE_ANY_TOWN_IN_WEEK_NAME (active, shown, CanUncomplete, not ShowCompleted, not NeedComplete); every player
+/// CAPTURE_9_TOWNS (active, hidden, CanUncomplete, InstantVictory, not NeedComplete). All defaults are primary.</item>
+/// <item>Checks (00c60520(world, player, flags, hero)): an active objective is checked when flags &amp; 3 (00c603f0: a
+/// decided condition sets state 3 when met, else 4); a completed CanUncomplete one when flags &amp; 2 (00c60480: not
+/// decided → 2, decided and not met → 4). The checker (vtable 00e7a474) runs them on the world's events
+/// (<see cref="ObjCheck"/> callers).</item>
+/// <item>State change (00c5fec0): activation runs the condition's init (vf 8) and shows a not hidden objective, data
+/// = 0; completion shows it only when ShowCompleted. The listener aff2d0 decides the game on a completed or failed
+/// objective (aff1b0) and activates the player's objectives whose dependencies are all completed (00c60600).</item>
+/// </list>
+/// </summary>
+public sealed partial class Adventure
+{
+    public const int ObjScenarioInfo = 0, ObjUnknown = 1, ObjActive = 2, ObjCompleted = 3, ObjFailed = 4;
+
+    /// <summary>ObjectiveKind values (types.xml order, = the factory's switch).</summary>
+    public const int KindScenarioInfo = 0, KindManual = 1, KindStayUndefeated = 2, KindDefeatAll = 3, KindCaptureAllTowns = 4,
+        KindBuildGraal = 5, KindAssembleArmy = 6, KindCollectResources = 7, KindHeroMustSurvive = 8, KindCaptureAnyTownInWeek = 9,
+        KindCaptureObject = 10, KindDefeatNeutrals = 11, KindDefeatHero = 12, KindBuildBuilding = 13, KindObtainArtifact = 14,
+        KindOpenBorderGuard = 15, KindAdvanceHeroes = 16, KindKillCreatures = 17, KindDefendObject = 18, KindCaptureAnyTown = 19,
+        KindCapture9Towns = 20, KindStayWithHeroes = 21, KindBuildTownLevel = 22;
+
+    static readonly string[] KindNames =
+    {
+        "SCENARIO_INFO", "MANUAL", "STAY_UNDEFEATED", "DEFEAT_ALL", "CAPTURE_ALL_TOWNS", "BUILD_GRAAL", "ASSEMBLE_ARMY",
+        "COLLECT_RESOURCES", "HERO_MUST_SURVIVE", "CAPTURE_ANY_TOWN_IN_WEEK", "CAPTURE_OBJECT", "DEFEAT_NEUTRALS", "DEFEAT_HERO",
+        "BUILD_BUILDING_IN_TOWN", "OBTAIN_ARTIFACT", "OPEN_BORDER_GUARD", "ADVANCE_HEROES", "KILL_CREATURES", "DEFEND_OBJECT",
+        "CAPTURE_ANY_TOWN", "CAPTURE_9_TOWNS", "STAY_WITH_HEROES", "BUILD_TOWN_LEVEL",
+    };
+
+    /// <summary>OBJECTIVE_KIND_x → its value (-1 unknown).</summary>
+    public static int ObjectiveKindOf(string kind) =>
+        Array.IndexOf(KindNames, kind.StartsWith("OBJECTIVE_KIND_") ? kind["OBJECTIVE_KIND_".Length..] : kind);
+
+    /// <summary>OBJECTIVE_KIND_x of a kind value.</summary>
+    public static string ObjectiveKindName(int kind) => kind >= 0 && kind < KindNames.Length ? "OBJECTIVE_KIND_" + KindNames[kind] : "";
+
+    /// <summary>The implicit 7-day objective's name (00afebd0).</summary>
+    public const string CaptureTownInWeekName = "OBJ_CAPTURE_ANY_TOWN_IN_WEEK_NAME";
+
+    /// <summary>Set when a save from before the objectives system got its objectives from the map on load.</summary>
+    public bool ObjectivesMigrated { get; private set; }
+
+    public IReadOnlyList<ObjectiveRt> Objectives => S.Objectives ?? (IReadOnlyList<ObjectiveRt>)Array.Empty<ObjectiveRt>();
+
+    /// <summary>The player's objective of that name (IAdventureMap vf 0x18(player, name)), or null.</summary>
+    public ObjectiveRt? Objective(string name, int player) =>
+        S.Objectives?.Find(o => o.Player == player && o.Name == name && name.Length > 0);
+
+    /// <summary>Objective vf 0x74 (00c61b20): the survival kinds.</summary>
+    static bool Survival(ObjectiveRt o) => o.Kind is KindStayUndefeated or KindHeroMustSurvive or KindStayWithHeroes;
+
+    /// <summary>Objective vf 0x44 (00c5f5c0): of kind k; kind 9 also takes CAPTURE_ANY_TOWN and every wrapped objective.</summary>
+    static bool OfKind(ObjectiveRt o, int k) =>
+        o.Kind == k || (k == KindCaptureAnyTownInWeek && (Wrapped(o) || o.Kind == KindCaptureAnyTown));
+
+    static bool Wrapped(ObjectiveRt o) => o.Timeout >= 0 || o.Holdout >= 0 || o.CheckDelay >= 0;
+
+    // ------------------------------------------------------------------ setup
+
+    void InitObjectives()
+    {
+        var list = new List<ObjectiveRt>();
+        S.Objectives = list;
+        var players = S.Players.OrderBy(p => p.Index).ToList();
+        // afe090 per group (primary, then secondary): the common objectives for each player, then each player's own.
+        foreach (var p in players)
+            for (int i = 0; i < Map.Objectives.Count; i++)
+            {
+                var d = Map.Objectives[i];
+                if (d.Player >= 0 && d.Player != p.Index) continue;
+                list.Add(FromMap(d, i, p.Index));
+            }
+        // 00afebd0: the defaults.
+        foreach (var team in players.Select(p => p.Team).Distinct().ToList())
+        {
+            var members = players.Where(p => p.Team == team).ToList();
+            bool has = members.Any(p => list.Any(o => o.Player == p.Index && !o.Secondary && !Survival(o)));
+            if (has) continue;
+            foreach (var p in members)
+                list.Add(Default(p.Index, KindDefeatAll, "", visible: false, hidden: false, canUncomplete: false, instant: false, showCompleted: true, needComplete: true));
+        }
+        foreach (var p in players)
+            list.Add(Default(p.Index, KindStayUndefeated, "", visible: false, hidden: true, canUncomplete: true, instant: false, showCompleted: true, needComplete: true));
+        foreach (var p in players)
+        {
+            if (Map.DieInWeekWithoutTowns || Map.DieInWeekWithoutTownsPlayers.ElementAtOrDefault(p.Index))
+                list.Add(Default(p.Index, KindCaptureAnyTownInWeek, CaptureTownInWeekName, visible: true, hidden: false, canUncomplete: true, instant: false, showCompleted: false, needComplete: false));
+            list.Add(Default(p.Index, KindCapture9Towns, "", visible: false, hidden: true, canUncomplete: true, instant: true, showCompleted: true, needComplete: false));
+        }
+        // The ctor leaves an active objective's condition initialised as the setter would (state 2 → vf 8).
+        foreach (var o in list) if (o.State == ObjActive) InitCondition(o);
+    }
+
+    ObjectiveRt FromMap(MapObjective d, int index, int player)
+    {
+        int kind = ObjectiveKindOf(d.Kind);
+        var o = new ObjectiveRt
+        {
+            Def = index, Name = d.Name, Player = player, Kind = kind, Secondary = !d.Primary,
+            Visible = d.InitiallyVisible, State = d.InitiallyActive ? ObjActive : ObjUnknown,
+            Instant = d.InstantVictory, NeedComplete = d.NeedComplete, ShowCompleted = d.ShowCompleted,
+            CanUncomplete = d.CanUncomplete, Hidden = d.Hidden, Ignore = d.Ignore,
+            Timeout = d.Timeout, Holdout = d.Holdout, CheckDelay = d.CheckDelay,
+            Params = d.Parameters.ToList(), Deps = d.Dependencies.ToList(),
+        };
+        if (kind == KindScenarioInfo) { o.State = ObjScenarioInfo; o.Visible = true; }
+        if (kind is KindStayUndefeated or KindHeroMustSurvive or KindDefendObject) o.CanUncomplete = true;
+        if (o.Hidden) o.Visible = false;
+        if (o.State == ObjActive) o.Data = 0;
+        return o;
+    }
+
+    static ObjectiveRt Default(int player, int kind, string name, bool visible, bool hidden, bool canUncomplete, bool instant, bool showCompleted, bool needComplete)
+    {
+        var o = new ObjectiveRt
+        {
+            Name = name, Player = player, Kind = kind, State = ObjActive, Visible = visible && !hidden, Hidden = hidden,
+            CanUncomplete = canUncomplete || kind is KindStayUndefeated or KindHeroMustSurvive or KindDefendObject,
+            Instant = instant, ShowCompleted = showCompleted, NeedComplete = needComplete, Data = 0,
+        };
+        return o;
+    }
+
+    // ------------------------------------------------------------------ checks
+
+    /// <summary>The checker's per-player check (00afe9a0 → 00afe520): the player's objectives of kind k.</summary>
+    void ObjCheck(int player, int kind, int flags, HeroState? hero = null)
+    {
+        if (S.Objectives == null || S.Finished) return;
+        if (PlayerByIndex(player) is not { Alive: true }) return;
+        foreach (var o in S.Objectives.Where(o => o.Player == player && OfKind(o, kind)).ToList())
+        {
+            if (S.Finished) return;
+            ObjCheckOne(o, flags, hero);
+        }
+    }
+
+    /// <summary>00afe8b0: every player's objectives of kind k.</summary>
+    void ObjCheckAll(int kind, int flags)
+    {
+        if (S.Objectives == null) return;
+        foreach (var p in S.Players.Where(p => p.Alive).OrderBy(p => p.Index).ToList()) ObjCheck(p.Index, kind, flags);
+    }
+
+    /// <summary>00c60520.</summary>
+    void ObjCheckOne(ObjectiveRt o, int flags, HeroState? hero)
+    {
+        if (o.State == ObjActive && (flags & 3) != 0)
+        {
+            var (decided, met) = Evaluate(o, hero);
+            if (decided && o.State == ObjActive) ObjSetState(o, met ? ObjCompleted : ObjFailed);
+        }
+        else if (o.State == ObjCompleted && o.CanUncomplete && (flags & 2) != 0)
+        {
+            var (decided, met) = Evaluate(o, hero);
+            if ((!decided || !met) && o.State == ObjCompleted) ObjSetState(o, decided ? ObjFailed : ObjActive);
+        }
+    }
+
+    // ------------------------------------------------------------------ checker events (vtable 00e7a474)
+
+    /// <summary>Slot 0 (00afdad0), from the new day (009949d0's end): every player's kind 9 objectives, flags 2.</summary>
+    void ObjEventNewDay() => ObjCheckAll(KindCaptureAnyTownInWeek, 2);
+
+    /// <summary>Slot 1: the player's resources changed (kind 7, flags 3).</summary>
+    void ObjEventResources(int player) => ObjCheck(player, KindCollectResources, 3);
+
+    /// <summary>
+    /// Slot 3 (00afdb60): a hero of the player lost — every player's DEFEAT_ALL and DEFEAT_HERO (flags 1), then the
+    /// player's STAY_UNDEFEATED and HERO_MUST_SURVIVE (flags 2) and ASSEMBLE_ARMY, OBTAIN_ARTIFACT, ADVANCE_HEROES and
+    /// STAY_WITH_HEROES (flags 2).
+    /// </summary>
+    void ObjEventHeroLost(int player)
+    {
+        if (S.Objectives == null || S.Finished) return;
+        ObjCheckAll(KindDefeatAll, 1);
+        ObjCheckAll(KindDefeatHero, 1);
+        if (player < 0) return;
+        ObjCheck(player, KindStayUndefeated, 2);
+        ObjCheck(player, KindHeroMustSurvive, 2);
+        ObjCheck(player, KindAssembleArmy, 2);
+        ObjCheck(player, KindObtainArtifact, 2);
+        ObjCheck(player, KindAdvanceHeroes, 2);
+        ObjCheck(player, KindStayWithHeroes, 2);
+    }
+
+    /// <summary>Slot 11 (00afdd50): an object changed owner — every player's CAPTURE_OBJECT (flags 3) and DEFEND_OBJECT (flags 2).</summary>
+    void ObjEventOwnerChanged()
+    {
+        ObjCheckAll(KindCaptureObject, 3);
+        ObjCheckAll(KindDefendObject, 2);
+    }
+
+    /// <summary>
+    /// Slot 12 (00afdd80): a town captured — every player's CAPTURE_ALL_TOWNS, kind 9, BUILD_GRAAL and CAPTURE_9_TOWNS
+    /// (flags 3) and DEFEAT_ALL (flags 1); the old owner's STAY_UNDEFEATED, BUILD_BUILDING_IN_TOWN and STAY_WITH_HEROES
+    /// (flags 2); the new owner's BUILD_BUILDING_IN_TOWN (flags 1). A town is an object too (slot 11 first).
+    /// </summary>
+    void ObjEventTownCaptured(int oldOwner, int newOwner)
+    {
+        if (S.Objectives == null || S.Finished) return;
+        ObjEventOwnerChanged();
+        foreach (int k in new[] { KindCaptureAllTowns, KindCaptureAnyTownInWeek, KindBuildGraal, KindCapture9Towns }) ObjCheckAll(k, 3);
+        ObjCheckAll(KindDefeatAll, 1);
+        if (oldOwner >= 0)
+            foreach (int k in new[] { KindStayUndefeated, KindBuildBuilding, KindStayWithHeroes }) ObjCheck(oldOwner, k, 2);
+        if (newOwner >= 0) ObjCheck(newOwner, KindBuildBuilding, 1);
+    }
+
+    /// <summary>Slots 13 / 14 (00afde40 / 00afde70): a building built (flags 1) or lost (flags 2) — BUILD_GRAAL and BUILD_BUILDING_IN_TOWN.</summary>
+    void ObjEventBuilding(int owner, bool built)
+    {
+        if (owner < 0) return;
+        ObjCheck(owner, KindBuildGraal, built ? 1 : 2);
+        ObjCheck(owner, KindBuildBuilding, built ? 1 : 2);
+    }
+
+    /// <summary>Slot 16 (00afded0): a border guard opened — OPEN_BORDER_GUARD, flags 1.</summary>
+    void ObjEventBorderGuard(int player) => ObjCheck(player, KindOpenBorderGuard, 1);
+
+    /// <summary>
+    /// The hero events (see Adventure.SeerHutEvents): army slots 4 / 5 (kind 6), artifacts 7 / 8 / 9 (kind 14), level 10
+    /// (kind 16), kills 17 (kind 17), each for the hero's player with the hero.
+    /// </summary>
+    void ObjHeroEvent(HeroState h, int kind, int flags) => ObjCheck(h.Owner, kind, flags, h);
+
+    /// <summary>Whether any objective of the hero-event kinds is active (the hero signatures are kept only then).</summary>
+    bool ObjHeroEventsActive() => S.Objectives != null && S.Objectives.Any(o =>
+        o.Kind is KindAssembleArmy or KindObtainArtifact or KindAdvanceHeroes or KindKillCreatures &&
+        (o.State == ObjActive || (o.State == ObjCompleted && o.CanUncomplete)));
+
+    // ------------------------------------------------------------------ state
+
+    /// <summary>
+    /// SetObjectiveState (005d89e0 → objective vf 0x58 = 00c60350): state 2, or 3 / 4 of a MANUAL objective, through
+    /// the transition table 00c5f7d0, then the setter; the caller has validated the transition.
+    /// </summary>
+    public void ScriptSetObjectiveState(string name, int player, int state)
+    {
+        if (Objective(name, player) is { } o) ObjSetState(o, state);
+    }
+
+    /// <summary>SetObjectiveVisible (objective vf 0x14 = 00c5f5f0): a hidden objective keeps its flag.</summary>
+    public void ScriptSetObjectiveVisible(string name, int player, bool visible)
+    {
+        if (Objective(name, player) is { Hidden: false } o) o.Visible = visible;
+    }
+
+    /// <summary>SetObjectiveProgress (objective vf 0x6c = 00c5f8d0): an active MANUAL objective's step, at most steps − 1.</summary>
+    public void ScriptSetObjectiveProgress(string name, int player, int step, int steps)
+    {
+        if (Objective(name, player) is not { State: ObjActive, Kind: KindManual } o || step < 0) return;
+        int v = Math.Min(step, steps - 1);
+        o.Data = v < 0 ? 0 : v;
+    }
+
+    /// <summary>00c5fec0(world, player, state).</summary>
+    void ObjSetState(ObjectiveRt o, int state)
+    {
+        if (o.State == state) return;
+        o.State = state;
+        if (state == ObjActive)
+        {
+            InitCondition(o);
+            if (!o.Hidden) o.Visible = true;
+            o.Data = 0;
+        }
+        else o.Data = -1;
+        if (state == ObjCompleted) o.Visible = !o.Hidden && o.ShowCompleted;
+        Emit(new ObjectiveChanged(o.Player, o.Name, o.Def, o.Kind, state, o.Visible && state is ObjActive or ObjCompleted or ObjFailed));
+        // The listener aff2d0.
+        if (state is ObjCompleted or ObjFailed)
+        {
+            DecideGame(o.Player);
+            ActivateDependents(o.Player);
+        }
+    }
+
+    /// <summary>00c60600 for each of the player's objectives: an unknown one whose dependencies are all completed becomes active, then is checked (flags 1).</summary>
+    void ActivateDependents(int player)
+    {
+        if (S.Objectives == null) return;
+        foreach (var o in S.Objectives.Where(o => o.Player == player && o.State == ObjUnknown && o.Deps.Count > 0).ToList())
+        {
+            if (S.Finished) return;
+            if (!o.Deps.All(d => Objective(d, player) is { State: ObjCompleted })) continue;
+            ObjSetState(o, ObjActive);
+            ObjCheckOne(o, 1, null);
+        }
+    }
+
+    // ------------------------------------------------------------------ game end
+
+    /// <summary>
+    /// 00aff1b0(world, player): a failed, not ignored primary objective (afe440) loses the player; otherwise when the
+    /// player's team has won (aff050) all its players win. Either way the end check (world vf 0x10 = 009954e0) follows.
+    /// </summary>
+    void DecideGame(int player)
+    {
+        if (S.Finished || PlayerByIndex(player) is not { Alive: true } p) return;
+        if (ObjLost(player))
+        {
+            Eliminate(p);
+            CheckTeamsAfterLoss(p);
+            return;
+        }
+        if (TeamWon(p.Team) && !S.Finished)
+        {
+            S.Finished = true;
+            S.WinnerTeam = p.Team;
+            Emit(new GameEnded(p.Team, "objectives"));
+        }
+    }
+
+    /// <summary>
+    /// The end check (009954e0) sets nobody else's status; the lost player's heroes go (each a hero-lost event, slot 3,
+    /// which checks every player's DEFEAT_ALL).
+    /// </summary>
+    void CheckTeamsAfterLoss(PlayerState loser) => ObjEventHeroLost(-1);
+
+    /// <summary>00afe440: an objective of the player that is primary, not ignored and failed.</summary>
+    bool ObjLost(int player) => S.Objectives != null &&
+        S.Objectives.Any(o => o.Player == player && !o.Secondary && !o.Ignore && o.State == ObjFailed);
+
+    /// <summary>
+    /// 00aff050(world, team): over the team's players (00a85100) — one that has won (afe310) makes the team win, one that
+    /// lost is skipped, any other means no.
+    /// </summary>
+    bool TeamWon(int team)
+    {
+        bool won = false;
+        foreach (var p in S.Players.Where(p => p.Team == team && p.Alive).OrderBy(p => p.Index).ToList())
+        {
+            if (ObjWon(p.Index)) won = true;
+            else if (ObjLost(p.Index)) continue;
+            else return false;
+        }
+        return won;
+    }
+
+    /// <summary>
+    /// 00afe310(world, player): over the player's objectives not ignored, needed (NeedComplete) and not an active
+    /// survival one — a completed InstantVictory one wins at once; a primary one not completed means not yet. With
+    /// none of those, the player's active survival objectives are completed (vf 0x7c) and the player has won.
+    /// </summary>
+    bool ObjWon(int player)
+    {
+        if (S.Objectives == null) return false;
+        var mine = S.Objectives.Where(o => o.Player == player).ToList();
+        bool unfinished = false;
+        foreach (var o in mine)
+        {
+            if (o.Ignore || (Survival(o) && o.State == ObjActive) || !o.NeedComplete) continue;
+            if (o.State == ObjCompleted) { if (o.Instant) return true; }
+            else if (!o.Secondary) unfinished = true;
+        }
+        if (unfinished) return false;
+        foreach (var o in mine)
+            if (Survival(o) && o.State == ObjActive) ObjSetState(o, ObjCompleted);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ conditions
+
+    int Today => S.Day;
+
+    /// <summary>Condition vf 8: the wrappers' and the condition's init on activation.</summary>
+    void InitCondition(ObjectiveRt o)
+    {
+        o.TimeoutStart = Today; o.TimeoutLatch = false;     // CTimeout init 00b428c0
+        o.Holding = false; o.HoldStart = 0;
+        o.DelayStart = -1;
+        if (o.Kind == KindCaptureAnyTownInWeek) { o.InnerStart = Today; o.InnerLatch = false; }
+        if (o.Kind == KindKillCreatures)    // 00b427f0: the creature's kill count now
+            o.KillBase = KillCreature(o) is { } c ? KilledCount(o.Player, c) : 0;
+    }
+
+    /// <summary>The outermost condition: CCheckDelay(CHoldout(CTimeout(condition))), each present when its value is ≥ 0.</summary>
+    (bool Decided, bool Met) Evaluate(ObjectiveRt o, HeroState? hero)
+    {
+        if (o.CheckDelay >= 0)
+        {
+            // CCheckDelay (b42b50): the start is the first check's day; the inner check runs from start + delay on.
+            if (o.DelayStart < 0) o.DelayStart = Today;
+            if (Today - o.DelayStart < o.CheckDelay) return (false, false);
+        }
+        return EvalHoldout(o, hero);
+    }
+
+    (bool, bool) EvalHoldout(ObjectiveRt o, HeroState? hero)
+    {
+        var r = EvalTimeout(o, hero);
+        if (o.Holdout < 0) return r;
+        // CHoldout (b42a10): a met inner condition starts the hold (once); it counts only after more than Holdout days.
+        if (r is (true, true))
+        {
+            if (!o.Holding) { o.Holding = true; o.HoldStart = Today; }
+            return Today - o.HoldStart > o.Holdout ? (true, true) : (false, false);
+        }
+        o.Holding = false;
+        return r;
+    }
+
+    (bool, bool) EvalTimeout(ObjectiveRt o, HeroState? hero)
+    {
+        var r = ObjCondition(o, hero);
+        if (o.Timeout < 0) return r;
+        return Timeout(r, o.Timeout, ref o.TimeoutStart, ref o.TimeoutLatch);
+    }
+
+    /// <summary>
+    /// CTimeout (b42930): an undecided inner condition fails once Timeout days have passed since the start, unless it was
+    /// met before (latch), when the timer restarts; a met one latches.
+    /// </summary>
+    (bool, bool) Timeout((bool Decided, bool Met) inner, int days, ref int start, ref bool latch)
+    {
+        if (!inner.Decided)
+        {
+            if (latch) { start = Today; latch = false; return (false, false); }
+            return Today - start >= days ? (true, false) : (false, false);
+        }
+        if (inner.Met && !latch) latch = true;
+        return inner;
+    }
+
+    (bool Decided, bool Met) ObjCondition(ObjectiveRt o, HeroState? hero)
+    {
+        int pl = o.Player;
+        var prm = o.Params;
+        switch (o.Kind)
+        {
+            case KindStayUndefeated:
+                // b41510: no town and no hero → failed.
+                return HasTown(pl) || HasHero(pl) ? (false, false) : (true, false);
+            case KindDefeatAll:
+                // b415a0: every player not allied has no town and no hero.
+                return S.Players.Where(p => p.Alive && !Allied(p.Index, pl)).All(p => !HasTown(p.Index) && !HasHero(p.Index)) ? (true, true) : (false, false);
+            case KindCaptureAllTowns:
+                // b416a0: every town owned by an ally.
+                return S.Towns.All(t => Allied(t.Owner, pl)) ? (true, true) : (false, false);
+            case KindBuildGraal:
+                return BuildGraal(pl);
+            case KindHeroMustSurvive:
+                // b41980: a listed hero gone or not among its owner's heroes → failed.
+                return prm.Where(n => n.Length > 0).Any(n => HeroByName(n) is not { Owner: >= 0 }) ? (true, false) : (false, false);
+            case KindCaptureAnyTownInWeek:
+                // Factory case 9: CTimeout(7) around CAPTURE_ANY_TOWN.
+                return Timeout(HasTown(pl) ? (true, true) : (false, false), 7, ref o.InnerStart, ref o.InnerLatch);
+            case KindCaptureAnyTown:
+                return HasTown(pl) ? (true, true) : (false, false);
+            case KindCaptureObject:
+            {
+                // b41c30: the listed objects owned by the player or an ally; else the count is the progress.
+                var names = prm.Where(n => n.Length > 0).ToList();
+                int n = names.Count(x => ObjectOwner(x) is var w && w >= 0 && Allied(w, pl));
+                if (n >= names.Count) return (true, true);
+                o.Data = n;
+                return (false, false);
+            }
+            case KindDefendObject:
+                // b41df0: decided; met while every listed object is still the player's.
+                return (true, prm.Where(n => n.Length > 0).All(x => ObjectOwner(x) == pl));
+            case KindDefeatHero:
+                // b42050: the hero is no longer among its owner's heroes.
+                return prm.Count > 0 && HeroByName(prm[0]) is not { Owner: >= 0 } ? (true, true) : (false, false);
+            case KindOpenBorderGuard:
+                // b42550: the guard object is gone.
+                return prm.Count > 0 && ObjectByName(prm[0]) == null ? (true, true) : (false, false);
+            case KindStayWithHeroes:
+                // b43220: heroes left → undecided, none → failed (the town entry branch is not ported).
+                return HasHero(pl) ? (false, false) : (true, false);
+            case KindCapture9Towns:
+                // b417a0: more than 8 towns.
+                return S.Towns.Count(t => t.Owner == pl) > 8 ? (true, true) : (false, false);
+            case KindAssembleArmy:
+            case KindObtainArtifact:
+            case KindCollectResources:
+            case KindAdvanceHeroes:
+            case KindDefeatNeutrals:
+                return SeerConditionMet(pl, hero, -1, AsQuest(o)) ? (true, true) : (false, false);
+            case KindKillCreatures:
+            {
+                // b42840: creature set and kills − the count at activation ≥ the amount.
+                var c = KillCreature(o);
+                int need = prm.Count > 1 && int.TryParse(prm[1], out int v) ? v : 0;
+                return c != null && KilledCount(pl, c) - o.KillBase >= need ? (true, true) : (false, false);
+            }
+            default:
+                // MANUAL (no condition), SCENARIO_INFO; BUILD_BUILDING_IN_TOWN and BUILD_TOWN_LEVEL are not ported.
+                return (false, false);
+        }
+    }
+
+    /// <summary>
+    /// b439c0: a town of the team with the Grail building → met; else while the Grail is still buried, or some player's
+    /// hero carries it, undecided; else failed.
+    /// </summary>
+    (bool, bool) BuildGraal(int player)
+    {
+        if (S.Towns.Any(t => t.Owner >= 0 && Allied(t.Owner, player) && t.Level("TB_GRAIL") > 0)) return (true, true);
+        if (S.Grail != null && !S.GrailFound) return (false, false);
+        if (S.Heroes.Any(h => h.Alive && h.Owner >= 0 && (h.Artifacts.Contains(GrailArtifact) || h.Backpack.Contains(GrailArtifact)))) return (false, false);
+        return (true, false);
+    }
+
+    bool HasTown(int player) => S.Towns.Any(t => t.Owner == player);
+    bool HasHero(int player) => S.Heroes.Any(h => h.Alive && h.Owner == player);
+
+    /// <summary>The owner of a named object (a town's own owner), -1 when it has none or is gone.</summary>
+    int ObjectOwner(string name)
+    {
+        if (ObjectByName(name) is not { } mo) return -1;
+        if (S.Town(mo.Index) is { } t) return t.Owner;
+        return S.Objects.TryGetValue(mo.Index, out var os) ? os.Owner : -1;
+    }
+
+    string? KillCreature(ObjectiveRt o) =>
+        o.Params.Count > 0 && int.TryParse(o.Params[0], out int c) && c != 0 ? Db.EnumName("CreatureType", c) : null;
+
+    readonly Dictionary<ObjectiveRt, SeerQuest> _objQuests = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The seer-quest form of the shared conditions (Adventure.SeerHut: the same factory classes).</summary>
+    SeerQuest AsQuest(ObjectiveRt o)
+    {
+        if (_objQuests.TryGetValue(o, out var q)) return q;
+        return _objQuests[o] = new SeerQuest { Objective = new MapObjective { Kind = "OBJECTIVE_KIND_" + KindNames[o.Kind], Parameters = o.Params } };
+    }
+}

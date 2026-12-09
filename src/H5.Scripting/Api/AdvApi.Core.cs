@@ -267,9 +267,10 @@ public sealed partial class AdventureScripting
         // 0x005d83f0: objectives are looked up per player (default 1); IsHidden ones refuse.
         Reg("SetObjectiveVisible", c =>
         {
-            var o = PlayerObjective(c, 2, out var name, out var def, out _);
+            var o = PlayerObjective(c, 2, out var name, out var def, out int vp);
             if (def is { Hidden: true }) throw c.Error($"Objective \"{name}\" is hidden");
             o.Visible = c.Bool(1);
+            Game.ScriptSetObjectiveVisible(name, vp, o.Visible);
             Emit("objective_visible", ("name", name), ("visible", o.Visible));
         });
         Reg("GetObjectiveState", c => c.Return(PlayerObjective(c, 1, out _, out _, out _).State));
@@ -278,13 +279,14 @@ public sealed partial class AdventureScripting
         // 0x005d9170: only manual, active objectives; 0 <= step < number of progress comments.
         Reg("SetObjectiveProgress", c =>
         {
-            var o = PlayerObjective(c, 2, out var name, out var def, out _);
+            var o = PlayerObjective(c, 2, out var name, out var def, out int pp);
             if (def?.Kind != ManualObjective) throw c.Error($"Objective {name} is not manualy controlled");
             if (o.State != ObjectiveStates.Active) throw c.Error($"Objective {name} is not active");
             int step = c.Int(1);
             if (step < 0) throw c.Error("Progress step can`t be negative");
             if (step >= def.ProgressSteps) throw c.Error($"Invalid progress step #{step} (objective {name} has only {def.ProgressSteps} progress steps)");
             o.Progress = step;
+            Game.ScriptSetObjectiveProgress(name, pp, step, def.ProgressSteps);
             Emit("objective_progress", ("name", name), ("step", o.Progress));
         });
 
@@ -483,6 +485,13 @@ public sealed partial class AdventureScripting
             _ => null,
         };
         if (error != null) throw c.Error(error);
+        if (Game.Objective(name, player) != null)
+        {
+            // The engine's objective: its setter (00c5fec0) runs the listeners — the game end, the dependants — and the
+            // ObjectiveChanged event updates this view and fires the trigger (Dispatch).
+            Change(() => Game.ScriptSetObjectiveState(name, player, state));
+            return;
+        }
         st.State = state;
         Emit("objective_state", ("name", name), ("state", state), ("player", player + 1));
         Fire(TriggerTypes.ObjectiveStateChange, $"{name}|{player + 1}", null, player + 1);

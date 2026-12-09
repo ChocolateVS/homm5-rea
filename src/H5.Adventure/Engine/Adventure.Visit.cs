@@ -143,6 +143,7 @@ public sealed partial class Adventure
         if (o.Kind == ObjectKind.AbandonedMine) RerollAbandonedMineGuards(o, os);
         RumourCaptured(o, p.Index);
         Emit(new ObjectCaptured(o.Index, p.Index));
+        ObjEventOwnerChanged();   // checker slot 11
     }
 
     void RemoveObject(int index)

@@ -35,6 +35,7 @@ public sealed partial class Adventure
         g.StockSpellShops();
         g.ResetTrainingPoints();
         g.PlaceGrail();
+        g.InitObjectives();
         g.SetupRumours();
         // The map start (0041ecd0 → 0041a9e0) calls vf 0xf0 = 00cd2720 on every town of the world's list (world vf
         // 0x80 = +0x74): each tavern opens with one fresh rumour, as after a new week.

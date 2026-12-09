@@ -69,6 +69,7 @@ public sealed partial class AdventureScripting
                 && di < Map.Objects.Count && v.Split('|')[0] is { } dp && dp.Contains('/'))
                 ApplyDwellingShared(Map.Objects[di], dp, reset: false);
         Game.RestoreRemovedBlocking();
+        SyncObjectives(fromScripts: Game.ObjectivesMigrated);
 
         LuaSnapshot.FromJson(data.Lua).Restore(L);
     }

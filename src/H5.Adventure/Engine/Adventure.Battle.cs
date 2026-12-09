@@ -461,6 +461,7 @@ public sealed partial class Adventure
             p.Tavern[slot] = h.DefId;
         }
         Emit(new HeroRemoved(h.Id, surrender ? "surrendered" : "fled"));
+        ObjEventHeroLost(h.Owner);
     }
 
     /// <summary>
@@ -577,7 +578,6 @@ public sealed partial class Adventure
         if (pb.MirrorOfAttacker)
         {
             ResolveMirrorBattle(c, pb, att, attackerWon, retreat, surrender);
-            CheckEliminations();
             return null;
         }
 
@@ -695,7 +695,6 @@ public sealed partial class Adventure
                 RemoveHero(att, "defeated");
             }
         }
-        CheckEliminations();
         return null;
     }
 

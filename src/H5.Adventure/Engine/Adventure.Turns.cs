@@ -88,7 +88,7 @@ public sealed partial class Adventure
         foreach (var t in S.Towns) { t.BuiltToday = false; TickBuildCounter(t); }
         foreach (var p in S.Players.Where(p => p.Alive)) DailyIncome(p);
         foreach (var h in S.Heroes.Where(h => h.Alive)) ResetHeroDay(h, newWeek);
-        CheckEliminations();
+        ObjEventNewDay();   // 009949d0 ends with the objectives checker's slot 0 (world +0xd8 vf 0x14 → vf 0)
     }
 
     /// <summary>
@@ -619,23 +619,6 @@ public sealed partial class Adventure
     {
         p.Tavern[i] = null;
         if (DrawTavernHero(p, raceFirst: i == 0) is { } id) PlaceTavernHero(p, i, id, full: true);
-    }
-
-    void CheckEliminations()
-    {
-        foreach (var p in S.Players.Where(p => p.Alive))
-        {
-            bool hasTown = S.Towns.Any(t => t.Owner == p.Index);
-            bool hasHero = S.Heroes.Any(h => h.Alive && h.Owner == p.Index);
-            if (hasTown) p.DaysWithoutTown = -1;
-            else if (p.DaysWithoutTown < 0) p.DaysWithoutTown = 0;
-            else p.DaysWithoutTown++;
-            // A player with no town and no hero is out; on maps with "DieInWeekWithoutTowns" losing
-            // every town also eliminates the player after 7 days.
-            if ((DefaultVictoryRules && !hasTown && !hasHero) || (Map.DieInWeekWithoutTowns && p.DaysWithoutTown >= 7))
-                Eliminate(p);
-        }
-        CheckVictory();
     }
 
     /// <summary>

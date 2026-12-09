@@ -195,6 +195,7 @@ public sealed record SwapWarMachinesCmd(int HeroId, int OtherHero, string Machin
 [JsonDerivedType(typeof(TilesRevealed), "revealed")]
 [JsonDerivedType(typeof(PlayerEliminated), "eliminated")]
 [JsonDerivedType(typeof(GameEnded), "ended")]
+[JsonDerivedType(typeof(ObjectiveChanged), "objective")]
 [JsonDerivedType(typeof(Message), "message")]
 [JsonDerivedType(typeof(AdventureSpellCast), "adventure_spell")]
 [JsonDerivedType(typeof(CustomAbilityUsed), "custom_ability")]
@@ -252,6 +253,12 @@ public sealed record ArmyChanged(int HeroId, int TownObject) : AdvEvent;
 public sealed record TilesRevealed(int Player, int Floor, int Count) : AdvEvent;
 public sealed record PlayerEliminated(int Player) : AdvEvent;
 public sealed record GameEnded(int? WinnerTeam, string Reason) : AdvEvent;
+/// <summary>
+/// A player's objective changed state (00c5fec0). <paramref name="Shown"/>: the objective is shown after the change, so
+/// the exe posts its announcement (RPGRoot NEW_OBJECTIVE_* / OBJECTIVE_COMPLETED_* / OBJECTIVE_FAILED_*) and sound.
+/// <paramref name="Def"/> is the Map.Objectives index (-1: a default objective).
+/// </summary>
+public sealed record ObjectiveChanged(int Player, string Name, int Def, int Kind, int State, bool Shown) : AdvEvent;
 /// <summary>Informational message keyed by a text id (original text refs where known).</summary>
 public sealed record Message(string Key, string Text) : AdvEvent;
 

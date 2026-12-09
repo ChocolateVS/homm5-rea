@@ -439,7 +439,7 @@ public static partial class AdventureLauncher
     static Vector2? _click;
     static float? _yaw;
     static bool _go, _endTurn, _meetTest, _spellbook;
-    static string? _announceTest;
+    static string? _announceTest, _objectiveTest;
     static string? _visitTest, _open;
     static bool _visitKeep;
     static string? _cast;
@@ -464,6 +464,7 @@ public static partial class AdventureLauncher
         if (arg == "--adventure-end-turn") { _endTurn = true; return true; }
         if (arg == "--adventure-meet-test") { _meetTest = true; return true; }
         if (arg.StartsWith("--adventure-announce-test=")) { _announceTest = arg["--adventure-announce-test=".Length..]; return true; }
+        if (arg.StartsWith("--adventure-objective-test=")) { _objectiveTest = arg["--adventure-objective-test=".Length..]; return true; }
         if (arg.StartsWith("--adventure-visit-test=")) { _visitTest = arg["--adventure-visit-test=".Length..]; AdventureScreen.DevAutoCloseBoxes = true; return true; }
         // `--adventure-visit-keep`: the visit's own boxes stay open (UI sweeps of visit dialogs). The visit waits 20 s,
         // so the map's start boxes and camera tour still close by themselves first.
@@ -556,6 +557,7 @@ public static partial class AdventureLauncher
         if (_endTurn) After(0.5).Timeout += screen.EndTurn;
         if (_meetTest) After(0.5).Timeout += screen.MeetTest;
         if (_announceTest is { } at) After(1.0).Timeout += () => screen.AnnounceTest(at);
+        if (_objectiveTest is { } ot) After(1.0).Timeout += () => screen.DevObjective(ot);
         if (_visitTest is { } visit) After(_visitKeep ? 20 : 0.5).Timeout += () => { if (_visitKeep) AdventureScreen.DevAutoCloseBoxes = false; screen.DevVisit(visit); };
         // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|flee|join|joinpaid|message|warning|question`: opens that screen (screenshots).
         if (_open is { } open) After(0.5).Timeout += () =>

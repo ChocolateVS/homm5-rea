@@ -199,7 +199,9 @@ public partial class ScriptUiBridge : Node
             case "objective_state":
                 // The objective notice and its sound are for the objective's own player, and only
                 // for objectives the player can see (00c5fec0: ACTIVE/COMPLETED/FAILED_SOUND).
+                // The map's objectives are the engine's: AdventureScreen announces them (ObjectiveChanged).
                 if ((int)F("player") - 1 == Screen.Session.Human.Index
+                    && Screen.Session.Game.Objective(V("name"), (int)F("player") - 1) == null
                     && Host.World.Objectives.TryGetValue(ScriptWorld.ObjectiveKey(V("name"), (int)F("player") - 1), out var ob) && ob.Visible)
                     Audio.AdventureEventAudio.ObjectiveState((int)F("state"));
                 break;
@@ -300,9 +302,10 @@ public partial class ScriptUiBridge : Node
     void CheckEnd()
     {
         var s = Screen.Session.S;
-        if (_endShown || !s.Finished) return;
-        _endShown = true;
         var human = Screen.Session.Human;
+        // The game is over for the player when it ended or the player lost (a failed primary objective, Loose).
+        if (_endShown || !(s.Finished || !human.Alive)) return;
+        _endShown = true;
         bool won = s.WinnerTeam is { } team && team == human.Team && human.Alive;
         var active = CampaignFlow.Active is { } a && a.Session == Screen.Session ? a : null;
         if (active == null) return; // other maps: AdventureScreen shows the mission end (GameEnded)

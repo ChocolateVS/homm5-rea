@@ -805,6 +805,60 @@ public partial class AdventureScreen : Control
         _ = PlayEvent(ev, other.Owner);
     }
 
+    /// <summary>
+    /// Dev (`--adventure-objective-test=grail|capture|artifact|fail[+tab]`): makes the change that meets the human's map objective
+    /// through the engine's own event (TB_GRAIL built in a town of the human; the CAPTURE_OBJECT's objects captured; the
+    /// OBTAIN_ARTIFACT's artifact given to a hero placed in its region; fail: a MANUAL primary failed as a script would)
+    /// and plays the events. Days pass by ending turns (`--adventure-end-turn` or the button).
+    /// </summary>
+    public void DevObjective(string what)
+    {
+        // TEST+tab: the objectives tab opens afterwards.
+        bool tab = what.EndsWith("+tab");
+        if (tab) what = what[..^4];
+        var g = Session.Game;
+        var me = Session.Human;
+        var mine = (Session.S.Objectives ?? new()).Where(o => o.Player == me.Index && o.Def >= 0 && o.State == 2).ToList();
+        var events = g.RunScriptAction(() =>
+        {
+            switch (what)
+            {
+                case "grail":
+                    if (Session.S.Towns.FirstOrDefault(t => t.Owner == me.Index) is { } town) g.ScriptUpgradeBuilding(town, "TB_GRAIL");
+                    break;
+                case "capture":
+                    foreach (var o in mine.Where(o => o.Kind == H5.Adventure.Engine.Adventure.KindCaptureObject))
+                        foreach (var name in o.Params.Where(n => n.Length > 0))
+                            if (g.ObjectByName(name) is { } mo && Session.S.Town(mo.Index) is { } t) g.ScriptCaptureTown(null, t, me.Index);
+                    break;
+                case "artifact":
+                    if (mine.FirstOrDefault(o => o.Kind == H5.Adventure.Engine.Adventure.KindObtainArtifact) is { } oa
+                        && MyHeroes().FirstOrDefault() is { } hero && Session.Db.EnumName("ArtifactEffect", int.Parse(oa.Params[0])) is { } art)
+                    {
+                        if (oa.Params.Count > 1 && Session.Map.Regions.TryGetValue(oa.Params[1], out var r))
+                            g.ScriptTeleportHero(hero, new Tile(r.X1 + (r.X2 - r.X1) / 2, r.Y1 + (r.Y2 - r.Y1) / 2, r.Floor));
+                        g.ScriptGiveArtifact(hero, art);
+                    }
+                    break;
+                case "fail":
+                    if (mine.FirstOrDefault(o => o.Kind == H5.Adventure.Engine.Adventure.KindManual && !o.Secondary) is { } om)
+                        g.ScriptSetObjectiveState(om.Name, me.Index, H5.Adventure.Engine.Adventure.ObjFailed);
+                    break;
+            }
+        });
+        GD.Print($"[H5] objective test {what}: {string.Join(", ", events.OfType<ObjectiveChanged>().Select(e => $"{e.Name}={e.State}"))} finished={Session.S.Finished}");
+        Session.EnqueueScripted(events.Select(e => (e, me.Index)));
+        if (tab) OpenTabWhenFree(20);
+        void OpenTabWhenFree(int tries)
+        {
+            GetTree().CreateTimer(1.0).Timeout += () =>
+            {
+                if (_playing || _modal > 0) { if (tries > 0) OpenTabWhenFree(tries - 1); return; }
+                ShowMissionBox("TabObjectives");
+            };
+        }
+    }
+
     /// <summary>The announcement boxes (CAnnouncement, see <see cref="AnnouncementBoxes"/>).</summary>
     public AnnouncementBoxes Announcements { get; private set; } = null!;
 
@@ -1311,6 +1365,15 @@ public partial class AdventureScreen : Control
                 else if (Session.Human.Alive && !Session.S.Finished)
                     Announcements.Post((UiGameRoot.RelatedText("WinLooseMessages", "player_defeated") ?? "").Replace("<value=PlayerName>", TeamPlayerName(pe.Player)),
                         AdvTexts.Rpg("DEFEAT_OTHER_PLAYERS_MESSAGE_TOOLTIP"), AdvTexts.RpgIcon("DEFEAT_OTHER_PLAYERS_MESSAGE_ICON"), AnnouncementBoxes.DefeatKind);
+                break;
+            case ObjectiveChanged oc when oc.Player == Session.Human.Index && oc.Shown:
+                // 00c5fec0: a shown objective's new state is announced to its player (009c96b0 → 00a7d560) with the
+                // RPGRoot texts and icon of the state, and its sound plays.
+                {
+                    string key = oc.State switch { 2 => "NEW_OBJECTIVE", 3 => "OBJECTIVE_COMPLETED", _ => "OBJECTIVE_FAILED" };
+                    Announcements.Post(AdvTexts.Rpg(key + "_TEXT"), AdvTexts.Rpg(key + "_TOOLTIP"), AdvTexts.RpgIcon(key + "_ICON"), AnnouncementBoxes.ObjectiveKind);
+                    H5Reborn.Audio.AdventureEventAudio.ObjectiveState(oc.State);
+                }
                 break;
             case H5.Adventure.Engine.GameEnded ge:
                 bool won = ge.WinnerTeam == Session.Human.Team;

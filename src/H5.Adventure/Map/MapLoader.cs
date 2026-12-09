@@ -142,6 +142,7 @@ public sealed class MapLoader
             int player = 0;
             foreach (var ps in g.Items("PlayerSpecific"))
             {
+                if (primary) m.DieInWeekWithoutTownsPlayers.Add(ps.Bool("DieInWeekWithoutTowns"));
                 foreach (var o in ps.Items("Objectives"))
                     m.Objectives.Add(ReadObjective(o, primary, player, files));
                 player++;
@@ -153,9 +154,15 @@ public sealed class MapLoader
     {
         Primary = primary, Player = player, Name = o.Str("Name"), Kind = o.Str("Kind"),
         Parameters = o.StrItems("Parameters"), Timeout = o.Int("Timeout", -1), Holdout = o.Int("Holdout", -1),
+        CheckDelay = o.Int("CheckDelay", -1),
         InstantVictory = o.Bool("InstantVictory"), InitiallyActive = o.Bool("IsInitialyActive", true),
         NeedComplete = o.Bool("NeedComplete", true),
+        InitiallyVisible = o.Bool("IsInitialyVisible", true), Hidden = o.Bool("IsHidden"), Ignore = o.Bool("Ignore"),
+        ShowCompleted = o.Bool("ShowCompleted", true), CanUncomplete = o.Bool("CanUncomplete"),
+        Dependencies = o.StrItems("Dependencies"),
         Caption = files.ReadText(o.Href("CaptionFileRef"))?.Trim(),
+        Description = files.ReadText(o.Href("DescriptionFileRef"))?.Trim(),
+        ObscureCaption = files.ReadText(o.Href("ObscureCaptionFileRef"))?.Trim(),
     };
 
     static void ReadScript(XElement root, AdvMap m, MapFiles files)

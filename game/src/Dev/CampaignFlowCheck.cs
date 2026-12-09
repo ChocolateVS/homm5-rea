@@ -11,7 +11,8 @@ namespace H5Reborn.Dev
 /// closes the results window and goes on with the next mission's PWL screen — WINS times — then starts the mission after
 /// that and quits. Screenshots of every PWL screen (bonus choice), map and results window go to DIR; the human player's
 /// heroes (level, experience, skills) are printed at each map start ("[H5] flow: …") to check the carry-over. A Hall of
-/// Fame screen or the main menu reached afterwards is captured too (`lose`: the first mission is lost with Loose()).
+/// Fame screen or the main menu reached afterwards is captured too (`lose`: the first mission is lost with Loose();
+/// `fail`: by failing its first open primary objective with SetObjectiveState, the engine's objectives ending it).
 /// Run with APPDATA pointing at a scratch folder: the campaign progress is written to the profile.
 /// `play` instead of `lose` (WINS 0): the mission is neither won nor quit; with `--adventure-autoplay` the AI plays it
 /// (a long campaign soak test; `--adventure-quit-when-done` ends the run).
@@ -20,7 +21,7 @@ public partial class CampaignFlowCheck : Node
 {
     static string _campaign = "", _dir = "";
     static int _mission, _wins;
-    static bool _lose, _play;
+    static bool _lose, _play, _fail;
     int _pwls, _maps, _results;
     double _wait;
     Node? _seen;
@@ -36,6 +37,7 @@ public partial class CampaignFlowCheck : Node
         _dir = p[3];
         _lose = p.Length > 4 && p[4] == "lose";
         _play = p.Length > 4 && p[4] == "play";
+        _fail = p.Length > 4 && p[4] == "fail";
         Callable.From(() =>
         {
             var tree = (SceneTree)Engine.GetMainLoop();
@@ -118,10 +120,11 @@ public partial class CampaignFlowCheck : Node
                              + $" perks {h.Perks.Count} spells {h.Spells.Count} artifacts {h.Artifacts.Count(x => x != null)}");
                 Shot($"map_{_maps}");
                 if (_play) return;
-                if (_maps > _wins && !(_lose && _maps == 1)) { GetTree().Quit(); return; }
+                if (_maps > _wins && !((_lose || _fail) && _maps == 1)) { GetTree().Quit(); return; }
                 if (adv.GetNodeOrNull<ScriptUiBridge>("ScriptUiBridge")?.Host is { } host)
                 {
-                    string call = _lose ? "Loose()" : "Win()";
+                    var open = (s.S.Objectives ?? new()).FirstOrDefault(o => o.Player == s.Human.Index && o.Def >= 0 && !o.Secondary && o.Name.Length > 0 && o.State is 1 or 2);
+                    string call = _fail && open != null ? $"SetObjectiveState('{open.Name}', OBJECTIVE_FAILED)" : _lose ? "Loose()" : "Win()";
                     GD.Print($"[H5] flow: {call}");
                     host.L.DoString(call, "flow");
                 }

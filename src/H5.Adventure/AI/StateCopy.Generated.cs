@@ -21,6 +21,7 @@ public static partial class StateCopy
         [typeof(global::H5.Adventure.State.LevelUpOffer)] = static o => C_H5_Adventure_State_LevelUpOffer((global::H5.Adventure.State.LevelUpOffer)o),
         [typeof(global::H5.Adventure.State.MissionRecord)] = static o => C_H5_Adventure_State_MissionRecord((global::H5.Adventure.State.MissionRecord)o),
         [typeof(global::H5.Adventure.State.ObjState)] = static o => C_H5_Adventure_State_ObjState((global::H5.Adventure.State.ObjState)o),
+        [typeof(global::H5.Adventure.State.ObjectiveRt)] = static o => C_H5_Adventure_State_ObjectiveRt((global::H5.Adventure.State.ObjectiveRt)o),
         [typeof(global::H5.Adventure.State.PendingBattle)] = static o => C_H5_Adventure_State_PendingBattle((global::H5.Adventure.State.PendingBattle)o),
         [typeof(global::H5.Adventure.State.PendingChoice)] = static o => C_H5_Adventure_State_PendingChoice((global::H5.Adventure.State.PendingChoice)o),
         [typeof(global::H5.Adventure.State.PendingRiddle)] = static o => C_H5_Adventure_State_PendingRiddle((global::H5.Adventure.State.PendingRiddle)o),
@@ -55,6 +56,7 @@ public static partial class StateCopy
         [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.CaravanState>)] = CopyList<global::H5.Adventure.State.CaravanState>,
         [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.HeroState>)] = CopyList<global::H5.Adventure.State.HeroState>,
         [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.LevelUpOffer>)] = CopyList<global::H5.Adventure.State.LevelUpOffer>,
+        [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.ObjectiveRt>)] = CopyList<global::H5.Adventure.State.ObjectiveRt>,
         [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.PlainRumour>)] = CopyList<global::H5.Adventure.State.PlainRumour>,
         [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.PlayerState>)] = CopyList<global::H5.Adventure.State.PlayerState>,
         [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.RumourEntry>)] = CopyList<global::H5.Adventure.State.RumourEntry>,
@@ -115,6 +117,7 @@ public static partial class StateCopy
         F_H5_Adventure_State_AdvState_Battle(d) = F_H5_Adventure_State_AdvState_Battle(s) is { } vBattle ? C_H5_Adventure_State_PendingBattle(vBattle) : null;
         F_H5_Adventure_State_AdvState_Choice(d) = F_H5_Adventure_State_AdvState_Choice(s) is { } vChoice ? C_H5_Adventure_State_PendingChoice(vChoice) : null;
         F_H5_Adventure_State_AdvState_RiddlePool(d) = F_H5_Adventure_State_AdvState_RiddlePool(s) is { } vRiddlePool ? (vRiddlePool.GetType() == typeof(global::System.Collections.Generic.List<int>) ? (global::System.Collections.Generic.List<int>)CopyList<int>(vRiddlePool) : (global::System.Collections.Generic.List<int>)Copy(vRiddlePool)) : null;
+        F_H5_Adventure_State_AdvState_Objectives(d) = F_H5_Adventure_State_AdvState_Objectives(s) is { } vObjectives ? (vObjectives.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.ObjectiveRt>) ? (global::System.Collections.Generic.List<global::H5.Adventure.State.ObjectiveRt>)CopyList<global::H5.Adventure.State.ObjectiveRt>(vObjectives) : (global::System.Collections.Generic.List<global::H5.Adventure.State.ObjectiveRt>)Copy(vObjectives)) : null;
         F_H5_Adventure_State_AdvState_Boats(d) = F_H5_Adventure_State_AdvState_Boats(s) is { } vBoats ? (vBoats.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.BoatState>) ? (global::System.Collections.Generic.List<global::H5.Adventure.State.BoatState>)CopyList<global::H5.Adventure.State.BoatState>(vBoats) : (global::System.Collections.Generic.List<global::H5.Adventure.State.BoatState>)Copy(vBoats)) : null;
         F_H5_Adventure_State_AdvState_Caravans(d) = F_H5_Adventure_State_AdvState_Caravans(s) is { } vCaravans ? (vCaravans.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.CaravanState>) ? (global::System.Collections.Generic.List<global::H5.Adventure.State.CaravanState>)CopyList<global::H5.Adventure.State.CaravanState>(vCaravans) : (global::System.Collections.Generic.List<global::H5.Adventure.State.CaravanState>)Copy(vCaravans)) : null;
         F_H5_Adventure_State_AdvState_SpawnedMonsters(d) = F_H5_Adventure_State_AdvState_SpawnedMonsters(s) is { } vSpawnedMonsters ? (vSpawnedMonsters.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.SpawnedMonster>) ? (global::System.Collections.Generic.List<global::H5.Adventure.State.SpawnedMonster>)CopyList<global::H5.Adventure.State.SpawnedMonster>(vSpawnedMonsters) : (global::System.Collections.Generic.List<global::H5.Adventure.State.SpawnedMonster>)Copy(vSpawnedMonsters)) : null;
@@ -141,6 +144,7 @@ public static partial class StateCopy
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Battle")] static extern ref global::H5.Adventure.State.PendingBattle F_H5_Adventure_State_AdvState_Battle(global::H5.Adventure.State.AdvState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Choice")] static extern ref global::H5.Adventure.State.PendingChoice F_H5_Adventure_State_AdvState_Choice(global::H5.Adventure.State.AdvState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "RiddlePool")] static extern ref global::System.Collections.Generic.List<int> F_H5_Adventure_State_AdvState_RiddlePool(global::H5.Adventure.State.AdvState o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Objectives")] static extern ref global::System.Collections.Generic.List<global::H5.Adventure.State.ObjectiveRt> F_H5_Adventure_State_AdvState_Objectives(global::H5.Adventure.State.AdvState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Boats")] static extern ref global::System.Collections.Generic.List<global::H5.Adventure.State.BoatState> F_H5_Adventure_State_AdvState_Boats(global::H5.Adventure.State.AdvState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Caravans")] static extern ref global::System.Collections.Generic.List<global::H5.Adventure.State.CaravanState> F_H5_Adventure_State_AdvState_Caravans(global::H5.Adventure.State.AdvState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "SpawnedMonsters")] static extern ref global::System.Collections.Generic.List<global::H5.Adventure.State.SpawnedMonster> F_H5_Adventure_State_AdvState_SpawnedMonsters(global::H5.Adventure.State.AdvState o);
@@ -292,6 +296,16 @@ public static partial class StateCopy
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "QuestKillBaseline")] static extern ref global::System.Collections.Generic.Dictionary<int, int> F_H5_Adventure_State_ObjState_QuestKillBaseline(global::H5.Adventure.State.ObjState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Riddle")] static extern ref global::H5.Adventure.State.PendingRiddle F_H5_Adventure_State_ObjState_Riddle(global::H5.Adventure.State.ObjState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Rumours")] static extern ref global::System.Collections.Generic.List<global::H5.Adventure.State.RumourEntry> F_H5_Adventure_State_ObjState_Rumours(global::H5.Adventure.State.ObjState o);
+
+    static global::H5.Adventure.State.ObjectiveRt C_H5_Adventure_State_ObjectiveRt(global::H5.Adventure.State.ObjectiveRt s)
+    {
+        var d = (global::H5.Adventure.State.ObjectiveRt)Memberwise(s);
+        F_H5_Adventure_State_ObjectiveRt_Params(d) = F_H5_Adventure_State_ObjectiveRt_Params(s) is { } vParams ? (vParams.GetType() == typeof(global::System.Collections.Generic.List<string>) ? (global::System.Collections.Generic.List<string>)CopyList<string>(vParams) : (global::System.Collections.Generic.List<string>)Copy(vParams)) : null;
+        F_H5_Adventure_State_ObjectiveRt_Deps(d) = F_H5_Adventure_State_ObjectiveRt_Deps(s) is { } vDeps ? (vDeps.GetType() == typeof(global::System.Collections.Generic.List<string>) ? (global::System.Collections.Generic.List<string>)CopyList<string>(vDeps) : (global::System.Collections.Generic.List<string>)Copy(vDeps)) : null;
+        return d;
+    }
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Params")] static extern ref global::System.Collections.Generic.List<string> F_H5_Adventure_State_ObjectiveRt_Params(global::H5.Adventure.State.ObjectiveRt o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Deps")] static extern ref global::System.Collections.Generic.List<string> F_H5_Adventure_State_ObjectiveRt_Deps(global::H5.Adventure.State.ObjectiveRt o);
 
     static global::H5.Adventure.State.PendingBattle C_H5_Adventure_State_PendingBattle(global::H5.Adventure.State.PendingBattle s)
     {

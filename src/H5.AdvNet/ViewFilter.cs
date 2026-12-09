@@ -96,6 +96,8 @@ public static class ViewFilter
             p.Keys.Clear();
         }
 
+        // Each player sees only his own objectives (the objectives tab, its announcements).
+        if (v.Objectives != null) v.Objectives = v.Objectives.Where(o => o.Player == me).ToList();
         v.Heroes = v.Heroes.Where(h => Ally(h.Owner) || (h.Alive && Explored(mine, h.Pos))).Select(h => Ally(h.Owner) ? h : RedactHero(h)).ToList();
         v.OffMapHeroes = v.OffMapHeroes.Where(h => h.Owner == me).ToList();
         // Ships are seen like map objects: on explored tiles, or carrying an allied hero.
@@ -216,6 +218,7 @@ public static class ViewFilter
             AdvEvent? keep = e switch
             {
                 H5.Adventure.Engine.TurnStarted or DayStarted or WeekStarted or PlayerEliminated or H5.Adventure.Engine.GameEnded => e,
+                ObjectiveChanged oc => oc.Player == me ? oc : null,
                 HeroMoved m when HeroMine(m.HeroId) => m,
                 HeroMoved m => m.Path.Where(t => Explored(mine, t)).ToList() is { Count: > 0 } seen ? m with { Path = seen, MovePointsLeft = 0 } : null,
                 ObjectVisited ov => HeroMine(ov.HeroId) || Explored(mine, ObjPos(ov.Object)) ? ov : null,

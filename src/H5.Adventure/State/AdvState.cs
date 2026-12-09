@@ -85,8 +85,6 @@ public sealed class PlayerState
     /// emptied slot 009949d0). A hired new hero brings it; a fled / surrendered hero carries his own army instead.
     /// </summary>
     public Stack?[][] TavernArmy = { Army.Empty(), Army.Empty() };
-    /// <summary>Days since the player lost their last town (-1 while they own a town).</summary>
-    public int DaysWithoutTown = -1;
     /// <summary>Objects already visited by any hero of this player (e.g. Eye/Hut of Magi reveals, Keymaster tents).</summary>
     public HashSet<int> VisitedObjects = new();
     /// <summary>
@@ -649,6 +647,42 @@ public sealed class PendingChoice
     public string? Skill;
 }
 
+/// <summary>
+/// One player's objective (CObjective, ctor 00c60eb0): the record's flags and the condition's running state. The
+/// field comments give the object offsets.
+/// </summary>
+public sealed class ObjectiveRt
+{
+    /// <summary>Map.Objectives index, or -1 for a default objective (00afebd0).</summary>
+    public int Def = -1;
+    public string Name = "";
+    public int Player;
+    /// <summary>ObjectiveKind (+0x54), the types.xml order.</summary>
+    public int Kind;
+    /// <summary>+0x7c: 0 primary, 1 secondary.</summary>
+    public bool Secondary;
+    /// <summary>+0x5c: 0 scenario info, 1 unknown, 2 active, 3 completed, 4 failed.</summary>
+    public int State;
+    /// <summary>+0x58 shown.</summary>
+    public bool Visible;
+    /// <summary>+0x80: −1, 0 on activation, the progress step / the condition's count.</summary>
+    public int Data = -1;
+    /// <summary>+0x84 InstantVictory, +0x155 NeedComplete, +0x154 ShowCompleted, +0x78 CanUncomplete, +0x94 IsHidden, +0x95 Ignore.</summary>
+    public bool Instant, NeedComplete, ShowCompleted, CanUncomplete, Hidden, Ignore;
+    public int Timeout = -1, Holdout = -1, CheckDelay = -1;
+    public List<string> Params = new(), Deps = new();
+    /// <summary>CTimeout (b42930): +0x28 start day, +0x30 latch. Kind 9's own 7-day timeout uses InnerStart / InnerLatch.</summary>
+    public int TimeoutStart, InnerStart;
+    public bool TimeoutLatch, InnerLatch;
+    /// <summary>CHoldout (b42a10): +0x28 holding, +0x2c start day.</summary>
+    public bool Holding;
+    public int HoldStart;
+    /// <summary>CCheckDelay (b42b50): +0x28 start day, −1 until the first check.</summary>
+    public int DelayStart = -1;
+    /// <summary>KILL_CREATURES (init 00b427f0): the kill count at activation.</summary>
+    public int KillBase;
+}
+
 public sealed class AdvState
 {
     public string MapId = "";
@@ -722,6 +756,11 @@ public sealed class AdvState
     public int NextHeroId = 1;
     public bool Finished;
     public int? WinnerTeam;
+    /// <summary>
+    /// The objectives system's objectives (NWorld::CObjectivesSystem, see Adventure.Objectives): one per player and
+    /// objective, the map's in map order and then the defaults (00afebd0). Null in saves made before it existed.
+    /// </summary>
+    public List<ObjectiveRt>? Objectives;
     /// <summary>Ships on the map: pre-placed by the editor, built at shipyards, or summoned.</summary>
     public List<BoatState> Boats = new();
     public int NextBoatId = 1;

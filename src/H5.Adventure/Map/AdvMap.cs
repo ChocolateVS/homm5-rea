@@ -49,6 +49,11 @@ public sealed class AdvMap
     public bool BlockMonstersWeeks;
     /// <summary>Objectives/Primary/Common/DieInWeekWithoutTowns: losing all towns eliminates after 7 days.</summary>
     public bool DieInWeekWithoutTowns;
+    /// <summary>
+    /// Objectives/Primary/PlayerSpecific[i]/DieInWeekWithoutTowns: the per-player flag; with the common one it gives the
+    /// player the implicit "capture a town within 7 days" objective (00afebd0).
+    /// </summary>
+    public List<bool> DieInWeekWithoutTownsPlayers = new();
     public List<MapPlayer> Players = new();
     public List<MapObject> Objects = new();
     /// <summary>Engine cache (Adventure.KeepPlacedShareds): the indexes of the towns, dwellings and treasures among the
@@ -112,10 +117,17 @@ public sealed class MapObjective
     public string Name = "";
     public string Kind = "";
     public List<string> Parameters = new();
-    public int Timeout = -1, Holdout = -1;
+    public int Timeout = -1, Holdout = -1, CheckDelay = -1;
     public bool InstantVictory;
     public bool InitiallyActive = true, NeedComplete = true;
+    /// <summary>SObjective (reader 00adae90) IsInitialyVisible, IsHidden, Ignore, ShowCompleted, CanUncomplete.</summary>
+    public bool InitiallyVisible = true, Hidden, Ignore, ShowCompleted = true, CanUncomplete;
+    public List<string> Dependencies = new();
     public string? Caption;
+    /// <summary>DescriptionFileRef text (the objectives tab's description).</summary>
+    public string? Description;
+    /// <summary>ObscureCaptionFileRef text: the caption while the objective is unknown (00c5f5b0).</summary>
+    public string? ObscureCaption;
 }
 
 /// <summary>One "pointLights" entry of a map object: Pos relative to the object, Radius, Color.</summary>

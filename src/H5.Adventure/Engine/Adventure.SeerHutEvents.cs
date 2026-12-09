@@ -57,7 +57,7 @@ public sealed partial class Adventure
     /// <summary>Called at the start of a command: the changes since the last command (scripts) are events too.</summary>
     void HeroQuestEventsBegin()
     {
-        if (!HeroQuestEventsActive()) { _questSigs = null; return; }
+        if (!HeroQuestEventsActive() & !ObjHeroEventsActive()) { _questSigs = null; return; }
         if (_questSigs != null) HeroQuestEvents(_questSigs);
         _questSigs = QuestSigs();
     }
@@ -66,7 +66,7 @@ public sealed partial class Adventure
     void HeroQuestEventsEnd()
     {
         if (_questSigs != null) HeroQuestEvents(_questSigs);
-        _questSigs = HeroQuestEventsActive() ? QuestSigs() : null;
+        _questSigs = HeroQuestEventsActive() | ObjHeroEventsActive() ? QuestSigs() : null;
     }
 
     void HeroQuestEvents(Dictionary<int, HeroQuestSig> before)
@@ -94,5 +94,7 @@ public sealed partial class Adventure
     {
         foreach (int hut in _questHuts!)
             if (QuestRequirement(Map.Objects[hut].Quest!).Kind == kind) SeerQuestCheck(h.Owner, h, hut, flags);
+        // The same checker slots check the map's objectives of the kind (Adventure.Objectives).
+        ObjHeroEvent(h, kind switch { "army" => KindAssembleArmy, "artifact" => KindObtainArtifact, "level" => KindAdvanceHeroes, _ => KindKillCreatures }, flags);
     }
 }

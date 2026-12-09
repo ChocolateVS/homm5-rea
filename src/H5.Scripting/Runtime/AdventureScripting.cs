@@ -165,6 +165,7 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
         BaseLibrary.Register(L, LoadScript, () => (uint)S.Rng.NextU64());
         RegisterAdventureApi();
         InitObjectives();
+        SyncObjectives(fromScripts: false);
         if (!StartupRuns(mapScriptPath != null || mapScriptSource != null, Multiplayer, Hotseat, RunWithoutMapScript)) return;
 
         RunFile("scripts/advmap-startup.lua");
@@ -192,6 +193,29 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
         var src = LoadScript(path);
         if (src == null) { Log.Add("Can`t find script file: " + path); return; }
         L.DoString(src, path);
+    }
+
+    /// <summary>
+    /// The script view of the engine's objectives (Adventure.Objectives), by name and player. A save made before the
+    /// engine kept them (<paramref name="fromScripts"/>) gives the engine the states the scripts had set.
+    /// </summary>
+    void SyncObjectives(bool fromScripts)
+    {
+        foreach (var o in Game.Objectives)
+        {
+            if (o.Name.Length == 0) continue;
+            var key = ScriptWorld.ObjectiveKey(o.Name, o.Player);
+            if (fromScripts && World.Objectives.TryGetValue(key, out var old))
+            {
+                o.State = old.State;
+                o.Visible = old.Visible && !o.Hidden;
+                o.Data = old.State == ObjectiveStates.Active ? old.Progress : -1;
+                continue;
+            }
+            if (!World.Objectives.TryGetValue(key, out var st)) World.Objectives[key] = st = new ObjectiveState();
+            st.State = o.State;
+            st.Visible = o.Visible;
+        }
     }
 
     void InitObjectives()
@@ -388,6 +412,18 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
                 case DayStarted:
                     Fire(TriggerTypes.NewDay, "", Data.NewDayTrigger);
                     break;
+                case ObjectiveChanged oc when oc.Name.Length > 0:
+                {
+                    // The engine's objective (Adventure.Objectives): its script view, then the objective's listeners —
+                    // the ObjectiveStateChange trigger with the player's script id.
+                    var key = ScriptWorld.ObjectiveKey(oc.Name, oc.Player);
+                    if (!World.Objectives.TryGetValue(key, out var st)) World.Objectives[key] = st = new ObjectiveState();
+                    st.State = oc.State;
+                    if (Game.Objective(oc.Name, oc.Player) is { } eo) st.Visible = eo.Visible;
+                    Emit("objective_state", ("name", oc.Name), ("state", oc.State), ("player", oc.Player + 1));
+                    Fire(TriggerTypes.ObjectiveStateChange, $"{oc.Name}|{oc.Player + 1}", null, oc.Player + 1);
+                    break;
+                }
                 case TurnStarted ts when Game.Player(ts.Player) is { Human: false }:
                     _turnSegments += SegmentsPerComputerTurn;
                     break;

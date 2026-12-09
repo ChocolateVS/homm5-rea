@@ -156,20 +156,33 @@ public sealed partial class MissionBoxScreen : Control
     int _quest;
 
     /// <summary>
-    /// Left: "Scenario info", "Primary objectives" and "Secondary objectives" headers, each followed by
-    /// QuestName buttons; right: the selected entry's text in the Bio window.
+    /// Left: "Scenario info", then "Primary objectives" and "Secondary objectives" (005b5e70 → 005b5de0 per group, the
+    /// header only when the group lists one), each followed by QuestName buttons; right: the selected entry's text in the
+    /// Bio window. 005b5b30 lists the player's objectives that are shown (vf 0x10 = +0x58): QuestDesc the caption (vf 0x20
+    /// = 00c5f5b0: the obscure caption while unknown), the Marker in state 3 / 0 / 1 / 2 for unknown / active / completed /
+    /// failed (hidden for a scenario info); a click shows its description (DescriptionFileRef).
     /// </summary>
     void RefreshObjectives()
     {
         var map = _adv.Session.Map;
-        var mine = map.Objectives.Where(o => o.Kind != "OBJECTIVE_KIND_SCENARIO_INFO" && (o.Player < 0 || o.Player == Me.Index)).ToList();
-        string Line(H5.Adventure.Map.MapObjective o) => o.Caption is { Length: > 0 } c ? c : AdventureScreen.GoalText(o.Kind);
-        var defeat = AdventureScreen.GoalText("OBJECTIVE_KIND_DEFEAT_ALL");
-        var entries = new List<(string Header, List<(string Name, string Text)> Items)>
+        var mine = (_adv.Session.S.Objectives ?? new()).Where(o => o.Player == Me.Index && o.Visible && o.Kind != 0).ToList();
+        (string Name, string Text, int Marker) Entry(H5.Adventure.State.ObjectiveRt o)
         {
-            ("UI/MissionObjectives/scenarioinfo.(windowstatictext).xdb", new() { (map.Name, map.Description) }),
-            ("UI/MissionObjectives/MainQuests.(WindowStaticText).xdb", mine.Where(o => o.Primary).Select(o => (Line(o), Line(o))).DefaultIfEmpty((defeat, defeat)).ToList()),
-            ("UI/MissionObjectives/SideQuests.(WindowStaticText).xdb", mine.Where(o => !o.Primary).Select(o => (Line(o), Line(o))).ToList()),
+            var d = o.Def >= 0 && o.Def < map.Objectives.Count ? map.Objectives[o.Def] : null;
+            string caption = d == null
+                ? (o.Name.Length > 0 ? AdvTexts.Rpg(o.Name) : "") is { Length: > 0 } t ? t : AdventureScreen.GoalText(H5.Adventure.Engine.Adventure.ObjectiveKindName(o.Kind))
+                : o.State == 1 && d.ObscureCaption is { Length: > 0 } oc ? oc
+                : d.Caption is { Length: > 0 } c ? c : AdventureScreen.GoalText(d.Kind);
+            string text = d == null
+                ? (o.Name.EndsWith("_NAME") ? AdvTexts.Rpg(o.Name[..^5] + "_DESC") : "")
+                : d.Description ?? "";
+            return (caption, text.Length > 0 ? text : caption, o.State switch { 0 => -1, 1 => 3, 2 => 0, 3 => 1, _ => 2 });
+        }
+        var entries = new List<(string Header, List<(string Name, string Text, int Marker)> Items)>
+        {
+            ("UI/MissionObjectives/scenarioinfo.(windowstatictext).xdb", new() { (map.Name, map.Description, -1) }),
+            ("UI/MissionObjectives/MainQuests.(WindowStaticText).xdb", mine.Where(o => !o.Secondary).Select(Entry).ToList()),
+            ("UI/MissionObjectives/SideQuests.(WindowStaticText).xdb", mine.Where(o => o.Secondary).Select(Entry).ToList()),
         };
         // 005b5e70: the headers (ID_SCENARIO_INFO / ID_MAIN_QUESTS / ID_SIDE_QUESTS clones) and the quest buttons
         // are items of ScrollContaner1; the selected entry's text goes into ScrollContaner2.
@@ -183,12 +196,16 @@ public sealed partial class MissionBoxScreen : Control
             var h = _ui.Instantiate(UiResources.Instance.LoadWindow(header), _left.Window, new Int2(0, 0));
             _views.Add(h);
             _left.AddItem(h);
-            foreach (var (name, text) in items)
+            foreach (var (name, text, markerState) in items)
             {
                 int i = index++;
                 var q = _ui.Instantiate(questTemplate, _left.Window, new Int2(0, 0));
                 F(q, "QuestDesc")?.SetText($"<body>{name}");
-                if (F(q, "Marker") is { } marker) marker.Visible = false;
+                if (F(q, "Marker") is { } marker)
+                {
+                    marker.Visible = markerState >= 0;
+                    if (markerState >= 0) marker.SetState(markerState);
+                }
                 if (i == _quest) { selected = text; if (q.Window.ButtonStates.Count > 1) q.SetState(1); }
                 q.Clicked += _ => { _quest = i; Refresh(); };
                 _views.Add(q);

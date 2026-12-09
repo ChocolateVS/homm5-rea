@@ -49,7 +49,7 @@ public sealed partial class Adventure
         GainExperience(h, 500);
         if (prev >= 0 && PlayerByIndex(prev) is { } pp) RevealOwned(pp);
         RevealOwned(PlayerByIndex(h.Owner)!);
-        CheckEliminations();
+        if (prev != h.Owner) ObjEventTownCaptured(prev, h.Owner);   // checker slot 12
     }
 
     /// <summary>
@@ -91,6 +91,7 @@ public sealed partial class Adventure
             && Db.Building(t.Type, c.Building, 1)?.Creature is { } dc && Core.Creatures.TryGetValue(dc, out var dcd))
             t.Available[tier - 1] += dcd.WeeklyGrowth;
         Emit(new BuildingBuilt(t.Object, c.Building, next));
+        ObjEventBuilding(t.Owner, built: true);   // checker slot 13
         RumourBuilt(t, c.Building, next);
         StockArtifactMerchants();   // 00cd4a40 at 00cd4db7: a merchant town without a CBlackMarket gets one stocked
         BuildingEffectsOnHeroes(t, c.Building);
@@ -593,6 +594,7 @@ public sealed partial class Adventure
         h.Alive = false;
         if (h.DefId.Length > 0 && !S.HeroPool.Contains(h.DefId)) S.HeroPool.Add(h.DefId);
         Emit(new HeroRemoved(h.Id, reason));
+        ObjEventHeroLost(h.Owner);   // checker slot 3
     }
 
     /// <summary>

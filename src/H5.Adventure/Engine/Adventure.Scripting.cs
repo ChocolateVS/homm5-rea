@@ -51,9 +51,18 @@ public sealed partial class Adventure
     {
         var saved = _ev;
         _ev = new List<AdvEvent>();
+        // The exe's hero code calls the objectives checker as the change happens (Adventure.SeerHutEvents): the heroes
+        // a script changed are checked at the end of its action, not at the next command (whose events a rejection
+        // would drop).
+        var before = HeroQuestEventsActive() | ObjHeroEventsActive() ? _questSigs ?? QuestSigs() : null;
         try { action(); }
         finally
         {
+            if (before != null && !S.Finished)
+            {
+                HeroQuestEvents(before);
+                _questSigs = HeroQuestEventsActive() | ObjHeroEventsActive() ? QuestSigs() : null;
+            }
             var produced = _ev;
             _ev = saved;
             _scriptCaptured = produced;
@@ -133,6 +142,7 @@ public sealed partial class Adventure
         {
             os.Owner = -1;
             Emit(new ObjectCaptured(o.Index, -1));
+            ObjEventOwnerChanged();
         }
     }
 
@@ -141,10 +151,12 @@ public sealed partial class Adventure
         if (h != null && h.Owner == player) { CaptureTown(h, t); return; }
         if (t.Owner != player && PlayerByIndex(player) != null) RumourCaptured(O(t.Object), player);
         LogTownOwner(t.Owner, player);
+        int prev = t.Owner;
         t.Owner = player;
         t.OwnedSinceDay = S.Day;
         S.Obj(t.Object).Owner = player;
         Emit(new ObjectCaptured(t.Object, player));
+        if (prev != player) ObjEventTownCaptured(prev, player);
     }
 
     public void ScriptRemoveHero(HeroState h, string reason) => RemoveHero(h, reason);
@@ -303,14 +315,17 @@ public sealed partial class Adventure
             t.Available[tier - 1] += WeeklyGrowth(t, tier);
         if (raiseLimit && t.MaxLevel.GetValueOrDefault(building) < next) t.MaxLevel[building] = next;
         Emit(new BuildingBuilt(t.Object, building, next));
+        ObjEventBuilding(t.Owner, built: true);
         StockArtifactMerchants();   // 00cd4a40 at 00cd4db7, as in DoBuild
         BuildingEffectsOnHeroes(t, building);
     }
 
     public void ScriptSetBuildingLevel(TownState t, string building, int level)
     {
+        int before = t.Level(building);
         if (level <= 0) t.Built.Remove(building); else t.Built[building] = level;
         Emit(new BuildingBuilt(t.Object, building, level));
+        if (level != before) ObjEventBuilding(t.Owner, built: level > before);
     }
 
     /// <summary>
@@ -338,7 +353,6 @@ public sealed partial class Adventure
         S.Towns.Remove(t);
         foreach (var h in S.Heroes.Where(h => h.InTown == t.Object)) { h.InTown = -1; h.Garrisoned = false; }
         RemoveObject(t.Object);
-        CheckEliminations();
     }
 
     /// <summary>
