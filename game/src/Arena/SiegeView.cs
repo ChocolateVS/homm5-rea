@@ -150,6 +150,7 @@ public partial class SiegeView : Node3D
             var node = new MeshInstance3D { Name = $"{b.Type}_{b.Id}", Mesh = mesh, Position = _offset };
             AddChild(node);
             _buildingNodes[b.Id] = node;
+            node.Visible = !_concealed;
         }
         if (effects && stage > previous)
         {
@@ -207,6 +208,7 @@ public partial class SiegeView : Node3D
                 archer.Rotation = new Vector3(0, Mathf.Atan2(d.X, d.Z), 0);   // models face +Z at yaw 0
                 AddChild(archer);
                 _shooters[b.TowerUnit] = archer;
+                archer.Visible = !_concealed;
             }
             catch (Exception e) { GD.PushWarning($"[H5] tower archer {shooterPath}: {e.Message}"); }
         }
@@ -219,6 +221,23 @@ public partial class SiegeView : Node3D
         var bytes = Convert.FromHexString(hex[..128]);
         float F(int i) => BitConverter.ToSingle(bytes, i * 4);
         return new Vector3(F(3), F(7), F(11));
+    }
+
+    bool _concealed;
+    /// <summary>
+    /// Hides the fortification pieces (and the archers on them) for a hero's melee strike: the buildings are objects of a
+    /// side's list (008543c0 adds each with side vf 0x4c = 004dc070, the vector vf 0x68 reads), so 008ce9d0 hides them
+    /// with the stacks. The arena's environment pieces are not in it and stay.
+    /// </summary>
+    public bool BuildingsConcealed
+    {
+        get => _concealed;
+        set
+        {
+            _concealed = value;
+            foreach (var n in _buildingNodes.Values) if (IsInstanceValid(n)) n.Visible = !value;
+            foreach (var a in _shooters.Values) if (IsInstanceValid(a)) a.Visible = !value;
+        }
     }
 
     public Character? ShooterFor(int towerUnit) => _shooters.GetValueOrDefault(towerUnit);

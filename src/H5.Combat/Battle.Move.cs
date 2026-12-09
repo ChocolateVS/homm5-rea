@@ -116,9 +116,22 @@ public sealed partial class Battle
     /// <summary>
     /// The exe's walker search (FUN_00b5f0d0) from the unit's cell: costs and parents of every cell reached within
     /// <paramref name="budget"/> (negative = unlimited, the AI's whole-path mode of FUN_00c52cc0).
+    /// <paramref name="moatStop"/>: FUN_00c52cc0 sets the search mode (+0x10) to 2 for a walker (vf 0x190 false) whose
+    /// owner's vf 0xac is true (the attacker) unless it is called with mode 2; in mode 2 a popped cell carrying the
+    /// stop flag 0x1000000 is not expanded unless it is the start cell — it can be entered, the path ends there. The
+    /// flag is the second bitmap of FUN_00b5ebd0, built by FUN_00b3cf30: FUN_0085b370 marks the cells (vf 0x14) of
+    /// every field zone of kind 1 or 2 that vf 0x18(0, 0) lets through — the moat's cell list (kind 1, 00c51b10) and
+    /// its mines (kind 2, one per moat cell, 00c51a10), both made by FUN_0085c7f0 — the stack's own cells (vf 0xc4)
+    /// are cleared and FUN_00b3efb0 widens the rest by the stack's size.
     /// </summary>
-    public (Dictionary<Cell, int> Dist, Dictionary<Cell, Cell> Prev) MoveSearch(Unit u, int budget)
+    public (Dictionary<Cell, int> Dist, Dictionary<Cell, Cell> Prev) MoveSearch(Unit u, int budget, bool moatStop = true)
     {
+        HashSet<Cell>? stop = null;
+        if (moatStop && !u.Flying && u.Side == 0 && S.Siege is { Moat.Count: > 0 } sg)
+        {
+            stop = new HashSet<Cell>(sg.Moat);
+            stop.ExceptWith(u.CellsAt(u.Pos));
+        }
         // FUN_00b5f0d0: Dijkstra with FIFO cost buckets; neighbours in MoveDirs order; a cell takes a new parent
         // only on a strictly cheaper cost (first found wins ties); only the entered footprint is tested.
         var dist = new Dictionary<Cell, int> { [u.Pos] = 0 };
@@ -131,6 +144,7 @@ public sealed partial class Battle
             if (first.Value.Count == 0) buckets.Remove(first.Key);
             int cost = first.Key;
             if (cost > dist[cur]) continue;
+            if (stop != null && cur != u.Pos && u.CellsAt(cur).Any(stop.Contains)) continue;
             foreach (var d in MoveDirs)
             {
                 var n = cur + d;
@@ -168,7 +182,6 @@ public sealed partial class Battle
         var path = PathTo(u, to);
         if (path.Count < 2) return path;
         path = ApplySnares(u, path);
-        path = StopAtMoat(u, path);
         to = path[^1];
         if (path.Count < 2) return path;
         int steps = Steps(path, u.Flying);

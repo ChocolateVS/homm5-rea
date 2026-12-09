@@ -377,7 +377,10 @@ public partial class CombatScreen : Control
             if (!r.IsEmpty) characterPath = r.Path;
             string? Ref(string el) => H5.Core.Xdb.XdbRef.Parse((string?)root.Element(el)?.Attribute("href"), def.SourcePath) is var x
                 && !x.IsEmpty && Game.Instance.Fs.Exists(x.Path) ? x.Path : null;
-            _heroInfo[side] = (def.Town, Ref("HeroCharacterArenaMelee"), Ref("CombatVisual"));
+            // Hero ctor 00bc2010: the strike's own visual (hero −0x64 of the 00bc1070 subobject) is built from the melee
+            // character (hero vf 0x250) and, when that reference is empty (004f0dc0 == 0), from the arena character
+            // (vf 0x248) — a second copy of the hero that is put on the strike point.
+            _heroInfo[side] = (def.Town, Ref("HeroCharacterArenaMelee") ?? Ref("HeroCharacterArena"), Ref("CombatVisual"));
         }
         if (characterPath == null || !Game.Instance.Fs.Exists(characterPath)) return;
         try
@@ -1182,12 +1185,14 @@ public partial class CombatScreen : Control
                 strike.Visible = true;
             }
             // 008ceac0 → 008ce9d0 (melee only): every other object of both sides (side vf 0x68 lists: stacks, machines,
-            // the other hero) that is visible at the strike's start is hidden (vf 0xd4) until the hero's return.
+            // siege buildings) that is visible at the strike's start is hidden (vf 0xd4) until the hero's return. The
+            // other hero is not in that vector (00c56b90 gives it to its side with vf 0x48 = 004db340: the side's
+            // +0x10 only), so it stays.
             var concealed = new List<Node3D>();
             foreach (var v in _units.Values)
                 if (v != target && v.Visible && !v.Concealed) { v.Concealed = true; concealed.Add(v); }
-            foreach (var (hs, hn) in _heroes)
-                if (hs != side && hn.Visible) { hn.Visible = false; concealed.Add(hn); }
+            var siegeView = _siege;
+            if (siegeView != null) siegeView.BuildingsConcealed = true;
             // 007da950, CCombatEventHeroDefaultAttack (007dad32..007dada2): the camera's actor is the hero object itself
             // (event +0x28: its own stand and angle, not the melee character), the target unit is dropped (null) and the
             // point is the target's position taken when the event was built (008ceac0, target vf 0xa0 → event +0x34).
@@ -1200,6 +1205,7 @@ public partial class CombatScreen : Control
             _attackRemainderUntil = Now + Math.Max(0, length - hit);
             GetTree().CreateTimer(Math.Max(0.05, length - hit)).Timeout += () =>
             {
+                if (siegeView != null && IsInstanceValid(siegeView)) siegeView.BuildingsConcealed = false;
                 foreach (var n in concealed)
                 {
                     if (!IsInstanceValid(n)) continue;

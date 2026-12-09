@@ -60,7 +60,7 @@ public sealed partial class Battle
     {
         int r = SpeedOf(t), r2 = 2 * r;
         const int Reject = 0xfffffff;
-        var (dist, _) = MoveSearch(t, -1);
+        var (dist, _) = MoveSearch(t, -1, moatStop: false);   // its own search set-up (not FUN_00c52cc0): mode not traced
         var enemies = S.Living.Where(e => e.Side != t.Side && !e.IsObject && e.Id != t.Id).ToList();
         int Score(Cell c)
         {

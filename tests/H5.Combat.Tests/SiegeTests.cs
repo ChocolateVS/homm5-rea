@@ -252,13 +252,20 @@ public class SiegeTests(GameDataFixture f)
         var walker = s.Units.First(u => u.Side == 0 && u.CreatureId == "CREATURE_FOOTMAN");
         walker.Pos = new Cell(4, 3);
         s.Active = walker.Id;
-        var reach = b.Reachable(walker).Keys.Where(c => c.X >= 7).ToList();
-        Assert.NotEmpty(reach);
-        var dest = reach.OrderBy(c => c.X).First(c => c.X == 7 || c.X == 6);
+        // exe FUN_00b5f0d0 in mode 2 (FUN_00c52cc0: an attacker's walker): a moat cell is entered but never left by the
+        // same search, so no reached cell has a moat cell as its parent; without the stop flag the search walks on.
+        var moat = s.Siege!.Moat;
+        var (dist, prev) = b.MoveSearch(walker, 100);
+        Assert.Contains(dist.Keys, moat.Contains);
+        Assert.DoesNotContain(prev.Values, moat.Contains);
+        Assert.Contains(b.MoveSearch(walker, 100, moatStop: false).Prev.Values, moat.Contains);
+        var dest = b.Reachable(walker).Keys.Where(moat.Contains).OrderBy(c => c.Y).First();
         int hpBefore = walker.TotalHealth;
-        var r = b.Apply(new MoveCmd(walker.Id, new Cell(7, 3)) { Side = 0 });
-        if (!r.Ok) r = b.Apply(new MoveCmd(walker.Id, dest) { Side = 0 });
+        var r = b.Apply(new MoveCmd(walker.Id, dest) { Side = 0 });
         Assert.True(r.Ok, r.Error);
+        Assert.Equal(dest, walker.Pos);
+        // The start cell is exempt: a stack standing in the moat walks out of it.
+        Assert.Contains(b.MoveSearch(walker, 100).Dist.Keys, c => !moat.Contains(c) && c != walker.Pos);
         Assert.Contains(walker.Pos, s.Siege!.Moat);
         Assert.Contains(r.Events, e => e is AbilityTriggered { Ability: "MOAT" });
         Assert.True(walker.TotalHealth < hpBefore);

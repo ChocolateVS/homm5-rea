@@ -403,16 +403,6 @@ public sealed partial class Battle
 
     // ------------------------------------------------------------------ moat
 
-    /// <summary>Walking attackers stop in the first moat cell of their path (exe: the moat ends movement).</summary>
-    List<Cell> StopAtMoat(Unit u, List<Cell> path)
-    {
-        if (S.Siege is not { Moat.Count: > 0 } sg || u.Flying || u.Side != 0 || path.Count < 2) return path;
-        for (int i = 1; i < path.Count; i++)
-            if (u.CellsAt(path[i]).Any(sg.Moat.Contains))
-                return path.Take(i + 1).ToList();
-        return path;
-    }
-
     /// <summary>Applies the moat to an attacking stack that entered or landed in it.</summary>
     void EnterMoat(Unit u, IEnumerable<Cell> touched)
     {
