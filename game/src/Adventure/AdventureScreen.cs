@@ -954,6 +954,11 @@ public partial class AdventureScreen : Control
                 // artifact's box (009c8990).
                 FlyTextAt(World.TileCenter(finder.Pos), AdvTexts.Rpg("TT_ARTIFACT_FOUND"));
                 break;
+            case ObjectVisited { What: "shrine:visited" } sv2 when HumanCaused(player) && !Autoplay && s.Hero(sv2.HeroId) is { } barbarian:
+                // CAdvMapShrine visit 00a80ed0: a barbarian's second visit flies RPGRoot FLYOFF_ALREADY_VISITED over the
+                // hero (player vf 0x8c → 009c90e0 type 1), no box.
+                FlyTextAt(World.TileCenter(barbarian.Pos), AdvTexts.Rpg("FLYOFF_ALREADY_VISITED"));
+                break;
             case ObjectVisited ov when HumanCaused(player) && !Autoplay && VisitMessage(ov) is { Length: > 0 } visitText:
                 await Dialog(done => Message("", visitText, null, done));
                 break;

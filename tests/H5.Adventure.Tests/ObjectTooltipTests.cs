@@ -196,5 +196,84 @@ public class ObjectTooltipTests(Fixture f)
         Assert.Null(g.ObjectTooltip(h.Owner, h, o));
         o.ArtifactId = "SWORD_OF_RUINS";
         Assert.Equal("SWORD_OF_RUINS", g.ObjectTooltip(h.Owner, h, o)!.ArtifactId);
+        Assert.Null(g.ObjectTooltip(h.Owner, h, o, ghostViewer: true));   // 004ed5c0: viewer vf 0x44 == 2 → none
+    }
+
+    [Fact]
+    public void ShrineShowsItsSpellOnlyToAPlayerWhoVisited()
+    {
+        // 00a80a80: circle always; the spell (+0x31, +0x24) once the player's visited objects hold the shrine; then the
+        // hero's notes: +0x30 known, else +0x32 cannot learn; a barbarian only +0x40 (he visited it).
+        var (g, h) = Setup(f);
+        var o = Obj(ObjectKind.Shrine, "SHRINE_LEVEL_1");
+        var os = g.S.Obj(o.Index);
+        os.SpellId = g.Core.Spells.Values.First(x => x.Level == 1 && x.School == "MAGIC_SCHOOL_LIGHT").Id;
+        h.Class = "HERO_CLASS_KNIGHT";
+        h.Spells.Remove(os.SpellId);
+        var t = g.ObjectTooltip(h.Owner, h, o)!;
+        Assert.Equal(ObjTooltipKind.Shrine, t.Kind);
+        Assert.Equal(1, t.ShrineLevel);
+        Assert.Null(t.DescRef);                     // the description (+0x34) only for a runic shrine
+        Assert.False(t.ShrineVisited);
+        Assert.Null(t.ShrineSpell);
+        g.S.Players.First(x => x.Index == h.Owner).VisitedObjects.Add(o.Index);
+        Assert.False(g.ObjectTooltip(h.Owner, null, o)!.ShrineVisited);   // needs the hero argument too
+        t = g.ObjectTooltip(h.Owner, h, o)!;
+        Assert.True(t.ShrineVisited);
+        Assert.Equal(os.SpellId, t.ShrineSpell);
+        Assert.False(t.ShrineLearnt);
+        Assert.False(t.ShrineCantLearn);            // a circle-1 spell
+        h.Spells.Add(os.SpellId);
+        Assert.True(g.ObjectTooltip(h.Owner, h, o)!.ShrineLearnt);
+        h.Class = "HERO_CLASS_BARBARIAN";
+        t = g.ObjectTooltip(h.Owner, h, o)!;
+        Assert.False(t.ShrineLearnt);
+        Assert.False(t.ShrineHeroVisited);
+        h.VisitedOnce.Add(o.Index);
+        Assert.True(g.ObjectTooltip(h.Owner, h, o)!.ShrineHeroVisited);
+        // A runic shrine (shared +0xf0) keeps its description for the spell_level line.
+        o.Shared.RunicMagic = true;
+        Assert.Equal("d.txt", g.ObjectTooltip(h.Owner, h, o)!.DescRef);
+    }
+
+    [Fact]
+    public void SeerHutDescriptionFollowsTheQuestState()
+    {
+        // 004f2760: not taken → the default description; taken → the objective's own text (vf 0x28); handed in or
+        // failed → messagesFileRef[3].
+        var (g, h) = Setup(f);
+        var o = Obj(ObjectKind.SeerHut, "SEER_HUT", 900004, "n.txt", "d.txt", "first.txt", "second.txt", "extra.txt");
+        Assert.Equal("d.txt", g.ObjectTooltip(h.Owner, h, o)!.DescRef);   // no quest
+        o.Quest = new SeerQuest { Objective = new MapObjective { Description = "Bring me a sword" } };
+        var os = g.S.Obj(o.Index);
+        var t = g.ObjectTooltip(h.Owner, h, o)!;
+        Assert.Equal("d.txt", t.DescRef);
+        Assert.Null(t.DescText);
+        os.QuestTakenBy.Add(h.Owner);
+        t = g.ObjectTooltip(h.Owner, h, o)!;
+        Assert.Null(t.DescRef);
+        Assert.Equal("Bring me a sword", t.DescText);
+        os.QuestDoneBy.Add(h.Owner);
+        t = g.ObjectTooltip(h.Owner, h, o)!;
+        Assert.Equal("second.txt", t.DescRef);
+        Assert.Null(t.DescText);
+        os.QuestDoneBy.Clear();
+        os.QuestFailedBy.Add(h.Owner);
+        Assert.Equal("second.txt", g.ObjectTooltip(h.Owner, h, o)!.DescRef);
+    }
+
+    [Fact]
+    public void AGhostViewerSeesAForeignGarrisonDisguisedWithoutThreat()
+    {
+        // 00ca4ee0: mode = team ? 0 : (viewer vf 0x44 == 2 ? 3 : 1); the threat level needs a viewer not of kind 2.
+        var (g, h) = Setup(f);
+        var o = Obj(ObjectKind.Garrison, "GARRISON", 900005);
+        g.S.Obj(o.Index).Guards = new List<Stack> { new("CREATURE_PEASANT", 50) };
+        var t = g.ObjectTooltip(h.Owner, h, o)!;
+        Assert.Equal(ArmyDetail.Rough, t.Detail);
+        Assert.NotNull(t.Danger);
+        t = g.ObjectTooltip(h.Owner, h, o, ghostViewer: true)!;
+        Assert.Equal(ArmyDetail.Disguised, t.Detail);
+        Assert.Null(t.Danger);
     }
 }

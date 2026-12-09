@@ -15,6 +15,8 @@ public enum ObjTooltipKind
     Mine,
     /// <summary>SAdvMapGarrisonTooltip (00e885c0, ctor 00c06760): name, owner, army, threat level.</summary>
     Garrison,
+    /// <summary>SAdvMapShrineTooltip (00e71298, ctor 00a817d0; 0x44 bytes): name, spell circle, and once the player visited the spell with its notes.</summary>
+    Shrine,
 }
 
 /// <summary>
@@ -52,6 +54,16 @@ public sealed class ObjTooltip
     public int DwellingCount, DwellingMax;
     /// <summary>The dwarven warren's resource for the description's &lt;value=resource_type&gt; (count 1), null for none.</summary>
     public int? DescResource;
+    /// <summary>The seer hut's active quest (004f2760): the description is the offer objective's own text (vf 0x28 = 00c5f980), given here.</summary>
+    public string? DescText;
+    /// <summary>Shrine record +0x18: the spell's circle (00a34330), 0 without a spell.</summary>
+    public int ShrineLevel;
+    /// <summary>Shrine record +0x31: the viewing player has visited the shrine (player vf 0xfc), so the spell is shown.</summary>
+    public bool ShrineVisited;
+    /// <summary>Shrine record +0x24 / +0x1c: the spell whose name and icon are shown (only with <see cref="ShrineVisited"/>).</summary>
+    public string? ShrineSpell;
+    /// <summary>Shrine record +0x30 (the selected hero knows the spell), +0x32 (he cannot learn it), +0x40 (a barbarian who has visited).</summary>
+    public bool ShrineLearnt, ShrineCantLearn, ShrineHeroVisited;
 }
 
 public sealed partial class Adventure
@@ -89,9 +101,12 @@ public sealed partial class Adventure
     /// ITooltiped vf0 of each class, found through its vtable): default 004b5190 (treasure, prison, cartographer,
     /// shipyard, teleport, sign, tavern 00873aa0, hill fort 008b4290, sanctuary 00b49d00), building 00b01390 → 00b01470,
     /// sphinx 009cb850, keymaster tent 00bc94b0, flagged 004527e0 (flagged buildings, army holders, ships), dwelling
-    /// 009a6660, mine 00b091d0, abandoned mine 008b5f20, garrison 00ca4ee0, artifact 004ed5c0. Null = no tooltip.
+    /// 009a6660, mine 00b091d0, abandoned mine 008b5f20, garrison 00ca4ee0, artifact 004ed5c0, seer hut 004f2760, shrine
+    /// 00a80a80. Null = no tooltip. <paramref name="ghostViewer"/>: the viewing player is of kind 2 (player vf 0x44 == 2,
+    /// in ghost mode) — the army producers then list a non-team army in mode 3 (disguised, 00ca4ee0: mode =
+    /// team ? 0 : kind 2 ? 3 : 1) without a threat level, and an artifact has no tooltip (004ed5c0).
     /// </summary>
-    public ObjTooltip? ObjectTooltip(int viewer, HeroState? selected, MapObject o)
+    public ObjTooltip? ObjectTooltip(int viewer, HeroState? selected, MapObject o, bool ghostViewer = false)
     {
         var os = S.Obj(o.Index);
         var p = PlayerByIndex(viewer);
@@ -163,7 +178,7 @@ public sealed partial class Adventure
                         _ => null,
                     };
                 }
-                FillArmy(t, os, owner, viewer, selected, ally);
+                FillArmy(t, os, owner, viewer, selected, ally, ghostViewer);
                 return t;
             }
             case ObjectKind.Garrison:
@@ -171,10 +186,12 @@ public sealed partial class Adventure
                 t.Kind = ObjTooltipKind.Garrison;
                 t.DescRef = null;
                 t.Owner = owner;
-                FillArmy(t, os, owner, viewer, selected, ally);
+                FillArmy(t, os, owner, viewer, selected, ally, ghostViewer);
                 return t;
             case ObjectKind.Artifact:
-                // 004ed5c0: one artifact → its own tooltip (00ca6f70: the artifact's name and description); none → none.
+                // 004ed5c0: one artifact → its own tooltip (00ca6f70: the artifact's name and description); none → none;
+                // a viewer of kind 2 → none.
+                if (ghostViewer) return null;
                 if ((os.ArtifactId ?? o.ArtifactId ?? sh.ArtifactId) is not { Length: > 0 } a) return null;
                 t.ArtifactId = a;
                 return t;
@@ -184,11 +201,49 @@ public sealed partial class Adventure
             case ObjectKind.Shipyard:
             case ObjectKind.Sign:
             case ObjectKind.HillFort:
-            case ObjectKind.SeerHut:
-            case ObjectKind.Shrine:
-                // The default (004b5190 through primary slot 0x1c, 004b46e0); seer hut 004f2760 adds quest states, shrine
-                // 00a80a80 has its own SAdvMapShrineTooltip window: not built.
+                // The default (004b5190 through primary slot 0x1c, 004b46e0).
                 return t;
+            case ObjectKind.SeerHut:
+            {
+                // 004f2760: the default record; with a quest (hut −0x28, the offer objectives) and a viewing player the
+                // offer objective's state (hut −0x38 vf 0x10): 3 / 4 (handed in / failed) → the description is
+                // messagesFileRef[3] (00ce14d0(3) → 006e34b0: empty when the list is shorter); any state but 1 (not
+                // taken) → the objective's own text (vf 0x28 = 00c5f980: objective +0x48, the record's third text).
+                if (o.Quest == null || p == null) return t;
+                if (os.QuestDoneBy.Contains(viewer) || os.QuestFailedBy.Contains(viewer))
+                    t.DescRef = sh.Messages.Count > 3 ? sh.Messages[3] : null;
+                else if (os.QuestTakenBy.Contains(viewer))
+                {
+                    t.DescRef = null;
+                    t.DescText = o.Quest.Objective.Description ?? "";
+                }
+                return t;
+            }
+            case ObjectKind.Shrine:
+            {
+                // 00a80a80: SAdvMapShrineTooltip — name, +0x18 the spell's circle (00a34330), +0x34 the description
+                // (00ce1820) only for a runic shrine (shared +0xf0 RunicMagic). With a hero and a player whose visited
+                // objects hold the shrine (player vf 0xfc): +0x31, the spell's name +0x24 (00a34d00) and icon +0x1c
+                // (00a351a0); then for a barbarian (hero vf 0x258 == 8) only +0x40 = the hero visited it (vf 0x1f4);
+                // otherwise +0x30 = the hero knows the spell (vf 0xdc and vf 0x158), and when he does not, +0x32 = he
+                // cannot learn it (vf 0xe4 false).
+                t.Kind = ObjTooltipKind.Shrine;
+                if (!sh.RunicMagic) t.DescRef = null;
+                var spell = os.SpellId;
+                t.ShrineLevel = spell != null && Core.Spell(spell) is { } sd ? sd.Level : 0;
+                if (selected == null || p == null || !playerVisited) return t;
+                t.ShrineVisited = true;
+                t.ShrineSpell = spell;
+                if (selected.Class == "HERO_CLASS_BARBARIAN")
+                {
+                    t.ShrineHeroVisited = selected.VisitedOnce.Contains(o.Index);
+                    return t;
+                }
+                // TODO(exe): vf 0x158 (00b526f0, the book entry test) is taken as true for a known spell.
+                t.ShrineLearnt = spell != null && KnowsSpell(selected, spell);
+                if (!t.ShrineLearnt) t.ShrineCantLearn = spell == null || !CanLearnSpell(selected, spell);
+                return t;
+            }
             case ObjectKind.DwarvenWarren:
                 // 00457a30: the default record (00ce3700); with an owner (flagged part vf 4) and a resource held (+0x60 ≠ 7)
                 // the description is messagesFileRef[4] (DescriptionCaptured) with resource_type = the resource's name
@@ -274,12 +329,12 @@ public sealed partial class Adventure
         };
     }
 
-    void FillArmy(ObjTooltip t, ObjState os, int owner, int viewer, HeroState? selected, bool ally)
+    void FillArmy(ObjTooltip t, ObjState os, int owner, int viewer, HeroState? selected, bool ally, bool ghostViewer)
     {
         var army = (owner < 0 ? os.Guards : os.Army.Where(x => x != null).Select(x => x!)).Where(x => x is { Count: > 0 }).ToList();
         t.Army = army;
-        t.Detail = ally ? ArmyDetail.Exact : ArmyDetail.Rough;
-        // The threat level (004ea7a0) only for a viewer outside the team with a selected hero (004e9280).
-        if (!ally && selected != null && selected.Owner == viewer) t.Danger = MonsterDanger(selected, army);
+        t.Detail = ally ? ArmyDetail.Exact : ghostViewer ? ArmyDetail.Disguised : ArmyDetail.Rough;
+        // The threat level (004ea7a0) only for a viewer outside the team, not of kind 2, with a selected hero (004e9280).
+        if (!ally && !ghostViewer && selected != null && selected.Owner == viewer) t.Danger = MonsterDanger(selected, army);
     }
 }

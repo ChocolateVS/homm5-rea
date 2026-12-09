@@ -108,10 +108,7 @@ public sealed partial class Adventure
                 VisitShipyard(h, o);
                 break;
             case ObjectKind.Shrine:
-                // AdvMapShrineShared messagesFileRef: [2] SpellLearned, [3] AlreadyLearned, [4] SpellCantBeLearned.
-                Emit(new ObjectVisited(h.Id, o.Index, os.SpellId == null ? "shrine"
-                    : h.Spells.Contains(os.SpellId) ? "shrine:known"
-                    : LearnSpell(h, os.SpellId, force: false) ? "shrine:learned" : "shrine:cant"));
+                VisitShrine(h, p, o, os);
                 break;
             case ObjectKind.Tent:
                 // AdvMapTentShared messagesFileRef: keymaster [2] first_visit / [3] second_visit;
@@ -833,6 +830,37 @@ public sealed partial class Adventure
         BankSpells(h, v.Min.Spells, v.Max.Spells, v.Min.SpellLevel, v.Max.SpellLevel);
         os.TimesLooted++;
         os.RechargeDay = bank.DaysForRecharge > 0 && bank.RechargesCount != 0 ? S.Day + bank.DaysForRecharge : int.MaxValue;
+    }
+
+    /// <summary>
+    /// Shrine visit (CAdvMapShrine 00a80ed0; AdvMapShrineShared messagesFileRef: [2] SpellLearned, [3] AlreadyLearned,
+    /// [4] SpellCantBeLearned, [5] SpellCantBeLearned2). Nothing without a spell record or for a warcry (00a345e0).
+    /// Otherwise the hero's player records the shrine (player vf 0x100, the set its tooltip reads through vf 0xfc); a
+    /// class-8 hero (vf 0x258, HERO_CLASS_BARBARIAN) who has not visited it (hero vf 0x1f4) is marked (vf 0x1f8) and gets
+    /// circle (00a34330) × 1000 experience (vf 0x19c → 0x198), a second visit only flies FLYOFF_ALREADY_VISITED. Other
+    /// heroes: a known spell (vf 0xdc) → [3] (runes: RUNE_ALREADY); can-learn (vf 0xe0, which also returns the level and
+    /// mastery needed) → learned through vf 0xe8(spell, 0); else a hero below the needed level → [5] with spell / level
+    /// (runes: RUNE_REQUIRE_HERO_LEVEL), else [4] with spell / skill (runes: RUNE_REQUIRE_SKILL_LEVEL).
+    /// </summary>
+    void VisitShrine(HeroState h, PlayerState p, MapObject o, ObjState os)
+    {
+        var def = os.SpellId != null ? Core.Spell(os.SpellId) : null;
+        if (def == null || def.School == "MAGIC_SCHOOL_WARCRIES") { Emit(new ObjectVisited(h.Id, o.Index, "shrine")); return; }
+        string spell = os.SpellId!;
+        p.VisitedObjects.Add(o.Index);
+        if (h.Class == "HERO_CLASS_BARBARIAN")
+        {
+            if (h.VisitedOnce.Add(o.Index))
+            {
+                Emit(new ObjectVisited(h.Id, o.Index, "shrine:experience"));
+                GainExperience(h, def.Level * 1000L);
+            }
+            else Emit(new ObjectVisited(h.Id, o.Index, "shrine:visited"));
+            return;
+        }
+        Emit(new ObjectVisited(h.Id, o.Index, KnowsSpell(h, spell) ? "shrine:known"
+            : LearnSpell(h, spell, force: false) ? "shrine:learned"
+            : h.Level < def.RequiredHeroLevel ? "shrine:level" : "shrine:cant"));
     }
 
     /// <summary>

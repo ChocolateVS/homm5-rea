@@ -545,7 +545,7 @@ public partial class AdvTooltip : Control
     Control? ObjectContent(MapObject o, bool full)
     {
         var s = _adv.Session.S;
-        var tt = _adv.Session.Game.ObjectTooltip(_adv.Session.Human.Index, s.Hero(_adv.SelectedHeroId), o);
+        var tt = _adv.Session.Game.ObjectTooltip(_adv.Session.Human.Index, s.Hero(_adv.SelectedHeroId), o, _adv.InGhostMode);
         return tt == null ? null : RecordContent(tt, full);
     }
 
@@ -569,13 +569,20 @@ public partial class AdvTooltip : Control
         else
         {
             name = T(tt.NameRef);
-            desc = tt.DescRpg != null ? AdvTexts.Rpg(tt.DescRpg) : tt.DescRef != null ? T(tt.DescRef) : "";
+            desc = tt.DescText ?? (tt.DescRpg != null ? AdvTexts.Rpg(tt.DescRpg) : tt.DescRef != null ? T(tt.DescRef) : "");
             // 00457a30: the warren's DescriptionCaptured values.
             if (tt.DescResource is int res) desc = Fill(desc, ("resource_type", AdvTexts.ResourceInfoName(res)), ("resource_count", "1"));
         }
         // 00b01470: the witch hut name gets L" (" + the skill's name + L")" (e7a584 / e7a580).
         if (tt.NameSkill != null)
             name += " (" + (db.Skills.TryGetValue(tt.NameSkill, out var sk) && sk.Name.Length > 0 ? sk.Name : tt.NameSkill) + ")";
+        if (tt.Kind == H5.Adventure.Engine.ObjTooltipKind.Shrine) return ShrineContent(tt, name, desc, full);
+        return RecordWindow(tt, name, desc, full);
+    }
+
+    /// <summary>The ADV_OBJ_TOOLTIP_WND_ID window of a tooltip record with its resolved name and description (see <see cref="ObjectContent"/>).</summary>
+    Control RecordWindow(H5.Adventure.Engine.ObjTooltip tt, string name, string desc, bool full)
+    {
         var w = new StockWindow(Common + "MainWnd.(WindowGathering).xdb");
         w.Show("Info", true);
         w.Value("Info/Name", "name", Esc(name));
@@ -609,6 +616,43 @@ public partial class AdvTooltip : Control
             FillDanger(w, tt.Danger);
         }
         MoreIcon(w, tt.Army is { Count: > 0 });
+        return w.Ui;
+    }
+
+    /// <summary>
+    /// The shrine window (SHRINE_TOOLTIP_WND_ID = UI/Tooltips/ShrineTooltip/MainWnd, looked up by 005fd350; filler 005fd400
+    /// over SAdvMapShrineTooltip from 00a80a80): Info with Name (name) and SpellLevel — spell_level = the record's
+    /// description when it has one (runic shrines), else the window's related text named by the spell's circle ("%d":
+    /// first … sixth); SpellInfo only on the full page (page % 2 == 1) of a shrine the player has visited (record +0x31):
+    /// SpellPicture (the spell's icon), SpellName (spell_name), AlreadyLearnt (+0x30), CantBeLearnt (+0x32) and
+    /// AlreadyVisited (+0x40). The MoreIcon (005f61d0) is added for a visited shrine.
+    /// </summary>
+    Control ShrineContent(H5.Adventure.Engine.ObjTooltip tt, string name, string desc, bool full)
+    {
+        const string Shrine = "UI/Tooltips/ShrineTooltip/";
+        var w = new StockWindow(Shrine + "MainWnd.(WindowGathering).xdb");
+        bool spellPage = full && tt.ShrineVisited;
+        w.Show("Info", true);
+        w.Show("SpellInfo", spellPage);
+        w.Show("Info/Name", true);
+        w.Show("Info/SpellLevel", true);
+        w.Value("Info/Name", "name", Esc(name));
+        w.Value("Info/SpellLevel", "spell_level", desc.Length > 0 ? desc
+            : UiGameRoot.RelatedTextAt(Shrine + "relatedTexts.(WindowRelatedTexts).xdb", tt.ShrineLevel.ToString())?.Trim() ?? "");
+        if (spellPage)
+        {
+            var spell = tt.ShrineSpell != null ? Game.Instance.Db.Spell(tt.ShrineSpell) : null;
+            w.Show("SpellInfo/SpellName", true);
+            w.Show("SpellInfo/AlreadyLearnt", tt.ShrineLearnt);
+            w.Show("SpellInfo/CantBeLearnt", tt.ShrineCantLearn);
+            w.Show("SpellInfo/AlreadyVisited", tt.ShrineHeroVisited);
+            Texture2D? icon = null;
+            if (spell != null && (string?)Game.Instance.Xdb.Load(spell.SourcePath).Root?.Element("Texture")?.Attribute("href") is { Length: > 0 } href)
+                icon = Game.Instance.LoadTexture(H5.Core.Xdb.XdbRef.Parse(href, spell.SourcePath).Path);
+            w.Picture("SpellInfo/SpellPicture", icon);
+            w.Value("SpellInfo/SpellName", "spell_name", spell is { Name.Length: > 0 } ? spell.Name : tt.ShrineSpell ?? "");
+        }
+        MoreIcon(w, tt.ShrineVisited);
         return w.Ui;
     }
 

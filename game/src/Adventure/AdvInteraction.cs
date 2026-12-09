@@ -172,6 +172,9 @@ public partial class AdventureScreen
             "shrine:learned" => ObjectMessage(ov.Object, 2, ("spell", Spell())),
             "shrine:known" => ObjectMessage(ov.Object, 3, ("spell", Spell())),
             "shrine:cant" => ObjectMessage(ov.Object, 4, ("spell", Spell()), ("skill", ShrineSkill(ov.Object))),
+            // 00a80ed0: the hero is below the spell's level → messagesFileRef[5] (SpellCantBeLearned2) with spell / level.
+            "shrine:level" => ObjectMessage(ov.Object, 5, ("spell", Spell()),
+                ("level", Session.S.Objects.TryGetValue(ov.Object, out var so) && so.SpellId is { } ss ? Game.Instance.Db.Spell(ss)?.RequiredHeroLevel ?? 0 : 0)),
             "bank:empty" => ObjectMessage(ov.Object, 3),
             "prison:empty" => ObjectMessage(ov.Object, 2),
             "prison:full" => ObjectMessage(ov.Object, 3),

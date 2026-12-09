@@ -192,6 +192,29 @@ public class InteractionTests(Fixture f)
         Assert.True(first is "shrine:learned" or "shrine:cant", first);
         if (!h.Spells.Contains(spell)) h.Spells.Add(spell);
         Assert.Contains(VisitFromEntrance(g, h, shrine), e => e is ObjectVisited { What: "shrine:known" });
+        Assert.Contains(shrine.Index, g.S.Players.First(x => x.Index == h.Owner).VisitedObjects);   // player vf 0x100
+    }
+
+    [Fact]
+    public void ABarbarianGetsExperienceFromAShrineOnce()
+    {
+        // 00a80ed0: class 8 → the first visit marks the hero (vf 0x1f8) and gives circle × 1000 experience (vf 0x19c →
+        // 0x198), a later one only FLYOFF_ALREADY_VISITED; the spell is never learned.
+        var g = f.NewGame("A2M1");
+        var h = MyHero(g);
+        var shrine = g.Map.Objects.First(o => o.Kind == ObjectKind.Shrine && g.S.Obj(o.Index).SpellId != null && o.ActiveTiles.Any());
+        var spell = g.S.Obj(shrine.Index).SpellId!;
+        h.Class = "HERO_CLASS_BARBARIAN";
+        h.Spells.Remove(spell);
+        long before = h.Experience;
+        Assert.Contains(VisitFromEntrance(g, h, shrine), e => e is ObjectVisited { What: "shrine:experience" });
+        Assert.True(h.Experience >= before + g.Core.Spell(spell)!.Level * 1000L, $"{before} → {h.Experience}");
+        Assert.DoesNotContain(spell, h.Spells);
+        Assert.Contains(shrine.Index, h.VisitedOnce);
+        while (h.PendingLevelUps.Count > 0) Assert.True(g.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner }).Ok);
+        long after = h.Experience;
+        Assert.Contains(VisitFromEntrance(g, h, shrine), e => e is ObjectVisited { What: "shrine:visited" });
+        Assert.Equal(after, h.Experience);
     }
 
     [Fact]
