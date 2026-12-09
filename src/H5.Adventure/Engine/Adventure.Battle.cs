@@ -40,6 +40,15 @@ public sealed partial class Adventure
     /// </summary>
     void StartNeutralEncounter(HeroState h, MapObject mon)
     {
+        // The arrival (hero vf 0x74 = 008e2250) meets a monster — stepped onto or met as the guard over the cell (008dce20) —
+        // through its script interface's vf 8 (004f1530 → 004b4fe0): OBJECT_TOUCH fires, and the monster's own visit (the
+        // fight) follows only while it is enabled. So a script-disabled monster still guards (00c27d20: vf 0x1c) and stops
+        // the hero, but is only touched.
+        if (ScriptHooks != null && ScriptHooks.InterceptVisit(h, mon))
+        {
+            Emit(new ObjectVisited(h.Id, mon.Index, "script"));
+            return;
+        }
         if (Refused(h, -1, mon.Index)) return;
         var os = S.Obj(mon.Index);
         var guards = os.Guards.Select(g => new Stack(g.Creature, g.Count)).ToList();
@@ -501,7 +510,6 @@ public sealed partial class Adventure
         h.Pos = pos;
         h.InBoat = false;
         h.BoatId = -1;
-        RejoinHeroList(h);
         return h;
     }
 

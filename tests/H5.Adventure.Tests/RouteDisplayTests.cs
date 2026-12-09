@@ -57,9 +57,32 @@ public class RouteDisplayTests(Fixture f)
     sealed class Hooks(int index, int? mode) : IAdventureScriptHooks
     {
         public bool IsTileBlocked(int player, Tile tile) => false;
-        public bool InterceptVisit(HeroState hero, MapObject obj) => false;
+        public bool InterceptVisit(HeroState hero, MapObject obj) => obj.Index == index && mode != null;
         public bool StopMovementAt(HeroState hero, Tile from, Tile to) => false;
         public int? DisabledObjectMode(MapObject obj) => obj.Index == index ? mode : null;
+    }
+
+    [Fact]
+    public void ADisabledMonsterStillGuardsButIsOnlyTouched()
+    {
+        // 008dce20 meets the guard over the cell through the arrival 008e2250, which goes to the monster's script interface
+        // vf 8 (004f1530 → 004b4fe0): OBJECT_TOUCH, and the fight only while the monster is enabled. 00c27d20 still gives it
+        // radius 1 (vf 0x1c, the monster cast), so the hero stops in its zone.
+        foreach (bool onto in new[] { false, true })
+        {
+            var g = f.NewGame("A2M1");
+            var h = MyHero(g);
+            var m = LoneMonster(g);
+            h.Pos = m.Pos.Offset(5, 0);
+            g.ScriptHooks = new Hooks(m.Index, 0);
+            var r = g.Apply(new MoveHeroCmd(h.Id, onto ? m.Pos : m.Pos.Offset(1, 0)) { Player = h.Owner });
+            Assert.True(r.Ok, r.Error);
+            Assert.Equal(m.Pos.Offset(1, 0), h.Pos);
+            Assert.Null(g.S.Battle);
+            Assert.Null(g.S.Choice);
+            Assert.Contains(r.Events, e => e is ObjectVisited { What: "script" } v && v.Object == m.Index);
+            Assert.False(g.S.Obj(m.Index).Removed);
+        }
     }
 
     [Fact]
