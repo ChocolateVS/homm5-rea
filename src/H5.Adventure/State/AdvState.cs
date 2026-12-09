@@ -85,6 +85,27 @@ public sealed class PlayerState
     /// emptied slot 009949d0). A hired new hero brings it; a fled / surrendered hero carries his own army instead.
     /// </summary>
     public Stack?[][] TavernArmy = { Army.Empty(), Army.Empty() };
+    /// <summary>
+    /// Saves written before the slot armies (until a2208e4f) hold a "TavernFullArmy" flag per slot instead: loading
+    /// one gives the offered heroes their army then (AdvStateCompat, Adventure.UpgradeLegacyTavernArmies). Never written.
+    /// </summary>
+    [JsonPropertyName("TavernFullArmy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool[]? LegacyTavernFullArmy
+    {
+        get => null;
+        set { if (value != null) AdvStateCompat.NoteTavernFullArmy(this, value); }
+    }
+    /// <summary>
+    /// Saves written before the objectives system (until 6aaa5727) count the days since the player lost his last town
+    /// here (-1 while he owns one): loading one starts the CAPTURE_ANY_TOWN_IN_WEEK timer that many days back
+    /// (AdvStateCompat, Adventure.UpgradeLegacyDaysWithoutTown). Never written.
+    /// </summary>
+    [JsonPropertyName("DaysWithoutTown"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LegacyDaysWithoutTown
+    {
+        get => null;
+        set { if (value is >= 0) AdvStateCompat.NoteDaysWithoutTown(this, value.Value); }
+    }
     /// <summary>Objects already visited by any hero of this player (e.g. Eye/Hut of Magi reveals, Keymaster tents).</summary>
     public HashSet<int> VisitedObjects = new();
     /// <summary>
@@ -800,9 +821,6 @@ public sealed class AdvState
     /// <summary>Stable FNV-1a hash of the canonical serialisation (desync detection), as BattleState does.</summary>
     public string ComputeHash()
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(this, Json);
-        ulong h = 14695981039346656037UL;
-        foreach (var b in bytes) { h ^= b; h *= 1099511628211UL; }
-        return h.ToString("x16");
+        return AdvStateCompat.Hash(JsonSerializer.SerializeToUtf8Bytes(this, Json));
     }
 }

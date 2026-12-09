@@ -614,6 +614,43 @@ public sealed partial class Adventure
         p.TavernArmy[i] = back != null ? State.Army.Empty() : h.Army;
     }
 
+    /// <summary>
+    /// A state saved before the tavern slots kept their armies (AdvStateCompat: "TavernFullArmy", until a2208e4f) built
+    /// the offered hero's army at the hire, full or one creature by the slot's flag. Give each offered new hero that
+    /// army now, as a hero entering the slot gets it (<see cref="PlaceTavernHero"/>), so the hire brings the same army.
+    /// </summary>
+    void UpgradeLegacyTavernArmies()
+    {
+        foreach (var p in S.Players)
+        {
+            if (AdvStateCompat.TakeTavernFullArmy(p) is not { } full) continue;
+            for (int i = 0; i < p.Tavern.Length && i < p.TavernArmy.Length; i++)
+            {
+                if (p.Tavern[i] is not { } defId || p.TavernArmy[i].Any(st => st != null) || !Core.Heroes.ContainsKey(defId)) continue;
+                if (S.Heroes.Exists(x => !x.Alive && x.Retreat != 0 && x.DefId == defId)) continue;
+                var h = new HeroState { DefId = defId, Town = Core.Heroes[defId].Town, Specialization = Core.Heroes[defId].Specialization };
+                GiveStartingArmy(h, i >= full.Length || full[i]);
+                p.TavernArmy[i] = h.Army;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A state saved before the objectives system counted the days since a player lost his last town
+    /// (AdvStateCompat: "DaysWithoutTown", eliminated at 7). The objectives just built for it start his
+    /// CAPTURE_ANY_TOWN_IN_WEEK timer (CTimeout(7) around CAPTURE_ANY_TOWN) that many days back, so he has the days left
+    /// that the save gave him.
+    /// </summary>
+    void UpgradeLegacyDaysWithoutTown()
+    {
+        foreach (var p in S.Players)
+        {
+            if (AdvStateCompat.TakeDaysWithoutTown(p) is not { } days) continue;
+            foreach (var o in S.Objectives!)
+                if (o.Player == p.Index && o.Kind == KindCaptureAnyTownInWeek) { o.InnerStart = S.Day - days; o.InnerLatch = false; }
+        }
+    }
+
     /// <summary>Re-rolls one slot (an offer the player's new tavern filter rejects).</summary>
     void RollTavernSlot(PlayerState p, int i)
     {

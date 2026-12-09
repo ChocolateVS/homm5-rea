@@ -70,8 +70,7 @@ public sealed class NetSave
         var n = JsonSerializer.Deserialize<NetSave>(json, Json) ?? throw new SaveCorruptException("damaged network game save");
         n.State = save.GetText(AdventureSave.AdventurePart) ?? throw new SaveCorruptException("save holds no adventure state");
         n.UserMap = save.Parts.GetValueOrDefault(UserMapPart);
-        if (AdvState.Deserialize(n.State).ComputeHash() != save.Header.StateHash)
-            throw new SaveCorruptException("restored state does not match the saved state");
+        AdventureSave.ReadState(save.Header, n.State);
         return n;
     }
 }
@@ -280,7 +279,7 @@ public sealed partial class AdventureNetSession
         _lm = _src.Load(_set);
         _mapHash = MapHash.Of(_lm.Map);
         _mapSync = new MapSyncSender(_lm.Map);
-        var state = AdvState.Deserialize(save.State);
+        var state = AdvStateCompat.Read(save.State, null);
         _g = new H5.Adventure.Engine.Adventure(_lm.Db, _lm.Map, state);
 
         _sideMapPlayer = Enumerable.Repeat(-1, playersBySide.Count).ToArray();

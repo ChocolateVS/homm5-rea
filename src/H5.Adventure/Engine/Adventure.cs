@@ -102,10 +102,11 @@ public sealed partial class Adventure
         Map = map;
         S = state;
         // A save from before the objectives system: the map's objectives, as a new game has them.
-        if (S.Objectives == null && S.Players.Count > 0) { InitObjectives(); ObjectivesMigrated = true; }
+        if (S.Objectives == null && S.Players.Count > 0) { InitObjectives(); ObjectivesMigrated = true; UpgradeLegacyDaysWithoutTown(); }
         KeepPlacedShareds();
         if (state.RandomObjects.Count > 0) ApplyRandomObjects();
         RestoreSpawnedMonsters();
+        UpgradeLegacyTavernArmies();
     }
 
     void Emit(AdvEvent e)

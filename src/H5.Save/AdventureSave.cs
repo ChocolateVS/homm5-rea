@@ -9,7 +9,8 @@ namespace H5.Save;
 /// RNG, fog and every object's state) is the core; the Lua script state (heap and
 /// threads mid-sleep, from AdventureScripting.Save), the campaign context and the
 /// client's own bookkeeping (battle seed counter etc.) are stored as separate parts so
-/// each layer restores itself. Restoring verifies the state hash recorded at save time.
+/// each layer restores itself. Restoring verifies the state hash recorded at save time against the stored JSON and
+/// that every saved value comes back (saves of earlier builds load: see AdvStateCompat).
 /// </summary>
 public static class AdventureSave
 {
@@ -93,10 +94,17 @@ public static class AdventureSave
     public static H5.Adventure.Engine.Adventure Restore(SaveArchive save, AdventureDb db, AdvMap map)
     {
         var json = save.GetText(AdventurePart) ?? throw new SaveCorruptException("save holds no adventure state");
-        var state = AdvState.Deserialize(json);
-        if (state.ComputeHash() != save.Header.StateHash)
-            throw new SaveCorruptException("restored state does not match the saved state");
-        return new H5.Adventure.Engine.Adventure(db, map, state);
+        return new H5.Adventure.Engine.Adventure(db, map, ReadState(save.Header, json));
+    }
+
+    /// <summary>
+    /// The rules state of a save, from this or any earlier build (AdvStateCompat: upgraded old fields, every saved
+    /// value restored, the header's StateHash taken of exactly this JSON). Throws SaveCorruptException otherwise.
+    /// </summary>
+    public static AdvState ReadState(SaveHeader header, string json)
+    {
+        try { return AdvStateCompat.Read(json, header.StateHash); }
+        catch (InvalidDataException e) { throw new SaveCorruptException(e.Message); }
     }
 
     /// <summary>Reopens the map named by a save (stock pak map or user .h5m).</summary>
