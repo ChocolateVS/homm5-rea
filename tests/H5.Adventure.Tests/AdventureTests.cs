@@ -257,6 +257,8 @@ public class RulesTests(Fixture f)
         }
         var r = g.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner });
         Assert.True(r.Ok, r.Error);
+        // 00b575d0 → 009c8990 kind 3: the chosen skill is announced to the owner.
+        Assert.Contains(r.Events, e => e is SkillLearned { AnnounceKind: 3 } sl && sl.HeroId == h.Id);
         Assert.Empty(h.PendingLevelUps);
         Assert.Equal(2, h.Level);
         Assert.Equal(before + 1, h.Attack + h.Defence + h.SpellPower + h.Knowledge);

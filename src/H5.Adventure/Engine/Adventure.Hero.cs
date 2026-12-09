@@ -303,14 +303,14 @@ public sealed partial class Adventure
             var s = offer.Skills[option];
             h.Skills.RemoveAll(x => x.SkillId == s.SkillId);
             h.Skills.Add(s);
-            Emit(new SkillLearned(h.Id, s.SkillId, s.Mastery));
+            Emit(new SkillLearned(h.Id, s.SkillId, s.Mastery) { AnnounceKind = 3 });
             ApplyPerkOnLearn(h, s.SkillId);
         }
         else if (option >= offer.Skills.Count)
         {
             var perk = offer.Perks[option - offer.Skills.Count];
             h.Perks.Add(perk);
-            Emit(new SkillLearned(h.Id, perk, Mastery.Basic));
+            Emit(new SkillLearned(h.Id, perk, Mastery.Basic) { AnnounceKind = 3 });
             ApplyPerkOnLearn(h, perk);
         }
         ApplyLearningBonus(h);
@@ -326,7 +326,7 @@ public sealed partial class Adventure
     /// award (00a7e2c0 case 10, once per step) and the script GiveHeroSkill (005c43a0 → command vtable 00e0dea4, execute
     /// 00427960 → vf 0x1c8(world, skill)).
     /// </summary>
-    internal Mastery LearnSkillLevel(HeroState h, string skill)
+    internal Mastery LearnSkillLevel(HeroState h, string skill, int announceKind = -1)
     {
         int at = h.Skills.FindIndex(x => x.SkillId == skill);
         Mastery next;
@@ -340,7 +340,7 @@ public sealed partial class Adventure
             next = (Mastery)Math.Min((int)Mastery.Expert, Math.Max(0, (int)h.Skills[at].Mastery) + 1);
             h.Skills[at] = new SkillEntry(skill, next);
         }
-        Emit(new SkillLearned(h.Id, skill, next));
+        Emit(new SkillLearned(h.Id, skill, next) { AnnounceKind = announceKind });
         ApplyPerkOnLearn(h, skill);
         h.MaxMovePoints = ComputeMaxMovePoints(h);
         return next;

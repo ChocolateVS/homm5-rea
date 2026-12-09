@@ -392,7 +392,7 @@ public sealed partial class Adventure
                 {
                     var cur = h.MasteryOf(q.Skill);
                     if (cur > Mastery.Advanced || (cur == Mastery.None && FreeSkillSlots(h) < 1)) break;
-                    LearnSkillLevel(h, q.Skill);
+                    LearnSkillLevel(h, q.Skill, announceKind: 3);   // 00a7e776: each step's NEW_SKILL / NEW_ABILITY, kind 3
                 }
                 break;
             }

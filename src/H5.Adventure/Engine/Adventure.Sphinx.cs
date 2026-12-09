@@ -123,7 +123,7 @@ public sealed partial class Adventure
         switch (c.Reward)
         {
             case 0: GiveOne(p, Purse.Gold, r.Gold); break;                    // CAddPlayerMoneyCmd
-            case 1: if (r.Artifact != null) GiveArtifact(h, r.Artifact); break; // CGiveArtefactCmd
+            case 1: if (r.Artifact != null) GiveArtifact(h, r.Artifact, announce: true); break; // CGiveArtefactCmd
             case 2: GainExperience(h, r.Experience); break;                      // CGiveHeroExperienceCmd
         }
         Emit(new ObjectVisited(h.Id, c.Sphinx, "sphinx:rewarded"));

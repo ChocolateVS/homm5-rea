@@ -67,7 +67,7 @@ public sealed partial class Adventure
                 // The map object's artifact object (004ec660: its spell, see SetupObject) goes to the hero (hero
                 // vf 0x84); a scroll is a worn book entry (00b541f0), not a learned spell.
                 // 004eca90: RPGRoot TT_ARTIFACT_FOUND flies over the hero, then the artifact's box (009c8990).
-                if (os.ArtifactId != null) { Emit(new ObjectVisited(h.Id, -1, "artifact_found")); GiveArtifact(h, os.ArtifactId, os.SpellId); }
+                if (os.ArtifactId != null) { Emit(new ObjectVisited(h.Id, -1, "artifact_found")); GiveArtifact(h, os.ArtifactId, os.SpellId, announce: true); }
                 RemoveObject(o.Index);
                 break;
             case ObjectKind.Mine:
@@ -848,12 +848,12 @@ public sealed partial class Adventure
     /// <summary>Gives the hero an artifact (hero vf 0x84 = 00b4b610): worn at the first empty paper-doll position of its
     /// slot type (vf 0xa0(…, 0) → vf 0x8c), else carried (vf 0x88, the bag's 00ca8360); a wand / scroll / Rune of Flame
     /// object comes with its own data (<paramref name="mapSpell"/>: the map object's spellID, see <see cref="NewArtifactInstance"/>).</summary>
-    void GiveArtifact(HeroState h, string id, string? mapSpell = null)
+    void GiveArtifact(HeroState h, string id, string? mapSpell = null, bool announce = false)
     {
         int pos = DollPositionFor(h, id, anyPosition: false);
         if (pos >= 0) PutToSlot(h, pos, id); else BagAdd(h, id);
         if (HasInstanceSpell(id)) h.ArtifactInstances.Add(NewArtifactInstance(id, worn: pos >= 0, mapSpell));
-        Emit(new ArtifactGained(h.Id, id));
+        Emit(new ArtifactGained(h.Id, id) { Announce = announce });
         LogArtifactGained(h);
         RumourArtifactGained(h, id);
     }

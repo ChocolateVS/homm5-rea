@@ -101,11 +101,11 @@ public sealed partial class Adventure
     {
         if (Core.Artifacts.TryGetValue(artifact, out var def) && SlotCapacity(def.Slot) is var cap && cap > 0
             && h.Artifacts.Count(a => Core.Artifacts.TryGetValue(a, out var d) && d.Slot == def.Slot) < cap)
-            GiveArtifact(h, artifact);
+            GiveArtifact(h, artifact, announce: true);
         else
         {
             BagAdd(h, artifact);
-            Emit(new ArtifactGained(h.Id, artifact));
+            Emit(new ArtifactGained(h.Id, artifact) { Announce = true });
             LogArtifactGained(h);
             RumourArtifactGained(h, artifact);
         }

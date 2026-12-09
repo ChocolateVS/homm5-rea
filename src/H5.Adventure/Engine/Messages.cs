@@ -225,13 +225,25 @@ public sealed record ArtifactGained(int HeroId, string Artifact) : AdvEvent
 {
     /// <summary>Taken from this defeated hero (00af60c0), else −1.</summary>
     public int FromHero { get; init; } = -1;
-    /// <summary>With <see cref="FromHero"/>: the winner's player is human (vf 0x190), so it gets the artifact's announcement (009c8990, kind 2).</summary>
+    /// <summary>
+    /// The owner gets the artifact's announcement (009c8990, kind 2: name, description as the tooltip, icon): with
+    /// <see cref="FromHero"/> when the winner's player is human (vf 0x190, 00af60c0); else a map artifact picked up
+    /// (004eca90) or a CGiveArtefactCmd (00431fe0: GiveArtefact, the Sphinx's artifact).
+    /// </summary>
     public bool Announce { get; init; }
 }
 public sealed record SpellLearned(int HeroId, string Spell) : AdvEvent;
 public sealed record ExperienceGained(int HeroId, long Amount, long Total) : AdvEvent;
 public sealed record LevelUpOffered(int HeroId, int Level, string Attribute, IReadOnlyList<SkillEntry> Skills, IReadOnlyList<string> Perks) : AdvEvent;
-public sealed record SkillLearned(int HeroId, string Skill, Mastery Mastery) : AdvEvent;
+public sealed record SkillLearned(int HeroId, string Skill, Mastery Mastery) : AdvEvent
+{
+    /// <summary>
+    /// The owner's announcement (009c8990) of RPGRoot NEW_SKILL / NEW_ABILITY, else −1: kind 3 for the level-up choice
+    /// (00b575d0) and each step of the Seer Hut's skill award (00a7e2c0 case 10, 00a7e776), kind 0 for the Witch Hut
+    /// (00b02740 case 0x37, 00b050c8).
+    /// </summary>
+    public int AnnounceKind { get; init; } = -1;
+}
 public sealed record BattleRequested(int AttackerHero, int DefenderHero, int DefenderObject, Tile Where, IReadOnlyList<ArmySlot> DefenderArmy) : AdvEvent;
 public sealed record BattleResolved(int WinnerSide, long ExperienceAwarded) : AdvEvent
 {

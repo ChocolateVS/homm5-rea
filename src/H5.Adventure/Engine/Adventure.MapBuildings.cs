@@ -402,7 +402,7 @@ public sealed partial class Adventure
         {
             h.VisitedOnce.Add(o.Index);
             p.VisitedObjects.Add(o.Index);
-            LearnSkillLevel(h, skill);
+            LearnSkillLevel(h, skill, announceKind: 0);   // 00b050c8: NEW_SKILL / NEW_ABILITY, kind 0
             result = "learned";
         }
         Emit(new ObjectVisited(h.Id, o.Index, $"BUILDING_WITCH_HUT:{result}:{skill}"));

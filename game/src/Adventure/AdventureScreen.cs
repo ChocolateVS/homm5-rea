@@ -798,6 +798,19 @@ public partial class AdventureScreen : Control
             Play(new PlayerEliminated(foe.Index), foe.Index);
             return;
         }
+        if (what == "give" && MyHeroes().FirstOrDefault() is { } taker)
+        {
+            // The kind-2 box of a map artifact / GiveArtefact (004eca90, 00431fe0).
+            _ = PlayEvent(new ArtifactGained(taker.Id, "SWORD_OF_RUINS") { Announce = true }, taker.Owner);
+            return;
+        }
+        if (what is "skill" or "ability" && MyHeroes().FirstOrDefault() is { } learner)
+        {
+            // The level-up's kind-3 box (00b575d0) for a skill / a perk.
+            _ = PlayEvent(what == "skill" ? new SkillLearned(learner.Id, "HERO_SKILL_LUCK", H5.Core.Data.Mastery.Advanced) { AnnounceKind = 3 }
+                : new SkillLearned(learner.Id, "HERO_SKILL_DIVINE_GUIDANCE", H5.Core.Data.Mastery.Basic) { AnnounceKind = 3 }, learner.Owner);
+            return;
+        }
         if (MyHeroes().FirstOrDefault() is not { } me || Session.S.Heroes.FirstOrDefault(h => h.Id != me.Id) is not { } other) return;
         AdvEvent ev = what == "artifact"
             ? new TeamArtifactReceived(me.Id, other.Id, me.Artifacts.FirstOrDefault() ?? "SWORD_OF_RUINS")
@@ -1286,6 +1299,24 @@ public partial class AdventureScreen : Control
                 if (la.Announce && s.Hero(la.HeroId) is { } lw && lw.Owner == Session.Human.Index)
                     Announcements.Post(ArtifactName(la.Artifact),
                         Game.Instance.Db.Artifacts.TryGetValue(la.Artifact, out var ldef) ? ldef.Description : "", ArtifactIcon(la.Artifact), 2);
+                break;
+            case ArtifactGained { Announce: true } an:
+                // 004eca90 (a map artifact) / 00431fe0 (CGiveArtefactCmd): 009c8990 posts the owner an announcement (kind 2)
+                // with the artifact's name (entry +4, 00ca65e0), its description (+0x10, 00ca6630) as the tooltip and its
+                // icon (00ca6a20); no message box.
+                if (s.Hero(an.HeroId) is { } ah && ah.Owner == Session.Human.Index)
+                    Announcements.Post(ArtifactName(an.Artifact),
+                        Game.Instance.Db.Artifacts.TryGetValue(an.Artifact, out var andef) ? andef.Description : "", ArtifactIcon(an.Artifact), 2);
+                break;
+            case SkillLearned { AnnounceKind: >= 0 } sk when s.Hero(sk.HeroId) is { } skh && skh.Owner == Session.Human.Index:
+                // 00b575d0 / 00a7e776 (kind 3), 00b050c8 (Witch Hut, kind 0): RPGRoot NEW_SKILL (NEW_ABILITY for a perk,
+                // skill entry +0x48), the tooltip the skill's name at its mastery (entry +0x30) and its icon at that
+                // mastery (entry +4[mastery]).
+                {
+                    bool perk = Game.Instance.Db.Skills.TryGetValue(sk.Skill, out var skd) && skd.IsPerk;
+                    Announcements.Post(AdvTexts.Rpg(perk ? "NEW_ABILITY" : "NEW_SKILL"), AdvDialogs.SkillName(sk.Skill, (int)sk.Mastery),
+                        AdvDialogs.SkillIcon(sk.Skill, (int)sk.Mastery), sk.AnnounceKind);
+                }
                 break;
             case EnemyArtifactsTaken et when s.Hero(et.HeroId) is { } taker && (taker.Owner == Session.Human.Index || HumanCaused(player)):
                 // Hero vf 0x1a0 (00b4d290): RPGRoot HERO_GOT_ENEMY_ARTIFACT flies over the winner with ICON_OFFENCE (009c9120 type 2).
