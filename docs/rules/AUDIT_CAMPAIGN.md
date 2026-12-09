@@ -132,6 +132,20 @@ answered while the game is blocked). Sweep of 2026-12-09 (seed 1):
 | stock 3.1 (15) | A2C0M1, A2C1M1–M3, A2C2M1, M2, M4, M5, A2C3M1, M4 | A2C1M4 (portal objective SEC_04 not reached), A2C1M5 (lost at once: OrnellaNecro not carried, A2C1M4 not won), A2C2M3 (blocked: see AUDIT_ADVENTURE "Disabled monster as a guard", GAP), A2C3M2 (grail), A2C3M3 |
 | MMH55 (60) | C1M1–M3, C2M1, C2M3–M5, C3M4, C3M5, C4M1, C4M3, C4M4, C5M2, C6M1, C6M4, A1C1M1–M3, A1C2M2, A1C2M5, A1C3M1–M4, A2C0M1, A2C1M1, A2C1M3, A2C2M1, A2C2M2, A2C2M4, A2C2M5, A2C3M1 | C1M4, C1M5 (needs C1M4's heroes), C2M2 (race: Veyer reaches crypt2 first), C3M1 (Berein lost on day 3), C3M2, C3M3, C4M2, C4M5, C5M1, C5M3, C5M4 (blocked), C5M5, C6M2, C6M3, C6M5, A1C1M4, A1C1M5, A1C2M1, A1C2M3, A1C2M4, A1C3M5, A2C1M2 (a battle and a Sanctuary choice both open: the turn cannot end), A2C1M4, A2C1M5, A2C2M3 (as stock), A2C3M2, A2C3M3, A2C3M4 |
 
+Sweep of 2026-12-10 (seed 1, main eba9d79e; campaigns3): stock 12 of 15 won — not won A2C2M2 (action limit; won on MMH55 at 1487 of 1500
+actions), A2C3M2 (grail), A2C3M3 (day limit). MMH55 38 of 60 won, the same count as at 0b84910c — not won: C1M4, C3M1, C3M3, C4M2,
+C4M5, C5M5, C6M2, A1C1M4, A1C2M1, A1C2M3, A1C2M4, A2C3M2 (action limit), A2C3M3 (day limit), C1M5 (needs C1M4's heroes), C2M2
+(race), C5M1, C5M3 (a town to hold), A2C3M4 (Zehir falls at the first hostile town: the driver's army is not enough), A1C1M5 and
+A1C3M4 (a scene whose actor the driver met too early errors between BlockGame and UnblockGame), C6M3 and C6M5 (engine GAP:
+SiegeTown with a town record reference, SCRIPTS.md "SiegeTown" — C6M3 now completes obj1–obj3 and stops at SpesFight). The
+script errors of that sweep were read against the exe: "No player!" was the scripts' own Win() / Loose() after the engine had
+ended the game (the driver went on ticking; now it stops); the objective refusals ("is in initial state …", "is completed …",
+"can`t be uncompleted", "is active …") are the exe's transition table 005d89e0 met by scripts run out of their order (or, C6M2
+TownCounter, written to trip it); "Object X is not exists" for a dead hero is the object lookup 005eaba0 (a hero only while on
+his owner's list); H55-Core.lua:3811 / :3705 and A1C1M3 CheckMines are MMH55's own tables (heroes missing from its phonebooks,
+CREATURES_COUNT = 1000 against a 180-entry cost table). Engine bugs found: every campaign prison was empty and its hero unknown
+to the scripts, a pool hero was unknown to EnableHeroAI (AUDIT_ADVENTURE "Prison's editor hero", "Pool heroes by name").
+
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
 BlockGame); building events checked only the owner's objectives (AUDIT_ADVENTURE "Building objective event"). Client
