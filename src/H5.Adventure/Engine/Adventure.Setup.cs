@@ -43,6 +43,7 @@ public sealed partial class Adventure
         g.SyncArtifactInstances();
         foreach (var h in s.Heroes) g.ResetHeroDay(h, newWeek: true);
         foreach (var p in s.Players) g.RevealOwned(p);
+        g.ObjCheckEverything();   // 0041ecd0 → 0041af70: objectives system vf 0x18 before the checker is handed out
         s.CurrentPlayer = 0;
         g.LogMapStarted();
         g.EmitTurnStarted();

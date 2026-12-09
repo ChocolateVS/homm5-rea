@@ -181,6 +181,22 @@ public sealed partial class Adventure
     /// <summary>Slot 0 (00afdad0), from the new day (009949d0's end): every player's kind 9 objectives, flags 2.</summary>
     void ObjEventNewDay() => ObjCheckAll(KindCaptureAnyTownInWeek, 2);
 
+    /// <summary>
+    /// System vf 0x18 (afe7f0, the visitor afe000 over afe4e0): every objective of every player whose state (vf 0x6c) is
+    /// not 0 or 4 (afe230) is checked with flags 3 and no hero. Its one caller is the map start (0041ecd0 → 0041af70),
+    /// just before the checker is handed to the players, heroes and objects.
+    /// </summary>
+    void ObjCheckEverything()
+    {
+        if (S.Objectives == null) return;
+        foreach (var p in S.Players.Where(p => p.Alive).OrderBy(p => p.Index).ToList())
+            foreach (var o in S.Objectives.Where(o => o.Player == p.Index).ToList())
+            {
+                if (S.Finished || !p.Alive) break;
+                ObjCheckOne(o, 3, null);
+            }
+    }
+
     /// <summary>Slot 1: the player's resources changed (kind 7, flags 3).</summary>
     void ObjEventResources(int player) => ObjCheck(player, KindCollectResources, 3);
 
@@ -234,8 +250,15 @@ public sealed partial class Adventure
         ObjCheck(owner, KindBuildBuilding, built ? 1 : 2);
     }
 
-    /// <summary>Slot 16 (00afded0): a border guard opened — OPEN_BORDER_GUARD, flags 1.</summary>
-    void ObjEventBorderGuard(int player) => ObjCheck(player, KindOpenBorderGuard, 1);
+    /// <summary>Slot 18 (00afdf20), from a hero's death (004fe5b0) when the Grail is taken off him: the player's BUILD_GRAAL, flags 3, with the hero.</summary>
+    void ObjEventGrailLost(HeroState h) => ObjCheck(h.Owner, KindBuildGraal, 3, h);
+
+    /// <summary>
+    /// Slot 16 (00afded0): every player's OPEN_BORDER_GUARD (system vf 4, flags 1, with the hero), then system vf 8
+    /// (afeab0: every objective's condition vf 0x20 — the border guard's b431c0 drops a guard no longer on the map —
+    /// which ours, finding objects by name at each check, has no state for).
+    /// </summary>
+    void ObjEventBorderGuard() => ObjCheckAll(KindOpenBorderGuard, 1);
 
     /// <summary>
     /// The hero events (see Adventure.SeerHutEvents): army slots 4 / 5 (kind 6), artifacts 7 / 8 / 9 (kind 14), level 10
@@ -449,8 +472,9 @@ public sealed partial class Adventure
         switch (o.Kind)
         {
             case KindStayUndefeated:
-                // b41510: no town and no hero → failed.
-                return HasTown(pl) || HasHero(pl) ? (false, false) : (true, false);
+                // b41510: no town (player vf 0xc4), no hero (vf 0xc0) and an empty reserve (vf 0x164 = player +0x4c, the
+                // list DeployReserveHero / UnreserveHero read) → failed.
+                return HasTown(pl) || HasHero(pl) || HasReserve(pl) ? (false, false) : (true, false);
             case KindDefeatAll:
                 // b415a0: every player not allied has no town and no hero.
                 return S.Players.Where(p => p.Alive && !Allied(p.Index, pl)).All(p => !HasTown(p.Index) && !HasHero(p.Index)) ? (true, true) : (false, false);
@@ -483,11 +507,33 @@ public sealed partial class Adventure
                 // b42050: the hero is no longer among its owner's heroes.
                 return prm.Count > 0 && HeroByName(prm[0]) is not { Owner: >= 0 } ? (true, true) : (false, false);
             case KindOpenBorderGuard:
-                // b42550: the guard object is gone.
-                return prm.Count > 0 && ObjectByName(prm[0]) == null ? (true, true) : (false, false);
+                // b42550: met unless the guard (parameter 0, ctor b45350; +0x3c) is still on the map (b41360: in its
+                // floor's object list); a name that finds nothing is met too.
+                return ObjectByName(prm.Count > 0 ? prm[0] : "") == null ? (true, true) : (false, false);
             case KindStayWithHeroes:
-                // b43220: heroes left → undecided, none → failed (the town entry branch is not ported).
-                return HasHero(pl) ? (false, false) : (true, false);
+                // b43220: a hero left → undecided; else a town of the player whose TB_TAVERN build record (town vf 0x30 =
+                // +0x68, key 4) has a map limit (+0x28) above 0 → undecided; else failed.
+                return HasHero(pl) || S.Towns.Any(t => t.Owner == pl && t.MaxLevel.GetValueOrDefault("TB_TAVERN") > 0)
+                    ? (false, false) : (true, false);
+            case KindBuildBuilding:
+            {
+                // b42110 (ctor b44fb0: parameter 0 the town's name, 1 the building (TownBuildingType, default 0), 2 the
+                // level (default 1)): the town's level of the building (vf 0x34) ≥ the level → met; else, or with no
+                // such town, undecided. The town's owner is not looked at.
+                var t = prm.Count > 0 && ObjectByName(prm[0]) is { } mo ? S.Town(mo.Index) : null;
+                var b = Db.EnumName("TownBuildingType", ObjInt(prm, 1, 0));
+                return t != null && b != null && ObjInt(prm, 2, 1) <= t.Level(b) ? (true, true) : (false, false);
+            }
+            case KindBuildTownLevel:
+            {
+                // b421a0 (ctor b45100: parameter 0 the level, default 1; 1 the town's name, optional): the named town's
+                // level (vf 0x78 = 00cd2120, the sum of its building levels) ≥ the level, or with no named town any town
+                // of the player's → met; else undecided. A named town's owner is not looked at.
+                int need = ObjInt(prm, 0, 1);
+                var t = prm.Count > 1 && ObjectByName(prm[1]) is { } mo ? S.Town(mo.Index) : null;
+                return t != null ? (t.DevLevel >= need ? (true, true) : (false, false))
+                    : S.Towns.Any(x => x.Owner == pl && x.DevLevel >= need) ? (true, true) : (false, false);
+            }
             case KindCapture9Towns:
                 // b417a0: more than 8 towns.
                 return S.Towns.Count(t => t.Owner == pl) > 8 ? (true, true) : (false, false);
@@ -505,7 +551,7 @@ public sealed partial class Adventure
                 return c != null && KilledCount(pl, c) - o.KillBase >= need ? (true, true) : (false, false);
             }
             default:
-                // MANUAL (no condition), SCENARIO_INFO; BUILD_BUILDING_IN_TOWN and BUILD_TOWN_LEVEL are not ported.
+                // MANUAL (no condition), SCENARIO_INFO.
                 return (false, false);
         }
     }
@@ -524,6 +570,12 @@ public sealed partial class Adventure
 
     bool HasTown(int player) => S.Towns.Any(t => t.Owner == player);
     bool HasHero(int player) => S.Heroes.Any(h => h.Alive && h.Owner == player);
+
+    /// <summary>Player vf 0x164: the player's reserve heroes (as the reserve script functions read it).</summary>
+    bool HasReserve(int player) => player >= 0 && player < Map.Players.Count && Map.Players[player].ReserveHeroes.Count > 0;
+
+    /// <summary>A condition's integer parameter as its ctor reads it (sscanf "%i"), else the default.</summary>
+    static int ObjInt(List<string> prm, int i, int dflt) => i < prm.Count && int.TryParse(prm[i], out int v) ? v : dflt;
 
     /// <summary>The owner of a named object (a town's own owner), -1 when it has none or is gone.</summary>
     int ObjectOwner(string name)

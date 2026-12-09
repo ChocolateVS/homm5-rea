@@ -996,7 +996,13 @@ public sealed partial class Adventure
                 if (c.Accept) EnterSanctuary(h, ch.Object);
                 break;
             case "border_guard":
-                if (c.Accept) { RemoveObject(ch.Object); Emit(new ObjectVisited(h.Id, ch.Object, "border_guard_open")); }
+                if (c.Accept)
+                {
+                    // COpenBorderguardCmd 0042efd0: the guard goes, then checker slot 16 (world vf 0x130 → vf 0x14 → vf 0x40) with the hero.
+                    RemoveObject(ch.Object);
+                    Emit(new ObjectVisited(h.Id, ch.Object, "border_guard_open"));
+                    ObjEventBorderGuard();
+                }
                 break;
             case "monster_flee":
                 // CFleeFightDialogLogEntry: Pursue! → the fight; Leave them → CMonsterFleeCmd.

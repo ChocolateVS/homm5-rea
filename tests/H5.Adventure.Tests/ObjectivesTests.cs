@@ -35,9 +35,18 @@ public class ObjectivesTests(Fixture f)
     /// <summary>A two-player game whose objectives are only <paramref name="mine"/> for player 0 (and STAY_UNDEFEATED for both).</summary>
     (Engine.Adventure G, PlayerState Me, PlayerState Other) Bare(params ObjectiveRt[] mine) => BareOn("A2M13", mine);
 
-    (Engine.Adventure G, PlayerState Me, PlayerState Other) BareOn(string mapId, params ObjectiveRt[] mine)
+    (Engine.Adventure G, PlayerState Me, PlayerState Other) BareOn(string mapId, params ObjectiveRt[] mine) => BareGame(f.NewGame(mapId), mine);
+
+    /// <summary>A game on a private copy of the map (free to edit), set up as <see cref="Bare"/>.</summary>
+    (Engine.Adventure G, PlayerState Me, PlayerState Other) BareFresh(string mapId, Action<AdvMap> edit, params ObjectiveRt[] mine)
     {
-        var g = f.NewGame(mapId);
+        var map = f.Loader.Load(MapCatalog.Find(f.Fs, f.Install, mapId)!);
+        edit(map);
+        return BareGame(Engine.Adventure.NewGame(f.Db, map, GameSetup.AllPlayers(map, 0, 7)).Game, mine);
+    }
+
+    static (Engine.Adventure G, PlayerState Me, PlayerState Other) BareGame(Engine.Adventure g, params ObjectiveRt[] mine)
+    {
         var me = g.S.Players[0];
         var other = g.S.Players.First(p => p.Team != me.Team);
         g.S.Objectives = mine.ToList();
@@ -80,11 +89,19 @@ public class ObjectivesTests(Fixture f)
             Assert.Contains(mine, o => o.Def < 0 && o.Kind == Engine.Adventure.KindStayUndefeated && o.Hidden && !o.Visible);
             Assert.Contains(mine, o => o.Def < 0 && o.Kind == Engine.Adventure.KindCapture9Towns && o.Hidden && o.Instant && !o.NeedComplete);
         }
-        // A1M7 sets DieInWeekWithoutTowns: the implicit objective, shown, not needed for victory.
+        // A1M7 sets DieInWeekWithoutTowns: the implicit objective, not needed for victory. The map start's check of
+        // every objective (0041af70 → afe7f0, flags 3) completes it at once for a player who has a town — without
+        // showing it (ShowCompleted 0); a player without one keeps it active and shown.
         var g7 = f.NewGame("A1M7");
         Assert.True(g7.Map.DieInWeekWithoutTowns || g7.Map.DieInWeekWithoutTownsPlayers.Any(x => x));
         foreach (var p in g7.S.Players)
-            Assert.Contains(g7.Objectives, o => o.Player == p.Index && o.Name == Engine.Adventure.CaptureTownInWeekName && o.Visible && o.CanUncomplete && !o.NeedComplete);
+        {
+            var o = g7.Objectives.Single(o => o.Player == p.Index && o.Name == Engine.Adventure.CaptureTownInWeekName);
+            Assert.True(o.CanUncomplete && !o.NeedComplete);
+            bool town = g7.S.Towns.Any(t => t.Owner == p.Index);
+            Assert.Equal(town ? Engine.Adventure.ObjCompleted : Engine.Adventure.ObjActive, o.State);
+            Assert.Equal(!town, o.Visible);
+        }
     }
 
     [Fact]
@@ -433,5 +450,106 @@ public class ObjectivesTests(Fixture f)
         Assert.True(loaded.ObjectivesMigrated);
         Assert.Contains(loaded.Objectives, o => o.Kind == Engine.Adventure.KindCaptureObject);
         Assert.Contains(loaded.Objectives, o => o.Name == Engine.Adventure.CaptureTownInWeekName);
+    }
+    [Fact]
+    public void StayUndefeatedKeepsAPlayerWithReserveHeroes()
+    {
+        // b41510: the third term is the player's reserve (player vf 0x164 = +0x4c, read by DeployReserveHero).
+        var (g, me, other) = BareFresh("A2M13", m => m.Players[1].ReserveHeroes.Add("Isabel"));
+        var loser = g.S.Players[1];
+        foreach (var t in g.S.Towns.Where(t => t.Owner == loser.Index).ToList()) g.ScriptCaptureTown(null, t, -1);
+        foreach (var h in g.S.Heroes.Where(h => h.Alive && h.Owner == loser.Index).ToList()) g.ScriptRemoveHero(h, "test");
+        Assert.True(loser.Alive);
+        Assert.Contains(g.Objectives, o => o.Player == loser.Index && o.Kind == Engine.Adventure.KindStayUndefeated && o.State == Engine.Adventure.ObjActive);
+    }
+
+    [Theory]
+    [InlineData(1, Engine.Adventure.ObjActive)]
+    [InlineData(0, Engine.Adventure.ObjFailed)]
+    public void StayWithHeroesHoldsWhileATownMayHaveATavern(int tavernLimit, int expected)
+    {
+        // b43220: no hero left → still undecided while a town of the player has a TB_TAVERN build record whose map
+        // limit (+0x28) is above 0; else failed.
+        var o = Custom(0, Engine.Adventure.KindStayWithHeroes);
+        var (g, me, _) = Bare(o);
+        foreach (var t in g.S.Towns.Where(t => t.Owner == me.Index)) t.MaxLevel["TB_TAVERN"] = tavernLimit;
+        Assert.Contains(g.S.Towns, t => t.Owner == me.Index);
+        foreach (var h in g.S.Heroes.Where(h => h.Alive && h.Owner == me.Index).ToList()) g.ScriptRemoveHero(h, "test");
+        Assert.Equal(expected, o.State);
+    }
+
+    [Fact]
+    public void BuildBuildingInTownCompletesWhenTheBuildingReachesTheLevel()
+    {
+        // b42110 (ctor b44fb0): town name, building (TownBuildingType 4 = TB_TAVERN), level; checked by the build event (slot 13).
+        var o = Custom(0, Engine.Adventure.KindBuildBuilding, "objtown", "4", "2");
+        TownState? town = null;
+        var (g, me, _) = BareFresh("A2M13", m => { }, o);
+        town = g.S.Towns.First(t => t.Owner == me.Index);
+        g.Map.Objects[town.Object].Name = "objtown";
+        town.Built["TB_TAVERN"] = 0;
+        g.ScriptUpgradeBuilding(town, "TB_TAVERN");
+        Assert.Equal(Engine.Adventure.ObjActive, o.State);
+        g.ScriptUpgradeBuilding(town, "TB_TAVERN");
+        Assert.Equal(Engine.Adventure.ObjCompleted, o.State);
+    }
+
+    [Fact]
+    public void BuildTownLevelIsCheckedWhenItBecomesActive()
+    {
+        // b421a0 (ctor b45100: level, optional town): no named town → any town of the player with town vf 0x78 (the sum of
+        // its building levels) ≥ the level. The build event (slot 13) does not check it; its activation does (00c60600).
+        var first = Custom(0, Engine.Adventure.KindManual);
+        first.Name = "first";
+        first.Secondary = true;
+        ObjectiveRt Dep(string level)
+        {
+            var d = Custom(0, Engine.Adventure.KindBuildTownLevel, level);
+            d.Name = "lvl" + level;
+            d.Secondary = true;
+            d.State = Engine.Adventure.ObjUnknown;
+            d.Deps = new() { "first" };
+            return d;
+        }
+        var low = Dep("1");
+        var high = Dep("999");
+        var (g, me, _) = Bare(first, low, high);
+        g.ScriptSetObjectiveState("first", me.Index, Engine.Adventure.ObjCompleted);
+        Assert.Equal(Engine.Adventure.ObjCompleted, low.State);
+        Assert.Equal(Engine.Adventure.ObjActive, high.State);
+        var town = g.S.Towns.First(t => t.Owner == me.Index);
+        g.ScriptUpgradeBuilding(town, "TB_TAVERN");
+        Assert.Equal(Engine.Adventure.ObjActive, high.State);
+    }
+
+    [Fact]
+    public void AHeroDyingWithTheGrailFailsBuildGraal()
+    {
+        // 004fe5b0: the Grail is taken off a dying hero and checker slot 18 checks BUILD_GRAAL (00b439c0: no town has it,
+        // it is no longer buried and nobody carries it → failed). A1M4's BUILD_GRAAL is the primary: the player loses.
+        var g = f.NewGame("A1M4");
+        var me = g.S.Players[0];
+        var prim = g.Objectives.First(o => o.Player == me.Index && o.Kind == Engine.Adventure.KindBuildGraal);
+        var hero = g.S.Heroes.First(h => h.Alive && h.Owner == me.Index);
+        g.S.GrailFound = true;
+        Engine.Adventure.BagAdd(hero, Engine.Adventure.GrailArtifact);
+        g.ScriptRemoveHero(hero, "defeated");
+        Assert.DoesNotContain(Engine.Adventure.GrailArtifact, hero.Backpack);
+        Assert.Equal(Engine.Adventure.ObjFailed, prim.State);
+        Assert.False(me.Alive);
+    }
+
+    [Fact]
+    public void AHeroLeavingOtherwiseKeepsTheGrailAndChecksNothing()
+    {
+        var g = f.NewGame("A1M4");
+        var me = g.S.Players[0];
+        var prim = g.Objectives.First(o => o.Player == me.Index && o.Kind == Engine.Adventure.KindBuildGraal);
+        var hero = g.S.Heroes.First(h => h.Alive && h.Owner == me.Index);
+        g.S.GrailFound = true;
+        Engine.Adventure.BagAdd(hero, Engine.Adventure.GrailArtifact);
+        g.ScriptRemoveHero(hero, "dismissed");
+        Assert.Contains(Engine.Adventure.GrailArtifact, hero.Backpack);
+        Assert.Equal(Engine.Adventure.ObjActive, prim.State);
     }
 }

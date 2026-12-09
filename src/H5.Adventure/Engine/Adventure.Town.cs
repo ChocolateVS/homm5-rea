@@ -591,6 +591,11 @@ public sealed partial class Adventure
 
     void RemoveHero(HeroState h, string reason)
     {
+        // A hero's death (004fe5b0, player vf 0x148; flight 004fe770 and surrender 004fe890 do not): a Grail still carried
+        // (hero vf 0x78(0x35) → 00ca6c40) is taken off (vf 0x90) and checker slot 18 checks the player's BUILD_GRAAL with
+        // the hero. A hero beaten by a hero lost it already with the loot (00af60c0), so nothing is checked then.
+        if (reason is "defeated" or "army destroyed" && (BagRemove(h, GrailArtifact) || h.Artifacts.Remove(GrailArtifact)))
+            ObjEventGrailLost(h);
         h.Alive = false;
         if (h.DefId.Length > 0 && !S.HeroPool.Contains(h.DefId)) S.HeroPool.Add(h.DefId);
         Emit(new HeroRemoved(h.Id, reason));

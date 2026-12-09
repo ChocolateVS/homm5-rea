@@ -28,25 +28,23 @@ public class ObjectivesNetTests
     }
 
     [Fact]
-    public void TheDayCheckIsReplicatedToItsPlayerOnly()
+    public void TheMapStartCheckReachesEachClientAndNothingLeaksOnLater()
     {
         var h = new Harness(2);
         var g = h.Session.Game;
         int p0 = h.Session.MapPlayerOf(0), p1 = h.Session.MapPlayerOf(1);
-        // A2M1 sets DieInWeekWithoutTowns: the day check of day 2 completes each player's implicit objective.
-        Assert.Contains(g.S.Objectives!, o => o.Player == p0 && o.Name == H5.Adventure.Engine.Adventure.CaptureTownInWeekName);
+        // A2M1 sets DieInWeekWithoutTowns: the map start's check of every objective (0041af70 → afe7f0) completes each
+        // town-owning player's implicit objective before the first turn; the clients' starting views carry it.
+        Assert.Equal(H5.Adventure.Engine.Adventure.ObjCompleted, g.Objective(H5.Adventure.Engine.Adventure.CaptureTownInWeekName, p0)!.State);
         for (int guard = 0; guard < 8 && g.S.Day < 2; guard++)
         {
             var active = h.Clients.First(c => c.IsMyTurn);
             Assert.True(h.Send(active.MySide, AdvNetCommands.Adv(new EndTurnCmd())), string.Join("; ", h.Rejections));
         }
         Assert.Equal(2, g.S.Day);
-        Assert.Equal(H5.Adventure.Engine.Adventure.ObjCompleted, g.Objective(H5.Adventure.Engine.Adventure.CaptureTownInWeekName, p0)!.State);
         IEnumerable<JsonNode> Objective(int side) => h.Received[side].SelectMany(u => u.Events["events"]!.AsArray())
             .Where(e => (string?)e!["$t"] == "objective")!;
-        Assert.Contains(Objective(0), e => (int?)e["Player"] == p0);
         Assert.DoesNotContain(Objective(0), e => (int?)e["Player"] == p1);
-        Assert.Contains(Objective(1), e => (int?)e["Player"] == p1);
         Assert.DoesNotContain(Objective(1), e => (int?)e["Player"] == p0);
         foreach (var c in h.Clients)
         {

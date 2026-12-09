@@ -21,8 +21,11 @@ public sealed partial class AnnouncementBoxes : Control
     public const int TeamKind = 7;
     /// <summary>Kind 5: another player defeated (009954e0); 00667fd0 gives it the default info_back background.</summary>
     public const int DefeatKind = 5;
-    /// <summary>An objective's state announcement (00c5fec0 → 009c96b0); not kind 7, so the standard box.</summary>
-    public const int ObjectiveKind = 0;
+    /// <summary>
+    /// An objective's state announcement: 00c5fec0 pushes 4 as 009c96b0's fifth argument (purge 0x20), which 00c20bb0
+    /// stores at +0x2c, the kind announcement vf 0x1c (affeb0) returns. Not 7 or 6: the standard box, info_back, 2000 ms.
+    /// </summary>
+    public const int ObjectiveKind = 4;
     const int FadeMs = 500;
 
     sealed class Box
