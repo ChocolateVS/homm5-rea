@@ -9,10 +9,12 @@ as the systemd user service h5ci, from ~/h5ci/ci/ctl).
 
 main is ~/h5ci/ci/repo.git: refs/heads/main as pushed by tools/remote/ci-push.sh, and GitHub's main (fetched once a
 minute over https); the newer of the two is tested. For each new head, one run at a time:
-  1. the full suite on both data sets (h5ci.sh test: two capped containers, in parallel when memory allows);
-  2. green: the web build. "web": "interp" (the default) builds the interpreter variant as a check and deploys nothing
+  1. the full suite on both data sets (h5ci.sh test: one capped container a data set, one after the other);
+  2. green: the web build, when switched on ("web": "off" is the default: no web build in the CI until an
+     interpreter build has been seen to fit the 6 GB cap). "web": "interp" builds the interpreter variant as a check and deploys nothing
      to the site: the AOT build's wasm-opt pass needs more than 9 GB, which this server cannot spare (measured
-     2026-12-10), and an interpreter build must not replace the site's AOT build. "web": "aot" builds AOT and deploys it.
+     2026-12-10), and an interpreter build must not replace the site's AOT build. The AOT build is off on this server
+     (h5ci.sh refuses it), so the site is deployed from a PC and "deploySite" has no effect today.
      Then the two game servers are rebuilt and restarted when their sources (src/, Directory.Build.props,
      deploy/server/) changed since the deployed revision (the same steps as deploy/server/deploy.sh), unless the
      protocol version (src/H5.Net/Protocol.cs) changed and the site was not deployed in this run: site and servers
@@ -24,8 +26,9 @@ Results: ~/h5ci/ci/status/status.json and <sha>.log, copied to the site's ci/ fo
 /ci/<sha>.log, behind the site's own access rules). After a green run the service installs tools/remote/server of
 that commit as its own code and restarts.
 Both deploy steps are OFF by default (they have not run end to end yet): switch them on in the settings.
-Settings (optional ~/h5ci/ci/config.json): {"deploySite": false, "deployServers": false, "web": "interp"|"aot"|"off",
-"github": "<url>"|"", "cpus": 8, "testMemMb": 4500, "webMemMb": 6000, "sets": ["stock", "mmh"], "publish": true}
+Settings (optional ~/h5ci/ci/config.json): {"deploySite": false, "deployServers": false, "web": "interp"|"off",
+"github": "<url>"|"", "cpus": 6, "testMemMb": 4500, "webMemMb": 6000, "sets": ["stock", "mmh"], "publish": true}
+Every h5ci.sh call waits its turn on the server's one build slot (shared with everyone's test.sh / web.sh).
 ("publish": false keeps the results out of the site's ci/ folder; "filter": a `dotnet test --filter` for the main run).
 """
 import datetime
@@ -47,8 +50,8 @@ STATUS_DIR = os.path.join(CI, "status")
 STATUS = os.path.join(STATUS_DIR, "status.json")
 IMAGE_DIR = os.path.join(CI, "image")
 APP = os.environ.get("H5CI_APP_DIR", "/opt/containers/config/apps/h5reborn-web")
-DEFAULTS = {"deploySite": False, "deployServers": False, "web": "interp", "filter": "", "github": "https://github.com/ChocolateVS/homm5-rea.git",
-            "cpus": 8, "testMemMb": 4500, "webMemMb": 6000, "sets": ["stock", "mmh"], "publish": True}
+DEFAULTS = {"deploySite": False, "deployServers": False, "web": "off", "filter": "", "github": "https://github.com/ChocolateVS/homm5-rea.git",
+            "cpus": 6, "testMemMb": 4500, "webMemMb": 6000, "sets": ["stock", "mmh"], "publish": True}
 SERVER_PATHS = ["src", "Directory.Build.props", "deploy/server"]
 HISTORY = 30
 
@@ -269,8 +272,8 @@ def web(run, entry):
     mode = run.cfg["web"]
     if mode == "off":
         return True
-    for m in (["aot", "interp"] if mode == "aot" else ["interp"]):
-        deploy = ["--deploy"] if run.cfg["deploySite"] and m == "aot" else []   # an interpreter build is only a check
+    for m in ["interp"]:   # the AOT build is off on this server (h5ci.sh web refuses it): not enough memory
+        deploy = []        # an interpreter build is only a check: it never replaces the site's AOT build
         t0 = time.time()
         d = run.run_dir(run.sha, "web")
         rc = run.h5ci("web", d, "--sha", run.short, "--cpus", str(run.cfg["cpus"]), "--mem", str(run.cfg["webMemMb"]),

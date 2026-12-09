@@ -2,11 +2,12 @@
 # Web build on the build server instead of this PC (docs/WEB_BUILD.md; docs/AGENT_RULES.md "Remote verification").
 #   tools/remote/web.sh [REV|--dirty] [--interp] [--out DIR] [--deploy]
 #     REV / --dirty   as tools/remote/test.sh (default HEAD)
-#     --interp        interpreter-only build (quick check); default is the AOT build, which this server cannot
-#                     finish today: its wasm-opt pass needs more than 9 GB (killed at the cap after ~9 min)
+#     --interp        interpreter-only build (a build check). Required: the AOT build is off on the server for good
+#                     (its wasm-opt pass needs more than 9 GB; with swap it stalled the host). The site's AOT build
+#                     comes from a PC: tools/web/build.sh
 #     --out DIR       fetch the build into DIR (a static site, as tools/web/build.sh --out)
 #     --deploy        put it on the hosted site: the server's site.new swap + restart of the h5reborn-web container
-#     --mem MB        the container's memory cap (default 6000)
+#     --mem MB        the container's memory cap (default and most 6000; no swap)
 # Runs tools/web/build.sh of REV in a capped container (.NET SDK 10.0.402 + the pinned wasm-tools workload are in the
 # image h5ci-sdk; NuGet packages are cached in the volume h5ci-nuget). No game data is involved.
 set -euo pipefail
@@ -17,11 +18,12 @@ while [ $# -gt 0 ]; do
     --interp) ARGS+=(--interp); shift ;; --deploy) ARGS+=(--deploy); shift ;; --out) OUT=$2; shift 2 ;;
     --mem) ARGS+=(--mem "$2"); shift 2 ;;
     --dirty) REV=--dirty; shift ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     -*) echo "unknown argument: $1" >&2; exit 2 ;;
     *) REV=$1; shift ;;
   esac
 done
+case " ${ARGS[*]} " in *" --interp "*) ;; *) echo "the AOT web build is off on the build server (not enough memory): use --interp here, tools/web/build.sh on a PC for the site" >&2; exit 2 ;; esac
 [ -n "$OUT" ] && { mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"; }
 cd "$(git rev-parse --show-toplevel)"
 h5r_resolve "$REV"

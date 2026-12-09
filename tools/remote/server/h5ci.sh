@@ -8,14 +8,18 @@
 # Rules it keeps: everything lives under $H5CI_DIR (~/h5ci) and in h5ci-* containers / images / volumes; the game data
 # folders of the h5reborn-web app are mounted read-only; every container has a CPU and a memory cap; a container only
 # starts while the host keeps MIN_FREE_MB available (it waits otherwise), and a watchdog removes ours when the host
-# gets low on memory all the same.
+# gets low on memory all the same. One build at a time on the whole server: every test / web call (the CI's and
+# everyone's test.sh / web.sh) takes the one build slot, first come first served; a second run waits. Containers get
+# at most MAX_CPUS CPUs at a quarter of the normal CPU weight and niced, so the server's own services always win.
+# No container may swap, and the AOT web build is refused here (its wasm-opt pass needs more memory than the cap).
 set -uo pipefail
 CTL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="${H5CI_DIR:-$HOME/h5ci}"
 APP="${H5CI_APP_DIR:-/opt/containers/config/apps/h5reborn-web}"
 IMAGE="${H5CI_IMAGE:-h5ci-sdk:latest}"
 MIN_FREE_MB=3072
-TOTAL_CPUS_DEFAULT=8
+MAX_CPUS=6
+MAX_WEB_MB=6000
 mkdir -p "$BASE"
 
 data_dir() { case "$1" in stock) echo "$APP/gamedata-stock" ;; mmh) echo "$APP/gamedata" ;; *) return 1 ;; esac; }
@@ -73,12 +77,46 @@ start_when_room() {
   done
 }
 
+# The build slot. A ticket in $BASE/queue (named by its time, holding this shell's pid) is a place in the line; the
+# slot is ours when ours is the oldest ticket of a live h5ci.sh and no build container of another run is up (that
+# also covers runs started by a checkout that predates the slot). Tickets of dead shells are dropped by whoever sees
+# them. slot_release (and every exit) gives it back.
+SLOT_TICKET=""
+slot_release() { [ -n "$SLOT_TICKET" ] && rm -f "$SLOT_TICKET"; SLOT_TICKET=""; }
+slot_acquire() { # RUN_ID WAIT_S -> 0, or 75 when the turn never came
+  local id=$1 wait_s=$2 t0 t pid first other said=""
+  [ "${H5CI_SLOT:-1}" = 1 ] || return 0
+  mkdir -p "$BASE/queue"
+  SLOT_TICKET="$BASE/queue/$(date +%s%N)-$$"; echo "$$ $id" > "$SLOT_TICKET"
+  trap slot_release EXIT
+  t0=$(date +%s)
+  while :; do
+    first=""
+    for t in "$BASE"/queue/*; do
+      [ -e "$t" ] || continue
+      read -r pid _ < "$t" 2>/dev/null || continue
+      if ! grep -qa h5ci.sh "/proc/$pid/cmdline" 2>/dev/null; then rm -f "$t"; continue; fi
+      first=$t; break
+    done
+    other=$(docker ps --filter 'name=^h5ci-(test|web)-' --format '{{.Names}}' | grep -v -- "-$id" | head -1)
+    if [ "$first" = "$SLOT_TICKET" ] && [ -z "$other" ]; then [ -n "$said" ] && echo "the build slot is ours after $(( $(date +%s) - t0 )) s"; return 0; fi
+    [ -e "$SLOT_TICKET" ] || echo "$$ $id" > "$SLOT_TICKET"
+    [ $(( $(date +%s) - t0 )) -ge "$wait_s" ] && { slot_release; return 75; }
+    t="waiting for the build slot (one build at a time): $([ "$first" != "$SLOT_TICKET" ] && cut -d' ' -f2 "$first" 2>/dev/null || echo "$other") is running"
+    [ "$t" != "$said" ] && { echo "$t"; said=$t; }
+    sleep 10
+  done
+}
+
 # run_ctr NAME CPUS MEM_MB [docker run args...] IMAGE CMD...: detached, capped; `docker logs -f` / `docker wait` follow.
 # No swap for the container (--memory-swap = --memory): a job that outgrows its cap is killed there and then. With swap
 # allowed, the AOT web build's wasm-opt pushed 11 GB of the host into swap and stalled every other service on it.
+# At most MAX_CPUS CPUs, a quarter of the default CPU weight (--cpu-shares 256) and the commands niced: under load
+# the server's other containers get the CPU first.
 run_ctr() {
   local name=$1 cpus=$2 mem=$3; shift 3
-  docker run -d --init --name "$name" --cpus "$cpus" --memory "${mem}m" --memory-swap "${mem}m" \
+  [ "$cpus" -gt "$MAX_CPUS" ] 2>/dev/null && cpus=$MAX_CPUS
+  docker run -d --init --name "$name" --cpus "$cpus" --cpu-shares 256 --memory "${mem}m" --memory-swap "${mem}m" \
     --user "$(id -u):$(id -g)" -v h5ci-nuget:/nuget "$@" >/dev/null
 }
 
@@ -101,12 +139,14 @@ extract() { mkdir -p "$2" && tar -xzf "$1" -C "$2"; }
 
 cmd_test() {
   local run=$1; shift
-  local sets="stock mmh" filter="" cpus=$TOTAL_CPUS_DEFAULT mem="" parallel=0 envs=()
+  local sets="stock mmh" filter="" cpus=$MAX_CPUS mem="" parallel=0 envs=()
   while [ $# -gt 0 ]; do case "$1" in
     --sets) sets=$2; shift 2 ;; --filter) filter=$2; shift 2 ;; --cpus) cpus=$2; shift 2 ;; --mem) mem=$2; shift 2 ;; --parallel) parallel=1; shift ;; --env) envs+=(-e "$2"); shift 2 ;;
     *) echo "h5ci test: unknown argument $1" >&2; return 2 ;; esac; done
   local id n=0 s; id=$(basename "$run")
   trap "docker ps -aq --filter 'name=^h5ci-test-$id' | xargs -r docker rm -f >/dev/null 2>&1; kill \$(jobs -p) 2>/dev/null; cmd_clean '$run'; exit 130" INT TERM HUP
+  [ "$cpus" -gt "$MAX_CPUS" ] 2>/dev/null && cpus=$MAX_CPUS
+  slot_acquire "$id" "${H5CI_SLOT_WAIT_S:-14400}" || { echo "remote test: no turn on the build slot in time"; return 75; }
   for s in $sets; do data_dir "$s" >/dev/null || { echo "unknown data set: $s" >&2; return 2; }; n=$((n + 1)); done
   # Per-container memory: the measured peak of a full suite is 3.3 - 3.9 GB (cgroup memory.peak, page cache included).
   # The data sets run one after the other with all the CPUs by default: the suite is CPU-bound, so two half-sized
@@ -118,7 +158,7 @@ cmd_test() {
     local mounts; mapfile -t mounts < <(data_mounts "$1")
     run_ctr "h5ci-test-$id-$1" "$2" "$each" -v "$run/$1/work:/work" -v "$run/$1/out:/out" -v "$CTL:/ctl:ro" \
       "${mounts[@]}" "${envs[@]}" -e H5CI_FILTER="$filter" -e H5CI_BUILD_GAME="${H5CI_BUILD_GAME:-1}" \
-      -w /work "$IMAGE" bash /ctl/in-test.sh
+      -w /work "$IMAGE" nice -n 10 bash /ctl/in-test.sh
   }
   follow_set() { # SET -> exit code of its container
     docker logs -f "h5ci-test-$id-$1" 2>&1 | sed -u "s/^/[$1] /"
@@ -144,6 +184,7 @@ cmd_test() {
     done
   fi
   kill $wd 2>/dev/null; wait $wd 2>/dev/null
+  slot_release
   [ -e "$WATCHDOG_FLAG" ] && norun=1
   echo "remote test: $([ $fail$norun = 00 ] && echo PASS || echo FAIL) ($sets; $(( $(date +%s) - t0 )) s)"
   [ -e "$WATCHDOG_FLAG" ] && return 75
@@ -153,13 +194,19 @@ cmd_test() {
 
 cmd_web() {
   local run=$1; shift
-  local interp="" deploy=0 cpus=$TOTAL_CPUS_DEFAULT mem=6000 sha=unknown dirty=false
+  local interp="" deploy=0 cpus=$MAX_CPUS mem=$MAX_WEB_MB sha=unknown dirty=false
   while [ $# -gt 0 ]; do case "$1" in
     --interp) interp=--interp; shift ;; --deploy) deploy=1; shift ;; --cpus) cpus=$2; shift 2 ;; --mem) mem=$2; shift 2 ;;
     --sha) sha=$2; shift 2 ;; --dirty) dirty=true; shift ;;
     *) echo "h5ci web: unknown argument $1" >&2; return 2 ;; esac; done
   local id name; id=$(basename "$run"); name="h5ci-web-$id"
   trap "docker rm -f $name >/dev/null 2>&1; kill \$(jobs -p) 2>/dev/null; cmd_clean '$run'; exit 130" INT TERM HUP
+  # The AOT build is off on this server for good: wasm-opt over the 90 MB module needs more than 9 GB (killed at caps
+  # of 6.8, 8 and 9 GB), and with swap it stalled the host. The site's AOT build comes from a PC (tools/web/build.sh).
+  [ -n "$interp" ] || { echo "web build: the AOT build is off on this server (not enough memory); use --interp here, tools/web/build.sh on a PC for the site"; return 2; }
+  [ "$mem" -gt "$MAX_WEB_MB" ] 2>/dev/null && mem=$MAX_WEB_MB
+  [ "$cpus" -gt "$MAX_CPUS" ] 2>/dev/null && cpus=$MAX_CPUS
+  slot_acquire "$id" "${H5CI_SLOT_WAIT_S:-14400}" || { echo "web build: no turn on the build slot in time"; return 75; }
   extract "$run/src.tgz" "$run/web/work" || return 1
   mkdir -p "$run/dist"
   local t0; t0=$(date +%s)
@@ -167,18 +214,16 @@ cmd_web() {
     run_ctr "$name" "$cpus" "$mem" -v "$run/web/work:/work" -v "$run/dist:/dist" -w /work \
       -e H5_WEB_DOTNET_ROOT=/usr/share/dotnet -e H5_WEB_COMMIT="$sha" -e H5_WEB_DIRTY="$dirty" \
       -e H5_WEB_PUBLISH_ARGS="${H5_WEB_PUBLISH_ARGS:-}" -e BINARYEN_CORES="${H5CI_BINARYEN_CORES:-2}" "$IMAGE" bash -c \
-      'bash tools/web/build.sh --out /dist "$@"; rc=$?; echo "peak memory $(( $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) / 1048576 )) MB"; exit $rc' web $interp
+      'nice -n 10 bash tools/web/build.sh --out /dist "$@"; rc=$?; echo "peak memory $(( $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) / 1048576 )) MB"; exit $rc' web $interp
   }
-  # The AOT build's wasm-opt pass over the 90 MB module is the memory peak (7+ GB with one thread per host core;
-  # BINARYEN_CORES bounds its threads). With less memory available the cap shrinks down to 4 GB.
-  local avail; avail=$(effective_avail_mb)
-  if [ $((avail - mem)) -lt "$MIN_FREE_MB" ] && [ $((avail - 4000)) -ge "$MIN_FREE_MB" ]; then mem=$((avail - MIN_FREE_MB)); fi
+  # wasm-opt is the memory peak of the link (BINARYEN_CORES bounds its threads).
   start_when_room "$mem" "${H5CI_WAIT_S:-3600}" start_web || { echo "web build could not start (memory: $(effective_avail_mb) MB available)"; return 75; }
-  echo "web build ($([ -n "$interp" ] && echo interpreter || echo AOT); $cpus cpus, $mem MB)"
+  echo "web build (interpreter; $cpus cpus, $mem MB)"
   docker logs -f "$name" > "$run/web.log" 2>&1 &
   local wd; WATCHDOG_FLAG="$run/low-memory"; watchdog "$name" & wd=$!
   local rc; rc=$(docker wait "$name" 2>/dev/null || echo 125)
   kill $wd 2>/dev/null; wait
+  slot_release
   [ -e "$WATCHDOG_FLAG" ] && { docker rm -f "$name" >/dev/null 2>&1; echo "web build: stopped (host memory)"; return 75; }
   [ "$(docker inspect -f '{{.State.OOMKilled}}' "$name" 2>/dev/null)" = true ] && echo "the web build hit its memory cap ($mem MB) and was killed"
   docker rm -f "$name" >/dev/null 2>&1

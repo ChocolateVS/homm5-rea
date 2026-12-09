@@ -51,8 +51,9 @@ tools/web/build.sh --interp        # Mono interpreter only: quick build for chec
 ```
 
 On the build server instead of this PC (docs/AGENT_RULES.md, "Remote verification"): `tools/remote/web.sh [REV|--dirty]
-[--interp] [--out DIR] [--deploy]` runs the same script for a commit in a container there (image `h5ci-sdk`: the pinned
-SDK and workload) and fetches the folder and / or deploys it to the hosted site.
+--interp [--out DIR]` runs the same script for a commit in a container there (image `h5ci-sdk`: the pinned
+SDK and workload) and fetches the folder. Interpreter builds only: the AOT build's wasm-opt pass needs more memory than
+the server may give a container (6 GB, no swap), so the site's AOT build comes from a PC.
 
 What it does:
 1. **Stage** `web/.build/game/` = `game/project.godot`, `game/scenes`, `game/src` + the web overlay `web/game/`

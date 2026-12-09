@@ -94,7 +94,9 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
   be pushed; `--dirty` = HEAD + your uncommitted tracked changes, new files after `git add -N`), builds `H5Reborn.sln` and
   `game/H5Reborn.csproj` and runs `dotnet test H5Reborn.sln` per data set in a container with the Windows PCs' toolchain
   (.NET SDK 8.0.415, runtime 8.0.21), prints build errors, each assembly's totals, the failed tests and a `RESULT` line,
-  exits non-zero on a failure and cleans up. This is the full suite on both data sets that "Build & test loop" asks for
+  exits non-zero on a failure and cleans up. **One build runs on the server at a time** (the CI's, yours, every other
+  helper's: first come, first served; yours prints "waiting for the build slot" and starts by itself), so prefer a
+  `--filter` run and do not start a second one to "get ahead". This is the full suite on both data sets that "Build & test loop" asks for
   after a change to shared engine code, determinism goldens included (they are the Windows goldens: DetMath is managed
   code, and the suite passes there unchanged). Measured on main 0b84910c, 2026-12-10: stock 1928 passed in 8 min,
   MMH 5.5 1774 passed + 136 stock-only skipped in 11 min; a filtered run about 1.5 min. `--results DIR` fetches the
@@ -106,20 +108,20 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
   `RequestsGoThroughTheHostAndReachTheStartedGame`: a client never gets connected while the whole assembly starts on
   8 CPUs; they pass alone). A golden or rules failure fails both times.
 - **Web build**: `tools/remote/web.sh [REV|--dirty] [--interp] [--out DIR] [--deploy]` runs `tools/web/build.sh` on the
-  server; `--deploy` puts it on the hosted site. Use `--interp` there: the AOT build's last step (wasm-opt over the 90 MB
-  module) needs more than 9 GB, which the server cannot spare (it is killed at the 6 GB cap after ~9 min), so the AOT
-  build for the site still comes from a PC (`tools/web/build.sh`).
+  server, `--interp` only: the AOT build is off there for good (its last step, wasm-opt over the 90 MB module, needs
+  more than 9 GB; with swap it stalled the whole server), so the AOT build for the site comes from a PC
+  (`tools/web/build.sh`).
 - **CI**: the server tests every new `main` head by itself (GitHub's main, polled each minute; `tools/remote/ci-push.sh`
-  hands a commit over at once): both data sets, then the interpreter web build as a build check. Deploying is off by
+  hands a commit over at once): both data sets (no web build: `{"web": "interp"}` in the settings adds the interpreter build as a build check). Deploying is off by
   default (not yet run end to end): with `{"deployServers": true}` in `~/h5ci/ci/config.json` a green run redeploys both
   game servers when `src/` / `deploy/server/` changed and the protocol version did not (a protocol change needs the
-  site's AOT build deployed with them: by hand); `{"web": "aot", "deploySite": true}` would deploy the site too. A red run is bisected back to the last green commit
+  site's AOT build deployed with them: by hand). A red run is bisected back to the last green commit
   (failed tests only) and names the first bad commit. `tools/remote/ci-status.sh` prints the last results
   (`--log [SHA]`, `--wait SHA`); also `https://<site>/ci/status.json` and `/ci/<sha>.log`. One run at a time.
   `tools/remote/ci-install.sh` (`--stop` / `--start` / `--retest`) manages the service.
 - **On the server** everything of ours lives in `~/h5ci` and in `h5ci-*` containers / images / volumes; the game data of
   the h5reborn-web app is mounted read-only (plus `~/h5ci/testdata`: the music and video folders two tests read,
   `tools/remote/sync-testdata.sh`). Do not touch other containers or `/opt/containers/config`; keep the caps
-  (8 CPUs, 4.5 GB a test container, no swap; a run starts only while 3 GB of the host's memory stay free, waits otherwise, and is
+  (6 CPUs at low CPU priority, 4.5 GB a test container, 6 GB the web build, no swap, one build at a time; a run starts only while 3 GB of the host's memory stay free, waits otherwise, and is
   stopped if the host gets low all the same). Never print the app's `.env` / basic-auth secrets; never copy game data
   anywhere else.
