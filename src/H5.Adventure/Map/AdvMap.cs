@@ -45,6 +45,11 @@ public sealed class AdvMap
     public List<(int Pos, int Step)> Moons = new();
     /// <summary>The map's own SMoonCalendar (game path) or null for the default calendar.</summary>
     public string? MoonCalendar;
+    /// <summary>
+    /// The SMoonCalendar record when <see cref="MoonCalendar"/> is a file of the map's own archive (a .h5m, which the
+    /// exe mounts into its file system like every other archive) and not of the game data; null otherwise.
+    /// </summary>
+    public System.Xml.Linq.XElement? MoonCalendarLocal;
     /// <summary>MoonCalendarModifications/BlockMonstersWeeks: creature weeks become WEEK_OF_NOTHING.</summary>
     public bool BlockMonstersWeeks;
     /// <summary>map.xdb RacesRandomGroups (map +0x2d0, 0x10-byte items): each item's BannedRaces (TownType names).</summary>

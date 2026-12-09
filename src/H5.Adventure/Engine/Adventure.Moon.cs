@@ -15,7 +15,21 @@ public sealed partial class Adventure
     public const string AstrologerTower = "BUILDING_ASTROLOGER_TOWER";
 
     /// <summary>The calendar data in use (null without a valid calendar).</summary>
-    int[]? MoonData => Db.MoonCalendarData(S.Moon?.Calendar);
+    int[]? MoonData => CalendarData(S.Moon?.Calendar);
+
+    int[]? _localCalendar;
+    bool _localCalendarRead;
+
+    /// <summary>
+    /// A calendar by its path: the game data's (<see cref="H5.Adventure.Data.AdventureDb.MoonCalendarData"/>) or, for the map's own
+    /// calendar kept in its archive (<see cref="H5.Adventure.Map.AdvMap.MoonCalendarLocal"/>), that record through the same 5×5×5 check.
+    /// </summary>
+    int[]? CalendarData(string? path)
+    {
+        if (path == null || path != Map.MoonCalendar || Map.MoonCalendarLocal == null) return Db.MoonCalendarData(path);
+        if (!_localCalendarRead) { _localCalendarRead = true; _localCalendar = MoonCalendar.Parse(Map.MoonCalendarLocal, Db.MoonWeekIndex); }
+        return _localCalendar;
+    }
 
     /// <summary>The seed of a calendar draw on the current day: H(world seed, day counter) (008e7860 at 00991926 / 00994a1b / 00994a9c).</summary>
     int MoonSeed => ExeHashRandom.Hash(S.WorldSeed, S.Day - 1);
@@ -41,7 +55,7 @@ public sealed partial class Adventure
             for (int i = n; i < 3; i++) moons[i] = MoonCalendar.UnsetMoon(ExeHashRandom.Hash(S.WorldSeed, i));
         }
         string path = Map.MoonCalendar ?? MoonCalendar.DefaultPath;
-        S.Moon = MoonCalendar.Create(moons, path, Db.MoonCalendarData(path), Map.BlockMonstersWeeks, MoonSeed);
+        S.Moon = MoonCalendar.Create(moons, path, CalendarData(path), Map.BlockMonstersWeeks, MoonSeed);
         S.MoonWeek = Db.MoonWeekId(S.Moon.Week);
     }
 

@@ -52,6 +52,8 @@ public sealed class MapLoader
             BlockMonstersWeeks = root.Element("MoonCalendarModifications").Bool("BlockMonstersWeeks"),
             RacesRandomGroups = root.Items("RacesRandomGroups")
                 .Select(i => i.StrItems("BannedRaces").ToHashSet(StringComparer.Ordinal)).ToList(),
+            MoonCalendarLocal = root.Href("MoonCalendar") is { Length: > 0 } mcl && XdbRef.Parse(mcl, path).Path is { Length: > 0 } mcp
+                && !files.Game.Exists(mcp) && files.Exists(mcp) ? files.LoadXml(mcp).Root : null,
             Name = files.ReadText(root.Href("NameFileRef"))?.Trim() ?? "",
             Description = files.ReadText(root.Href("DescriptionFileRef"))?.Trim() ?? "",
             SpellIds = root.StrItems("spellIDs"), ArtifactIds = root.StrItems("artifactIDs"), UntransferableFlags = root.StrItems("isUntransferable"),

@@ -1,5 +1,6 @@
 using H5.Adventure.Engine;
 using H5.Adventure.State;
+using H5.Adventure.Map;
 
 namespace H5.Adventure.Tests;
 
@@ -28,6 +29,28 @@ public class MoonCalendarTests(Fixture f)
         Assert.Equal(30, ExeHashRandom.Range(0x206c568d, 0, 79));
         Assert.Equal(78, ExeHashRandom.Range(unchecked((int)0xc61a5681), 21, 119));
         Assert.Equal(5, ExeHashRandom.Range(1234, 5, 5));
+    }
+
+    [Fact]
+    public void AMapsOwnCalendarFileIsUsed()
+    {
+        // The map's MoonCalendar (+0x244) kept in the map's own archive (not in the game data): the record is read from
+        // there and goes through the same 5×5×5 check (005088a0).
+        var map = f.Loader.Load(MapCatalog.Find(f.Fs, f.Install, "A2M1")!);   // a private copy, not the fixture's cached map
+        string Level(string week) => "<Item><Elements>" + string.Concat(Enumerable.Repeat($"<Item>{week}</Item>", 5)) + "</Elements></Item>";
+        string Calendar(int outer) => "<MoonCalendar><Elements>" + string.Concat(Enumerable.Repeat(
+            "<Item><Elements>" + string.Concat(Enumerable.Repeat(Level("WEEK_OF_TOAD"), 5)) + "</Elements></Item>", outer)) + "</Elements></MoonCalendar>";
+        map.MoonCalendar = map.Id + "/OwnCalendar.xdb";
+        map.MoonCalendarLocal = System.Xml.Linq.XElement.Parse(Calendar(5));
+        var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.AllPlayers(map, 0, 7)).Game;
+        Assert.Equal(map.MoonCalendar, g.S.Moon!.Calendar);
+        Assert.Equal("WEEK_OF_TOAD", g.S.MoonWeek);
+        Assert.All(g.MoonForecast(4), w => Assert.Equal(f.Db.MoonWeekIndex("WEEK_OF_TOAD"), w));
+        // A calendar failing the check is dropped: every week WEEK_OF_NOTHING.
+        map.MoonCalendarLocal = System.Xml.Linq.XElement.Parse(Calendar(4));
+        g = Engine.Adventure.NewGame(f.Db, map, GameSetup.AllPlayers(map, 0, 7)).Game;
+        Assert.Null(g.S.Moon!.Calendar);
+        Assert.Equal("WEEK_OF_NOTHING", g.S.MoonWeek);
     }
 
     [Fact]
