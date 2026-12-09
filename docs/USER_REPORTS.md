@@ -112,7 +112,7 @@ from the description. Move an item to "Done" with the commit when fixed.
     brighter than the exe's gamma-space blend, outlining the black scenery behind them; they now blend in gamma
     space (A2M1: 48–64 → 22–31 levels over black) — commit "render: sunbeam / cloud cards blend in gamma space like
     the exe". Unexplored geometry itself stays black as in the exe. Open: distance fog on these cards (FOGENABLE
-    traced, see ADVENTURE_RENDER; the flag that enables it is not identified), overlapping cards add in linear space.
+    traced to a material byte, see ADVENTURE_RENDER; the xdb field behind it is not identified), overlapping cards add in linear space.
 15. **Duel setup screen:** the hot-seat duel screen now works as the exe's (00733680 / 00732930 / 007447f0): "Hot-Seat
     Chess Mode", one page per player with Next/Start and Back/Previous, the arena selector with the arena picture and
     town background (the pink boxes were the additive highlights over bare parchment), the chosen arena used in the
