@@ -24,6 +24,21 @@ public class MapStartTests(Fixture f)
         Assert.Equal(map.Id, e.MapId);
     }
 
+    /// <summary>
+    /// A2C3M3 (both data sets) gives PLAYER_2 the reserve hero Bersy, which the map script deploys on day 2, and also lists
+    /// her in AvailableHeroes. The hero pool was filled after the reserves without leaving them out, so player 2 hired
+    /// Bersy from its tavern on day 1 and the script's DeployReserveHero failed ("Hero \"Bersy\" is already deployed").
+    /// </summary>
+    [Fact]
+    public void ReserveHeroesAreNotInTheHeroPool()
+    {
+        var map = f.Map("Maps/Scenario/A2C3M3");
+        var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.SinglePlayer(map, 1, campaign: true)).Game;
+        Assert.Contains(g.S.OffMapHeroes, h => h.DefId == "Bersy");
+        Assert.DoesNotContain("Bersy", g.S.HeroPool);
+        Assert.DoesNotContain(g.S.Players, p => p.Tavern.Contains("Bersy"));
+    }
+
     [Fact]
     public void SinglePlayerMakesTheFirstHumanCapablePlayerHuman()
     {

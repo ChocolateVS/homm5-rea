@@ -410,7 +410,10 @@ public sealed partial class Adventure
 
     void SetupHeroPool()
     {
-        var used = new HashSet<string>(S.Heroes.Select(h => h.DefId));
+        // The players' reserve heroes (built before the pool, 0041c600) are heroes of the game too: a map that lists a
+        // reserve in AvailableHeroes (A2C3M3's Bersy, PLAYER_2's reserve deployed by the script on day 2) must not offer
+        // it in a tavern.
+        var used = new HashSet<string>(S.Heroes.Select(h => h.DefId).Concat(S.OffMapHeroes.Select(h => h.DefId)));
         foreach (var d in Core.Heroes.Values.OrderBy(d => d.Id, StringComparer.Ordinal))
             if (!used.Contains(d.Id) && d.Class.Length > 0 && PlayableRaces.Contains(d.Town) &&
                 (Map.AvailableHeroes.Count == 0 ? !Db.IsScenarioHero(d) : Map.AvailableHeroes.Contains(d.Id)))
