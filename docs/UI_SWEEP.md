@@ -16,6 +16,9 @@ tools/ui-sweep/sweep.sh --target mmh55 out/hof --skip-intro --ui-sweep-only='Sin
 
 On a shared PC wrap it as `/g/H5Reborn-locks/heavy.sh tools/ui-sweep/sweep.sh …`. `GODOT` overrides the Godot
 exe (default `tools/godot/…_console.exe` of the checkout), `H5_SWEEP_PROJECT` the project folder.
+Each run is capped: `--timeout` (default 300 s), `--runs` (default 4) and a memory guard that kills the run's Godot
+once it passes `H5_SWEEP_MAX_MB` (default 3000) and stops the sweep (`[sweep] memory guard: killed …` in `run.log`);
+a run that hits it is worth a look as a leak (the first one found this way: closing all overlays looped forever).
 
 ## What one click checks
 
@@ -48,7 +51,7 @@ by several runs with `--ui-sweep-only` / `--ui-sweep-skip` (e.g. skip the hero s
 Each run appends the keys it is about to click to `OUT/visited.txt`, so a run that ends early (a Quit button, a
 crash, the timeout) is followed by another one on the same `OUT` that goes on with the rest; `sweep.sh` repeats
 until `OUT/done.txt` appears (written when a run ran out of controls, not when it stopped at `--ui-sweep-max`) or a
-run makes no progress (`--runs`, default 12). Delete `OUT` to start over. Each click is logged as `[SWEEP] NNN click …`
+run makes no progress (`--runs`, default 4). Delete `OUT` to start over. Each click is logged as `[SWEEP] NNN click …`
 in `OUT/run.log`, with the stack trace of any error after it.
 
 The game runs with its own user folder `OUT/appdata` (APPDATA / XDG_DATA_HOME), seeded once from the real one's

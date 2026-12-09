@@ -9,10 +9,11 @@
 #        tools/ui-sweep/sweep.sh out/adv --adventure=Maps/SingleMissions/... --ui-sweep-skip='EndTurn|Quit'
 # The game runs with its own user data folder (OUTDIR/appdata, seeded from the real one's profiles), so options,
 # profiles and saves the sweep touches never change the player's.
-# Env: GODOT (default the repo's 4.7.2 console exe), H5_SWEEP_PROJECT (default <repo>/game).
+# Env: GODOT (default the repo's 4.7.2 console exe), H5_SWEEP_PROJECT (default <repo>/game), H5_SWEEP_MAX_MB (a run
+# whose Godot grows past it is killed, default 3000: the PC is shared; a run that hits it is worth a look as a leak).
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-TARGET=""; RUNS=12; TIMEOUT=600
+TARGET=""; RUNS=4; TIMEOUT=300; MAXMB=${H5_SWEEP_MAX_MB:-3000}
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) TARGET="$2"; shift 2 ;;
@@ -41,9 +42,18 @@ for run in $(seq 1 "$RUNS"); do
   [ -f "$OUT/done.txt" ] && break
   before=$(cat "$OUT/visited.txt" 2>/dev/null | wc -l)
   echo "[sweep] run $run ($before visited)"
+  # Memory guard (Windows): kills this run's Godot once its working set passes MAXMB.
+  guard=""
+  if command -v powershell.exe >/dev/null 2>&1; then
+    powershell.exe -NoProfile -Command "while (\$true) { Get-CimInstance Win32_Process -Filter \"Name like 'Godot%'\" | Where-Object { \$_.CommandLine -like '*--ui-sweep=$OUT*' } | ForEach-Object { \$g = Get-Process -Id \$_.ProcessId -ErrorAction SilentlyContinue; if (\$g -and \$g.WorkingSet64 -gt ${MAXMB}MB) { Write-Output \"[sweep] memory guard: killed pid \$(\$_.ProcessId) at \$([int](\$g.WorkingSet64/1MB)) MB\"; Stop-Process -Id \$_.ProcessId -Force } }; Start-Sleep 3 }" \
+      >> "$OUT/run.log" 2>&1 &
+    guard=$!
+  fi
   APPDATA="$APPD" XDG_DATA_HOME="$APPD" "$REPO/tools/hidden-desktop/run.sh" --timeout "$TIMEOUT" "$GODOT" --path "$PROJECT" \
     --position -32000,-32000 --window-size=1920x1080 --audio-driver Dummy -- "${TARGS[@]}" "--ui-sweep=$OUT" "$@" \
     >> "$OUT/run.log" 2>&1
+  [ -n "$guard" ] && kill "$guard" 2>/dev/null
+  grep -q "memory guard: killed" "$OUT/run.log" && { echo "[sweep] stopped: a run passed ${MAXMB} MB (see run.log)"; break; }
   after=$(cat "$OUT/visited.txt" 2>/dev/null | wc -l)
   # A run that clicked nothing new (the screen never came up, or the same click ends every run) ends the sweep.
   [ "$after" -le "$before" ] && { echo "[sweep] no progress in run $run"; break; }
