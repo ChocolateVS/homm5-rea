@@ -322,6 +322,22 @@ public partial class LobbyService : Node
         await ConnectChannelAsync(label, async ct => await WebSocketFrameChannel.ConnectAsync(withLogin, TimeSpan.FromSeconds(10), ct));
     }
 
+    Task? _onlineConnect;
+
+    /// <summary>
+    /// <see cref="ConnectOnlineAsync"/> shared by the lobby screens: a screen rebuilt while the connection is being made
+    /// (the Channel window's choice rebuilds the lobby screen) waits for the same attempt instead of starting another
+    /// one, which would drop the first.
+    /// </summary>
+    public Task ConnectOnlineOnceAsync()
+    {
+        if (_onlineConnect is { IsCompleted: false } pending) return pending;
+        return _onlineConnect = ConnectOnlineAsync();
+    }
+
+    /// <summary>True while <see cref="ConnectOnlineOnceAsync"/> is connecting.</summary>
+    public bool OnlineConnecting => _onlineConnect is { IsCompleted: false };
+
     public void SetOnlineServer(string? url)
     {
         url = string.IsNullOrWhiteSpace(url) ? null : url.Trim();
@@ -414,7 +430,13 @@ public partial class LobbyService : Node
         {
             case Welcome w: StatusChanged?.Invoke($"Connected to {w.ServerName}"); Send(new ListRooms()); break;
             case RoomList rl: Rooms = rl; break;
-            case RoomState rs: Room = rs; break;
+            case RoomState rs:
+                if (HostLeft(Room, rs)) { HostCanceled(); break; }
+                Room = rs;
+                // (one line per room change: who is in, ready, host; test scripts and bug reports read it)
+                GD.Print($"[net] room {rs.RoomId} '{rs.Name}' {rs.Mode}{(rs.InProgress ? " running" : "")}: "
+                    + string.Join(", ", rs.Players.Select(p => $"{p.Name}{(p.IsHost ? " host" : "")}{(p.Ready ? " ready" : "")}")));
+                break;
             case GameStarted gs:
                 // After a reconnect GameStarted is resent only if the client lost its game state entirely.
                 Started = gs;
@@ -445,6 +467,37 @@ public partial class LobbyService : Node
     }
 
     public void Send(Message m) => _client?.Send(m);
+
+    /// <summary>
+    /// A message box owed to the player once the lobby screen is up (title, text): the room's host canceled the game.
+    /// </summary>
+    public (string Title, string Text, bool Warning)? PendingNotice { get; set; }
+
+    /// <summary>The room's host left before the game started (another player is the server's host now).</summary>
+    bool HostLeft(RoomState? before, RoomState now)
+    {
+        if (before == null || before.RoomId != now.RoomId || now.InProgress || before.InProgress) return false;
+        var host = before.Players.FirstOrDefault(p => p.IsHost);
+        return host != null && host.PlayerId != PlayerId && now.Players.All(p => p.PlayerId != host.PlayerId);
+    }
+
+    /// <summary>
+    /// In the exe the host is the game's server: when it leaves the wait screen the game is gone and the client logic's
+    /// error handler (a virtual of the wait screens' client logics: 0071d690 on UI/MPWait, 0073cbf0 on UI/MPDMWait; code 0 =
+    /// the game info is lost) leaves the screen (00710360(3)) and shows error_connecting_header / error_waiting_game_info
+    /// ("Error while connecting" / "The host has canceled the game.", UI/Common/MULTIPLAYER_TEXTS) in the message box
+    /// 00679150 — with the warning icon on UI/MPWait (00679150(0, 1)), without on UI/MPDMWait (00679150(0, 0)). A dedicated server would hand the room to the next player instead; the client
+    /// leaves it too, so the flow stays the exe's.
+    /// </summary>
+    void HostCanceled()
+    {
+        GD.Print("[net] the host left the room: the game is canceled");
+        bool adventure = Room?.Mode == "adventure";
+        LeaveRoom();
+        PendingNotice = (AdvNet.AdvWaitScreen.MpText("error_connecting_header"), AdvNet.AdvWaitScreen.MpText("error_waiting_game_info"), adventure);
+        if (UiNavigator.Current is Screens.DuelWaitScreen or Screens.TripleDuelWaitScreen or AdvNet.AdvWaitScreen)
+            Callable.From(() => UiNavigator.Goto("lobby")).CallDeferred();
+    }
 
     static string LobbyText(string file, string fallback) =>
         Ui.UiResources.Instance.Text($"UI/Lobby/{file}.txt")?.Trim() is { Length: > 0 } t ? t : fallback;

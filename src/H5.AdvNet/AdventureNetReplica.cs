@@ -92,6 +92,8 @@ public sealed class AdventureNetReplica
     public AdvNetSettings Settings { get; }
     public IReadOnlyList<(int Side, int MapPlayer, string Name)> Players { get; }
     public bool Desynced { get; private set; }
+    /// <summary>Hash of the replicated view (equal to the server's after every update unless <see cref="Desynced"/>).</summary>
+    public string ViewHash => _view.Hash;
     /// <summary>Full resyncs received from the host (<see cref="AdvNetCommands.Resync"/>).</summary>
     public int Resyncs { get; private set; }
     /// <summary>Map deltas applied (MapSync); the UI redraws the map objects when it changes.</summary>

@@ -1,0 +1,34 @@
+# Duel, joining side: Multi Player -> Online -> Chess Mode channel -> the creator's room in the list -> Join ->
+# pick a hero -> Ready -> the battle (auto combat) to the end.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Chess Mode 30
+click ButtonJoin 10
+wait Channel: Chess Mode 30
+row @A@'s duel 600
+click MenuJoin 10
+screen DuelWaitScreen 30
+# leave the room and join it again (Cancel -> the games list -> Join)
+sleep 2
+click back_button 10
+screen DuelLobbyScreen 20
+row @A@'s duel 60
+click MenuJoin 10
+screen DuelWaitScreen 30
+sleep 2
+# the second hero of the presets grid, then Ready
+cell 1
+sleep 1
+click creategamebutton 10
+log room .*@B@ ready 30
+shot @OUT@/duel-B-wait.png
+screen Combat 600
+sleep 4
+autocombat 600
+ended 900
+sleep 3
+shot @OUT@/duel-B-end.png
+nodesync
+hash

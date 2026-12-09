@@ -212,6 +212,23 @@ connection; the client's 3 s pings keep the connection alive through Caddy / ngi
   `--join-first`, `--preset=N`, `--ready`, `--autostart` and the battle's `--autoplay`.
   `--shot=PATH@seconds` (repeatable) saves screenshots without quitting.
 
+### Online end-to-end checks (two game instances, through the screens)
+`tools/online-e2e/e2e.sh [--target stock|mmh55] [--server URL] CASE OUT` runs two real game instances (off-screen and
+silent through the hidden-desktop launcher, each with its own user folder `OUT/<name>.appdata` and `--name=`) against the
+online server and drives both through the screens like players: real synthetic clicks and keys on the controls, waits on
+what is shown (`--ui-script=FILE`, game/src/Dev/UiScript.cs; commands in its header). The scripts are
+`tools/online-e2e/scripts/CASE.A.txt` (the creating player) and `CASE.B.txt` (the joining one); at the end both print the
+network game's state hash (`[UISCRIPT] hash …`), which must be equal, and `nodesync` fails a script whose game desynced.
+On the shared PC put `H5_E2E_WRAP=/g/H5Reborn-locks/heavy.sh` in front of each instance or wrap the whole pair.
+
+| Case | Flow |
+|---|---|
+| `duel` | A: Multi Player → Online → Chess Mode channel → Create → Create Game → picks a hero; B: the same channel → A's room in the list → Join → picks a hero → Ready; A: Start Game; both: auto combat (A key) to the end |
+| `triple` | the same on the 3x3 Mode channel (the pages start with three random heroes) |
+| `adventure` (`-rmg`, `-user`) | Standard channel → Create → the network set-up screen: a scenario map (a random map; a user map uploaded with the room) → the wait screen; B joins, takes a slot, Ready; A starts; both play turns (`myturn`, `mapclick`, End Turn) including a battle between their heroes |
+| `load` | after `adventure`: Create → Load → the server's save list (ServerLoadList) → the save; B joins (its saved seat by name); the resumed state's hash must be the saved one |
+| `login401` | one instance against `tools/online-e2e/auth401.py` (a local endpoint that answers 401): the login dialog comes up, takes a user name and password, retries, is refused, asks again |
+
 ### Deployment (operators)
 * **Where**: `ssh server`, `/opt/containers/config/apps/h5reborn-web` (docker compose project of the web build, its own
   git repo). Services `h5reborn-server` (MMH 5.5, port 27615) and `h5reborn-server-stock` (stock 3.1, port 27625), one

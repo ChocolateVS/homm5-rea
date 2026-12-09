@@ -1,0 +1,14 @@
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Chess Mode 30
+click ButtonJoin 10
+wait Channel: Chess Mode 30
+row @A@'s duel 600
+click MenuJoin 10
+screen DuelWaitScreen 30
+log the host left the room 120
+screen DuelLobbyScreen 20
+wait The host has canceled the game 20
+shot @OUT@/hostleave-B.png

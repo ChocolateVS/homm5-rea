@@ -1,0 +1,30 @@
+# Duel, creating side: Multi Player -> Online -> Chess Mode channel -> Create -> Create Game -> pick a hero -> wait for
+# the other player (B joins from the list and is ready) -> Start Game -> the battle (auto combat) to the end.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Chess Mode 30
+click ButtonJoin 10
+wait Channel: Chess Mode 30
+wait Connected to H5Reborn 60
+click /Menu/[^=]*=\s*Create$ 20
+screen CreateGameDialog 20
+click MPDMCreate.*=create 10
+screen DuelWaitScreen 30
+sleep 2
+# the first hero of the presets grid
+cell 0
+log room .*@B@ ready 600
+sleep 1
+shot @OUT@/duel-A-wait.png
+click creategamebutton 10
+screen Combat 60
+sleep 4
+shot @OUT@/duel-A-combat.png
+autocombat 600
+ended 900
+sleep 3
+shot @OUT@/duel-A-end.png
+nodesync
+hash

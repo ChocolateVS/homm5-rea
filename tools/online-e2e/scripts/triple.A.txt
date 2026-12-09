@@ -1,0 +1,27 @@
+# Triple duel (3x3 Mode), creating side: Online -> 3x3 Mode channel -> Create -> Create Game -> the page starts with
+# three random heroes -> wait for B (joins, Ready) -> Start Game -> the three heroes' battles (auto combat) to the end.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^3x3 Mode 30
+click ButtonJoin 10
+wait 3x3 Mode: Servers List 30
+wait Connected to H5Reborn 60
+click /Menu/[^=]*=\s*Create$ 20
+screen CreateGameDialog 20
+click MPDMCreate.*=create 10
+screen TripleDuelWaitScreen 30
+log room .*@B@ ready 600
+sleep 1
+shot @OUT@/triple-A-wait.png
+click creategamebutton 10
+screen CombatScreen|Combat 60
+sleep 3
+shot @OUT@/triple-A-combat.png
+autocombat 600
+ended 3000
+sleep 3
+shot @OUT@/triple-A-end.png
+nodesync
+hash

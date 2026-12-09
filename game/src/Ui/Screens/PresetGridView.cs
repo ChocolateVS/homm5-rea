@@ -139,6 +139,14 @@ public partial class PresetGridView : Control
 
     public void Refresh() => QueueRedraw();
 
+    /// <summary>Local centre of a cell (preset index, or <see cref="RandomIndex"/>) as now scrolled, or null when not shown.</summary>
+    public Vector2? CellCenter(int index)
+    {
+        int row = index / Columns - _scroll, col = index % Columns;
+        if (index < 0 || index >= Cells || row < 0 || row >= Rows) return null;
+        return new Vector2((col + 0.5f) * _cell.X, (row + 0.5f) * _cell.Y);
+    }
+
     public override string _GetTooltip(Vector2 atPosition)
     {
         int col = (int)(atPosition.X / _cell.X), row = (int)(atPosition.Y / _cell.Y) + _scroll;

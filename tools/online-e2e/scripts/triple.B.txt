@@ -1,0 +1,22 @@
+# Triple duel (3x3 Mode), joining side: Online -> 3x3 Mode channel -> the creator's room -> Join -> Ready -> battles.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^3x3 Mode 30
+click ButtonJoin 10
+wait 3x3 Mode: Servers List 30
+row @A@'s duel 600
+click MenuJoin 10
+screen TripleDuelWaitScreen 30
+sleep 2
+click creategamebutton 10
+log room .*@B@ ready 30
+screen CombatScreen|Combat 600
+sleep 3
+autocombat 600
+ended 3000
+sleep 3
+shot @OUT@/triple-B-end.png
+nodesync
+hash

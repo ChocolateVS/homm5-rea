@@ -41,6 +41,22 @@ public partial class SaveLoadScreen : UiScreen
     readonly bool _hotSeat;
     readonly Action<SaveEntry>? _onLoad;
 
+    /// <summary>
+    /// Saves kept elsewhere (the online server's list, <see cref="ServerLoadList"/>): the entries come from
+    /// <see cref="ExternalSource"/> instead of the profile, Delete goes to <see cref="ExternalDelete"/> and is enabled only where
+    /// <see cref="ExternalCanDelete"/> allows it.
+    /// </summary>
+    public Func<List<SaveEntry>>? ExternalSource { get; init; }
+    public Action<SaveEntry>? ExternalDelete { get; init; }
+    public Func<SaveEntry, bool>? ExternalCanDelete { get; init; }
+
+    /// <summary>Lists the saves again (an external list that changed).</summary>
+    public void Reload()
+    {
+        var keep = Current?.FileName;
+        Refresh(keep);
+    }
+
     public SaveLoadScreen(Mode mode, AdventureScreen? game, byte[]? thumbnail, Action close, bool network = false, Action<SaveEntry>? onLoad = null, bool hotSeat = false)
         : base(mode switch { Mode.Save => "UI/Save.(WindowScreen).xdb", Mode.LoadCampaign => "UI/LoadCampaign.(WindowScreen).xdb", _ => "UI/Load.(WindowScreen).xdb" })
     {
@@ -83,7 +99,7 @@ public partial class SaveLoadScreen : UiScreen
     {
         if (_mode == Mode.LoadCampaign) { RefreshCampaigns(); return; }
         // The exe keeps separate save/load screens per header type (SHeaderInfo, SLanSaveHeaderInfo, …).
-        _entries = SaveSlots.List(SaveManager.Storage).Where(e => (e.Header.Kind == SaveKind.Multiplayer) == _network &&
+        _entries = ExternalSource != null ? ExternalSource() : SaveSlots.List(SaveManager.Storage).Where(e => (e.Header.Kind == SaveKind.Multiplayer) == _network &&
             (_network || (e.Header.Kind == SaveKind.HotSeat) == _hotSeat)).ToList();
         _list.SetEntries(_entries);
         int index = select != null ? _entries.FindIndex(e => e.FileName == select) : -1;
@@ -145,7 +161,7 @@ public partial class SaveLoadScreen : UiScreen
         }
         else if (Find("mapname") is { } mapname) { mapname.Visible = h != null; mapname.SetValue("mapname", h?.MapName ?? ""); }
         _shot.Texture = null;
-        if (e != null && e.Header.HasThumbnail)
+        if (e != null && e.Header.HasThumbnail && ExternalSource == null)
         {
             try
             {
@@ -158,7 +174,7 @@ public partial class SaveLoadScreen : UiScreen
         ShowDefinition(h);
         // Load Campaign: Delete stays disabled (its tooltip TTDelete: "User campaigns can't be deleted"; the handler is
         // not traced).
-        if (Find("delete") is { } del) del.Enabled = e != null && _mode != Mode.LoadCampaign;
+        if (Find("delete") is { } del) del.Enabled = e != null && _mode != Mode.LoadCampaign && (ExternalCanDelete?.Invoke(e) ?? true);
         if (Find("load") is { } load) load.Enabled = e != null;
     }
 
@@ -259,6 +275,7 @@ public partial class SaveLoadScreen : UiScreen
             SaveManager.Text("UI/Common/saveload_delete.txt", "Do you want to delete current save?"), yes =>
             {
                 if (!yes) return;
+                if (ExternalDelete != null) { ExternalDelete(e); return; }
                 SaveManager.Storage.Delete(e.FileName);
                 Refresh();
             });

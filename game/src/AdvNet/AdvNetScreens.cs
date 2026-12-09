@@ -69,7 +69,9 @@ public partial class AdvSetupScreen : UiScreen
         // (0077a7c0 → 007f9480 type 4, CLoadScreen<SHotSeatHeaderInfo>).
         foreach (var n in new[] { "loadbutton", "load" })
             if (Find(n) is { } load) load.Enabled = true;
-        if (network) Bus.On("load", () => UiNavigator.ShowOverlay(H5Reborn.Save.NetLoadList.Open(LoadNetworkSave)));
+        // Online path: the list is the online server's saves (ServerLoadList), the room is created there from the save.
+        if (network && LobbyService.Instance.OnlineMode) Bus.On("load", () => UiNavigator.ShowOverlay(H5Reborn.Save.ServerLoadList.Open(LoadServerSave)));
+        else if (network) Bus.On("load", () => UiNavigator.ShowOverlay(H5Reborn.Save.NetLoadList.Open(LoadNetworkSave)));
         else Bus.On("load", () => UiNavigator.ShowOverlay(H5Reborn.Save.HotSeatLoadList.Open()));
 
         var maps = Root.Find("maps")!;
@@ -316,6 +318,22 @@ public partial class AdvSetupScreen : UiScreen
         var name = (Find("name") as UiEditLine)?.Value ?? entry.Header.Name;
         var password = (Find("password") as UiEditLine)?.Value;
         lobby.Send(new CreateRoom(name, "adventure", Math.Max(2, save.Humans.Count), string.IsNullOrEmpty(password) ? null : password, H5.AdvNet.NetSaveLoads.RoomSettings(save, id)));
+        UiNavigator.Goto("advwait");
+    }
+
+    /// <summary>
+    /// Load from the online server's list: CreateRoom with settings {"load": id}; the server replaces them with the save's
+    /// own and keeps the saved human slots for their players (docs/MULTIPLAYER.md "On a dedicated server").
+    /// </summary>
+    void LoadServerSave(string id, System.Text.Json.Nodes.JsonObject save)
+    {
+        var lobby = LobbyService.Instance;
+        if (!lobby.Connected) { UiNavigator.ShowOverlay(new MessageNotice("Not connected to the online server.")); return; }
+        int humans = (save["players"] as System.Text.Json.Nodes.JsonArray)?.Count ?? 2;
+        var name = (Find("name") as UiEditLine)?.Value is { Length: > 0 } n ? n : (string?)save["name"] ?? "";
+        var password = (Find("password") as UiEditLine)?.Value;
+        lobby.Send(new CreateRoom(name, "adventure", Math.Max(2, humans), string.IsNullOrEmpty(password) ? null : password,
+            new System.Text.Json.Nodes.JsonObject { ["load"] = id }));
         UiNavigator.Goto("advwait");
     }
 }

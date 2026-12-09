@@ -240,6 +240,9 @@ public partial class UiNode : Control
         }
     }
 
+    /// <summary>The caption / text without markup (dev UI scripts read the screen with it).</summary>
+    public string PlainText => UiResources.StripMarkup(CurrentMarkup(null));
+
     string CurrentMarkup(UiVisualState? visual)
     {
         var t = Window.Text;

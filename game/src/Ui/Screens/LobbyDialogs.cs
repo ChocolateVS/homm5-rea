@@ -207,12 +207,15 @@ public partial class ConnectDialog : MpdmDialog
                 var (host, port) = ParseAddress(input);
                 await lobby.ConnectAsync(host, port);
             }
-            UiNavigator.CloseOverlay(this);
+            // (the awaited connect can outlive the dialog: the screen under it was left meanwhile, e.g. a click on
+            // Back / Hot-Seat while connecting, and freed it)
+            if (IsInstanceValid(this) && IsInsideTree()) UiNavigator.CloseOverlay(this);
         }
         catch (Exception e)
         {
             GD.Print($"[UI] connect failed: {e.Message}");
-            Label?.SetText($"<body_bright><color=FFFF6040>{ChatLogView.Escape(e.Message)}");
+            if (IsInstanceValid(this) && Label != null && IsInstanceValid(Label))
+                Label.SetText($"<body_bright><color=FFFF6040>{ChatLogView.Escape(e.Message)}");
         }
     }
 

@@ -1,0 +1,12 @@
+# Online with a server that answers 401: the login dialog asks for a user name and password; OK retries with them
+# (the test endpoint logs the user name it received) and is refused again, so the dialog comes back.
+screen MainMenu 60
+click OnlineBtn|Online 30
+wait User name for 60
+shot @OUT@/login-dialog.png
+edit NameEdit|name e2euser
+edit PasswordEdit|password notthepassword
+click CreateButton|OK 10
+sleep 4
+wait User name for 30
+shot @OUT@/login-again.png

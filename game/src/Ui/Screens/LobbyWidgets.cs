@@ -48,6 +48,10 @@ public partial class ListRowsView : Control
     public event Action<int>? RowSelected;
     public event Action<int>? RowActivated;
     public int Selected => _selected;
+    public int RowCount => _rows.Count;
+    public IReadOnlyList<string> RowCells(int row) => _rows[row];
+    /// <summary>Local position of a row's first cell (where a click selects it).</summary>
+    public Vector2 RowCenter(int row) => new(_columns[0].X + Math.Min(_columns[0].Width, 40) / 2, _rowsY + row * _rowH + _rowH / 2);
 
     public ListRowsView(Column[] columns, float headerY, float headerH, float rowsY, float rowH)
     {

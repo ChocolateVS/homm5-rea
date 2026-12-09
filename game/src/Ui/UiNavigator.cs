@@ -15,6 +15,9 @@ public static class UiNavigator
 
     public static UiScreen? Current => _current;
 
+    /// <summary>The content of the topmost overlay (null: none).</summary>
+    public static Control? TopOverlay => _overlays.Count > 0 && _overlays[^1].GetChildCount() > 0 ? _overlays[^1].GetChild<Control>(0) : null;
+
     public static void Attach(Control layer) { _layer = layer; _current = null; _overlays.Clear(); }
 
     public static void Register(string name, Func<UiScreen> factory) => _screens[name] = factory;

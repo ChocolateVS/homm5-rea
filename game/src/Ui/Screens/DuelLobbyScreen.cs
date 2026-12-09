@@ -106,6 +106,11 @@ public partial class DuelLobbyScreen : UiScreen
         lobby.Disconnected += OnDisconnected;
         lobby.ErrorRaised += OnError;
         if (DevArgs.Name != null) lobby.SetPlayerName(DevArgs.Name, save: false);
+        if (lobby.PendingNotice is { } notice)
+        {
+            lobby.PendingNotice = null;
+            Callable.From(() => Options.MessageBoxes.Message(this, notice.Title, notice.Text, warning: notice.Warning)).CallDeferred();
+        }
         if (_online)
         {
             SetHeader();
@@ -137,18 +142,23 @@ public partial class DuelLobbyScreen : UiScreen
         var lobby = LobbyService.Instance;
         if (_connecting) return;
         _connecting = true;
+        // (the screen can be rebuilt or left while connecting: nothing of it is touched after the await once it is freed)
+        bool Gone() => !IsInstanceValid(this) || !IsInsideTree();
         try
         {
-            _log.AddSystem($"Connecting to {lobby.OnlineServer} ...");
-            await lobby.ConnectOnlineAsync();
+            if (!lobby.OnlineConnecting) _log.AddSystem($"Connecting to {lobby.OnlineServer} ...");
+            await lobby.ConnectOnlineOnceAsync();
+            if (Gone()) return;
+            if (lobby.Connected) lobby.Send(new ListRooms());
         }
         catch (UnauthorizedAccessException)
         {
+            if (Gone()) return;
             _log.AddSystem("The online server asks for a user name and password.");
             if (UiNavigator.Current == this) UiNavigator.ShowOverlay(new OnlineLoginDialog(ConnectOnline));
         }
-        catch (Exception e) { _log.AddSystem(e.Message); OnError("Network", e.Message); }
-        finally { _connecting = false; Refresh(); }
+        catch (Exception e) { if (Gone()) return; _log.AddSystem(e.Message); OnError("Network", e.Message); }
+        finally { if (!Gone()) { _connecting = false; Refresh(); } }
     }
 
     async Task Run(Task t)

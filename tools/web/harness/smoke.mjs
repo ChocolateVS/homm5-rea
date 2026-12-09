@@ -1,6 +1,6 @@
 // Headless smoke test of the web build: serves <dist>, opens it in a headless Chromium (never a visible window),
 // feeds it the local game install through the page's folder picker, and screenshots each scenario.
-//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,online,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
+//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,online,online-e2e,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
 //                         [--map-arg --adventure=<map>] [--duel-arg --combat-vs-ai=1,2] [--det-arg --determinism-check=trace] [--gpu] [--coi] [--init extra-init-script.js]
 //                         [--record-shaders web/game/H5Reborn.web/wwwroot/h5shaders.json]
 // --pick-delay <s>: seconds between the page being ready and the folder being picked.
@@ -463,6 +463,31 @@ if (only.includes('online')) {
       await ctx.close();
     } finally { await b.close(); tlsServer.close(); }
   });
+}
+// online-e2e: the browser build as a player on the online server, driven through the screens by a UI script
+// (game/src/Dev/UiScript.cs; docs/MULTIPLAYER.md "Online end-to-end checks"): --e2e-script FILE (served next to the page),
+// --online-server URL (default the hosted LAN server), --e2e-name NAME. Typically the joining side of a duel that a
+// desktop instance creates (tools/online-e2e/scripts/duel.B.txt with @A@ replaced by the creator's name). Passes when the
+// script reaches its end ("[UISCRIPT] done"); its last "[UISCRIPT] hash" line is in results.json `hash`.
+if (only.includes('online-e2e')) {
+  const script = opt('--e2e-script');
+  if (!script) { console.error('online-e2e needs --e2e-script FILE'); process.exit(2); }
+  fs.mkdirSync(path.join(dist, 'e2e'), { recursive: true });
+  fs.copyFileSync(script, path.join(dist, 'e2e', 'script.txt'));
+  const server = opt('--online-server', 'https://h5reborn.int.rowansserver.com');
+  const args = `--skip-intro --name=${opt('--e2e-name', 'e2eWeb')} --online-server=${server} --ui-script=e2e/script.txt`;
+  const b = await launch(LAUNCH);
+  try {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
+    const page = await ctx.newPage();
+    await run('online-e2e', page, { marker: /\[UISCRIPT\] (done|FAIL)/, settle: 1, query: '?nocache&args=' + encodeURIComponent(args),
+      after: async (pg, log) => {
+        const fail = log.find((l) => /\[UISCRIPT\] FAIL/.test(l));
+        const hash = log.map((l) => /\[UISCRIPT\] hash (.*)/.exec(l)).filter(Boolean).map((m) => m[1]).pop();
+        return { result: fail ? 'script-failed' : 'ok', hash, ...(fail ? { failure: fail } : {}) };
+      } });
+    await ctx.close();
+  } finally { await b.close(); }
 }
 if (only.includes('persist')) {
   // user:// in IndexedDB: visit 1 quicksaves on an adventure map; visit 2 (same browser profile) must list the save,

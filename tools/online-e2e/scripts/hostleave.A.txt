@@ -1,0 +1,17 @@
+# The host leaves the wait screen after B joined: B must get "The host has canceled the game." and the games list.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Chess Mode 30
+click ButtonJoin 10
+wait Connected to H5Reborn 60
+click /Menu/[^=]*=\s*Create$ 20
+screen CreateGameDialog 20
+click MPDMCreate.*=create 10
+screen DuelWaitScreen 30
+log room .*@B@ 600
+sleep 2
+click back_button 10
+screen DuelLobbyScreen 20
+sleep 15
