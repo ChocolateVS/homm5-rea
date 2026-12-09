@@ -161,6 +161,30 @@ h5server [--port 27615] [--name "My server"] [--bind ADDR] [--no-lan] [--public 
 Needs a local copy of the game data (for rules and the data fingerprint). Forward TCP+UDP on
 its port, or list it on a master.
 
+
+## Online (hosted server)
+
+A permanent `h5server` runs on the LAN server (docker container `h5reborn-server`, next to the web build), so players
+can play duels, triple duels and adventure maps against each other without anyone hosting. Every room on it is created
+by a player (the creator is the room's host: it picks the map / settings and presses start); the server runs the
+authoritative session headless.
+
+### Contract for the client (Multiplayer → Online)
+| | |
+|---|---|
+| **Server URL (LAN / WireGuard)** | `wss://h5reborn.int.rowansserver.com/play/` (trailing `/` matters) |
+| **Server URL (internet)** | `wss://h5reborn.rowansserver.com/play/` — outside the LAN Caddy asks for HTTP basic auth: a browser page opened from that origin already carries the credentials; a desktop client puts them in the URL, `wss://user:password@h5reborn.rowansserver.com/play/` (`WebSocketFrameChannel` sends them as an `Authorization: Basic` header) |
+| **Desktop on the LAN** | also `192.168.178.124:27615` (native TCP; UDP on the same port) |
+| Transport | `WebSocketFrameChannel.ConnectAsync(uri)` — one binary WebSocket message per frame (desktop and browser alike); `NetClient.ConnectAsync(connector, name, fingerprint)` |
+| Protocol | the normal lobby protocol (`src/H5.Net/Protocol.cs`, version `ProtocolInfo.Version`): `Hello` → `Welcome` (keep the resume token), `ListRooms` → `RoomList`, `CreateRoom` / `JoinRoom` / `SetPlayerOptions` / `SetReady` / `StartGame` / `GameCommand`, exactly as with a desktop host |
+| Room modes | `duel` (2 players, options `{"preset":N}`), `triple` (2 players, options `{"triple":[{"preset","random"}×3]}`), `adventure` (1–8 players, settings = `AdvNetSettings` JSON: a map id from the map catalogue — the paks' maps, MMH55's SP / ARMG maps, the user's `Maps/*.h5m` that were copied to the server (`user:<file name>`) — or `"rmg":{…}` for a random map; setup rows go through `SetupRequest` as on a desktop host) |
+| Data check | the server runs the user's **MMH 5.5** data (same `data/*.pak`, `UserMODs`, `UserCampaigns` as `G:/HoMM 5 - Tribes of the East (5.5)`); a client with other data gets `ErrorMsg("data_mismatch")` right after `Hello` |
+| Errors | `ErrorMsg(code, text)`: `version`, `data_mismatch`, `mode`, `settings` (e.g. a map the server does not have), `room`, `password`, `start` |
+| Saves | not available on the hosted server (dedicated servers cannot store saves) |
+
+The client needs nothing else: no master server, no join code. Refreshing the room list is `ListRooms` on the open
+connection; the client's 3 s pings keep the connection alive through Caddy / nginx (1 h idle timeout).
+
 ## Decisions
 
 * **Reliable UDP instead of QUIC.** `System.Net.Quic` cannot run on a socket we already
