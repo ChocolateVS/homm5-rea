@@ -209,7 +209,90 @@ public sealed partial class OriginalAdventureAI
         if (chosen == null || !(Positive(bestState, bestValue) || chosen.Critical)) yield break;
         _lastBest[h.Id] = (bestState, bestValue);
         if (chosen.Threat is { } tr) tr.Defender = h.Id;
-        result.Value = new Destination(chosen.O.Index, chosen.Tile, bestValue, chosen.Cost);
+        result.Value = new Destination(chosen.O.Index, chosen.Tile, bestValue, chosen.Cost, chosen.Critical);
+    }
+
+    /// <summary>
+    /// The route re-search of the step decision (exe 008675f0, 0x008677e0..0x0086791e) from route node
+    /// <paramref name="from"/>: 00c07920 resets the second pathfinder, 00c08be0 floods from the node (00c07110: its
+    /// position only; the hero's boat state, w4 = the hero's movement points, w2 = w3 = 0 — nothing is taken off for
+    /// the way to the node) with path mode 4 (00c076d0(4, hero vf 0x258): +0x43..+0x49, +0x63, +0x65 cleared, so the
+    /// guards on the way are not valued and a guarded tile ends the walk, as the plain flood), no boat provider
+    /// (0086ef40), no spells (settings +0x34 / +0x35 / +0x36 / +0x40 cleared after 00ceb670), no danger (pf +0xc = 0),
+    /// limit CollectPathBonusesMaxCost (+0x2ec) halved for a critical command (+0x1c). Then 00a7b630(command, hero,
+    /// node, world, pathfinder, 0, limit, 0, 0, rng, evaluator, +0xdc, 0, 1, 0, 1): 00a7af80 takes the nodes with
+    /// w3 ≤ w2 (its param 9 = 0) holding an object, with the free scan from the node, the evaluator without threats
+    /// (no protection, 00a78b60 param 12 = 0) and no strategic propagation (00a79700 / 00a79bf0 skipped); the
+    /// choice in bonus mode (param 16 = 1; 0x00a7ba4d..0x00a7bb38): the best starts as the start node's tuple
+    /// (00a7af80's result; the record 008675f0 passes with CollectPathBonusesClipValue is only read in the other mode
+    /// and receives the best), the neutral skip and the value (00a78940: node tuple, old target or random factor,
+    /// distance discount) as in the search; a candidate that is not positive is dropped, else its Chebyshev distance
+    /// to the node (00a7c120, another floor 0x7fffffff) must not exceed the best's — on a tie it must be strictly
+    /// better (008664f0) — while a best distance above 0 is held; a critical one would be taken and end the loop.
+    /// Found when a destination is chosen and its tuple is positive (or it is critical).
+    /// GAP-details: the exe's rng (AI +0xc0) is one stream; ours is seeded per search (here also by the node index);
+    /// the candidates come in map-object order (the exe's in its node list order); the vf 0x1c object of 00a7af80's
+    /// tail is not evaluated (as in the search).
+    /// </summary>
+    (Destination Dest, int State, long Value)? RouteReSearch(Engine.Adventure g, HeroState h, Tile from, int j, bool critical,
+                                                            Dictionary<int, HeroRole> roles, AdventureDifficulty diff, AdventureAiStats st, HashSet<int> claimed)
+    {
+        int limit = st.CollectPathBonusesMaxCost / (critical ? 2 : 1);
+        var flood = g.SpellFlood(h, limit, default, null, from);
+        var costs = new Dictionary<Tile, int>();
+        foreach (var (t, n) in flood.Nodes)
+            if ((uint)n.Priority <= (uint)n.Cost) costs[t] = n.Cost;
+        var role = roles.GetValueOrDefault(h.Id, HeroRole.Freelancer);
+        bool hasLast = _lastTarget.TryGetValue(h.Id, out var last);
+        bool targetOk = hasLast && costs.ContainsKey(last);
+        var dests = new List<Candidate>();
+        foreach (var o in SearchObjects(g, h))
+        {
+            if (o.Pos.Floor != h.Pos.Floor || o.Kind is ObjectKind.Static or ObjectKind.Stand or ObjectKind.Unknown || claimed.Contains(o.Index)) continue;
+            if (g.S.Objects.TryGetValue(o.Index, out var os) && os.Removed) continue;
+            var tile = o.Kind is ObjectKind.Monster or ObjectKind.Hero ? o.Pos : o.FirstActiveTile;
+            if (tile == h.Pos || !costs.TryGetValue(tile, out int cost) || (limit > 0 && cost > limit)) continue;
+            if (IsTeleport(o) || !FreeScan(g, h, role, o, tile, cost, targetOk, from)) continue;
+            var (vs, vv) = ValueOf(g, h, o, os, tile, cost, diff, st);
+            dests.Add(new Candidate { O = o, Tile = tile, Cost = cost, State = vs, Value = vv });
+        }
+        if (GrailDestination(h, costs) is { } gd && (limit <= 0 || gd.Cost <= limit))
+            dests.Add(new Candidate { O = GrailSpot, Tile = gd.Tile, Cost = gd.Cost, Value = gd.Value });
+
+        int T = st.SearchAverageTerrainCost;
+        var rng = new Rng(Mix(g.S.Rng.S0, (ulong)g.S.Day, (ulong)h.Owner, (ulong)h.Id, (ulong)j));
+        var startNode = flood.Nodes[from];
+        int bestState = startNode.State, bestDist = 0;
+        long bestValue = startNode.Value;
+        Candidate? chosen = null;
+        foreach (var d in dests)
+        {
+            if (Positive(bestState, bestValue) && d.State == 0 && d.Value == 0) continue;   // "discarded neutral for positive previous"
+            int s = d.State;
+            long v = d.Value;
+            if (flood.Nodes.TryGetValue(d.Tile, out var fn) && (fn.State != 0 || fn.Value != 0))
+            {
+                s = MergeState(s, fn.State);
+                v += fn.Value;
+            }
+            v = hasLast && last == d.Tile
+                ? OldTargetValue(v, (float)st.SearchOldTargetMultiplier)
+                : RandomizedValue(v, rng.Range(1, Math.Max(1, st.SearchBestPositionRandomFactor)), st.SearchBestPositionRandomFactor);
+            v = DiscountedValue(s, v, d.Cost, T);
+            if (!d.Critical)
+            {
+                if (!Positive(s, v)) continue;   // "discarded not bonus, because not positive"
+                int dist = d.Tile.Floor != from.Floor ? int.MaxValue : Math.Max(Math.Abs(d.Tile.X - from.X), Math.Abs(d.Tile.Y - from.Y));
+                if (bestDist > 0 && (dist > bestDist || (dist == bestDist && !Better(s, v, bestState, bestValue)))) continue;   // "discarded bonus, %d >= %d"
+                bestDist = dist;
+            }
+            chosen = d;
+            bestState = s;
+            bestValue = v;
+            if (d.Critical) break;
+        }
+        if (chosen == null || !(Positive(bestState, bestValue) || chosen.Critical)) return null;
+        return (new Destination(chosen.O.Index, chosen.Tile, bestValue, chosen.Cost, chosen.Critical), bestState, bestValue);
     }
 
     /// <summary>
@@ -235,8 +318,9 @@ public sealed partial class OriginalAdventureAI
     /// The partner's town is its link town (vf 0x2c8, <see cref="UpdateLinkTown"/>).
     /// UNVERIFIED-detail: the visitable test (vf 0x28 → vf 0x24) is taken as true.
     /// </summary>
-    bool FreeScan(Engine.Adventure g, HeroState h, HeroRole role, MapObject o, Tile tile, int cost, bool targetOk)
+    bool FreeScan(Engine.Adventure g, HeroState h, HeroRole role, MapObject o, Tile tile, int cost, bool targetOk, Tile? from = null)
     {
+        var at = from ?? h.Pos;   // 00a78400's first argument: the search's start node (a route node in the re-search)
         if (o.Kind == ObjectKind.Town && g.S.Town(o.Index) is { } t && t.Owner != h.Owner && t.Owner >= 0 && SameTeam(g, t.Owner, h.Owner)) return false;
         bool ownable = o.Kind is ObjectKind.Mine or ObjectKind.AbandonedMine or ObjectKind.Dwelling or ObjectKind.DwarvenWarren or ObjectKind.Garrison or ObjectKind.Town;
         int OwnerOf() => o.Kind == ObjectKind.Town ? g.S.Town(o.Index)?.Owner ?? -1 : g.S.Objects.TryGetValue(o.Index, out var x) ? x.Owner : -1;
@@ -248,7 +332,7 @@ public sealed partial class OriginalAdventureAI
             case HeroRole.Supplier:
             {
                 int lim = role == HeroRole.Collector ? _stats!.RolesCollectorFreeScanMaxMoves : _stats!.RolesSupplierFreeScanMaxMoves;
-                if (tile.Floor == h.Pos.Floor && !targetOk && Math.Max(Math.Abs(tile.X - h.Pos.X), Math.Abs(tile.Y - h.Pos.Y)) < lim) return true;
+                if (tile.Floor == at.Floor && !targetOk && Math.Max(Math.Abs(tile.X - at.X), Math.Abs(tile.Y - at.Y)) < lim) return true;
                 if (role == HeroRole.Collector)
                 {
                     if (ownable)

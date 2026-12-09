@@ -118,9 +118,12 @@ public sealed partial class Adventure
     /// deciding a tile's node before the priority; without it the main-grid replacement compares w3 only. The danger
     /// values of pf +0xc (00c09d90) stay out of the tuple (the AI tests its danger tiles at the destination).
     /// </summary>
-    public SpellFloodResult SpellFlood(HeroState h, int limit, DimensionDoorSettings dd, AiFloodSettings? ai = null)
+    public SpellFloodResult SpellFlood(HeroState h, int limit, DimensionDoorSettings dd, AiFloodSettings? ai = null, Tile? from = null)
     {
-        var res = new SpellFloodResult { Start = h.Pos };
+        // <paramref name="from"/>: the start node's tile (00c07110 takes only the position of the node it is given; the
+        // boat state and w4 stay the hero's, w2 = w3 = 0), as the route re-search of 008675f0 floods from a route node.
+        var at = from ?? h.Pos;
+        var res = new SpellFloodResult { Start = at };
         // The main grid: the per-tile array (off-floor tiles in a dictionary) answers the lookups, the order list keeps the
         // first-reached order for the result (as the dictionary this replaced did: a later node keeps its tile's place).
         var order = new List<Tile>();
@@ -128,11 +131,11 @@ public sealed partial class Adventure
         var layer = new Dictionary<Tile, FNode>();
         var pq = new PriorityQueue<FNode, (int, int)>();
         int seq = 0;
-        var start = new FNode { T = h.Pos, Origin = h.Pos, CanStop = true, Root = true, Boat = h.InBoat, W4 = h.MovePoints };
+        var start = new FNode { T = at, Origin = at, CanStop = true, Root = true, Boat = h.InBoat, W4 = h.MovePoints };
         pq.Enqueue(start, (0, seq++));
-        var f = Map.Floor(h.Pos.Floor);
+        var f = Map.Floor(at.Floor);
         FNode?[] grid = f == null ? Array.Empty<FNode?>() : new FNode?[f.Width * f.Height];
-        bool OnGrid(Tile t) => f != null && t.Floor == h.Pos.Floor && f.InBounds(t.X, t.Y);
+        bool OnGrid(Tile t) => f != null && t.Floor == at.Floor && f.InBounds(t.X, t.Y);
         FNode? Main(Tile t) => OnGrid(t) ? grid[t.Y * f!.Width + t.X] : offGrid?.GetValueOrDefault(t);
         void PutMain(FNode n)
         {

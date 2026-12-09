@@ -72,6 +72,22 @@ public class AiMoveTests(Fixture f)
     }
 
     [Fact]
+    public void The_route_re_search_runs_from_every_third_node_reached_today_before_a_landing()
+    {
+        // 008675f0 0x008677e0..0x0086793f: counter from 1, j % 3 == 0 and w3 <= hero vf 0xf4; a landing ends the loop.
+        FloodNode N(int x, int pri, bool landing = false) => new(new Tile(x, 0, 0), pri, pri, true, false, false, landing, 0);
+        var route = Enumerable.Range(0, 10).Select(i => N(i, i * 100)).ToList();
+        var asked = new List<int>();
+        Assert.Equal((OriginalAdventureAI.DimDoorStepKind.Normal, 0), OriginalAdventureAI.BoatStep(route, 650, j => { asked.Add(j); return false; }));
+        Assert.Equal(new[] { 3, 6 }, asked);
+        Assert.Equal((OriginalAdventureAI.DimDoorStepKind.ReSearch, 6), OriginalAdventureAI.BoatStep(route, 900, j => j == 6));
+        route[5] = N(5, 500, landing: true);
+        asked.Clear();
+        OriginalAdventureAI.BoatStep(route, 900, j => { asked.Add(j); return false; });
+        Assert.Equal(new[] { 3 }, asked);
+    }
+
+    [Fact]
     public void Guards_on_the_way_pass_a_good_fight_merge_a_bad_one_and_stop_at_a_refused_one()
     {
         var g = f.NewGame("A1L10");

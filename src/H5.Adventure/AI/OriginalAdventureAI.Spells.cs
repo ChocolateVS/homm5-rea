@@ -36,7 +36,7 @@ public sealed partial class OriginalAdventureAI
     /// <summary>Saving thresholds of 008675f0 (table 00f44124 indexed by min(count, 3)), in percent of the day's movement.</summary>
     static readonly int[] DimDoorSavingPercent = { -1, 200, 100, 50 };
 
-    public enum DimDoorStepKind { Normal, Walk, Cast, Stop, SummonBoat, BuildShip }
+    public enum DimDoorStepKind { Normal, Walk, Cast, Stop, SummonBoat, BuildShip, ReSearch }
 
     /// <summary>
     /// The first loop of 008675f0 over the route (from node 1): the first Instant Travel landing (0x4000000) ends it
@@ -45,18 +45,19 @@ public sealed partial class OriginalAdventureAI
     /// tile alone) or walks there. A shipyard node j (0x1000000 first set there) gives <see cref="DimDoorStepKind.BuildShip"/>
     /// with j: the provider's vf 4 (00bcbd10) names the slipway's object; a town becomes command +0x34 (AI +0xac → 0086b6d0
     /// builds the ship, CBuildShipCmd 004e9460, and the hero searches again on its next pass), a map shipyard sends the
-    /// hero to its visit cell (00cea4e0). Returns <see cref="DimDoorStepKind.Normal"/> when none comes first.
-    /// GAP-details: the re-search from every third node
-    /// reachable today (w3 ≤ hero vf 0xf4, 00c08be0 + 00a7b630 from that node, taken when it finds a destination
-    /// with 00cea4e0) is not ported.
+    /// hero to its visit cell (00cea4e0). Any other node j with j % 3 = 0 (the counter from 1) and w3 ≤ the hero's
+    /// movement points (map object vf 0x14 → vf 0xf4, unsigned) runs the route re-search from it
+    /// (<paramref name="reSearch"/>, <see cref="RouteReSearch"/> + the reach test): a found destination gives
+    /// <see cref="DimDoorStepKind.ReSearch"/> with j. Returns <see cref="DimDoorStepKind.Normal"/> when none comes first.
     /// </summary>
-    public static (DimDoorStepKind Kind, int Index) BoatStep(IReadOnlyList<FloodNode> route)
+    public static (DimDoorStepKind Kind, int Index) BoatStep(IReadOnlyList<FloodNode> route, int movePoints = -1, Func<int, bool>? reSearch = null)
     {
         for (int j = 1; j < route.Count; j++)
         {
             if (route[j].Landing) break;
             if (route[j].Summon) return j == 1 ? (DimDoorStepKind.SummonBoat, 0) : (DimDoorStepKind.Walk, j - 1);
             if (route[j].Ship && !route[j - 1].Ship) return (DimDoorStepKind.BuildShip, j);
+            if (reSearch != null && (uint)route[j].Priority <= (uint)movePoints && j % 3 == 0 && reSearch(j)) return (DimDoorStepKind.ReSearch, j);
         }
         return (DimDoorStepKind.Normal, 0);
     }
@@ -180,18 +181,41 @@ public sealed partial class OriginalAdventureAI
     /// <summary>
     /// Sends the step towards <paramref name="target"/>: the Instant Travel decision when the spell is available, else
     /// (and for <see cref="DimDoorStepKind.Normal"/>) the plain move. Returns the result and whether the destination
-    /// itself was the move's goal (only then is it claimed).
+    /// itself was the move's goal (only then is it claimed), and the destination of a route re-search that replaced
+    /// <paramref name="target"/> (0086ea10 copies it into the hero's command).
     /// </summary>
-    (AdvResult? Result, bool Whole) StepTowards(Engine.Adventure g, HeroState h, Destination target, int me)
+    (AdvResult? Result, bool Whole, Destination? Replaced) StepTowards(Engine.Adventure g, HeroState h, Destination target, int me,
+                                                                       Dictionary<int, HeroRole> roles, AdventureDifficulty diff,
+                                                                       AdventureAiStats st, HashSet<int> claimed)
     {
         // 0086b6d0: command +0x31 (AI +0xa9, the destination node's 0x20 flag from 00a7af80) → cast Town Portal
         // (spell 0x33 through 00601790) instead of moving; the walk from the town follows on the next pass.
         if (CastsTownPortal(_spellFlood, target.Tile))
-            return (Send(g, new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellTownPortal) { Player = me }), false);
+            return (Send(g, new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellTownPortal) { Player = me }), false, null);
         if (_spellFlood?.Route(target.Tile) is { } route)
         {
-            var (kind, i) = BoatStep(route);
-            if (kind == DimDoorStepKind.Normal && _dd.Enabled)
+            // The re-search's destination counts when the main pathfinder reaches its tile (00cea4e0 on param 2: its
+            // node in the current generation, else the flood goes on without a limit — its queue is empty, the nodes
+            // over the limit were never inserted (00c09d90), so this is the flood's own reach).
+            var flood = _spellFlood;
+            (Destination Dest, int State, long Value)? found = null;
+            var (kind, i) = BoatStep(route, h.MovePoints, j =>
+            {
+                found = RouteReSearch(g, h, route[j].Tile, j, target.Critical, roles, diff, st, claimed);
+                return found is { } f && flood.Nodes.ContainsKey(f.Dest.Tile);
+            });
+            Destination? replaced = null;
+            if (kind == DimDoorStepKind.ReSearch && found is { } nf && flood.Route(nf.Dest.Tile) is { } nr)
+            {
+                // 0086ea10 replaces the command and 008675f0 returns: 0086b6d0 builds the route to it (00c07360 on the
+                // main pathfinder) and moves; the Instant Travel part is not reached.
+                replaced = target = nf.Dest;
+                _lastBest[h.Id] = (nf.State, nf.Value);
+                route = nr;
+                kind = DimDoorStepKind.Normal;
+            }
+            else if (kind == DimDoorStepKind.ReSearch) kind = DimDoorStepKind.Normal;
+            if (kind == DimDoorStepKind.Normal && replaced == null && _dd.Enabled)
                 (kind, i) = DimensionDoorStep(route, _dd.MoveCost, _dd.Count, h.MaxMovePoints, 0,
                                               n => g.DimensionDoorLandingOk(h, n.Tile, n.Boat));
             // The move command carries the route (0086b6d0) and its walk ends at the first node of another boat state
@@ -205,27 +229,27 @@ public sealed partial class OriginalAdventureAI
             switch (kind)
             {
                 case DimDoorStepKind.Stop:
-                    return (null, false);
+                    return (null, false, replaced);
                 case DimDoorStepKind.Cast:
-                    return (Send(g, new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellDimensionDoor, route[i].Tile) { Player = me }), false);
+                    return (Send(g, new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellDimensionDoor, route[i].Tile) { Player = me }), false, replaced);
                 case DimDoorStepKind.SummonBoat:
-                    return (Send(g, new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellSummonBoat) { Player = me }), false);
+                    return (Send(g, new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellSummonBoat) { Player = me }), false, replaced);
                 case DimDoorStepKind.BuildShip:
-                    if (ShipyardOf(g, route[i].Tile) is not { } yard) return (null, false);
+                    if (ShipyardOf(g, route[i].Tile) is not { } yard) return (null, false, replaced);
                     // A town builds from afar (command +0x34, then the next pass searches again and boards the new ship);
                     // a map shipyard is walked to and its visit builds (our dialog answer accepts).
                     // 0086b6d0: a town still without TB_SHIPYARD builds it first (CUpgradeTownBuildingCmd 005e91f0).
                     if (yard.Kind == Map.ObjectKind.Town && g.S.Town(yard.Index) is { } yt && yt.Level(ShipyardBuilding) < 1)
                         Send(g, new BuildCmd(yard.Index, ShipyardBuilding) { Player = me });
                     return yard.Kind == Map.ObjectKind.Town
-                        ? (Send(g, new BuildShipCmd(yard.Index, h.Id) { Player = me }), false)
-                        : (Send(g, new MoveHeroCmd(h.Id, yard.FirstActiveTile) { Player = me }), false);
+                        ? (Send(g, new BuildShipCmd(yard.Index, h.Id) { Player = me }), false, replaced)
+                        : (Send(g, new MoveHeroCmd(h.Id, yard.FirstActiveTile) { Player = me }), false, replaced);
                 case DimDoorStepKind.Walk:
-                    return (Send(g, new MoveHeroCmd(h.Id, route[i].Tile) { Player = me, Route = RouteTiles(route, i) }), false);
+                    return (Send(g, new MoveHeroCmd(h.Id, route[i].Tile) { Player = me, Route = RouteTiles(route, i) }), false, replaced);
                 case DimDoorStepKind.Normal:
-                    return (Send(g, new MoveHeroCmd(h.Id, target.Tile) { Player = me, Route = RouteTiles(route, route.Count - 1) }), true);
+                    return (Send(g, new MoveHeroCmd(h.Id, target.Tile) { Player = me, Route = RouteTiles(route, route.Count - 1) }), true, replaced);
             }
         }
-        return (Send(g, new MoveHeroCmd(h.Id, target.Tile) { Player = me, Route = _walkRoute }), true);
+        return (Send(g, new MoveHeroCmd(h.Id, target.Tile) { Player = me, Route = _walkRoute }), true, null);
     }
 }

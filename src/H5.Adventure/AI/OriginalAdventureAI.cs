@@ -225,9 +225,11 @@ public sealed partial class OriginalAdventureAI
                 if (target == null) break;
                 var mate = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Owner == me && x.Id != h.Id && !x.Garrisoned && x.Pos == target.Value.Tile);
                 // 0086c760: a one-cell route to a destination without an object (the grail guess) digs.
-                var (r, whole) = target.Value.Object == GrailSpot.Index && target.Value.Tile == h.Pos
-                    ? (Send(g, new DigCmd(h.Id) { Player = me }), true)
-                    : StepTowards(g, h, target.Value, me);
+                var (r, whole, replaced) = target.Value.Object == GrailSpot.Index && target.Value.Tile == h.Pos
+                    ? (Send(g, new DigCmd(h.Id) { Player = me }), true, (Destination?)null)
+                    : StepTowards(g, h, target.Value, me, roles, diff, st, c.Claimed);
+                // The route re-search's destination replaced the command (0086ea10): it is the hero's target now.
+                if (replaced != null) target = replaced;
                 c.Actions++;
                 // The exe's pump returns once a command is queued (+0x130); the command (a battle, a visit) executes
                 // before the next call. Ours executed it in Send: a pause point (Within) here and after the battles.
@@ -624,7 +626,8 @@ public sealed partial class OriginalAdventureAI
 
     // ---------------------------------------------------------------- destinations
 
-    readonly record struct Destination(int Object, Tile Tile, double Score, int Cost = 0);
+    /// <summary>A chosen destination (the step command): object, tile, value, cost (+0x18), critical (+0x1c).</summary>
+    readonly record struct Destination(int Object, Tile Tile, double Score, int Cost = 0, bool Critical = false);
 
     /// <summary>
     /// Old-target bonus (exe FUN_00a78940, 0x00a78a67): when the destination is the hero's remembered target the
