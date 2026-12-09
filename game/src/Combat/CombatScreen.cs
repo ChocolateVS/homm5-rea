@@ -1208,16 +1208,19 @@ public partial class CombatScreen : Control
         v.Count = d.CountLeft;
         if (d.CountLeft > 0) v.PlayAction("hit");
         v.UpdatePlaque();
+        // Elemental Chains (00977e60) runs before the damage is dealt: its sign and entry come before the casualty sign.
+        string? evLine = null;
+        if (_elementalVision is { Target: int evt } ev && evt == d.Target)
+        {
+            _elementalVision = null;
+            evLine = ElementalVisionLine(ev, d);
+        }
         if (d.Killed > 0) _signs.Casualty(v, () => v.GlobalPosition, -d.Killed);   // exe: the stack's position (vf 0x3c)
+        if (evLine != null) Hud.Log.AddLine(evLine);
         if (d.By == "TREMORS")
         {
             _tremors = (d.Source, (_tremors?.Damage ?? 0) + d.Damage, (_tremors?.Dead ?? 0) + d.Killed);
             return;
-        }
-        if (_elementalVision is { Target: int evt } ev && evt == d.Target)
-        {
-            _elementalVision = null;
-            if (ElementalVisionLine(ev, d) is { } evLine) Hud.Log.AddLine(evLine);
         }
         string? line = d.Kind == AttackKind.Hero && OffenderHero(d.Source) ? CombatLogText.Offender(this, d.Source, d)
             : _criticalStrike && d.Kind == AttackKind.Hero ? CombatLogText.CriticalStrike(this, d, _favoredHit) : null;
@@ -1249,6 +1252,15 @@ public partial class CombatScreen : Control
         int top = d.CountLeft > 0 ? ((d.CountLeft - 1) * hp + d.TopHealth + d.Damage - 1) % hp + 1 : hp;
         int dead = Math.Clamp(bonus / hp + (top <= bonus % hp ? 1 : 0), 0, count);
         string? spell = CombatLogText.SpellOf(d.By) ?? (d.Kind == AttackKind.Spell ? _lastCast?.Spell : null);
+        // The flying sign over the target (00977f9c..: RPGRoot FLYING_SIGN_ELEMENTAL_DAMAGE with damage = the bonus,
+        // element = the RPGRoot ELEMENT_* text (004b10c0) of the spell's element (00a342f0; an attacking stack's own
+        // element, vf 0x58, when the source is a stack), kills), posted before the log entry.
+        if (View(d.Target) is { } tv)
+        {
+            string element = spell != null && Game.Instance.Db.Spell(spell) is { } sd ? Adventure.AdvTexts.Rpg(sd.Element) : "";
+            _signs.Event(tv, tv.SignAnchor, "ElementalDamage",
+                new Dictionary<string, string> { ["damage"] = bonus.ToString(), ["element"] = element, ["kills"] = dead.ToString() });
+        }
         return CombatLogText.BonusElemental(this, ev.UnitId, d.Target, spell, bonus, dead);
     }
 
