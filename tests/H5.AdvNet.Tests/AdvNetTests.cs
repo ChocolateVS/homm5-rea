@@ -331,6 +331,8 @@ public class LoopbackTests
     static readonly TimeSpan Stall = TimeSpan.FromMinutes(3);
     /// <summary>Last-resort cap for a game that keeps moving but never gets anywhere.</summary>
     static readonly TimeSpan Cap = TimeSpan.FromMinutes(30);
+    /// <summary>Longest stretch the bots may send nothing (computer turns and the other side's play run meanwhile).</summary>
+    static readonly TimeSpan BotIdle = TimeSpan.FromMinutes(10);
 
     [Fact]
     public async Task NetworkedGameAndReconnectReplay()
@@ -365,7 +367,7 @@ public class LoopbackTests
             await clients[i].ConnectAsync("127.0.0.1", server.Port, $"P{i}", "");
         }
         // Polls until the condition holds; fails only when no message arrives for Stall (or after Cap).
-        async Task Pump(Func<bool> until, Action? step = null)
+        async Task Pump(Func<bool> until, Action? step = null, Func<string>? state = null)
         {
             var start = DateTime.UtcNow;
             var lastProgress = start;
@@ -376,8 +378,8 @@ public class LoopbackTests
                 step?.Invoke();
                 if (received != seen) { seen = received; lastProgress = DateTime.UtcNow; }
                 var now = DateTime.UtcNow;
-                Assert.True(now - lastProgress < Stall && now - start < Cap,
-                    $"no progress (day {replicas[0]?.View.Day}): " + string.Join(",", inbox[0].TakeLast(5).Select(m => m.GetType().Name)));
+                if (now - lastProgress >= Stall || now - start >= Cap)
+                    Assert.Fail($"no progress (day {replicas[0]?.View.Day}): " + string.Join(",", inbox[0].TakeLast(5).Select(m => m.GetType().Name)) + state?.Invoke());
                 await Task.Delay(1);
             }
         }
@@ -393,13 +395,36 @@ public class LoopbackTests
 
         // The amount of play to day 3 depends on the server's random seed (a day-1 battle can take 100+ commands, each
         // costing real CPU on host and replicas), so this waits on progress, not on a wall-clock budget.
+        // The bots' last commands and both replicas' state go into the failure message: an MMH55 run once hit the 30-minute
+        // cap on day 1 with updates still arriving (not reproduced in 21 later runs nor in 212 seeds through the Harness).
         var bots = new[] { new ClientBot(1), new ClientBot(2) };
+        var sent = new Queue<string>();
+        var lastSent = DateTime.UtcNow;
+        string State()
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < 2; i++)
+            {
+                var r = replicas[i]!;
+                sb.Append($"\nside {i}: my turn {r.IsMyTurn}, pending {clients[i].PendingCommands}, connected {clients[i].Connected}, battle ")
+                  .Append(r.Battle == null ? "none" : $"my turn {r.Battle.IsMyTurn}").Append($", choice {r.View.Choice != null}, day {r.View.Day}");
+            }
+            return sb.Append("\nlast commands: ").Append(string.Join(" | ", sent)).ToString();
+        }
         await Pump(() => replicas[0]!.View.Day >= 3, () =>
         {
             for (int i = 0; i < 2; i++)
-                if (clients[i].PendingCommands == 0 && bots[i].Decide(replicas[i]!) is { } cmd) clients[i].SendCommand(cmd);
+                if (clients[i].PendingCommands == 0 && bots[i].Decide(replicas[i]!) is { } cmd)
+                {
+                    clients[i].SendCommand(cmd);
+                    var text = cmd.ToJsonString();
+                    sent.Enqueue($"{i}: {(text.Length > 160 ? text[..160] : text)}");
+                    if (sent.Count > 12) sent.Dequeue();
+                    lastSent = DateTime.UtcNow;
+                }
             Assert.All(replicas, r => Assert.False(r!.Desynced));
-        });
+            if (DateTime.UtcNow - lastSent >= BotIdle) Assert.Fail("the bots sent nothing for " + BotIdle + State());
+        }, State);
 
         // Reconnect as side 0 from scratch: the per-side log must rebuild an identical view. Compared at the last update
         // side 0 applied (the host may publish more, e.g. script timers, while the fresh connection is replayed).
