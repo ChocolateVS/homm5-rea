@@ -1861,6 +1861,7 @@ public partial class AdventureScreen : Control
         tree.CurrentScene = placeholder;
         AdvCursors.Reset();
         CombatScreen.ReturnHandler = finished => ReturnFromBattle((AdventureCombatSession)finished);
+        CombatScreen.AdventureHost = this;
         GD.Print($"[H5] adventure battle: hero {pb.AttackerHero} vs {(pb.DefenderHero >= 0 ? $"hero {pb.DefenderHero}" : $"object {pb.DefenderObject}")} at {pb.Where}, seed {seed}");
         if (AutoplayRealCombat)
         {
@@ -1873,6 +1874,7 @@ public partial class AdventureScreen : Control
 
     void ReturnFromBattle(AdventureCombatSession finished)
     {
+        CombatScreen.AdventureHost = null;
         var tree = (SceneTree)Engine.GetMainLoop();
         tree.CurrentScene?.QueueFree();
         tree.Root.AddChild(this);

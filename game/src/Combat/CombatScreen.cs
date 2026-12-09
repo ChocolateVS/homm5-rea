@@ -2380,6 +2380,30 @@ public partial class CombatScreen : Control
     /// not resolved and no adventure return handler runs. A networked duel goes back to its lobby room as before
     /// (the exe relabels the button "Back to Lobby" and defeats the leaving player, CDefeatPlayerCmd: GAP).
     /// </summary>
+    /// <summary>The adventure screen whose battle this is: it waits outside the scene tree until the battle returns.</summary>
+    public static Adventure.AdventureScreen? AdventureHost;
+
+    /// <summary>The Esc menu's Load: a battle of a local (single-player or hot-seat) adventure game.</summary>
+    internal bool CanLoadGame => AdventureHost is { } host && ReturnHandler != null && !host.Session.IsRemote && !Session.IsNetworked;
+
+    /// <summary>
+    /// Loads a save from the battle: the loaded game's adventure screen replaces this one, the battle is dropped
+    /// unresolved and the waiting adventure screen of the old game is freed. Returns the error text when the save
+    /// cannot be loaded (the battle goes on).
+    /// </summary>
+    internal string? LoadGame(string fileName)
+    {
+        if (!CanLoadGame) return null;
+        var host = AdventureHost;
+        if (Save.SaveManager.Load(fileName) is { } error) return error;
+        ReturnHandler = null;
+        AdventureHost = null;
+        Session.Leave();
+        Autoplay = false;
+        host?.QueueFree();
+        return null;
+    }
+
     internal void LeaveToMainMenu()
     {
         ReturnHandler = null;

@@ -171,8 +171,11 @@ public partial class CombatHud : Control
         if (_escMenu != null) { CloseOptions(); return; }
         var menu = new UiScreen("UI/EscMenu.(WindowScreen).xdb") { MouseFilter = MouseFilterEnum.Stop };
         if (menu.Find("SaveBtn") is { } save) save.Enabled = false;
-        // Load: the exe keeps the adventure-map rule (0058bb20); loading from a battle is not supported here (GAP).
-        if (menu.Find("LoadBtn") is { } load) load.Enabled = false;
+        // Load keeps the rule of the adventure-map menu (layout 00759d90: LoadBtn stays enabled when the menu owner's
+        // vf 0x30 and the game-wide flag 0058bb20 hold; mode 1 only turns Save off, hides Restart and shows the
+        // disabled Surrender): a battle of a local adventure game can load a save, as on the map.
+        if (menu.Find("LoadBtn") is { } load) load.Enabled = _screen.CanLoadGame;
+        menu.Bus.On("load", () => { CloseOptions(); ShowLoadScreen(); });
         if (menu.Find("RestartMissionBtn") is { } restart) restart.Visible = false;
         if (menu.Find("Surrender") is { } surrender) { surrender.Visible = true; surrender.Enabled = false; }
         const string escTexts = "UI/EscMenu/RelatedTexts.(WindowRelatedTexts).xdb";
@@ -196,6 +199,21 @@ public partial class CombatHud : Control
         });
         _escMenu = menu;
         AddChild(menu);
+    }
+
+    /// <summary>The stock Load screen over the battle (the adventure map's, <see cref="Save.SaveLoadScreen.ShowInGame"/>).</summary>
+    void ShowLoadScreen()
+    {
+        if (!_screen.CanLoadGame) return;
+        Save.SaveLoadScreen? s = null;
+        s = new Save.SaveLoadScreen(Save.SaveLoadScreen.Mode.Load, null, null, () => s!.QueueFree(),
+            hotSeat: CombatScreen.AdventureHost?.Session.IsHotSeat == true,
+            onLoad: e =>
+            {
+                if (_screen.LoadGame(e.FileName) is { } error)
+                    Options.MessageBoxes.Message(this, Save.SaveManager.Text("UI/SaveLoad/LoadSpecific/load.txt", "Load"), error);
+            }) { MouseFilter = MouseFilterEnum.Stop };
+        AddChild(s);
     }
 
     /// <summary>esc_menu bindsection: close_menu on ESC or E while the menu is open.</summary>
