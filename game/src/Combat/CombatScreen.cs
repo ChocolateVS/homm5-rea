@@ -123,7 +123,7 @@ public partial class CombatScreen : Control
         if (st.Siege is { } siege && Game.Instance.Db.TownCombat.TryGetValue(siege.Town, out var layout))
             definition = ArenaDefinition.FromScenery(siege.Scenery ?? layout.Scenery!, layout.MountX, layout.MountY, st.Width, st.Height);
         else
-            definition = !string.IsNullOrEmpty(stateArena) ? ArenaDefinition.Load(stateArena) : ArenaDefinition.Load(PickArena(Session.Seed));
+            definition = CombatLauncher.ArenaOverride is { } devArena ? ArenaDefinition.Load(devArena) : !string.IsNullOrEmpty(stateArena) ? ArenaDefinition.Load(stateArena) : ArenaDefinition.Load(PickArena(Session.Seed));
         GD.Print($"[H5] combat arena: {definition.ScenePath} mount ({definition.MountX},{definition.MountY})");
         // Staged (browser): the pak entries of the stacks' and heroes' characters are read in the background while the
         // arena is built (H5.Core.IO.RandomAccessSources.ReadAhead; the bytes are the same either way).
@@ -1157,10 +1157,21 @@ public partial class CombatScreen : Control
         if (melee)
         {
             Character c = strike != null && strike.Has("strike") ? strike : hero;
+            // exe 008ced40, melee branch: the strike is played at the target's position (vf 0xa0). On an arena whose
+            // scene sets MeleeAttackPoints.Use (combat vf 0x24 record, byte +4) the TARGET is first put on a fixed
+            // point (target vf 0x2cc): AttackerPoint (+8) when the hero's owner vf 0xac is true (taken as: the
+            // attacker), else DefenderPoint (+0x10), truncated to a cell and made a world point by combat vf 0x6c
+            // (taken as the cell's centre). 008ceac0 puts it back 200 ms after the hero's return.
+            Vector3? targetHome = null;
+            if (target != null && Arena.Definition.MeleeAttackPoints is { } points)
+            {
+                var pt = side == 0 ? points.Attacker : points.Defender;
+                targetHome = target.GlobalPosition;
+                target.GlobalPosition = Arena.Grid.CellCenter(ArenaGrid.FromInternal((int)pt.X, (int)pt.Y));
+                GD.Print($"[H5] hero strike: target {target.UnitId} stands on the melee point ({(int)pt.X},{(int)pt.Y}) for the strike");
+            }
             if (c == strike)
             {
-                // The strike character stands at a point from combat vf 0x24 (not decoded): placed at the target
-                // stack, facing it from the hero's side.
                 if (target != null)
                 {
                     strike.GlobalPosition = target.GlobalPosition;
@@ -1177,6 +1188,11 @@ public partial class CombatScreen : Control
             HeroStrikeEffect(side, target, hit);
             await Delay(Math.Max(0.05f, hit));
             _attackRemainderUntil = Now + Math.Max(0, length - hit);
+            if (targetHome is { } home)
+                GetTree().CreateTimer(Math.Max(0.05, length - hit) + 0.2).Timeout += () =>
+                {
+                    if (IsInstanceValid(target)) target!.GlobalPosition = home;
+                };
             if (c == strike)
                 GetTree().CreateTimer(Math.Max(0.05, length - hit)).Timeout += () =>
                 {

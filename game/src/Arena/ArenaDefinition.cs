@@ -40,6 +40,12 @@ public sealed class ArenaDefinition
     public List<ArenaStatic> Statics = new();
     public ArenaLight Light = new();
     public string? ObstaclesGroup, Music, AmbientSoundSet, CamerasSet;
+    /// <summary>
+    /// The scene's MeleeAttackPoints (the record combat vf 0x24 = 00af7ea0 returns: Use at +4, AttackerPoint at +8,
+    /// DefenderPoint at +0x10), in the engine's bordered cell grid; null when Use is false. Stock and MMH55: only
+    /// Boat_Arena and Boss_c6m3_Siege set it.
+    /// </summary>
+    public (Godot.Vector2 Attacker, Godot.Vector2 Defender)? MeleeAttackPoints;
 
     static float F(XElement? e, float def = 0) =>
         e == null || string.IsNullOrWhiteSpace(e.Value) ? def : float.Parse(e.Value, CultureInfo.InvariantCulture);
@@ -86,6 +92,9 @@ public sealed class ArenaDefinition
         def.Music = Href(scene.Element("Music"), def.ScenePath);
         def.AmbientSoundSet = Href(scene.Element("AmbientSoundSet"), def.ScenePath);
         def.CamerasSet = Href(scene.Element("CamerasSet"), def.ScenePath);
+        if (scene.Element("MeleeAttackPoints") is { } mp && (string?)mp.Element("Use") == "true")
+            def.MeleeAttackPoints = (new(F(mp.Element("AttackerPoint")?.Element("x")), F(mp.Element("AttackerPoint")?.Element("y"))),
+                new(F(mp.Element("DefenderPoint")?.Element("x")), F(mp.Element("DefenderPoint")?.Element("y"))));
 
         def.MapPath = XdbRef.Parse((string?)scene.Element("Scenery")?.Attribute("href"), def.ScenePath).Path;
         LoadMap(def);

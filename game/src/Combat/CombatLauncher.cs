@@ -37,6 +37,8 @@ public static class CombatLauncher
     public static bool OpenSpellbook;
     /// <summary>`--move-frames=N:PREFIX`: frame sequence from the start of the Nth move.</summary>
     public static (int N, string Prefix, int Count, double Interval)? MoveFrames;
+    /// <summary>`--combat-arena=SCENE.xdb`: dev, shows a field battle on this arena scene (view only; the battle state keeps its own).</summary>
+    public static string? ArenaOverride;
     static string SiegeTown = "TOWN_HEAVEN";
     static int SiegeFort = 3;
     static (int A, int B) SiegePresets = (0, 3);
@@ -148,6 +150,7 @@ public static class CombatLauncher
             AttackScreenshot = (int.Parse(v[..colon]), v[(colon + 1)..]);
             return true;
         }
+        if (arg.StartsWith("--combat-arena=")) { ArenaOverride = arg["--combat-arena=".Length..]; return true; }
         if (arg.StartsWith("--combat-siege="))
         {
             // --combat-siege=TOWN_HEAVEN,3[,presetA,presetB]: local siege, attacker = player.
