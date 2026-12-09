@@ -105,7 +105,9 @@ public partial class GameOptionsScreen : UiScreen
         SetVisible("GameOptions", true);
         SetVisible("PagePanel1_1", false);
         Find("CategoryHeaderView")?.SetText("<h1>" + c.Name);
-        foreach (var r in _rows) r.QueueFree();
+        // RemoveInstance, not QueueFree: the freed rows must leave the screen's window tree too, or the next relayout
+        // places their disposed nodes (opening a second category threw ObjectDisposedException).
+        foreach (var r in _rows) RemoveInstance(r);
         _rows.Clear();
         _refreshers.Clear();
         var panels = new[] { "PagePanel1_2", "PagePanel2_2" };
