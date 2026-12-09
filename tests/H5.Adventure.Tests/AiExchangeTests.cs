@@ -22,7 +22,8 @@ public class AiExchangeTests(Fixture f)
 
     /// <summary>
     /// The first weapon (by id) whose wearing raises <paramref name="h"/>'s estimate over carrying it in the bag (the
-    /// estimate's army part reads the worn artifacts too, so a weapon's attack alone does not decide it; the data sets differ).
+    /// estimate's army part reads the worn artifacts too, so a weapon's attack alone does not decide it; the data sets differ:
+    /// see <see cref="Ogre_club_lowers_the_army_part_of_the_estimate"/>).
     /// </summary>
     static string Weapon(Engine.Adventure g, HeroState h)
     {
@@ -40,6 +41,26 @@ public class AiExchangeTests(Fixture f)
             if (worn > carried) return id;
         }
         throw new InvalidOperationException("no weapon raises the estimate");
+    }
+
+    [Fact]
+    public void Ogre_club_lowers_the_army_part_of_the_estimate()
+    {
+        // H5_Game.exe 004e9b90 (stack value): attack and defence are read without the hero (004bb170 / 004bb2a0 called with
+        // hero 0), initiative with it (004bc190: p -= 5 per worn artifact 0x4a = ARTIFACT_OGRE_CLUB, 00ca6680 at 004bc3ce),
+        // so the club's attack only enters the estimate through the attribute part (004e9f60) while its initiative malus
+        // lowers every stack: the AI keeps it in the bag (both data sets).
+        var (g, a, _) = TwoHeroes(f);
+        var st = AdventureAiStats.Load(g.Core);
+        long bare = OriginalAdventureAI.ArmyValue(g, st, a.Army, a);
+        a.Artifacts.Add("ARTIFACT_OGRE_CLUB");
+        long worn = OriginalAdventureAI.ArmyValue(g, st, a.Army, a);
+        Assert.True(worn < bare, $"army value {bare} -> {worn}");
+        var ai = new OriginalAdventureAI();
+        long wornEstimate = ai.HeroEstimate(g, st, a);
+        a.Artifacts.Remove("ARTIFACT_OGRE_CLUB");
+        Engine.Adventure.BagAdd(a, "ARTIFACT_OGRE_CLUB");
+        Assert.True(wornEstimate < ai.HeroEstimate(g, st, a));
     }
 
     [Fact]
