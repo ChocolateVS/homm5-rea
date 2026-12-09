@@ -189,7 +189,7 @@ public sealed partial class DwellingHireScreen : MapBuildingScreen
         if (_row < RowCount && db.Creatures.TryGetValue(RowCreature(_row), out var cd))
         {
             // 006de3c0 (creature tab) → 0078e870: the selected creature without a hero, as the creature info window.
-            H5Reborn.Interaction.CreatureInfoWindow.Fill(Ui, "creature_info", cd, Available(_row), null);
+            H5Reborn.Interaction.CreatureInfoWindow.Fill(Ui, "creature_info", cd, Available(_row), null, Adv.Session.S.MoonWeek);
             // Cost of the selected count (CreatureCountHolder: wood … gold, red when not affordable).
             int[] unit = { cd.Cost.Wood, cd.Cost.Ore, cd.Cost.Mercury, cd.Cost.Crystal, cd.Cost.Sulfur, cd.Cost.Gem, cd.Cost.Gold };
             TownUi.SetCostStrip(Ui.Find("CreatureCountHolder"), unit.Select(u => u * Math.Max(1, _count)).ToArray(), Me);

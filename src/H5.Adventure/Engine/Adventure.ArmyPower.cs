@@ -216,6 +216,12 @@ public sealed partial class Adventure
         return v;
     }
 
+    /// <summary>004ba9d0(no hero, week) for a creature outside an army (004bd5d0 with no stack: base morale 0, no artifact).</summary>
+    public static int CreatureMorale(CreatureDef c, string week) => StackMorale(c, null, null, week);
+
+    /// <summary>004ba970(week) for a creature outside an army (004bd5d0 with no stack: base luck 0, no artifact).</summary>
+    public static int CreatureLuck(CreatureDef c, string week) => StackLuck(c, null, week);
+
     /// <summary>004bb3c0 → 004ba970: week (00bcdcf0) on the stack's base luck (0 here) + the artifact's luck, clamped −5..5.</summary>
     static int StackLuck(CreatureDef c, MicroArtifact? art, string week) =>
         Math.Clamp(MoonWeek.MoraleLuck(0, c.Town, week) + (art?.Bonus(MicroEffect.Luck) ?? 0), -5, 5);

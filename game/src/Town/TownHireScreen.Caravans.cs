@@ -203,9 +203,23 @@ public sealed partial class TownHireScreen
         node.SetTooltip(TownUi.Text(Hire + "CaravanDaysTravel.txt", "").Replace("<value=count>", r.Days.ToString()));
         // 006e23a0 passes the tab's town flag (006e1360 arg 12 → +0x68: 1 for Hire in Castles / Hire in Dwellings, 0
         // for Caravans Statistics) on to each row's item (006ddb60 arg 4 → +0x3c), so 006db6b0 sets the growth tooltip
-        // on these rows too, with the travel days. A town source's parts are its own rows' (GrowthOf); GAP: a map
-        // dwelling's entry (006e46e0) growth parts are not traced, so its rows get none.
-        if (r.IsTown && G.S.Town(r.Source) is { } src) def?.SetTooltip(GrowthTooltip(G.GrowthOf(src, r.Tier), r.Days));
+        // on these rows too, with the travel days. A town source's parts are its own rows' (GrowthOf). A map dwelling
+        // source (006dfe30 / 006dfff0: entry kind +0x10 = 1 asks the source's generator, vf 0 the creatures, vf 0x10
+        // the 0x2c-byte growth records; 006e46e0 only copies a kept list) gives the records of 009a64c0: per creature
+        // the weekly part = creature +0xa8 and the seven other parts 0 — Weekly, Total, Days.
+        string? tip = r.IsTown && G.S.Town(r.Source) is { } src ? GrowthTooltip(G.GrowthOf(src, r.Tier), r.Days)
+            : !r.IsTown && r.Creatures[0] is { } dc && Game.Instance.Db.Creatures.TryGetValue(dc, out var dcd)
+                ? GrowthTooltip(new H5.Adventure.Engine.TownGrowth(dcd.WeeklyGrowth, 0, 0, 0, 0, 0, 0, 0), r.Days) : null;
+        if (tip != null) def?.SetTooltip(tip);
+        // Dev (screenshots): `--hire-dev-growth-tooltip` shows the first caravan row's growth tooltip next to it.
+        if (i == 0 && def != null && tip != null && OS.GetCmdlineUserArgs().Contains("--hire-dev-growth-tooltip"))
+        {
+            _devTip?.QueueFree();   // the town row's, or an earlier fill's
+            _devTip = StockTooltip.Build(tip, 1f);
+            AddChild(_devTip);
+            var at = def;
+            Callable.From(() => _devTip.GlobalPosition = at.GlobalPosition + new Vector2(at.Size.X, 0)).CallDeferred();
+        }
     }
 
     void FillInfoRow(UiNode node, CaravanState c)

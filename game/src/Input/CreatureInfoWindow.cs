@@ -60,7 +60,17 @@ public static class CreatureInfoWindow
     /// icon, name / tier / town, quantity, the parameter rows (the hero's Attack / Defence added) and the description with
     /// the abilities. Used by the info screen and by the hire screens' Creature page (UI/HireCreatures creature_info).
     /// </summary>
-    public static void Fill(UiScreen info, string root, H5.Core.Data.CreatureDef def, int count, H5.Adventure.State.HeroState? hero)
+    /// <param name="week">
+    /// The hire screens' creature page (006de3c0 → 0078e870(window, creature, …, week = +0x18c vf 0xb0) → 004bd5d0(no
+    /// stack, no hero, week)): the tooltip record's values are the week-adjusted getters — attack 004bb170 (00bcdd80
+    /// with flag 0: unchanged), defence 004bb2a0, damage 004bbfb0 / 004bc020 (00bcdf10), health 004bc470 (00bcdf30),
+    /// initiative chop(004bc190 + 0.5f), morale 004ba9d0 (00bcdd00; Undead and Mechanical 0, Bravery at least 1), luck
+    /// 004ba970 (00bcdcf0) — and 0078d1a0 colours each against the creature record's own value (the copy at +0x18..
+    /// +0x40; lower red, higher green), morale (window slot 6) and luck (slot 7) included. Null: the plain record
+    /// (the other openers pass their stack and hero; their morale / luck rows are not ported).
+    /// </param>
+    public static void Fill(UiScreen info, string root, H5.Core.Data.CreatureDef def, int count, H5.Adventure.State.HeroState? hero,
+        string? week = null)
     {
         string creatureId = def.Id;
         if (info.Find($"{root}/icon") is { } icon && CombatIcons.Creature(creatureId, true) is { } iconPath)
@@ -74,25 +84,40 @@ public static class CreatureInfoWindow
         info.Find($"{root}/quantity")?.SetValue("value", count.ToString());
 
         int atk = def.Attack + (hero?.Attack ?? 0), dfn = def.Defence + (hero?.Defence ?? 0);
-        var rows = new (int Slot, string Value)[]
+        int dmin = def.MinDamage, dmax = def.MaxDamage, hp = def.Health, ini = (int)def.Initiative;
+        if (week != null)
+        {
+            dfn = H5.Combat.MoonWeek.Defence(def.Defence, def.Town, week);
+            dmin = H5.Combat.MoonWeek.MightDamage(def.MinDamage, week);
+            dmax = H5.Combat.MoonWeek.MightDamage(def.MaxDamage, week);
+            hp = H5.Combat.MoonWeek.Health(def.Health, week);
+            ini = (int)((float)H5.Combat.MoonWeek.Initiative(def.Initiative, def.Town, week) + 0.5f);
+        }
+        static (string, string)[] Three(string k, int v, int b) => new[]
+            { (k + "_normal", v == b ? v.ToString() : ""), (k + "_red", v < b ? v.ToString() : ""), (k + "_green", v > b ? v.ToString() : "") };
+        var rows = new List<(int Slot, string Value)>
         {
             (0, Single(atk, def.Attack)),
             (1, Single(dfn, def.Defence)),
-            (2, Fmt("double_value", ("value1_normal", def.MinDamage.ToString()), ("value1_red", ""), ("value1_green", ""),
-                ("value2_normal", def.MaxDamage.ToString()), ("value2_red", ""), ("value2_green", ""))),
-            (3, Single(def.Health, def.Health)),
+            (2, Fmt("double_value", Three("value1", dmin, def.MinDamage).Concat(Three("value2", dmax, def.MaxDamage)).ToArray())),
+            (3, Single(hp, def.Health)),
             (4, Single(def.Speed, def.Speed)),
-            (5, Single(def.Initiative, def.Initiative)),
+            (5, Single(ini, (int)def.Initiative)),
         };
+        if (week != null)
+        {
+            rows.Add((6, Single(H5.Adventure.Engine.Adventure.CreatureMorale(def, week), 0)));
+            rows.Add((7, Single(H5.Adventure.Engine.Adventure.CreatureLuck(def, week), 0)));
+        }
         foreach (var (slot, value) in rows)
         {
             info.Find($"{root}/param_{slot}/name")?.SetText(UiResources.Instance.Text(InfoTexts + $"param_{slot}.txt"));
             info.Find($"{root}/param_{slot}/value")?.SetText(value);
             info.SetVisible($"{root}/param_{slot}/icon", false);
         }
-        // Morale/luck depend on the whole army and hero (adventure rules); not shown outside combat yet.
-        info.SetVisible($"{root}/param_6", false);
-        info.SetVisible($"{root}/param_7", false);
+        // Morale/luck of a stack depend on the whole army and hero (adventure rules); shown for the hire page's creature only.
+        info.SetVisible($"{root}/param_6", week != null);
+        info.SetVisible($"{root}/param_7", week != null);
         info.SetVisible($"{root}/param_8", def.Shots > 0);
         if (def.Shots > 0)
         {

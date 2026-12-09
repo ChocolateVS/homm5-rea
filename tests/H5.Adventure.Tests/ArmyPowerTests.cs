@@ -39,6 +39,26 @@ public class ArmyPowerTests(Fixture f)
         Assert.Equal(164790, g.StackPower(new Stack("CREATURE_SKELETON", 30), null));
     }
 
+    /// <summary>
+    /// The hire page's creature (004bd5d0 with no stack and no hero): morale 004ba9d0 / luck 004ba970 on a base of 0.
+    /// </summary>
+    [StockFact]
+    public void A_creature_outside_an_army_takes_only_the_week_for_morale_and_luck()
+    {
+        var g = f.NewGame();
+        var peasant = g.Core.Creatures["CREATURE_PEASANT"];
+        var skeleton = g.Core.Creatures["CREATURE_SKELETON"];
+        Assert.Equal(0, Engine.Adventure.CreatureMorale(peasant, MoonWeek.Nothing));
+        Assert.Equal(0, Engine.Adventure.CreatureLuck(peasant, MoonWeek.Nothing));
+        Assert.Equal(1, Engine.Adventure.CreatureMorale(peasant, MoonWeek.Hope));
+        Assert.Equal(1, Engine.Adventure.CreatureLuck(peasant, MoonWeek.Hope));
+        Assert.Equal(-2, Engine.Adventure.CreatureMorale(peasant, MoonWeek.Sorrow));   // group 1 (Haven)
+        Assert.Equal(0, Engine.Adventure.CreatureMorale(peasant, MoonWeek.Light));     // group 2 only
+        Assert.Equal(0, Engine.Adventure.CreatureMorale(skeleton, MoonWeek.Hope));     // ABILITY_UNDEAD
+        Assert.Equal(1, Engine.Adventure.CreatureLuck(skeleton, MoonWeek.Hope));
+        Assert.Equal(-2, Engine.Adventure.CreatureLuck(skeleton, MoonWeek.Light));
+    }
+
     [StockFact]
     public void Hero_bonuses_enter_through_the_hit_point_and_damage_getters_and_the_tavern_morale_cancels()
     {
