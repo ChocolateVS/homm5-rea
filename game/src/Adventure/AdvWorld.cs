@@ -140,6 +140,7 @@ public partial class AdvWorld : Node3D
         Caravans = new CaravanLayer(this, _session);
         AddChild(Caravans);
         Caravans.Sync();
+        SyncHoles();
         H5Reborn.Dev.LoadTrace.Mark("boats");
         yield return 1;
 
@@ -755,6 +756,36 @@ public partial class AdvWorld : Node3D
     {
         var pos = o.Shared.WaterBased ? AboveSea(TileCenter(o.Pos), o.Pos.Floor) : TileCenter(o.Pos);
         return new Transform3D(new Basis(Vector3.Up, o.Rot), pos);
+    }
+
+    /// <summary>The shared of the object a dig leaves behind (see SyncHoles).</summary>
+    public const string HoleShared = "MapObjects/Dirt/GroundHole/GroundHole.(AdvMapStaticShared).xdb";
+    readonly Dictionary<Tile, Node3D> _holes = new();
+
+    /// <summary>
+    /// The holes heroes have dug (<see cref="H5.Adventure.State.AdvState.Holes"/>): the dig 009920a0 creates a
+    /// CAdvMapStatic (0xd4 bytes, 00a80000) of the GroundHole shared (005d4c50 → 009b0f60, the resource manager's vf 0x1c)
+    /// on the hero's tile and floor with a zero rotation and adds it to the world like any map static.
+    /// </summary>
+    public void SyncHoles()
+    {
+        foreach (var t in _session.S.Holes)
+        {
+            if (_holes.ContainsKey(t) || t.Floor is < 0 or > 1) continue;
+            Node3D node;
+            try
+            {
+                var root = Game.Instance.Fs.Exists(HoleShared) ? Game.Instance.Xdb.Load(HoleShared).Root : null;
+                var href = (string?)root?.Element("Model")?.Attribute("href");
+                if (string.IsNullOrEmpty(href)) return;
+                node = StaticNode(XdbRef.Parse(href, HoleShared).Path, t.Floor);
+            }
+            catch (Exception e) { GD.PushWarning($"[H5] hole model: {e.Message}"); return; }
+            node.Name = $"Hole_{t.X}_{t.Y}";
+            node.Position = TileCenter(t);
+            _floors[t.Floor].AddChild(node);
+            _holes[t] = node;
+        }
     }
 
     /// <summary>Scenery (AdvMapStatic) batched into one MultiMesh per model and floor.</summary>

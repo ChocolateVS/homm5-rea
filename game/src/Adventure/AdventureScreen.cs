@@ -906,6 +906,7 @@ public partial class AdventureScreen : Control
     {
         Audio.AdventureEventAudio.OnEvent(this, ev, player);
         var s = Session.S;
+        if (ev is ObjectVisited { Object: -1 } dug && dug.What.StartsWith("dig:")) World.SyncHoles();   // anyone's dig leaves its hole
         switch (ev)
         {
             case ScriptResync:
@@ -1372,6 +1373,15 @@ public partial class AdventureScreen : Control
                 // Stock wording (Text/Game/BuildingsCommon) instead of the engine's placeholder.
                 await Dialog(done => Message("", AdvTexts.Get(av.Key == "already_visited" ? "Text/Game/BuildingsCommon/AlreadyVisited.txt" : AdvTexts.AlreadyVisited), null, done));
                 break;
+            case Message { Key: "MICROARTIFACTS_UPGRADED" } mu when HumanCaused(player):
+                // CMicroartifactsUpgradedDialog (interface command 00cd7e90 from 00cd2310) → 0077ec90 → 0077eb70: a
+                // message box (00676290(2)) with UIGameRoot's MICROARTIFACT_UPGRADED_ICON, _TITLE and _TEXT, and the
+                // MICROARTIFACT_UPGRADED_SOUND played as it is built.
+                Audio.AudioSystem.PlayNamed("MICROARTIFACT_UPGRADED_SOUND");
+                await Dialog(done => Message(UiGameRoot.Text("MICROARTIFACT_UPGRADED_TITLE")?.Trim() ?? "",
+                    UiGameRoot.Text("MICROARTIFACT_UPGRADED_TEXT")?.Trim() is { Length: > 0 } ut ? ut : mu.Text,
+                    RootTex("MICROARTIFACT_UPGRADED_ICON"), done));
+                break;
             case Message msg when HumanCaused(player) && !string.IsNullOrWhiteSpace(msg.Text):
                 await Dialog(done => Message("", msg.Text, null, done));
                 break;
@@ -1801,6 +1811,13 @@ public partial class AdventureScreen : Control
         string text = AdvTexts.Get("UI/AdventureScreen-heavy/EnterSanctuary.txt");
         if (kind == "question") AdvDialogs.YesNo(_dialogLayer, "", text, null, _ => { });
         else AdvDialogs.Message(_dialogLayer, "", text, null, null, warning: kind == "warning");
+    }
+
+    /// <summary>Dev (`--adventure-open=dig|forge`): the selected hero digs where he stands (no question) / the Arcane Forge's upgrade box.</summary>
+    public void DevDigOrForge(string kind)
+    {
+        if (kind == "forge") _ = PlayEvent(new Message("MICROARTIFACTS_UPGRADED", ""), Session.Human.Index);
+        else if (Selected is { } hero) GD.Print($"[H5] dev dig at {hero.Pos}: {Session.Apply(new DigCmd(hero.Id) { Player = Session.Human.Index }).Error ?? "ok"}");
     }
 
     /// <summary>
