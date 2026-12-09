@@ -200,7 +200,7 @@ public sealed partial class Adventure
         var h = S.OffMapHeroes.Find(x => x.DefId == def.Id);
         var back = h == null ? S.Heroes.Find(x => !x.Alive && x.Retreat != 0 && x.DefId == def.Id) : null;
         if (h != null) { S.OffMapHeroes.Remove(h); h.Pos = pos; h.Owner = owner; h.Alive = true; }
-        else if (back != null) { h = back; h.Alive = true; h.Retreat = 0; h.Owner = owner; h.Pos = pos; h.InBoat = false; h.BoatId = -1; }
+        else if (back != null) { h = back; h.Alive = true; h.Retreat = 0; h.Owner = owner; h.Pos = pos; h.InBoat = false; h.BoatId = -1; RejoinHeroList(h); }
         else { h = HeroFromDef(def, owner, pos); SetUpHeroBook(h); }
         if (back == null) S.Heroes.Add(h);
         S.HeroPool.Remove(def.Id);
@@ -521,6 +521,7 @@ public sealed partial class Adventure
     /// <summary>SetObjectOwner on a hero: transfers the hero to another player (-1 = neutral not allowed).</summary>
     public void ScriptSetHeroOwner(HeroState h, int player)
     {
+        if (h.Owner != player) RejoinHeroList(h);
         h.Owner = player;
         RevealAround(h);
         Emit(new HeroHired(h.Id, h.DefId, -1));

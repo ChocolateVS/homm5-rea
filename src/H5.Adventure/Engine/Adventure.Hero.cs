@@ -8,6 +8,26 @@ namespace H5.Adventure.Engine;
 // on-learn effects 00b54770 (undone by 00b55d80).
 public sealed partial class Adventure
 {
+    /// <summary>
+    /// A player's hero list in the exe's order (player +0x34, read by vf 0xc0 = 004fb7a0 on the interface at +0x1c): a
+    /// hero who joins a player is appended (004fea50 → 00c61bc0, under the hero limit 0098de60) and a lost one is erased
+    /// with the rest shifted down (004fe000 → 005854e0), so the list keeps the order of joining. Ours: the state's order,
+    /// except for a hero whose join reused his old state slot (<see cref="HeroState.ListKey"/>), who goes where an
+    /// appended hero would have gone. The order of the heroes the map starts with (their 004fea50 calls) is not traced:
+    /// the state's order.
+    /// </summary>
+    public List<HeroState> PlayerHeroList(int player) =>
+        S.Heroes.Where(h => h.Alive && h.Owner == player).OrderBy(HeroListKey).ToList();
+
+    long HeroListKey(HeroState h) => h.ListKey != 0 ? h.ListKey : ((long)S.Heroes.IndexOf(h) << 10) + 1023;
+
+    /// <summary>A hero re-joining a player from his old state slot: placed after every hero who joined before him.</summary>
+    void RejoinHeroList(HeroState h)
+    {
+        long b = (long)S.Heroes.Count << 10;
+        h.ListKey = b + 1 + S.Heroes.Count(x => x != h && x.ListKey > b && x.ListKey < b + 1023);
+    }
+
     public const int MaxSkills = 6;
 
     /// <summary>Adds experience (with Enlightenment and artifact bonuses unless already applied) and queues level-up offers.</summary>

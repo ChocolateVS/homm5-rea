@@ -77,7 +77,8 @@ public partial class HeroScreen
             OpenPreview(_adv, _previewBuild(id), _town!, host, _previewOffers.Prev, _previewOffers.Next, _previewBuild, id, _page);
             return;
         }
-        var list = _adv.Session.S.Heroes.Where(h => h.Alive && h.Owner == _hero.Owner).ToList();
+        // 006c4a80 / 006c49c0 step through the player's hero list (vf 0xc0), in the order the heroes joined.
+        var list = _adv.Session.Game.PlayerHeroList(_hero.Owner);
         int i = list.IndexOf(_hero);
         if (i < 0 || list.Count == 0) return;
         var next = list[((i + delta) % list.Count + list.Count) % list.Count];

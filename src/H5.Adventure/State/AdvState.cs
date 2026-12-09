@@ -342,6 +342,11 @@ public sealed class HeroState
     /// map, met or attacked there, guarding only his own cell.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? InGarrison;
+    /// <summary>The hero's place in his player's hero list (player +0x34, vf 0xc0) when he re-joined a player after his
+    /// state slot was made (a returning hire, a script owner change or deployment): see <see cref="Engine.Adventure.PlayerHeroList"/>;
+    /// 0 for a hero whose join appended him to the state's list.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long ListKey;
     /// <summary>Morale/luck bonuses that last until the next battle (fan manual p.261-264).</summary>
     public int NextBattleMorale, NextBattleLuck;
     /// <summary>The rest of the exe's next-battle bonus struct (hero vfunc 0x200 adds, 0x330 reads in combat): creature
