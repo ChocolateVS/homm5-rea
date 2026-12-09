@@ -10,6 +10,22 @@ from the description. Move an item to "Done" with the commit when fixed.
 
 ## Done
 
+29. **Kingdom overview, hire screen creature page, map start** (coordinator's list after report 28): the kingdom
+   overview's per-hero Inventory / Skills sent show_hero_artifacts / show_hero_abilities with no handler, and the
+   Towns / Heroes buttons never got their states. Now as the exe (005b4350 / 005b8510 / 005b2230): each hero view
+   switches between the inventory (worn artifacts by doll position, backpack) and the abilities (specialization,
+   skills, perks) per hero, Towns / Heroes are in state 1 on the list shown and enabled only for the other; commit
+   "kingdom overview: hero views switch Inventory / Skills …". The hire screen's Creature info page (town and map
+   dwellings) showed only the picture, name and count: it now shows the selected creature as the creature info
+   window does, without a hero (006de3c0 → 0078e870), with Buy / Hire all disabled on that tab; with nothing selected
+   the exe fills nothing either. Checked: the hero screen Biography's "Experience:" over the header is the exe's own
+   placement (AUDIT_UI "HeroInfo 'Experience:' label", MATCH; also the tavern hero panel); the map start centres the
+   camera on the selected hero's tile (A2M1: her tile at the exact screen centre, stock and MMH55) — in A2M1 her
+   model is hidden under the castle-wall object on that tile, the exe's turn-start camera focus is not traced (GAP).
+   UI sweep follow-ups (MMH55): the tavern hero screen's bookmarks switch pages (input test, PASS: fixed by report
+   28); the Creaturepedia "HT" buttons have no commands in the data (nothing to do); a meeting war machine click
+   swaps that slot (`SwapWarMachinesCmd`): with the same machine on both heroes nothing changes (not re-run).
+
 28. **Hero screen pages** ("when i double click the player, only the first page works … i can't go to the hero's artifacts
    or spells"): reproduced off-screen (stock and MMH55 A2M1, double click on the hero, then the bookmarks): every bookmark
    click reached its button and did nothing. The bookmarks are AutoChangeState = false and only their state 1 sends

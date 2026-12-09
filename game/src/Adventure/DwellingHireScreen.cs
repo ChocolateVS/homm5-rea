@@ -31,6 +31,8 @@ public sealed partial class DwellingHireScreen : MapBuildingScreen
     const string Jog = "UI/Common/JogDial/TownJogDial/";
     readonly UiScreen _jog;
     int _row, _count;
+    /// <summary>The creature tab is shown (006dee30 tab 1).</summary>
+    bool _infoTab;
 
     public DwellingHireScreen(AdventureScreen adv, int heroId, int dwelling) : base(adv, "UI/HireCreatures.(WindowScreen).xdb", heroId, dwelling)
     {
@@ -39,8 +41,8 @@ public sealed partial class DwellingHireScreen : MapBuildingScreen
             Ui.SetVisible(w, false);
         // The tab bar's states as the town screen's (006e0b70 / 006dee30): the selected tab state 0, the others state 1.
         Town.TownHireScreen.SetTabStates(Ui, 0);
-        Ui.Bus.On("dwellings", () => { Town.TownHireScreen.SetTabStates(Ui, 0); Ui.SetVisible("hire_window", true); Ui.SetVisible("creature_info", false); });
-        Ui.Bus.On("creature", () => { Town.TownHireScreen.SetTabStates(Ui, 1); Ui.SetVisible("hire_window", false); Ui.SetVisible("creature_info", true); });
+        Ui.Bus.On("dwellings", () => { _infoTab = false; Town.TownHireScreen.SetTabStates(Ui, 0); Ui.SetVisible("hire_window", true); Ui.SetVisible("creature_info", false); Refresh(); });
+        Ui.Bus.On("creature", () => { _infoTab = true; Town.TownHireScreen.SetTabStates(Ui, 1); Ui.SetVisible("hire_window", false); Ui.SetVisible("creature_info", true); Refresh(); });
         for (int i = 0; i < 7; i++)
         {
             int row = i;
@@ -186,16 +188,16 @@ public sealed partial class DwellingHireScreen : MapBuildingScreen
         }
         if (_row < RowCount && db.Creatures.TryGetValue(RowCreature(_row), out var cd))
         {
-            TownUi.SetPicture(Ui.Find("creature_info/icon"), TownUi.CreatureIcon(RowCreature(_row), large: true));
-            if (Ui.Find("creature_info/icon_definition") is { } idef) { idef.SetValue("name", cd.Name); idef.SetValue("tier", cd.Tier.ToString()); }
-            Ui.Find("creature_info/quantity")?.SetValue("value", Available(_row).ToString());
+            // 006de3c0 (creature tab) → 0078e870: the selected creature without a hero, as the creature info window.
+            H5Reborn.Interaction.CreatureInfoWindow.Fill(Ui, "creature_info", cd, Available(_row), null);
             // Cost of the selected count (CreatureCountHolder: wood … gold, red when not affordable).
             int[] unit = { cd.Cost.Wood, cd.Cost.Ore, cd.Cost.Mercury, cd.Cost.Crystal, cd.Cost.Sulfur, cd.Cost.Gem, cd.Cost.Gold };
             TownUi.SetCostStrip(Ui.Find("CreatureCountHolder"), unit.Select(u => u * Math.Max(1, _count)).ToArray(), Me);
         }
         TownHireScreen.ShowSelection(Ui, _row < RowCount ? Ui.Find($"hire_window/item_{_row}/creature") : null);
-        if (_jog.Find("button_2") is { } buy) buy.Enabled = _count > 0;
-        if (_jog.Find("button_4") is { } all) all.Enabled = HireAllPlan().Count > 0;
+        // 006de3c0: on the creature tab the dial's Buy and HireAll are disabled (dial vf 8(2, 0) / (4, 0)).
+        if (_jog.Find("button_2") is { } buy) buy.Enabled = _count > 0 && !_infoTab;
+        if (_jog.Find("button_4") is { } all) all.Enabled = !_infoTab && HireAllPlan().Count > 0;
         if (_jog.Find("button_1") is { } minus) minus.Enabled = _count > 0;
         if (_jog.Find("button_3") is { } plus) plus.Enabled = _count < MaxAffordable();
     }

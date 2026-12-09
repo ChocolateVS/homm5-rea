@@ -43,15 +43,35 @@ public static class CreatureInfoWindow
         info.SetVisible("upgrade_tooltip", false);
         info.SetVisible("to_left", false);
         info.SetVisible("to_right", false);
-        if (info.Find("creature_info/icon") is { } icon && CombatIcons.Creature(creatureId, true) is { } iconPath)
+        Fill(info, "creature_info", def, count, hero);
+        if (army != null) SetUpJogDial(parent, info, army, hero);
+        // Any click or Esc closes the stock info screen.
+        info.GuiInput += ev => { if (ev is InputEventMouseButton { Pressed: true }) info.QueueFree(); };
+        info.TreeEntered += () => info.GrabFocus();
+        info.FocusMode = Control.FocusModeEnum.All;
+        info.GuiInput += ev => { if (ev is InputEventKey { Pressed: true, Keycode: Key.Escape or Key.Enter or Key.KpEnter }) { info.AcceptEvent(); info.QueueFree(); } };
+        parent.AddChild(info);
+        Last = info;
+        return info;
+    }
+
+    /// <summary>
+    /// Fills the CreatureInfoWindow (UI/CreatureInfo/CreatureInfoWindow) under <paramref name="root"/> for a creature:
+    /// icon, name / tier / town, quantity, the parameter rows (the hero's Attack / Defence added) and the description with
+    /// the abilities. Used by the info screen and by the hire screens' Creature page (UI/HireCreatures creature_info).
+    /// </summary>
+    public static void Fill(UiScreen info, string root, H5.Core.Data.CreatureDef def, int count, H5.Adventure.State.HeroState? hero)
+    {
+        string creatureId = def.Id;
+        if (info.Find($"{root}/icon") is { } icon && CombatIcons.Creature(creatureId, true) is { } iconPath)
             SetTex(icon, UiResources.Instance.Texture(iconPath));
-        if (info.Find("icon_definition") is { } idef)
+        if (info.Find($"{root}/icon_definition") is { } idef)
         {
             idef.SetValue("name", CombatLogText.Escape(def.Name));
             idef.SetValue("tier", def.Tier.ToString());
             idef.SetValue("town", TownName(def.Town));
         }
-        info.Find("quantity")?.SetValue("value", count.ToString());
+        info.Find($"{root}/quantity")?.SetValue("value", count.ToString());
 
         int atk = def.Attack + (hero?.Attack ?? 0), dfn = def.Defence + (hero?.Defence ?? 0);
         var rows = new (int Slot, string Value)[]
@@ -66,39 +86,32 @@ public static class CreatureInfoWindow
         };
         foreach (var (slot, value) in rows)
         {
-            info.Find($"param_{slot}/name")?.SetText(UiResources.Instance.Text(InfoTexts + $"param_{slot}.txt"));
-            info.Find($"param_{slot}/value")?.SetText(value);
-            info.SetVisible($"param_{slot}/icon", false);
+            info.Find($"{root}/param_{slot}/name")?.SetText(UiResources.Instance.Text(InfoTexts + $"param_{slot}.txt"));
+            info.Find($"{root}/param_{slot}/value")?.SetText(value);
+            info.SetVisible($"{root}/param_{slot}/icon", false);
         }
         // Morale/luck depend on the whole army and hero (adventure rules); not shown outside combat yet.
-        info.SetVisible("param_6", false);
-        info.SetVisible("param_7", false);
+        info.SetVisible($"{root}/param_6", false);
+        info.SetVisible($"{root}/param_7", false);
+        info.SetVisible($"{root}/param_8", def.Shots > 0);
         if (def.Shots > 0)
         {
-            info.Find("param_8/name")?.SetText(UiResources.Instance.Text(InfoTexts + "Range.txt"));
-            info.Find("param_8/value")?.SetText(Single(def.Shots, def.Shots));
-            info.SetVisible("param_8/icon", false);
+            info.Find($"{root}/param_8/name")?.SetText(UiResources.Instance.Text(InfoTexts + "Range.txt"));
+            info.Find($"{root}/param_8/value")?.SetText(Single(def.Shots, def.Shots));
+            info.SetVisible($"{root}/param_8/icon", false);
         }
-        else info.SetVisible("param_8", false);
-        if (info.Find("description_container") is { } cont)
+        if (info.Find($"{root}/description_container") is { } cont)
         {
-            info.SetVisible("description_text", false);
+            info.SetVisible($"{root}/description_text", false);
             var abilities = def.Abilities.Select(a => Game.Instance.Db.Abilities.GetValueOrDefault(a)?.Name).Where(x => !string.IsNullOrEmpty(x));
             var markup = (UiResources.Instance.Text("UI/CreatureInfo/CreatureInfoWindow/description_text.txt") ?? "")
                 .Replace("<value=description>", CombatLogText.Escape(def.Description))
                 .Replace("<value=abilities>", CombatLogText.Escape(string.Join((UiResources.Instance.Text(InfoTexts + "separator.txt") ?? ",") + " ", abilities)));
             cont.ClipContents = true;
+            // A refill (the hire screen's creature page) replaces the text drawn before.
+            foreach (var old in cont.GetChildren().OfType<BitmapText>()) old.QueueFree();
             cont.AddChild(new BitmapText { Markup = markup, AnchorRight = 1, AnchorBottom = 1, OffsetRight = -24 });
         }
-        if (army != null) SetUpJogDial(parent, info, army, hero);
-        // Any click or Esc closes the stock info screen.
-        info.GuiInput += ev => { if (ev is InputEventMouseButton { Pressed: true }) info.QueueFree(); };
-        info.TreeEntered += () => info.GrabFocus();
-        info.FocusMode = Control.FocusModeEnum.All;
-        info.GuiInput += ev => { if (ev is InputEventKey { Pressed: true, Keycode: Key.Escape or Key.Enter or Key.KpEnter }) { info.AcceptEvent(); info.QueueFree(); } };
-        parent.AddChild(info);
-        Last = info;
-        return info;
     }
 
     /// <summary>

@@ -247,17 +247,18 @@ public sealed partial class TownHireScreen : TownSubScreen
         var sel = CreatureAt(_row, _column[TierOf(_row) - 1]);
         if (sel != null && db.Creatures.TryGetValue(sel, out var cd))
         {
-            TownUi.SetPicture(Ui.Find("creature_info/icon"), TownUi.CreatureIcon(sel, large: true));
-            if (Ui.Find("creature_info/icon_definition") is { } idef) { idef.SetValue("name", cd.Name); idef.SetValue("tier", cd.Tier.ToString()); }
-            Ui.Find("creature_info/quantity")?.SetValue("value", Pool(_row).ToString());
+            // 006de3c0 (creature tab) → 0078e870: the selected creature's SCreatureInfoTooltip (004bd5d0) without a
+            // hero (its second argument is 0) fills creature_info as the creature info window does (0078d1a0).
+            H5Reborn.Interaction.CreatureInfoWindow.Fill(Ui, "creature_info", cd, Pool(_row), null);
             int[] unit = { cd.Cost.Wood, cd.Cost.Ore, cd.Cost.Mercury, cd.Cost.Crystal, cd.Cost.Sulfur, cd.Cost.Gem, cd.Cost.Gold };
             TownUi.SetCostStrip(Ui.Find("CreatureCountHolder"), unit.Select(u => u * Math.Max(1, _count)).ToArray(), Me);
         }
         // 006de1e0: the hire_window's creature_selection frame sits on the selected column (shown only with a selection).
         ShowSelection(Ui, _row >= 0 && _row < _tiers.Count && !InCaravanHire ? Ui.Find($"hire_window/item_{_row}/{Columns[_column[TierOf(_row) - 1]]}") : null);
         int max = MaxCount();
-        if (_jog.Find("button_2") is { } buy) buy.Enabled = _count > 0;
-        if (_jog.Find("button_4") is { } all) all.Enabled = InCaravanHire ? _crow < CaravanRows.Count : G.HireAllPlan(Owner.Town, Me.Purse, G.TownRecruitArmy(Owner.Town), Selection()).Count > 0;
+        // 006de3c0: on the creature tab the dial's Buy and HireAll are disabled (dial vf 8(2, 0) / (4, 0)).
+        if (_jog.Find("button_2") is { } buy) buy.Enabled = _count > 0 && _tab != 1;
+        if (_jog.Find("button_4") is { } all) all.Enabled = _tab != 1 && (InCaravanHire ? _crow < CaravanRows.Count : G.HireAllPlan(Owner.Town, Me.Purse, G.TownRecruitArmy(Owner.Town), Selection()).Count > 0);
         if (_jog.Find("button_1") is { } minus) minus.Enabled = _count > 0;
         if (_jog.Find("button_3") is { } plus) plus.Enabled = _count < max;
     }
