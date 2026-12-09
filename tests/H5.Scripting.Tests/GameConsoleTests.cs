@@ -7,12 +7,18 @@ namespace H5.Scripting.Tests;
 [Collection("GameConsole")]
 public class GameConsoleTests
 {
+    /// <summary>The lines one console command prints. Captured from this thread only: the buffer is global and
+    /// script tests in other (parallel) collections print into it too, and it is capped at MaxLines, so a slice of
+    /// GameConsole.Lines by count could pick up foreign lines or lose ours.</summary>
     internal static List<string> Run(string line)
     {
-        int from;
-        lock (GameConsole.Lines) from = GameConsole.Lines.Count;
-        GameConsole.Run(line);
-        lock (GameConsole.Lines) return GameConsole.Lines.Skip(from).ToList();
+        var o = new List<string>();
+        int thread = Environment.CurrentManagedThreadId;
+        void On(string s) { if (Environment.CurrentManagedThreadId == thread) o.Add(s); }
+        GameConsole.LineAdded += On;
+        try { GameConsole.Run(line); }
+        finally { GameConsole.LineAdded -= On; }
+        return o;
     }
 
     [Fact]
