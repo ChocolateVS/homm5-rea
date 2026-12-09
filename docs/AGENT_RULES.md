@@ -46,6 +46,15 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
 - Kill only processes you started (no `taskkill /IM`).
 - Portable code (Linux too): use the InstallPath helper for game-folder files, no backslash paths.
 
+## Remote Ghidra
+- Prefer `tools/remote/ghidra.sh` for Ghidra post-script runs. It runs on the home server (`ssh server`), needs no heavy.sh slot
+  and no project copy, and takes about 10 s per run (a local run is 20 s+ plus the slot queue):
+  `tools/remote/ghidra.sh -s <your scripts dir> Decompile.java <your out file> <addr>...` — same script and arguments as the local
+  wrappers. Output files come back to the same local paths (`-` instead of a file = stdout; `-l <file>` keeps the Ghidra log).
+  Java scripts only; two runs at a time on the server, more wait their turn. `--help` has the details.
+- The Ghidra project contains the game exe: it stays on the PC and in `~/h5ci/ghidra` on the server, nowhere else.
+  Use the local analyzeHeadless (through heavy.sh) only when the server is unreachable.
+
 ## Budget
 Be economical with context. Commit each verified step promptly. If told to stop, commit the current step and stop.
 Final report: commits, ledger counts, remaining gaps — concise.
