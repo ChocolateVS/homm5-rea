@@ -102,13 +102,17 @@ public partial class UiSweep : Node
                 idle = 0;
                 // Everything reachable was tried: leave the current window (Escape, else one of its close / back
                 // buttons that was already tried, each once) and look again.
-                var before = Signature();
-                GD.Print("[SWEEP] nothing left here: Escape");
-                Key(Godot.Key.Escape);
-                await Wait(_wait);
-                if (!Signature().SetEquals(before)) continue;
-                // (each exit once per state: the state is the set of reachable buttons; Back / Close / Cancel first)
+                // (Escape and each exit once per state, the state being the set of reachable buttons: Escape may
+                // just toggle a menu, e.g. the battle's system menu; exits Back / Close / Cancel first)
                 var state = string.Join('|', candidates.Select(c => c.Key)).GetHashCode();
+                if (backedOut.Add($"{state}:Escape"))
+                {
+                    var before = Signature();
+                    GD.Print("[SWEEP] nothing left here: Escape");
+                    Key(Godot.Key.Escape);
+                    await Wait(_wait);
+                    if (!Signature().SetEquals(before)) continue;
+                }
                 var exit = candidates.Where(IsLeaving).OrderBy(c => BackFirst.IsMatch(c.Key.Split('/')[^1]) ? 0 : 1)
                     .FirstOrDefault(c => backedOut.Add($"{state}:{c.Key}"));
                 if (exit.Control == null) break;
@@ -151,7 +155,7 @@ public partial class UiSweep : Node
             lock (Errors) errors = string.Join(" | ", Errors.Distinct().Take(3).Select(e => e.Length > 240 ? e[..240] + "…" : e));
             // (a command no bus handler takes is often fine: many buttons act through their Clicked event instead,
             // so UNHANDLED is only the verdict when nothing changed either; the column keeps the command)
-            var changed = added + removed > 0 || share > 0.003;
+            var changed = added + removed > 0 || share > 0.0005;   // (a selection frame on one icon is ~0.2 %; dead clicks stay below 0.03 %)
             var verdict = errors.Length > 0 ? "ERROR" : changed ? "CHANGED" : _unhandled.Count > 0 ? "UNHANDLED" : "NOCHANGE";
             img1?.Resize(img1.GetWidth() / 2, img1.GetHeight() / 2, Image.Interpolation.Bilinear);
             img1?.SaveJpg(Path.Combine(_out!, $"{n:000}.jpg"), 0.8f);

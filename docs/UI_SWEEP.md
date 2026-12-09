@@ -29,7 +29,7 @@ to `OUT/sweep.tsv`. (A click whose only effect is in the 3D scene, e.g. the unde
 | Column | Meaning |
 |---|---|
 | index | click number; `OUT/NNN.jpg` is the half-size screenshot after it |
-| verdict | `ERROR` (an error / exception was logged during the click), `CHANGED` (visible UI nodes / button states or ≥ 0.3 % of the unmasked pixels changed), `UNHANDLED` (nothing changed and a command of the button reached no bus handler: `[UI] unhandled …`; many buttons act through their `Clicked` event, so an unhandled command alone is no bug), `NOCHANGE` (nothing visible happened) |
+| verdict | `ERROR` (an error / exception was logged during the click), `CHANGED` (visible UI nodes / button states or more than 0.05 % of the unmasked pixels changed), `UNHANDLED` (nothing changed and a command of the button reached no bus handler: `[UI] unhandled …`; many buttons act through their `Clicked` event, so an unhandled command alone is no bug), `NOCHANGE` (nothing visible happened) |
 | share | changed share of the unmasked pixels (capped at 0.5) |
 | delta | `+added/-removed` visible UI nodes and button states |
 | unhandled, errors | what was logged |
@@ -38,8 +38,10 @@ to `OUT/sweep.tsv`. (A click whose only effect is in the 3D scene, e.g. the unde
 `NOCHANGE` is not always a bug (a radio tab already selected, a slider thumb, a button whose effect is a sound or a
 tooltip); read the screenshot and compare with the exe. Buttons named like Close / Cancel / Back / OK / Exit / Quit /
 End turn are clicked last, so a window's other controls are tried before it is closed. When nothing unvisited is
-reachable the sweep presses Escape; when that changes nothing it clicks one of the window's close / back buttons
-(each once per state, Back / Close / Cancel first, even if already tried), and stops when none is left.
+reachable it first looks again a few times (the computer's turn, an animation), then presses Escape (once per state:
+Escape may only toggle a menu); when that changes nothing it clicks one of the window's close / back buttons (each once
+per state, Back / Close / Cancel first, even if already tried), and stops when none is left. A confirmation box is
+answered with Cancel, so e.g. the battle's "start combat" question needs `--ui-sweep-skip=ButtonCancel` to go on.
 The sweep explores depth first and does not navigate back into a window it left, so a big screen is best covered
 by several runs with `--ui-sweep-only` / `--ui-sweep-skip` (e.g. skip the hero screen when sweeping the map).
 
