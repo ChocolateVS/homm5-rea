@@ -180,7 +180,7 @@ public static class ViewFilter
     {
         Id = h.Id, DefId = h.DefId, Name = h.Name, Owner = h.Owner, Pos = h.Pos, Class = h.Class, Town = h.Town,
         Specialization = h.Specialization, Level = h.Level, Army = BandArmy(h.Army), InBoat = h.InBoat, BoatId = h.BoatId,
-        InTown = h.InTown, Garrisoned = h.Garrisoned, InSanctuary = h.InSanctuary, Alive = h.Alive,
+        InTown = h.InTown, Garrisoned = h.Garrisoned, InSanctuary = h.InSanctuary, InGarrison = h.InGarrison, Alive = h.Alive,
     };
 
     // ------------------------------------------------------------------ events

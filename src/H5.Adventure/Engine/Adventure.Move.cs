@@ -193,13 +193,13 @@ public sealed partial class Adventure
     /// H5_Game.exe 00c27d20 for a hero seen by player <paramref name="viewer"/> (−1: none): an ally of the viewer guards
     /// nothing (−1); a hero held by a map garrison (RPG hero vf 0x218 = +0x1d4, a CAdvMapGarrison whose holder interface
     /// vf 0xc is 00412bd0 = true) or in a boat (IAdvMapHero vf 0x24 = 008e5170: +0x174 alive, the script's IsHeroInBoat)
-    /// guards only his own tile (0); any other hero the eight tiles around him (1). Ours: heroes are never held by a map
-    /// garrison.
+    /// guards only his own tile (0); any other hero the eight tiles around him (1).
     /// </summary>
     int HeroGuardRadius(HeroState g, int viewer)
     {
         if (viewer >= 0 && Allied(g.Owner, viewer)) return -1;
         if (g.InSanctuary != null) return -1; // the sanctuary's holder vf 0xc = 00412b40 (false): −1
+        if (g.InGarrison != null) return 0;   // the garrison's holder vf 0xc = 00412bd0 (true): 0
         return g.InBoat ? 0 : 1;
     }
 
@@ -241,6 +241,100 @@ public sealed partial class Adventure
     }
 
     List<MapObject>? _garrisons;
+    Dictionary<Tile, MapObject>? _garrisonCells;
+
+    /// <summary>The live map garrison whose active cell (00990bc0: record +0x10 = 2) is <paramref name="t"/>, or null.</summary>
+    MapObject? GarrisonCellAt(Tile t) =>
+        GarrisonCells().TryGetValue(t, out var g) && !(S.Objects.TryGetValue(g.Index, out var os) && os.Removed) ? g : null;
+
+    Dictionary<Tile, MapObject> GarrisonCells()
+    {
+        if (_garrisonCells != null) return _garrisonCells;
+        _garrisonCells = new();
+        foreach (var o in _garrisons ??= Map.Objects.Where(o => o.Kind == ObjectKind.Garrison).ToList())
+            foreach (var a in o.ActiveTiles) _garrisonCells.TryAdd(a, o);
+        return _garrisonCells;
+    }
+
+    /// <summary>
+    /// A garrison cell a path may cross (H5_Game.exe 00c08890 → 009d22f0 → object vf 0x50 → 009d2070): the node of a garrison
+    /// cell is not expanded in the eight directions; the garrison interface (+0x110, vtable 00e9302c) slot 0 = 00ca4d50 lists
+    /// through 00cec660(…, 4 directions) the orthogonal neighbours of its active cells that pass 00ce9ed0 (a free land cell, or
+    /// one holding a hero / an enabled interactive object), and each becomes a node at the garrison node's own cost (00c09d90
+    /// with step 0). Refused when the garrison is disabled (009d22f0 and 00ca4d50 both ask the interactive base, vtable
+    /// 00e92e54 slot 0 = 004544f0, the SetObjectEnabled flag) or when a hero stands in it (009d1570 takes the movable on the
+    /// cell first, a hero, whose branch of 009d22f0 does not expand). Ours also refuses a garrison that guards its cell against
+    /// the mover (<see cref="GarrisonGuard"/>: an enemy with creatures), whose fight ends the move there — 009d2070 does not test
+    /// the owner or the troops; what the walker does on such a cell in the middle of a route is not traced.
+    /// </summary>
+    bool CrossableGarrison(Tile t, HeroState h)
+    {
+        if (GarrisonCellAt(t) is not { } g) return false;
+        if (ScriptHooks?.DisabledObjectMode(g) != null) return false;
+        if (HeroAt(t, h.Id) != null) return false;
+        return GarrisonGuard(t, h.Owner) == null;
+    }
+
+    /// <summary>
+    /// The garrison rules of one flood step <paramref name="from"/> → <paramref name="to"/>: −1 refused, 0 an ordinary step,
+    /// 1 the free step off a crossed garrison. 009d1700 (from 00c07f80, for every step onto a cell holding an object): onto a
+    /// garrison's cell (vf 0x50) a diagonal step (|dx| = |dy| = 1 on one floor) is refused, also when it is the target; off a
+    /// crossed garrison only its orthogonal neighbours are reached (00cec660 with 4 directions), at no cost in the route
+    /// (the walker still pays the step, 008da460). The start node is expanded as any start (not traced for a hero standing on
+    /// the garrison).
+    /// </summary>
+    int GarrisonStep(Tile from, Tile to, HeroState h, Tile start)
+    {
+        if (GarrisonCells().Count == 0) return 0;
+        bool diagonal = from.X != to.X && from.Y != to.Y;
+        if (diagonal && GarrisonCellAt(to) != null) return -1;
+        if (from == start || GarrisonCellAt(from) == null) return 0;
+        return diagonal ? -1 : 1;
+    }
+
+    /// <summary>Every live object on the tile's active list is a garrison.</summary>
+    bool OnlyGarrisonAt(Tile t)
+    {
+        if (ActiveAt(t) is not { } l) return false;
+        foreach (int i in l)
+            if (!(S.Objects.TryGetValue(i, out var os) && os.Removed) && O(i).Kind != ObjectKind.Garrison) return false;
+        return true;
+    }
+
+    /// <summary>The live hero a map garrison holds (CAdvMapGarrison holder +0x10 at +0x118; "null or dead" counts as empty).</summary>
+    public HeroState? GarrisonHolds(int obj) => S.Heroes.Find(x => x.Alive && x.InGarrison == obj);
+
+    /// <summary>
+    /// The hero's position handler (CAdvMapHero vf 0x30 = 008dde10, from every step of the walker): a hero in a holder
+    /// (vf 0x218) leaves it when he stands off its spot (holder vf 0x18 = 00ca5870: the garrison's position; vf 8 =
+    /// 00ca4910 clears hero vf 0x21c and the holder) and nothing else happens on that step; a free hero on an object's
+    /// type-2 / 3 cell enters that object's holder (vf 0x54): for a garrison 00ca4870 takes him only while it holds no live
+    /// hero, captures the garrison for his player (004522a0 → the flagged owner setter vf 0x20) and holds him (+0x10, hero
+    /// vf 0x21c(garrison)). Ours: not while the garrison guards its cell against him (the fight comes first, the visit then
+    /// holds him — the exe's order of the capture against that fight is not traced), not afloat.
+    /// </summary>
+    void HolderStep(HeroState h)
+    {
+        if (h.InSanctuary != null) { LeaveSanctuaryIfMoved(h); return; }
+        if (h.InGarrison is { } held)
+        {
+            if (O(held).FirstActiveTile == h.Pos) return;
+            h.InGarrison = null;
+            Emit(new ObjectVisited(h.Id, held, "garrison:leave"));
+            return;
+        }
+        if (h.InBoat || (h.InTown >= 0 && h.Garrisoned)) return;
+        if (GarrisonCellAt(h.Pos) is { } g && GarrisonGuard(h.Pos, h.Owner) == null) EnterGarrison(h, g);
+    }
+
+    /// <summary>00ca4870 (garrison holder vf 4): see <see cref="HolderStep"/>.</summary>
+    void EnterGarrison(HeroState h, MapObject g)
+    {
+        if (h.InGarrison != null || GarrisonHolds(g.Index) != null) return;
+        if (PlayerByIndex(h.Owner) is { } p) Capture(g, S.Obj(g.Index), p);
+        h.InGarrison = g.Index;
+        Emit(new ObjectVisited(h.Id, g.Index, "garrison:enter"));
+    }
 
     /// <summary>
     /// The pathfinder's guard map (0045d910 → 0045d8a0 / 0045d7c0 → 00c27fc0; asked by 00c09690 through the object map's
@@ -292,7 +386,7 @@ public sealed partial class Adventure
         if (CaravanAt(t) != null) return false;
         // Intermediate tiles must be free of heroes, monsters and visitable objects.
         if (HeroAt(t, h.Id) != null) return false;
-        if (AnyObjectAt(t)) return false;
+        if (AnyObjectAt(t)) return GarrisonCellAt(t) != null && OnlyGarrisonAt(t) && CrossableGarrison(t, h);
         return true;
     }
 
@@ -338,7 +432,9 @@ public sealed partial class Adventure
                     if (!f.InBounds(nx.X, nx.Y)) continue;
                     int ni = nx.Y * w + nx.X;
                     if (!fs.Enter(ni, this, h, nx, target)) continue;
-                    int nd = pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
+                    int gs = GarrisonStep(cur, nx, h, h.Pos);
+                    if (gs < 0) continue;
+                    int nd = gs > 0 ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
                     if (fs.Has(ni) && fs.Dist[ni] <= nd) continue;
                     fs.Set(ni, nd);
                     fs.Prev[ni] = ci;
@@ -379,7 +475,9 @@ public sealed partial class Adventure
                 var nx = cur.Offset(dx, dy);
                 if (guarded && nx != target) continue;
                 if (!Passable(h, nx, target)) continue;
-                int nd = pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
+                int gs = GarrisonStep(cur, nx, h, h.Pos);
+                if (gs < 0) continue;
+                int nd = gs > 0 ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
                 if (dist.TryGetValue(nx, out var od) && od <= nd) continue;
                 dist[nx] = nd;
                 prev[nx] = cur;
@@ -570,7 +668,7 @@ public sealed partial class Adventure
 
             h.MovePoints -= cost;
             h.Pos = next;
-            LeaveSanctuaryIfMoved(h);
+            HolderStep(h);
             SyncBoat(h);
             walked.Add(next);
             if (h.InTown >= 0 && TownAt(next)?.Object != h.InTown) h.InTown = -1;
@@ -619,6 +717,7 @@ public sealed partial class Adventure
             var b = route[i];
             if (a.Floor != b.Floor || Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) != 1) return null;
             path.Add(b);
+            if (GarrisonStep(a, b, h, route[0]) < 0) return null;
             if (IsWaterTile(b) != h.InBoat) return Passable(h, b, b) ? path : null;
             if (i < route.Count - 1 && !Passable(h, b, target)) return null;
         }
@@ -636,7 +735,7 @@ public sealed partial class Adventure
     /// route's last node is walked (<see cref="WalkLastNode"/>).
     /// </summary>
     bool StopsShortOf(HeroState h, HeroState other) =>
-        Allied(h.Owner, other.Owner) || (!other.InBoat && other.InTown < 0);
+        Allied(h.Owner, other.Owner) || (!other.InBoat && other.InTown < 0 && other.InGarrison == null);
 
     /// <summary>
     /// A stop count of 0 (008dffd0 cuts the route by 1 + 0): the walker 008dc9b0 takes the route's last node like every
@@ -649,7 +748,7 @@ public sealed partial class Adventure
         h.MovePoints -= cost;
         if (IsWaterTile(next) || h.InBoat) return;
         h.Pos = next;
-        LeaveSanctuaryIfMoved(h);
+        HolderStep(h);
         walked.Add(next);
         if (h.InTown >= 0 && TownAt(next)?.Object != h.InTown) h.InTown = -1;
         RevealAround(h);

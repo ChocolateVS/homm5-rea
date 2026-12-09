@@ -119,9 +119,11 @@ public sealed partial class Adventure
                     if (passGuards && (MonsterAt(nx) != null || HeroAt(nx, h.Id) != null)) continue;
                     int ni = nx.Y * w + nx.X;
                     if (!fs.Enter(ni, this, h, nx, nx)) continue;
+                    int gs = GarrisonStep(cur, nx, h, h.Pos);
+                    if (gs < 0) continue;
                     // An attack from a guarded tile: the move ends there and the fight starts (DoMove), so the
                     // monster costs what its guarded tile costs.
-                    int nd = guarded ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
+                    int nd = guarded || gs > 0 ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
                     if (nd > limit) continue;
                     if (fs.Has(ni)) { if (fs.Dist[ni] <= nd) continue; }
                     else order.Add(ni);
@@ -157,7 +159,9 @@ public sealed partial class Adventure
                 if (guarded && MonsterAt(nx) == null && !EnemyGuardHeroAt(nx, cur, h)) continue;
                 if (passGuards && (MonsterAt(nx) != null || HeroAt(nx, h.Id) != null)) continue;
                 if (!Passable(h, nx, nx)) continue;
-                int nd = guarded ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
+                int gs = GarrisonStep(cur, nx, h, h.Pos);
+                if (gs < 0) continue;
+                int nd = guarded || gs > 0 ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
                 if (nd > limit) continue;
                 if (dist.TryGetValue(nx, out var od) && od <= nd) continue;
                 dist[nx] = nd;

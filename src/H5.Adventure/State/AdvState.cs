@@ -337,6 +337,11 @@ public sealed class HeroState
     /// placed on its spot, hidden, not to be met or attacked, released when he moves on (00b49ee0 / 00b4a070).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? InSanctuary;
+    /// <summary>The map garrison (map object index) holding the hero (CAdvMapGarrison holder +0x10 at +0x118, hero vf 0x21c),
+    /// null outside: entered by stepping onto its empty cell, left by stepping off (00ca4870 / 00ca4910); he stays on the
+    /// map, met or attacked there, guarding only his own cell.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? InGarrison;
     /// <summary>Morale/luck bonuses that last until the next battle (fan manual p.261-264).</summary>
     public int NextBattleMorale, NextBattleLuck;
     /// <summary>The rest of the exe's next-battle bonus struct (hero vfunc 0x200 adds, 0x330 reads in combat): creature

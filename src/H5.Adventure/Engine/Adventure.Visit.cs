@@ -86,6 +86,9 @@ public sealed partial class Adventure
             }
             case ObjectKind.Garrison:
                 Capture(o, os, p);
+                // A hero standing on the garrison's cell is in its holder (008dde10 → 00ca4870 on his step there); after a
+                // fight for it the step's entry was held back (HolderStep), so he enters now.
+                if (h.Pos == o.FirstActiveTile && h.InGarrison == null && h.InSanctuary == null && !h.InBoat) EnterGarrison(h, o);
                 Emit(new ObjectVisited(h.Id, o.Index, "garrison"));
                 break;
             case ObjectKind.Dwelling:
@@ -668,7 +671,7 @@ public sealed partial class Adventure
         }
         if (whirlpool) ApplyWhirlpoolLoss(h);
         h.Pos = to;
-        LeaveSanctuaryIfMoved(h);
+        HolderStep(h);
         SyncBoat(h);
         Emit(new HeroMoved(h.Id, new[] { o.ActiveTiles.FirstOrDefault(o.Pos), to }, h.MovePoints));
         RevealAround(h);

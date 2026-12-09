@@ -286,7 +286,10 @@ public sealed partial class Adventure
                     }
                     continue;
                 }
-                int step = (boat ? memo.Sea : memo.Land).Cost(cur.T, nx, h.MovePoints - w2);
+                // 009d1700 / 009d2070: garrison cells are entered and left by orthogonal steps, the step off one is free.
+                int gs = boat ? 0 : GarrisonStep(cur.T, nx, h, cur.Root ? cur.T : new Tile(-1, -1, -1));
+                if (gs < 0) continue;
+                int step = gs > 0 ? 0 : (boat ? memo.Sea : memo.Land).Cost(cur.T, nx, h.MovePoints - w2);
                 bool canStop = !action && (ai != null || !memo.Guarded(nx));
                 int ns = cur.State;
                 long nv = cur.Value;
