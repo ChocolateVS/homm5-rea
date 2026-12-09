@@ -52,6 +52,7 @@ public sealed partial class TownHireScreen
         SetTabStatus("tabs/hire_from_castles", _castles.Count > 0, "hire_towns_disabled_status");
         SetTabStatus("tabs/hire_from_dwellings", _dwellings.Count > 0, "hire_dwellings_disable_status");
         SetTabStatus("tabs/caravans_info", _caravans.Count > 0, "caravans_info_disable_status");
+        SetTabStates(Ui, 0);
     }
 
     static string HireText(string key) => UiGameRoot.RelatedTextAt(Hire + "Texts.(WindowRelatedTexts).xdb", key) ?? "";
@@ -91,9 +92,24 @@ public sealed partial class TownHireScreen
         _caravans.AddRange(G.S.Caravans.Where(c => c.Owner == town.Owner && c.Dest == at));
     }
 
+    /// <summary>The tab bar (006e0b70 collects "tabs/" dwellings, creature, hire_from_castles, hire_from_dwellings, caravans_info).</summary>
+    internal static readonly string[] TabNames = { "dwellings", "creature", "hire_from_castles", "hire_from_dwellings", "caravans_info" };
+
+    /// <summary>
+    /// 006dee30 (the tab messages 006def40..006def80 → tab 0..4) and the screen set-up 006e0b70 (tab 0): every shown tab
+    /// gets state 0 when it is the selected one, else state 1 (vf 0xc(i != selected)). The tab buttons' data agrees: state 0
+    /// is the selected picture with no commands, state 1 sends the tab's message; AutoChangeState is false.
+    /// </summary>
+    internal static void SetTabStates(UiScreen ui, int selected)
+    {
+        for (int i = 0; i < TabNames.Length; i++)
+            if (ui.Find($"tabs/{TabNames[i]}") is { Visible: true } b && b.Window.ButtonStates.Count > 1) b.SetState(i == selected ? 0 : 1);
+    }
+
     void ShowCaravanTab(int tab)
     {
         _tab = tab;
+        SetTabStates(Ui, tab);
         Ui.SetVisible("hire_window", false);
         Ui.SetVisible("creature_info", false);
         Ui.SetVisible(CaravanWindow, true);
@@ -105,6 +121,7 @@ public sealed partial class TownHireScreen
     void HideCaravanWindow(int tab)
     {
         _tab = tab;
+        SetTabStates(Ui, tab);
         Ui.SetVisible(CaravanWindow, false);
     }
 

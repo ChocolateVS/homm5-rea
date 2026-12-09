@@ -37,8 +37,10 @@ public sealed partial class DwellingHireScreen : MapBuildingScreen
         // Caravans (TotE hire from castles / dwellings, caravan info) are not modelled: their tabs and window stay hidden.
         foreach (var w in new[] { "tabs/hire_from_castles", "tabs/hire_from_dwellings", "tabs/caravans_info", "hire_to_caravan_window", "creature_info", "CreaturepediaButton" })
             Ui.SetVisible(w, false);
-        Ui.Bus.On("dwellings", () => { Ui.SetVisible("hire_window", true); Ui.SetVisible("creature_info", false); });
-        Ui.Bus.On("creature", () => { Ui.SetVisible("hire_window", false); Ui.SetVisible("creature_info", true); });
+        // The tab bar's states as the town screen's (006e0b70 / 006dee30): the selected tab state 0, the others state 1.
+        Town.TownHireScreen.SetTabStates(Ui, 0);
+        Ui.Bus.On("dwellings", () => { Town.TownHireScreen.SetTabStates(Ui, 0); Ui.SetVisible("hire_window", true); Ui.SetVisible("creature_info", false); });
+        Ui.Bus.On("creature", () => { Town.TownHireScreen.SetTabStates(Ui, 1); Ui.SetVisible("hire_window", false); Ui.SetVisible("creature_info", true); });
         for (int i = 0; i < 7; i++)
         {
             int row = i;

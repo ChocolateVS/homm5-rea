@@ -57,6 +57,36 @@ public class InstallTests(InstallFixture install) : IClassFixture<InstallFixture
     }
 
     [Fact]
+    public void HeroScreenBookmarksSwitchOnlyFromTheirSecondState()
+    {
+        // User report: only the first page of the hero screen worked. The bookmarks are AutoChangeState = false, so a
+        // click runs the commands of the state the button is in; state 0 (the page shown, 006c2710 sets vf 0xc(!shown))
+        // has none and state 1 sends "bookmark" with the page number. HeroScreen.BookmarkState gives 0 / 1 accordingly.
+        // The hire screen's tabs follow the same rule (006dee30: vf 0xc(i != selected)).
+        if (install.Xdb == null) return;
+        var root = new UiLoader(install.Xdb).Load("UI/HeroScreen3.(WindowScreen).xdb");
+        string[] bookmarks = { "Army", "Invertory", "Skills", "Abilities", "Biography" };
+        foreach (var group in new[] { "Bookmarks_HeroSingle", "Bookmarks_HeroMeet" })
+            for (int i = 0; i < bookmarks.Length; i++)
+            {
+                var b = root.Find(group)!.Find(bookmarks[i])!;
+                Assert.False(b.AutoChangeState);
+                Assert.Empty(b.ButtonStates[0].OnEnter);
+                var send = Assert.Single(b.ButtonStates[1].OnEnter);
+                Assert.Equal("bookmark", send.Argument);
+                Assert.Equal(i + 1, send.IntParam);
+            }
+        var hire = new UiLoader(install.Xdb).Load("UI/HireCreatures.(WindowScreen).xdb");
+        foreach (var tab in new[] { "dwellings", "creature", "hire_from_castles", "hire_from_dwellings", "caravans_info" })
+        {
+            var b = hire.Find("tabs")!.Find(tab)!;
+            Assert.False(b.AutoChangeState);
+            Assert.Empty(b.ButtonStates[0].OnEnter);
+            Assert.Contains(b.ButtonStates[1].OnEnter, c => c.Argument == tab); // MMH55 also hides hire_to_caravan_window there
+        }
+    }
+
+    [Fact]
     public void FontsDecode()
     {
         if (install.Xdb == null) return;

@@ -11,7 +11,7 @@ namespace H5Reborn.Interaction;
 /// "escape", "f4"), hero / mentor (hero screen, normal / unlearn mode), meet / meet-own (meeting screen; meet-own
 /// first makes another hero the player's), give (arg = artifact id, to the selected hero), drag (arg = "A>B") or
 /// ldown / lmove / lup (one step each) for left drags — positions also as "ui:Page/Window" (a window of the open
-/// dialogs, mapped through the stretch transform), shot (arg = PNG path), plot (arg = "dx,dy": the selected hero's route to that tile offset). Times are seconds after the map opened.
+/// dialogs, mapped through the stretch transform), shot (arg = PNG path), expect (arg = "page=NAME": the hero screen's page, PASS / FAIL), plot (arg = "dx,dy": the selected hero's route to that tile offset). Times are seconds after the map opened.
 /// </summary>
 public partial class InputTestDriver : Node
 {
@@ -44,6 +44,9 @@ public partial class InputTestDriver : Node
 
     public override void _Process(double delta)
     {
+        // Times count from the map being built (AdventureScreen.IsLoaded), as the summary says: the map is built over
+        // frames, and input sent while it builds is lost.
+        if (!_adv.IsLoaded) return;
         _t += delta;
         while (_next < _steps.Count && _steps[_next].At <= _t)
         {
@@ -124,7 +127,25 @@ public partial class InputTestDriver : Node
                 break;
             case "mentor": Hero.HeroScreen.OpenMentor(_adv, _adv.Session.S.Hero(_adv.SelectedHeroId) ?? _adv.MyHeroes().First()); break;
             case "quit": GetTree().Quit(); break;
+            // `expect:page=NAME` (regression checks): the page the open hero screen shows (Army, Inventory, Skills, Abilities,
+            // Biography), logged as PASS / FAIL — e.g. after `click:ui:Bookmarks_HeroSingle/Skills` (user report: only the first
+            // page of the hero screen worked).
+            case "expect":
+                var kv = arg.Split('=', 2);
+                if (kv[0] == "page")
+                {
+                    var shown = FindHeroScreen(GetTree().Root)?.CurrentPage;
+                    GD.Print($"[input-test] expect page {kv[1]}: {(shown == kv[1] ? "PASS" : "FAIL")} (shown {shown ?? "no hero screen"})");
+                }
+                break;
         }
+    }
+
+    static Hero.HeroScreen? FindHeroScreen(Node n)
+    {
+        if (n is Hero.HeroScreen h && h.IsInsideTree() && !h.IsQueuedForDeletion()) return h;
+        foreach (var c in n.GetChildren()) if (FindHeroScreen(c) is { } f) return f;
+        return null;
     }
 
     Vector2 Pos(string arg)
@@ -154,6 +175,8 @@ public partial class InputTestDriver : Node
             case var u when u.StartsWith("ui:"):
                 Node? cur = _adv.DialogLayer;
                 foreach (var name in u[3..].Split('/')) cur = cur?.FindChild(name, true, false);
+                // Screens outside the dialog layer (the town and its sub-screens): search the whole tree.
+                if (cur == null) { cur = GetTree().Root; foreach (var name in u[3..].Split('/')) cur = cur?.FindChild(name, true, false); }
                 if (cur is not Control uc) { GD.Print($"[input-test] {u}: not found"); return Vector2.Zero; }
                 // Input events are in window pixels: map the window's canvas centre through the stretch transform.
                 var at = GetViewport().GetFinalTransform() * uc.GetGlobalRect().GetCenter();

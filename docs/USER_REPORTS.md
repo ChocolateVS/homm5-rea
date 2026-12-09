@@ -10,6 +10,18 @@ from the description. Move an item to "Done" with the commit when fixed.
 
 ## Done
 
+28. **Hero screen pages** ("when i double click the player, only the first page works … i can't go to the hero's artifacts
+   or spells"): reproduced off-screen (stock and MMH55 A2M1, double click on the hero, then the bookmarks): every bookmark
+   click reached its button and did nothing. The bookmarks are AutoChangeState = false and only their state 1 sends
+   "bookmark" (state 0 is the Active picture, no commands); the exe (006c2710) sets the shown page's bookmark to state 0
+   and the others to 1 (vf 0xc(!shown)). Ours set it the other way round, which went unnoticed while every click advanced
+   the state, and broke when AutoChangeState was honoured (f2cf374). Now as the exe; the hire screen's tabs (town and map
+   dwellings: Creature info, the caravan tabs) had the same fault — never set, so their data state 0 did nothing — and now
+   follow 006e0b70 / 006dee30. Checked: every page from the map double click, the hero list portrait, the H / S keys and
+   W / S paging, Inventory (Cast opens the spell book), stock and MMH55 (whose single screen hides Skills by data);
+   test `InstallTests.HeroScreenBookmarksSwitchOnlyFromTheirSecondState`, input test `expect:page=NAME` — commit
+   "hero screen: bookmark states per H5_Game.exe 006c2710, hire tabs per 006dee30 (user report 28)".
+
 6. **Browser — data picker page:** the first screen (choosing the game files) was very hard to read; now readable and
    themed like the game — commit 68ec3be ("Web: game-themed, readable game-files page; F11 goes to the browser").
 7. **Browser — F11:** the game captured key input, so F11 full screen did not work in the browser; F11 now goes to

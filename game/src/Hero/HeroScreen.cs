@@ -249,12 +249,18 @@ public partial class HeroScreen : Control
         // page shows attributes inside its own panel).
         if (panel.Page.FindChild("Attributes", false, false) is UiNode top) top.Visible = page == "Inventory";
         if (panel.Page.FindChild("HeroInfo", false, false) is UiNode info) info.Visible = page != "Inventory";
-        // The inventory page has its own attribute panel at the top; the army page shows attributes inside.
+        // 006c2710: bookmark i (screen +0x4c8) is set to state 0 while page i is shown, else to state 1 (vf 0xc(!shown)).
+        // The data agrees: state 0 is the Active picture with no commands, state 1 the Passive one whose
+        // CommandsOnEnterState send "bookmark"; AutoChangeState is false, so a click runs the current state's
+        // commands — only a bookmark of a page not shown switches.
         foreach (var bm in new[] { "Army", "Invertory", "Skills", "Abilities", "Biography" })
             if (_ui.Find($"{panel.Bookmarks}/{bm}") is { } b && b.Window.ButtonStates.Count > 1)
-                b.SetState((bm == "Invertory" ? "Inventory" : bm) == page ? 1 : 0);
+                b.SetState(BookmarkState(bm, page));
         Refresh();
     }
+
+    /// <summary>The state of a page's bookmark button (006c2710): 0 on the page shown, 1 elsewhere.</summary>
+    internal static int BookmarkState(string bookmark, string page) => (bookmark == "Invertory" ? "Inventory" : bookmark) == page ? 0 : 1;
 
     public void Refresh()
     {

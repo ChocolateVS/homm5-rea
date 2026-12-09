@@ -13,6 +13,9 @@ namespace H5Reborn.Hero;
 /// </summary>
 public partial class HeroScreen
 {
+    /// <summary>The page shown (Army, Inventory, Skills, Abilities, Biography).</summary>
+    public string CurrentPage => _page;
+
     /// <summary>Shows the given page (Army, Inventory, Skills, Abilities, Biography) on every panel.</summary>
     public void ShowPageByName(string page)
     {
