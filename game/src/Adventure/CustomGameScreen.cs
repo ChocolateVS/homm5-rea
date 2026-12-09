@@ -441,6 +441,7 @@ public static partial class AdventureLauncher
     static bool _go, _endTurn, _meetTest, _spellbook;
     static string? _announceTest;
     static string? _visitTest, _open;
+    static bool _visitKeep;
     static string? _cast;
     static int? _floor;
     static Vector2I? _look;
@@ -464,6 +465,9 @@ public static partial class AdventureLauncher
         if (arg == "--adventure-meet-test") { _meetTest = true; return true; }
         if (arg.StartsWith("--adventure-announce-test=")) { _announceTest = arg["--adventure-announce-test=".Length..]; return true; }
         if (arg.StartsWith("--adventure-visit-test=")) { _visitTest = arg["--adventure-visit-test=".Length..]; AdventureScreen.DevAutoCloseBoxes = true; return true; }
+        // `--adventure-visit-keep`: the visit's own boxes stay open (UI sweeps of visit dialogs); the map's start boxes
+        // still close by themselves.
+        if (arg == "--adventure-visit-keep") { _visitKeep = true; return true; }
         if (arg.StartsWith("--adventure-sphinx-page=")) { SphinxScreen.DevPage = int.Parse(arg["--adventure-sphinx-page=".Length..]); return true; }
         if (arg.StartsWith("--adventure-open=")) { _open = arg["--adventure-open=".Length..]; return true; }
         if (arg == "--adventure-spellbook") { _spellbook = true; return true; }
@@ -552,7 +556,7 @@ public static partial class AdventureLauncher
         if (_endTurn) After(0.5).Timeout += screen.EndTurn;
         if (_meetTest) After(0.5).Timeout += screen.MeetTest;
         if (_announceTest is { } at) After(1.0).Timeout += () => screen.AnnounceTest(at);
-        if (_visitTest is { } visit) After(0.5).Timeout += () => screen.DevVisit(visit);
+        if (_visitTest is { } visit) After(0.5).Timeout += () => { if (_visitKeep) AdventureScreen.DevAutoCloseBoxes = false; screen.DevVisit(visit); };
         // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|flee|join|joinpaid|message|warning|question`: opens that screen (screenshots).
         if (_open is { } open) After(0.5).Timeout += () =>
         {
