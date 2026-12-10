@@ -164,6 +164,79 @@ public static class TerrainPassability
     }
 
     /// <summary>
+    /// 00c0ee90, the layer that shows at the tile centre: 00c10450 weighs the TT_SMALL_WATER / TT_BIG_WATER layers from
+    /// the top (w·r, r shrinking by (1 − w/255)) and its strongest one wins when its count is above 32 (00e22a0c);
+    /// otherwise 00c10580 does the same over the layers of every other type. Layers without a descriptor are skipped.
+    /// −1 when nothing is found (outside the terrain).
+    /// </summary>
+    public static int ShownLayer(TerrainData t, IReadOnlyList<int> layerTypes, int x, int y)
+    {
+        if (x < 0 || x >= t.TilesX || y < 0 || y >= t.TilesY) return -1;
+        int found = -1;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            float best = 0f, rem = 1f;
+            found = -1;
+            for (int li = t.Layers.Count - 1; li >= 0; li--)
+            {
+                int ty = li < layerTypes.Count ? layerTypes[li] : -1;
+                if (ty < 0 || (ty == TypeSmallWater || ty == TypeBigWater) != (pass == 0)) continue;
+                byte wgt = li == 0 ? (byte)0xff : CentreWeight(t.Layers[li].Weights, x, y);
+                float vis = wgt * rem;
+                rem = (1f - wgt * (1f / 255f)) * rem;
+                if (best < vis) { best = vis; found = li; }
+            }
+            if (pass == 0 && best > 32f) return found;
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// The minimap's terrain buffer (00c1c520, one ARGB pixel per tile of the whole floor, row y first): black where the
+    /// floor is underground (STerrainInfo +0x64) and the vertex level is above 0x15; else the water colour
+    /// <paramref name="water"/> where 00c0ec20 holds (the second height grid at the vertex is not above 0 and the tile's
+    /// four levels are 0, 00c0e540), else the MinimapColor of <see cref="ShownLayer"/> (each channel ·255, truncated;
+    /// <paramref name="layerColour"/> gives 0xRRGGBB, null for a layer without a descriptor). A tile whose bit is set in
+    /// the floor's land bitmap (passability map +0x10: an object's blocked tile, kind Water / Impassable / Edge or
+    /// ground TT_NONE; <paramref name="objectBlocked"/> are the objects' blocked tiles) and which is not ship water
+    /// (00c0f720) gets every colour channel halved.
+    /// </summary>
+    public static uint[] MinimapColours(MapFloor f, Func<int, uint?> layerColour, uint water, IEnumerable<(int X, int Y)> objectBlocked)
+    {
+        int w = f.Width, h = f.Height;
+        var px = new uint[w * h];
+        Array.Fill(px, 0xff000000u);
+        if (f.Data is not { } t) return px;
+        bool ug = f.Index != 0;
+        var occupied = new bool[w * h];
+        foreach (var (x, y) in objectBlocked) if (x >= 0 && y >= 0 && x < w && y < h) occupied[y * w + x] = true;
+        var colours = new uint?[t.Layers.Count];
+        for (int i = 0; i < colours.Length; i++) colours[i] = layerColour(i);
+        for (int y = 0; y < Math.Min(h, t.TilesY); y++)
+            for (int x = 0; x < Math.Min(w, t.TilesX); x++)
+            {
+                int i = y * w + x;
+                uint c = 0xff000000u;
+                if (!ug || Level(t, ug, x, y) <= 0x15)
+                {
+                    int cx = Math.Max(0, Math.Min(x, t.TilesX - 1)), cy = Math.Max(0, Math.Min(y, t.TilesY - 1));
+                    bool raised = t.Heights2 is { } g && cx < g.Width && cy < g.Height && g[cx, cy] > 0f;
+                    if (!raised && Level(t, ug, cx, cy) == 0 && Level(t, ug, cx + 1, cy) == 0 && Level(t, ug, cx, cy + 1) == 0 && Level(t, ug, cx + 1, cy + 1) == 0)
+                        c = water;
+                    else if (ShownLayer(t, f.LayerTypes, x, y) is >= 0 and var li && colours[li] is { } lc)
+                        c = 0xff000000u | lc;
+                }
+                var kind = i < f.Kind.Length ? f.Kind[i] : TileKind.None;
+                byte ground = i < f.Ground.Length ? f.Ground[i] : (byte)1;
+                bool bit = occupied[i] || kind is TileKind.Water or TileKind.Impassable or TileKind.Edge || ground == TypeNone;
+                if (bit && !IsShipWater(t, ug, f.LayerTypes, x, y))
+                    c = (c & 0xff000000u) | ((c >> 1) & 0x7f7f7fu);
+                px[i] = c;
+            }
+        return px;
+    }
+
+    /// <summary>
     /// 00c0ff70 at (x + 0.5, y + 0.5): each corner weight v becomes 2v (v &lt; 128) or 255, the row pairs are averaged
     /// and the two rows averaged, each step truncated (_ftol 00d11a60).
     /// </summary>

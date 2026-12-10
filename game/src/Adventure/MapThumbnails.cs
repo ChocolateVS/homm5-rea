@@ -62,11 +62,8 @@ public static class MapThumbnails
         foreach (var floor in map.Floors)
         {
             if (floor?.Data == null) continue;
-            var img = AdvTerrain.MinimapImage(floor.Data);
-            for (int y = 0; y < floor.Height; y++)
-            for (int x = 0; x < floor.Width; x++)
-                if (floor.IsBlocked(x, y) && !floor.IsWater(x, y))
-                    img.SetPixel(x, y, img.GetPixel(x, y).Darkened(0.45f));
+            var img = AdvTerrain.MinimapImage(floor, map.Objects.Where(o => o.Pos.Floor == floor.Index)
+                .SelectMany(o => o.BlockedTiles).Select(t => (t.X, t.Y)));
             foreach (var o in map.Objects)
             {
                 if (o.Pos.Floor != floor.Index || o.Kind is ObjectKind.Static or ObjectKind.Hero || o.Owner < 0) continue;

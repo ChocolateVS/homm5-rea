@@ -26,7 +26,9 @@ public partial class AdvHud : Control
     TextureRect? _minimap;
     /// <summary>The 172×172 icon layer (minimap +0x12c, cleared by 00c1c4f0 and filled by 005acd80) drawn over the terrain.</summary>
     TextureRect? _minimapIcons;
-    Control? _minimapOverlay;
+    /// <summary>The explored layer (minimap +0x130, 005acbb0), drawn over the icons.</summary>
+    TextureRect? _minimapFog;
+    MinimapOverlay? _minimapOverlay;
     Image? _minimapBase;
     int _minimapFloor = -1;
 
@@ -291,7 +293,9 @@ public partial class AdvHud : Control
     {
         var frame = Screen.Find("Minimap");
         if (frame == null) return;
-        var inner = MinimapInnerRect(frame);
+        // The compose step 005ad400 draws every layer into the same 172 × 172 square, 25 px (00e239c8) in from the
+        // window's corner.
+        var inner = new Rect2(25, 25, IconLayerSize, IconLayerSize);
         _minimap = new TextureRect
         {
             Name = "MinimapImage", Position = inner.Position, Size = inner.Size,
@@ -306,33 +310,23 @@ public partial class AdvHud : Control
             StretchMode = TextureRect.StretchModeEnum.Scale, TextureFilter = TextureFilterEnum.Nearest, MouseFilter = MouseFilterEnum.Ignore,
         };
         _minimap.AddChild(_minimapIcons);
-        _minimapOverlay = new MinimapOverlay(this) { Name = "View", AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore };
+        _minimapFog = new TextureRect
+        {
+            Name = "Fog", AnchorRight = 1, AnchorBottom = 1, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale, TextureFilter = TextureFilterEnum.Linear, MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _minimap.AddChild(_minimapFog);
+        _minimapOverlay = new MinimapOverlay(this)
+        {
+            Name = "View", AnchorRight = 1, AnchorBottom = 1, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale, TextureFilter = TextureFilterEnum.Linear, MouseFilter = MouseFilterEnum.Ignore,
+        };
         _minimap.AddChild(_minimapOverlay);
         _minimap.GuiInput += e =>
         {
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mb) JumpTo(mb.Position);
             else if (e is InputEventMouseMotion { ButtonMask: MouseButtonMask.Left } mm) JumpTo(mm.Position);
         };
-    }
-
-    /// <summary>The transparent window of the minimap frame texture, found from its alpha channel.</summary>
-    static Rect2 MinimapInnerRect(UiNode frame)
-    {
-        var size = new Vector2(frame.Window.Rect.W, frame.Window.Rect.H);
-        var tex = frame.Window.Background?.DdsPath ?? frame.Window.Background?.TexturePath;
-        var img = tex != null ? Game.Instance.LoadTexture(tex)?.GetImage() : null;
-        if (img == null) return new Rect2(size * 0.1f, size * 0.8f);
-        if (img.IsCompressed()) img.Decompress();
-        int w = img.GetWidth(), h = img.GetHeight(), cx = w / 2, cy = h / 2;
-        bool Clear(int x, int y) => img.GetPixel(x, y).A < 0.5f;
-        int l = cx, r = cx, t = cy, b = cy;
-        while (l > 0 && Clear(l - 1, cy)) l--;
-        while (r < w - 1 && Clear(r + 1, cy)) r++;
-        while (t > 0 && Clear(cx, t - 1)) t--;
-        while (b < h - 1 && Clear(cx, b + 1)) b++;
-        // BackgroundSimpleTexture draws the texture unscaled from the window's top-left
-        // (the 256² frame is cropped to the 219×221 window), so texel = pixel.
-        return new Rect2(new Vector2(l, t), new Vector2(Math.Min(r, size.X - 1) - l + 1, Math.Min(b, size.Y - 1) - t + 1));
     }
 
     void JumpTo(Vector2 local)
@@ -346,11 +340,19 @@ public partial class AdvHud : Control
     }
 
     /// <summary>
-    /// The minimap (window class around 005acd80). The terrain buffer (+0x110) has one pixel per tile of the map without its
-    /// border (size: world +0x4c − 2·border +0x1dc, ctor 005ad810); unexplored tiles are black. The objects are not
-    /// coloured into it: they are icons of UI/AdventureScreen-FPP-2/MinimapTextures copied into a separate 172×172 layer
-    /// (+0x12c, size 0xac; 00c1cae0 centres the icon on the point and overwrites the pixels whose alpha is not 0), placed
-    /// by the transform 005ac8d0: x' = (x − border)·172 / (width − 2·border), y' = 172 − (y − border)·172 / (height − 2·border).
+    /// The minimap (window class of ctor 005ad810; compose 005ad400). Four square buffers, each drawn stretched over the
+    /// same 172 × 172 square, in this order:
+    /// <list type="number">
+    /// <item>the terrain (+0x110, one pixel per tile of the map without its border: world +0x4c − 2·border +0x1dc),
+    /// painted by 005acd00 → 00c1c520 when the floor changes (005addf0) or on a refresh (005ad7f0);</item>
+    /// <item>the icons (+0x12c, 172 × 172, 005acd80): UI/AdventureScreen-FPP-2/MinimapTextures icons, 00c1cae0 centres
+    /// each on its point and overwrites the pixels whose alpha is not 0; points by 005ac8d0: x' = (x − border)·172 /
+    /// (width − 2·border), y' = 172 − (y − border)·172 / (height − 2·border);</item>
+    /// <item>the explored layer (+0x130, the terrain's size, 005acbb0, repainted when the viewing player's fog map
+    /// (world vf 0x19c of the floor) changes its version +0x2c): opaque black 0xff000000 where the tile's byte is 0,
+    /// transparent elsewhere — so it hides the terrain and the icons of unexplored ground alike;</item>
+    /// <item>the view frame (+0x114, 215 × 215, 005ac480).</item>
+    /// </list>
     /// </summary>
     public void UpdateMinimap()
     {
@@ -358,47 +360,41 @@ public partial class AdvHud : Control
         var session = _screen.Session;
         var map = session.Map;
         int f = _screen.World.Floor;
+        int b = map.BorderSize;
+        int iw = Math.Max(1, map.TilesX - 2 * b), ih = Math.Max(1, map.TilesY - 2 * b);
         if (_minimapFloor != f || _minimapBase == null)
         {
             _minimapFloor = f;
             var floor = map.Floor(f);
-            _minimapBase = floor?.Data != null ? AdvTerrain.MinimapImage(floor.Data) : Image.CreateEmpty(map.TilesX, map.TilesY, false, Image.Format.Rgba8);
-            // Impassable scenery shows darker than open ground.
-            if (floor != null)
-                for (int y = 0; y < floor.Height; y++)
-                for (int x = 0; x < floor.Width; x++)
-                    if (floor.IsBlocked(x, y) && !floor.IsWater(x, y))
-                        _minimapBase.SetPixel(x, y, _minimapBase.GetPixel(x, y).Darkened(0.45f));
+            var s = session.S;
+            var img = floor?.Data != null
+                ? AdvTerrain.MinimapImage(floor, map.Objects
+                    .Where(o => o.Pos.Floor == f && !(s.Objects.TryGetValue(o.Index, out var os) && os.Removed))
+                    .SelectMany(o => o.BlockedTiles).Select(t => (t.X, t.Y)))
+                : Image.CreateEmpty(map.TilesX, map.TilesY, false, Image.Format.Rgba8);
+            if (img.GetWidth() >= b + iw && img.GetHeight() >= b + ih)
+                img = img.GetRegion(new Rect2I(b, b, iw, ih));
+            img.FlipY();   // row (size − 1 − y), 00c1c520
+            _minimapBase = img;
+            _minimap.Texture = ImageTexture.CreateFromImage(img);
         }
-        var img = (Image)_minimapBase.Duplicate();
         var me = session.Human;
         var bits = !AdvWorld.RevealAll && f < me.Explored.Count ? me.Explored[f] : null;
-        bool Explored(int x, int y) => bits == null || x < 0 || y < 0 || x >= map.TilesX || y >= map.TilesY || bits[y * map.TilesX + x];
-        // Unexplored tiles are black.
-        if (bits != null)
-            for (int y = 0; y < Math.Min(map.TilesY, img.GetHeight()); y++)
-            for (int x = 0; x < Math.Min(map.TilesX, img.GetWidth()); x++)
-                if (!Explored(x, y)) img.SetPixel(x, y, Colors.Black);
-        int b = map.BorderSize;
-        int iw = Math.Max(1, map.TilesX - 2 * b), ih = Math.Max(1, map.TilesY - 2 * b);
-        if (img.GetWidth() >= b + iw && img.GetHeight() >= b + ih)
-            img = img.GetRegion(new Rect2I(b, b, iw, ih));
-        img.FlipY();   // map y grows upwards on screen
-        _minimap.Texture = ImageTexture.CreateFromImage(img);
-        if (_minimapIcons != null)
+        if (_minimapFog != null)
         {
-            var icons = MinimapIconLayer(f, b, iw, ih);
-            // Icons over unexplored ground are not shown (the layer is masked with the explored tiles).
+            var fog = new byte[iw * ih * 4];
             if (bits != null)
-                for (int y = 0; y < IconLayerSize; y++)
-                for (int x = 0; x < IconLayerSize; x++)
+                for (int y = 0; y < ih; y++)
+                for (int x = 0; x < iw; x++)
                 {
-                    int tx = b + (int)(x * iw / (float)IconLayerSize), ty = b + (int)((IconLayerSize - 1 - y) * ih / (float)IconLayerSize);
-                    if (!Explored(tx, ty)) icons.SetPixel(x, y, Colors.Transparent);
+                    int tx = b + x, ty = b + y;
+                    bool explored = tx < map.TilesX && ty < map.TilesY && bits[ty * map.TilesX + tx];
+                    if (!explored) fog[((ih - 1 - y) * iw + x) * 4 + 3] = 0xff;
                 }
-            _minimapIcons.Texture = ImageTexture.CreateFromImage(icons);
+            _minimapFog.Texture = ImageTexture.CreateFromImage(Image.CreateFromData(iw, ih, false, Image.Format.Rgba8, fog));
         }
-        _minimapOverlay?.QueueRedraw();
+        if (_minimapIcons != null)
+            _minimapIcons.Texture = ImageTexture.CreateFromImage(MinimapIconLayer(f, b, iw, ih));
     }
 
     const int IconLayerSize = 172;
@@ -521,66 +517,82 @@ public partial class AdvHud : Control
         return img;
     }
 
-    /// <summary>Draws the camera's view footprint on the minimap.</summary>
-    sealed partial class MinimapOverlay(AdvHud hud) : Control
+    /// <summary>
+    /// The view frame (005ac480), redrawn when the camera changes: the screen's four corners (0, 0), (1024, 0),
+    /// (1024, 768), (0, 768) are cast onto the plane of height 0, turned into minimap points (005ac8d0) and scaled by
+    /// 1.25 (00e239bc) into a 215 × 215 buffer; 005ae010 joins each to the next and the last to the first with a line
+    /// of 2 × 2 pixel dots ((x, y), (x − 1, y), (x − 1, y − 1), (x, y − 1), 005adfa0) in the colour 0xfffff5a2
+    /// (00f349f4). Dots outside the buffer are left out, nothing follows the buffer's edge.
+    /// </summary>
+    sealed partial class MinimapOverlay(AdvHud hud) : TextureRect
     {
-        public override void _Process(double delta) => QueueRedraw();
+        const int Size215 = 0xd7;
+        readonly int[] _last = new int[8];
+        ImageTexture? _tex;
 
-        public override void _Draw()
+        public override void _Process(double delta)
         {
             var world = hud._screen.World;
             var cam = world.Camera;
             var map = hud._screen.Session.Map;
             var vp = GetViewport().GetVisibleRect().Size;
             var corners = new[] { Vector2.Zero, new Vector2(vp.X, 0), vp, new Vector2(0, vp.Y) };
-            var pts = new List<Vector2>();
-            foreach (var c in corners)
+            var pts = new int[8];
+            int b = map.BorderSize;
+            for (int i = 0; i < 4; i++)
             {
-                var o = cam.ProjectRayOrigin(c);
-                var d = cam.ProjectRayNormal(c);
-                float groundY = world.HeightAt(world.Floor, cam.Target.X, cam.Target.Y);
-                if (Math.Abs(d.Y) < 1e-4f) return;
-                float t = (groundY - o.Y) / d.Y;
-                // Rays at or above the horizon never meet the ground: stop them at the far plane.
+                var o = cam.ProjectRayOrigin(corners[i]);
+                var d = cam.ProjectRayNormal(corners[i]);
+                // A ray that does not come down to the plane: the exe takes a camera distance (camera record +0x18,
+                // not traced); ours stops at the far plane.
+                float t = Math.Abs(d.Y) < 1e-6f ? cam.Far : -o.Y / d.Y;
                 if (t < 0 || t > cam.Far) t = cam.Far;
                 var p = AdvWorld.WorldToMap(o + d * t);
-                int b = map.BorderSize;
-                pts.Add(new Vector2((p.X - b) / (map.TilesX - 2 * b) * Size.X, (1 - (p.Y - b) / (map.TilesY - 2 * b)) * Size.Y));
+                float mx = (p.X - b) * IconLayerSize / (map.TilesX - 2 * b);
+                float my = IconLayerSize - (p.Y - b) * IconLayerSize / (map.TilesY - 2 * b);
+                pts[i * 2] = (int)MathF.Round(mx * 1.25f, MidpointRounding.ToEven);
+                pts[i * 2 + 1] = (int)MathF.Round(my * 1.25f, MidpointRounding.ToEven);
             }
-            // The view footprint is a trapezoid that can reach past the map edge; only the part
-            // over the minimap is drawn, so the frame never spills onto the HUD around it.
-            var clipped = ClipToRect(pts, new Rect2(Vector2.Zero, Size));
-            if (clipped.Count >= 2)
+            if (_tex != null && pts.AsSpan().SequenceEqual(_last)) return;
+            pts.CopyTo(_last, 0);
+            var px = new byte[Size215 * Size215 * 4];
+            for (int i = 0; i < 4; i++)
             {
-                clipped.Add(clipped[0]);
-                DrawPolyline(clipped.ToArray(), new Color(1, 1, 1, 0.9f), 1f);
+                int n = (i + 1) % 4;
+                Line(px, pts[i * 2], pts[i * 2 + 1], pts[n * 2], pts[n * 2 + 1]);
+            }
+            var img = Image.CreateFromData(Size215, Size215, false, Image.Format.Rgba8, px);
+            if (_tex == null) Texture = _tex = ImageTexture.CreateFromImage(img);
+            else _tex.Update(img);
+        }
+
+        /// <summary>005ae010 with the stepper 005ac0b0: n = max(|dx|, |dy|) + 1; each step adds |dx| + 1 and |dy| + 1 to two sums and moves one pixel on an axis whose sum reaches n.</summary>
+        static void Line(byte[] px, int x0, int y0, int x1, int y1)
+        {
+            int ax = Math.Abs(x1 - x0) + 1, ay = Math.Abs(y1 - y0) + 1, n = Math.Max(ax, ay);
+            int sx = Math.Sign(x1 - x0), sy = Math.Sign(y1 - y0), ex = 0, ey = 0, x = x0, y = y0;
+            Dot(px, x, y);
+            while (x != x1 || y != y1)
+            {
+                ex += ax; if (n <= ex) { x += sx; ex -= n; }
+                ey += ay; if (n <= ey) { y += sy; ey -= n; }
+                Dot(px, x, y);
             }
         }
 
-        /// <summary>Sutherland–Hodgman clip of a convex polygon to an axis-aligned rectangle.</summary>
-        static List<Vector2> ClipToRect(List<Vector2> poly, Rect2 r)
+        static void Dot(byte[] px, int x, int y)
         {
-            static List<Vector2> Clip(List<Vector2> input, Func<Vector2, bool> inside, Func<Vector2, Vector2, Vector2> cross)
-            {
-                var output = new List<Vector2>();
-                for (int i = 0; i < input.Count; i++)
-                {
-                    var cur = input[i];
-                    var prev = input[(i + input.Count - 1) % input.Count];
-                    bool ci = inside(cur), pi = inside(prev);
-                    if (ci) { if (!pi) output.Add(cross(prev, cur)); output.Add(cur); }
-                    else if (pi) output.Add(cross(prev, cur));
-                }
-                return output;
-            }
-            static Vector2 AtX(Vector2 a, Vector2 b, float x) => a + (b - a) * ((x - a.X) / (b.X - a.X));
-            static Vector2 AtY(Vector2 a, Vector2 b, float y) => a + (b - a) * ((y - a.Y) / (b.Y - a.Y));
-            float l = r.Position.X, t = r.Position.Y, rt = r.End.X, b = r.End.Y;
-            var res = Clip(poly, p => p.X >= l, (a, c) => AtX(a, c, l));
-            if (res.Count > 0) res = Clip(res, p => p.X <= rt, (a, c) => AtX(a, c, rt));
-            if (res.Count > 0) res = Clip(res, p => p.Y >= t, (a, c) => AtY(a, c, t));
-            if (res.Count > 0) res = Clip(res, p => p.Y <= b, (a, c) => AtY(a, c, b));
-            return res;
+            if (x < 0 || x >= Size215 || y < 0 || y >= Size215) return;
+            Set(px, x, y);
+            if (x > 0) Set(px, x - 1, y);
+            if (x > 0 && y > 0) Set(px, x - 1, y - 1);
+            if (y > 0) Set(px, x, y - 1);
+        }
+
+        static void Set(byte[] px, int x, int y)
+        {
+            int i = (y * Size215 + x) * 4;
+            px[i] = 0xff; px[i + 1] = 0xf5; px[i + 2] = 0xa2; px[i + 3] = 0xff;
         }
     }
 }

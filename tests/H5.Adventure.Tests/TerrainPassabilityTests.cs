@@ -162,4 +162,31 @@ public class TerrainPassabilityTests(Fixture f)
         var town = f.Map("A2C1M3").Objects.First(o => o.Kind == ObjectKind.Town && o.Shared.TownType == "TOWN_NECROMANCY");
         Assert.Equal(new Tile(9, 18), town.Pos);
     }
+
+    [Fact]
+    public void MinimapTerrainColoursFollowTheShownLayer()
+    {
+        // 00c1c520: the layer 00c0ee90 shows at the tile centre gives the colour (no blending); a blocked land tile is
+        // halved; four levels of 0 give the water colour; underground a level above 0x15 stays black.
+        var m = Flat();
+        int n = m.Width;
+        var sand = new byte[(n + 1) * (n + 1)];
+        foreach (var (x, y) in new[] { (2, 2), (3, 2), (2, 3), (3, 3) }) sand[y * (n + 1) + x] = 0x80;   // tile (2,2) fully sand
+        m.Data!.Layers.Add(new TerrainLayer { TilePath = "sand", Weights = new Grid<byte>(n + 1, n + 1, sand) });
+        m.LayerTypes = new[] { 1, 2 };
+        foreach (var (x, y) in new[] { (4, 4), (5, 4), (4, 5), (5, 5) }) SetLevel(m, x, y, 0);         // tile (4,4) at level 0
+        TerrainPassability.Build(m, 1, m.LayerTypes, new HashSet<(int, int)>());
+        uint? Colour(int layer) => layer == 0 ? 0x204060u : 0xc0a080u;
+        var px = TerrainPassability.MinimapColours(m, Colour, 0xff027df9, new[] { (1, 3) });
+        Assert.Equal(1, TerrainPassability.ShownLayer(m.Data, m.LayerTypes, 2, 2));
+        Assert.Equal(0, TerrainPassability.ShownLayer(m.Data, m.LayerTypes, 1, 1));       // (1,1): centre weight 255/4 = 63 → 63 against 192·… of the base
+        Assert.Equal(0xffc0a080u, px[2 * n + 2]);
+        Assert.Equal(0xff204060u, px[4 * n + 1]);
+        Assert.Equal(0xff102030u, px[3 * n + 1]);                                         // an object's blocked tile
+        Assert.Equal(0xff102030u, px[0]);                                                 // the edge frame is refused ground
+        Assert.Equal(0xff027df9u, px[4 * n + 4]);                                         // water keeps its colour
+        var ug = Flat(index: 1, level: 0x20);
+        TerrainPassability.Build(ug, 1, ug.LayerTypes, new HashSet<(int, int)>());
+        Assert.All(TerrainPassability.MinimapColours(ug, Colour, 0xff027df9, Array.Empty<(int, int)>()), c => Assert.Equal(0xff000000u, c));
+    }
 }

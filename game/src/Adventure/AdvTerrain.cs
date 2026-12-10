@@ -227,27 +227,32 @@ public static class AdvTerrain
         return mat;
     }
 
+    /// <summary>The minimap's water colour (the static at H5_Game.exe 00f349f8 = 0xff027df9, passed by 005acd00).</summary>
+    public const uint MinimapWater = 0xff027df9;
+
     /// <summary>
-    /// Minimap base image (one pixel per tile): each layer's MinimapColor blended in
-    /// draw order with the layer's average weight over the tile's four corners.
+    /// The minimap's terrain buffer of a floor (H5_Game.exe 00c1c520, <see cref="H5.Adventure.Map.TerrainPassability.MinimapColours"/>):
+    /// one pixel per tile, row 0 = map y 0. <paramref name="objectBlocked"/> are the blocked tiles of the floor's objects.
     /// </summary>
-    public static Image MinimapImage(TerrainData t)
+    public static Image MinimapImage(H5.Adventure.Map.MapFloor floor, IEnumerable<(int X, int Y)> objectBlocked)
     {
-        var img = Image.CreateEmpty(t.TilesX, t.TilesY, false, Image.Format.Rgba8);
-        var colors = t.Layers.Select(l => Tile(l.TilePath).Minimap).ToArray();
-        for (int y = 0; y < t.TilesY; y++)
-        for (int x = 0; x < t.TilesX; x++)
+        int w = floor.Width, h = floor.Height;
+        var t = floor.Data;
+        uint? Colour(int layer)
         {
-            var col = colors.Length > 0 ? colors[0] : Colors.Black;
-            for (int i = 1; i < colors.Length; i++)
-            {
-                var g = t.Layers[i].Weights;
-                if (x + 1 >= g.Width || y + 1 >= g.Height) continue;
-                float w = (g[x, y] + g[x + 1, y] + g[x, y + 1] + g[x + 1, y + 1]) / (4f * 255f);
-                if (w > 0) col = col.Lerp(colors[i], w);
-            }
-            img.SetPixel(x, y, col);
+            var path = t!.Layers[layer].TilePath;
+            if (string.IsNullOrEmpty(path) || !Game.Instance.Fs.Exists(path)) return null;
+            var c = Tile(path).Minimap;
+            // (int)(channel · 255) under the truncating control word, the low byte kept (00c1c5c3..).
+            static uint B(float v) => (uint)(int)(v * 255f) & 0xff;
+            return B(c.R) << 16 | B(c.G) << 8 | B(c.B);
         }
-        return img;
+        var px = H5.Adventure.Map.TerrainPassability.MinimapColours(floor, Colour, MinimapWater, objectBlocked);
+        var data = new byte[w * h * 4];
+        for (int i = 0; i < px.Length; i++)
+        {
+            data[i * 4] = (byte)(px[i] >> 16); data[i * 4 + 1] = (byte)(px[i] >> 8); data[i * 4 + 2] = (byte)px[i]; data[i * 4 + 3] = (byte)(px[i] >> 24);
+        }
+        return Image.CreateFromData(w, h, false, Image.Format.Rgba8, data);
     }
 }
