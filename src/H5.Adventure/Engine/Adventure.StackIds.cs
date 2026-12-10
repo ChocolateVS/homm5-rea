@@ -10,8 +10,11 @@ public sealed partial class Adventure
     /// <summary>
     /// Every stack object of a hero's army, a town's garrison or a caravan gets its world id (the exe registers a stack
     /// in the world's object registry 00450480 from its constructor 004bd2f0; here a new object is numbered after the
-    /// command that made it, in hero, town, caravan and slot order). An id never changes and is never given twice.
+    /// command, script action or script native that made it, in hero, town, caravan and slot order). An id never changes and is never given twice.
     /// </summary>
+    /// <summary>The numbering for script natives, which change armies outside a command (see <see cref="EnsureStackIds"/>).</summary>
+    public void ScriptEnsureStackIds() => EnsureStackIds();
+
     void EnsureStackIds()
     {
         void Number(Stack?[] army)

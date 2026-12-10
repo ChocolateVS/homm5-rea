@@ -63,6 +63,9 @@ public sealed partial class Adventure
                 HeroQuestEvents(before);
                 _questSigs = HeroQuestEventsActive() | ObjHeroEventsActive() ? QuestSigs() : null;
             }
+            // Stacks a script made (creature natives, hero and garrison set-up, campaign bonuses) are numbered here, as a
+            // command's are at its end: the state never holds an unnumbered stack at a save or a hash.
+            EnsureStackIds();
             var produced = _ev;
             _ev = saved;
             _scriptCaptured = produced;

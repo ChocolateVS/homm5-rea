@@ -15,7 +15,13 @@ public sealed partial class AdventureScripting
 
     void Reg(string name, HostCall call)
     {
-        L.Register(name, call);
+        // A native may make army stacks directly (AddHeroCreatures, AddObjectCreatures, hero set-up…): they are numbered
+        // as the native returns (Adventure.ScriptEnsureStackIds), so no save or state hash ever sees an unnumbered stack.
+        L.Register(name, c =>
+        {
+            try { call(c); }
+            finally { Game.ScriptEnsureStackIds(); }
+        });
         Registered.Add(name);
     }
 
