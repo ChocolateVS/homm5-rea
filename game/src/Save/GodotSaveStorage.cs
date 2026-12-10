@@ -24,15 +24,27 @@ public sealed class GodotSaveStorage(string dir) : ISaveStorage
     public void Write(string fileName, byte[] data)
     {
         DirAccess.MakeDirRecursiveAbsolute(Dir);
-        // Write-then-rename so an interrupted save never replaces a good one.
-        var path = $"{Dir}/{fileName}";
-        var tmp = path + ".tmp";
-        using (var f = Godot.FileAccess.Open(tmp, Godot.FileAccess.ModeFlags.Write)
+        // Write-then-rename so an interrupted save never replaces a good one. The temporary file is this call's own
+        // (as DirectorySaveStorage.Write): two writers of one name never write into each other's.
+        var tmpName = $"{fileName}.{Guid.NewGuid():N}.tmp";
+        using (var f = Godot.FileAccess.Open($"{Dir}/{tmpName}", Godot.FileAccess.ModeFlags.Write)
                        ?? throw new IOException($"cannot write {fileName}: {Godot.FileAccess.GetOpenError()}"))
             f.StoreBuffer(data);
-        using var d = DirAccess.Open(Dir);
-        if (d!.FileExists(fileName)) d.Remove(fileName);
-        d.Rename(fileName + ".tmp", fileName);
+        using var d = DirAccess.Open(Dir) ?? throw new IOException($"cannot open {Dir}: {DirAccess.GetOpenError()}");
+        // Only DirAccess, so the browser's user:// (IndexedDB) takes the same path. A rename that replaces the save in
+        // one step is tried first; where the platform refuses an existing target, the old save is removed and the
+        // rename done again. Another writer or a reader may hold the save for a moment: that is waited out (not in
+        // the browser, which has one thread and so nobody else to wait for).
+        var err = Error.Failed;
+        for (int attempt = 0, tries = OperatingSystem.IsBrowser() ? 1 : 200; attempt < tries; attempt++)
+        {
+            err = d.Rename(tmpName, fileName);
+            if (err != Error.Ok && d.FileExists(fileName) && d.Remove(fileName) == Error.Ok) err = d.Rename(tmpName, fileName);
+            if (err == Error.Ok) return;
+            if (attempt + 1 < tries) Thread.Sleep(5);
+        }
+        d.Remove(tmpName);
+        throw new IOException($"cannot write {fileName}: {err}");
     }
 
     public void Delete(string fileName)
