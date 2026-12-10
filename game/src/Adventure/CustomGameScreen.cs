@@ -432,7 +432,8 @@ public static class GeneratedMaps
 /// `--adventure-script-clock=N` (map scripts get N segments per command instead of real time: reproducible runs),
 /// `--adventure-floor=1` (view the underground), `--adventure-look=x,y` (camera target tile),
 /// `--adventure-yaw=deg`, `--adventure-pitch=deg`, `--adventure-close-boxes`, `--adventure-click=x,y` (simulated click), `--adventure-fake-mouse=x,y`,
-/// `--adventure-shots=DIR:COUNT:INTERVAL`, `--adventure-test-attack`, `--adventure-verbose`.
+/// `--adventure-shots=DIR:COUNT:INTERVAL`, `--adventure-test-attack`, `--adventure-verbose`,
+/// `--adventure-no-point-lights` (the map without its objects' point lights, to compare).
 /// </summary>
 public static partial class AdventureLauncher
 {
@@ -492,6 +493,7 @@ public static partial class AdventureLauncher
         }
         if (arg.StartsWith("--adventure-cast=")) { _cast = arg["--adventure-cast=".Length..]; return true; }
         if (arg == "--adventure-reveal") { AdvWorld.RevealAll = true; return true; }
+        if (arg == "--adventure-no-point-lights") { AdvWorld.NoPointLights = true; return true; }
         if (arg.StartsWith("--adventure-shadow-splits=")) { AdvWorld.ShadowSplits = int.Parse(arg["--adventure-shadow-splits=".Length..]); return true; }
         if (arg == "--adventure-go") { _go = true; return true; }
         if (arg == "--adventure-verbose") { AdventureScreen.Verbose = true; return true; }

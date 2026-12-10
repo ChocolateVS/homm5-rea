@@ -63,6 +63,7 @@ void vertex() {
 	}
 	vec3 lit_c, shadow_c;
 	h5_vertex_colors(wn, lit_c, shadow_c);
+	h5_point_lights_add(wp, wn, lit_c, shadow_c);
 	v_lit = lit_c;
 	v_shadow = shadow_c;
 	v_fog = h5_fog_factor(-(VIEW_MATRIX * vec4(wp, 1.0)).z, wp.y);

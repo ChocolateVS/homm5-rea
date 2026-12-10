@@ -19,13 +19,18 @@ public static class SeaPlane
     static Shader? _shader;
 
     /// <summary>True when the floor has sea (vertices at plateau level 0).</summary>
-    public static bool HasSea(MapFloor floor) =>
-        floor.Data?.VertexFlags is { } lv && lv.Data.Any(v => v == 0) && floor.Data.Heights.Data.Any(h => h < Level);
+    public static bool HasSea(MapFloor floor) => HasSea(floor.Data);
 
-    public static MeshInstance3D? Build(MapFloor floor, float unit)
+    /// <summary>The same test on a terrain alone (a combat arena's map is an adventure map file: Boat_Arena has sea).</summary>
+    public static bool HasSea(H5.Assets.Terrain.TerrainData? data) =>
+        data?.VertexFlags is { } lv && lv.Data.Any(v => v == 0) && data.Heights.Data.Any(h => h < Level);
+
+    public static MeshInstance3D? Build(MapFloor floor, float unit) => Build(floor.Data, floor.Width, floor.Height, unit);
+
+    public static MeshInstance3D? Build(H5.Assets.Terrain.TerrainData? data, int width, int height, float unit)
     {
-        if (!HasSea(floor)) return null;
-        float w = floor.Width * unit, d = floor.Height * unit;
+        if (!HasSea(data)) return null;
+        float w = width * unit, d = height * unit;
         var mesh = new PlaneMesh { Size = new Vector2(w, d), SubdivideWidth = 0, SubdivideDepth = 0 };
         return new MeshInstance3D
         {

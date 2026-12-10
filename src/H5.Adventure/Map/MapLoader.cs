@@ -379,6 +379,11 @@ public sealed class MapLoader
         o.Guards = Army(e, "armySlots");
         if (e.Href("MessageFileRef") is { Length: > 0 } msg) o.MessageText = files.ReadText(msg)?.Trim();
         if (e.Element("ShipTile") is { } shipTile) o.ShipTile = (shipTile.Int("x"), shipTile.Int("y"));
+        // "pointLights" (serializer 00a082d0, object +0x6c): Item { Pos, Color, Radius }.
+        foreach (var l in e.Element("pointLights")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+            if (l.Element("Radius") != null && l.Element("Pos") is { } lp)
+                o.PointLights.Add(new MapPointLight((float)lp.Dbl("x"), (float)lp.Dbl("y"), (float)lp.Dbl("z"), (float)l.Dbl("Radius"),
+                    l.Element("Color") is { } lc ? ((float)lc.Dbl("x"), (float)lc.Dbl("y"), (float)lc.Dbl("z")) : null));
 
         switch (o.Kind)
         {

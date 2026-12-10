@@ -24,6 +24,11 @@ public static class H5Lighting
     /// Light+Ambient 0.56) and the others (24, median 0.36; underground/night sets far lower)
     /// both reach full brightness on sunlit faces only if Whitening ones use 2 and the rest the
     /// pixel shader's full 4.
+    /// Traced so far (docs/rules/AUDIT_COMBAT_UI.md, light scale row): the vertex colour kernel has scale 1
+    /// (FUN_00cf88f0 / 00cf92c0), the vertex shader multiplies by c29 = material colour (default 1) × an optional colour
+    /// node, the pixel shader by 4; and the AmbientLight record's post-load virtual FUN_00c7ebd0(bool) multiplies Light,
+    /// Ambient, Shade and IncidentShadow colours by 0.25 when its argument is false and Whitening is false. Open: the
+    /// argument's value in the game and the colour node of ordinary materials, so these factors stay as they were.
     /// </summary>
     public static float ScaleFor(XElement? light) =>
         string.Equals((string?)light?.Element("Whitening"), "false", StringComparison.OrdinalIgnoreCase) ? 4f : LightScale;
@@ -75,9 +80,13 @@ public static class H5Lighting
     /// object whose box the light's sphere reaches (FUN_00cfa830) gets, per light (FUN_00cf9550 / SSE FUN_00cf96c0, then the
     /// MMX kernel FUN_00cf8c20), max(N·D, 0) · (1 − d²/R²) / (64·d²/R² + 0.25) · colour³ added up with saturation, and the
     /// finished vertex colours (lit and shadowed) become cbrt(colour³ + sum) (FUN_00cf8f30, table DAT_010c5990 built at
-    /// 00c14570 as 255·(i/16384)^(1/3)). Not traced: how a map object's pointLights reach that list (taken as the object's
-    /// origin + Pos, Radius unscaled, in world units) and the single-direction variant for animated objects (FUN_00cf8d80);
-    /// ours lights every vertex the same way.
+    /// 00c14570 as 255·(i/16384)^(1/3)). Placement: a map object's pointLights (serializer 00a082d0) become
+    /// NVisit::CRenderCmdPointLight commands (FUN_008bb9c0, ctor 008bd900) and FUN_00b19750 puts the light at the object's
+    /// scene node translation + Pos — not rotated or scaled by the object — with Radius and Color as written.
+    /// Not ported: objects drawn skinned, or with their flag byte set, take one direction for the whole object instead
+    /// (FUN_00cf9880 → kernel FUN_00cf8d80): with C, r the object's bounding sphere, t = |L−C|² + 0.25·r²,
+    /// strength = max(0, R² − t)/R² / (64·t/R² + 0.25), every vertex gets max(N·normalize(L−C), 0) · strength · colour³.
+    /// Ours lights every vertex by its own position.
     /// </summary>
     public static void SetPointLights(IReadOnlyList<PointLight> lights, XElement? light)
     {

@@ -39,6 +39,8 @@ public partial class AdvWorld : Node3D
     public CaravanLayer? Caravans { get; private set; }
     /// <summary>Dev (`--adventure-reveal`): no fog of war.</summary>
     public static bool RevealAll;
+    /// <summary>Dev (`--adventure-no-point-lights`): the map objects' point lights are not drawn.</summary>
+    public static bool NoPointLights;
     /// <summary>Dev (`--adventure-shadow-splits=0|1|2|4`): the sun's shadow (0 off, 1 orthogonal, 2 / 4 PSSM splits; default 4).</summary>
     public static int? ShadowSplits;
     public int Floor { get; private set; }
@@ -151,6 +153,7 @@ public partial class AdvWorld : Node3D
         Camera = new AdvCamera(this) { Name = "Camera" };
         AddChild(Camera);
         Camera.MakeCurrent();
+        CollectPointLights();
         SetFloor(Map.InitialFloor);
         PlaceHeroesWhenPhysicsReady();
         yield return 1;
@@ -437,7 +440,83 @@ public partial class AdvWorld : Node3D
     void ApplyLight()
     {
         Render.H5Lighting.Apply(_lightRec[Floor], _lightFile[Floor], p => _session.Files.Exists(p) ? _session.Files.LoadXml(p).Root : null, this);
+        _pointLightsShown = null;   // Apply cleared them
+        UpdatePointLights();
         RefreshShroud();
+    }
+
+    // ---------------------------------------------------------------- point lights
+
+    /// <summary>
+    /// The map objects' "pointLights" of each floor, in world space. From H5_Game.exe: every object's light entries become
+    /// NVisit::CRenderCmdPointLight commands (FUN_008bb9c0 → FUN_008bd900) and FUN_00b19750 places each light at the
+    /// object's translation (its scene node's matrix column) + the entry's Pos — not turned or scaled with the object —
+    /// with Radius and Color as authored (scene vf 0x6c); the lighting itself is H5Lighting.SetPointLights'.
+    /// </summary>
+    List<(int Object, Render.H5Lighting.PointLight Light)>[]? _pointLights;
+    int[]? _pointLightsShown;
+    readonly List<(float Rank, int At)> _pointLightPick = new();
+    (Transform3D, float, float) _pointLightView;
+    bool _pointLightsDirty;
+
+    void CollectPointLights()
+    {
+        _pointLights = new List<(int, Render.H5Lighting.PointLight)>[] { new(), new() };
+        foreach (var o in Map.Objects)
+        {
+            if (NoPointLights || o.PointLights.Count == 0 || o.Pos.Floor is not (0 or 1)) continue;
+            var origin = ObjectTransform(o).Origin;
+            foreach (var l in o.PointLights)
+                // No colour: only the generator's empty-Colors preset writes none (the exe divides by zero there).
+                if (l.Radius > 0 && l.Color is { } c)
+                    _pointLights[o.Pos.Floor].Add((o.Index, new(origin + new Vector3(l.X, l.Z, -l.Y), l.Radius, new Vector3(c.R, c.G, c.B))));
+        }
+    }
+
+    /// <summary>
+    /// Publishes the lights that can reach the view: the exe lights an object with every light whose sphere meets the
+    /// object's box (FUN_00cfa830), the shaders loop over one list for all, so the list holds the lights whose sphere
+    /// meets the view frustum, the nearest to the camera's target first when there are more than the shaders take.
+    /// </summary>
+    void UpdatePointLights()
+    {
+        if (_pointLights == null) return;
+        var all = _pointLights[Floor];
+        if (all.Count == 0 && _pointLightsShown is { Length: 0 }) return;
+        _pointLightPick.Clear();
+        if (all.Count > 0)
+        {
+            Camera3D? cam = Camera is { } own && own.Current ? own : GetViewport()?.GetCamera3D();
+            // The pick only changes with the view or when an object goes (SyncObject).
+            if (cam != null)
+            {
+                var view = (cam.GlobalTransform, cam.Fov, cam.Size);
+                if (_pointLightsShown != null && !_pointLightsDirty && view == _pointLightView) return;
+                _pointLightView = view;
+            }
+            _pointLightsDirty = false;
+            var planes = cam?.GetFrustum();
+            var target = Camera != null ? MapToWorld(Camera.Target.X, Camera.Target.Y) : Vector3.Zero;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var (obj, l) = all[i];
+                if (planes != null && !InFrustum(planes, l.Position, l.Radius)) continue;
+                if (Map.Objects[obj].Kind != ObjectKind.Static && _session.S.Objects.TryGetValue(obj, out var os) && os.Removed) continue;
+                _pointLightPick.Add((l.Position.DistanceTo(target) - l.Radius, i));
+            }
+            if (_pointLightPick.Count > Render.H5Lighting.MaxPointLights)
+            {
+                _pointLightPick.Sort((a, b) => a.Rank.CompareTo(b.Rank));
+                _pointLightPick.RemoveRange(Render.H5Lighting.MaxPointLights, _pointLightPick.Count - Render.H5Lighting.MaxPointLights);
+                _pointLightPick.Sort((a, b) => a.At.CompareTo(b.At));
+            }
+        }
+        var shown = _pointLightsShown;
+        bool same = shown != null && shown.Length == _pointLightPick.Count;
+        for (int i = 0; same && i < shown!.Length; i++) same = shown[i] == _pointLightPick[i].At;
+        if (same) return;
+        _pointLightsShown = _pointLightPick.Select(p => p.At).ToArray();
+        Render.H5Lighting.SetPointLights(_pointLightsShown.Select(i => all[i].Light).ToList(), _lightRec[Floor]);
     }
 
     // ---------------------------------------------------------------- lighting
@@ -987,6 +1066,7 @@ public partial class AdvWorld : Node3D
         _session.S.Objects.TryGetValue(index, out var os);
         bool removed = os?.Removed == true;
         if (o.Shared.Hole.Count > 0) _terrainHolesDirty = true;
+        if (o.PointLights.Count > 0) _pointLightsDirty = true;
         if (removed)
         {
             if (_objects.Remove(index, out var gone)) gone.QueueFree();
@@ -1507,12 +1587,14 @@ public partial class AdvWorld : Node3D
         FollowCameraWithSkyDome();
         PauseOffscreenAnimations(delta);
         // Hidden behind the town screen: the town scene owns the shader globals.
+        if (_fogA == null && IsVisibleInTree() && Render.H5Lighting.Owner == this) UpdatePointLights();
         if (_fogA == null || !IsVisibleInTree()) return;
         // An overlay with its own 3D scene (dialog scene, hero screen stand) owns the shader globals:
         // the fog-of-war grid is in map space and would darken that scene (black actors). Once it is
         // gone (or after the town / a battle), the map's light and fog of war come back.
         if (Render.H5Lighting.OwnedByOther(this)) return;
         if (Render.H5Lighting.Owner != this) { ApplyLight(); return; }
+        UpdatePointLights();
         if (_fogFloor != Floor) SnapWarFog();
         ulong now = Time.GetTicksMsec();
         if (_fogFading)

@@ -66,6 +66,9 @@ public partial class ArenaScene : Node3D
         var terrain = TerrainBuilder.Build(def.Terrain, def.LayerTextures);
         AddChild(terrain);
         _cragMaterial = TerrainBuilder.WorldMapped(terrain, def.Terrain);
+        // An arena's map is an adventure map file; the one with sea (Boat_Arena) gets the adventure map's sea surface.
+        if (H5Reborn.Adventure.Water.SeaPlane.Build(def.Terrain, def.Terrain.TilesX, def.Terrain.TilesY, ArenaGrid.TileSize) is { } sea)
+            AddChild(sea);
         yield return 1;
         foreach (var step in BuildStatics()) yield return step;
         BuildLighting(def.Light);
