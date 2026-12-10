@@ -216,6 +216,19 @@ public static class TerrainPassability
     }
 
     /// <summary>
+    /// 00c0f720 (x, y clamped to the last tile): <see cref="IsWater"/> there, unless the terrain's second float grid
+    /// (STerrainInfo +0x58 with its sizes +0x5c / +0x60 — chunk 13; the load 00c0faa0 makes a zero grid when the file
+    /// has none) holds a value above 0 at vertex (x, y). The ship pattern test 00c59c00 asks it for the ship tile
+    /// and the shore tile.
+    /// </summary>
+    public static bool IsShipWater(TerrainData t, bool ug, IReadOnlyList<int> layerTypes, int x, int y)
+    {
+        int cx = Math.Max(0, Math.Min(x, t.TilesX - 1)), cy = Math.Max(0, Math.Min(y, t.TilesY - 1));
+        if (!IsWater(t, ug, layerTypes, cx, cy)) return false;
+        return !(t.Heights2 is { } g && cx < g.Width && cy < g.Height && g[cx, cy] > 0f);
+    }
+
+    /// <summary>
     /// 00c0e440 (x, y clamped to the last tile): on the surface the tile is open when its levels form a flat or a
     /// one-axis ramp — top pair equal and bottom pair equal with both columns differing by less than 0x10, or left
     /// pair equal and right pair equal with both rows differing by less than 0x10; underground only when all

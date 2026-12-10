@@ -177,6 +177,19 @@ public class TownBuildRulesTests(Fixture f)
         Assert.True(g.TownShipyardHasWater(o.Index));
         o.ShipTile = (4, -7);                                      // not a ship offset of the table
         Assert.False(g.TownShipyardHasWater(o.Index));
+        // 00c0f720: a value above 0 in the terrain's second float grid (chunk 13) at the tile's vertex is no water
+        // for the ship pattern — at the ship tile the pattern fails.
+        o.ShipTile = (4, -8);
+        var floor = map.Floor(o.Pos.Floor)!;
+        var t = floor.Data!;
+        var keep = t.Heights2;
+        var raised = new float[(t.TilesX + 1) * (t.TilesY + 1)];
+        int sx = Math.Clamp(o.Pos.X + 4, 0, t.TilesX - 1), sy = Math.Clamp(o.Pos.Y - 8, 0, t.TilesY - 1);   // clamped as 00c0f720 does
+        raised[sy * (t.TilesX + 1) + sx] = 0.5f;
+        t.Heights2 = new H5.Assets.Terrain.Grid<float>(t.TilesX + 1, t.TilesY + 1, raised);
+        Assert.False(g.TownShipyardHasWater(o.Index));
+        t.Heights2 = keep;
+        Assert.True(g.TownShipyardHasWater(o.Index));
     }
 
     [Fact]

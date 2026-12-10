@@ -114,7 +114,12 @@ public sealed partial class Adventure
         return best;
     }
 
-    /// <summary>A hero gains an artifact (hero 00b4d940 → slot 3): the artifact's name.</summary>
+    /// <summary>
+    /// A hero's artifact is put on him (hero 00b4d940 → slot 3, when his player exists and the world's estimate flag
+    /// is clear): the artifact's name (00ca65e0). Its two callers are the hero's carry (vf 0x88 = 00b52790) and put
+    /// (vf 0x8c = 00b57360; a taken paper-doll position returns before it), so a gained artifact (vf 0x84 = 00b4b610
+    /// goes through one of them) and every move of CSwapMoveArtifactCmd (00431060) record it.
+    /// </summary>
     void RumourArtifactGained(HeroState h, string artifact)
     {
         if (Core.Artifacts.TryGetValue(artifact, out var a)) RecordRumourEvent(h.Owner, e => e.Artifact = a.Name);

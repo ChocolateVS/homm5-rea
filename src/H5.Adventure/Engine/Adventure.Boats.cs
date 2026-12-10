@@ -204,7 +204,7 @@ public sealed partial class Adventure
     /// <summary>
     /// The shipyard build test of a town (00cd0e20 → 00c5a9d0 → 00c5a480): the town's ShipTile (CTown +0x12c) must be the
     /// ship offset of one of <see cref="TownShipPatterns"/> whose ship tile (town tile + offset) is water (00c0f720) while
-    /// its shore tile is neither water nor a cliff (00c0e440, via 00c59da0 / 00c59c00). The town tile is the object's map
+    /// its shore tile is neither such water nor a cliff (00c0e440, via 00c59da0 / 00c59c00). The town tile is the object's map
     /// position (00c5a9d0: floor(vf 0xa0 position × 0.5)).
     /// </summary>
     public bool TownShipyardHasWater(int objectIndex)
@@ -212,7 +212,7 @@ public sealed partial class Adventure
         var o = O(objectIndex);
         if (o.ShipTile is not { } st || Map.Floor(o.Pos.Floor) is not { } f) return false;
         bool Water(int x, int y) => f.Data is { } t
-            ? TerrainPassability.IsWater(t, f.Index != 0, f.LayerTypes, x, y)
+            ? TerrainPassability.IsShipWater(t, f.Index != 0, f.LayerTypes, x, y)
             : f.InBounds(x, y) && f.IsWater(x, y);
         bool Cliff(int x, int y) => f.Data is { } t && TerrainPassability.Cliff(t, f.Index != 0, x, y);
         foreach (var (ship, shore) in TownShipPatterns())

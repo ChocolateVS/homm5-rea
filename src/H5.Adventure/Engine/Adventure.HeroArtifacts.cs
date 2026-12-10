@@ -318,6 +318,11 @@ public sealed partial class Adventure
         }
         var (a1, a2, err) = SwapMoveArtifactCore(h1, h2, c.FromSlot, c.ToSlot, c.Swap);
         if (err != null) return err;
+        // Each put (vf 0x8c = 00b57360, paper doll or bag) ends in 00b4d940: the artifact is its hero's player's last
+        // one for the rumours, in the order of the puts. The AI's trial moves run under the estimate flag (world
+        // vf 0x138), which 00b4d940 tests: they go through SwapMoveArtifactCore alone.
+        if (a1 != null) RumourArtifactGained(h2, a1);
+        if (a2 != null) RumourArtifactGained(h1, a2);
         Emit(new ArmyChanged(h1.Id, -1));
         if (h2 != h1) Emit(new ArmyChanged(h2.Id, -1));
         if (a1 != null && h1.Owner != h2.Owner) Emit(new TeamArtifactReceived(h2.Id, h1.Id, a1));

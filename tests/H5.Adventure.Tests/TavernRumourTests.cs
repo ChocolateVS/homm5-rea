@@ -205,6 +205,33 @@ public class TavernRumourTests(Fixture f)
         Assert.Null(g.RumourMonsterStack(new[] { new Stack(weak.Id, 0) }));
     }
 
+    /// <summary>
+    /// 00b57360 (hero vf 0x8c) ends in the rumour writer 00b4d940, and CSwapMoveArtifactCmd (00431060) puts through
+    /// it: moving an artifact on the hero makes it his player's last artifact again.
+    /// </summary>
+    [Fact]
+    public void MovingAnArtifactRecordsItAsTheLastOne()
+    {
+        var (g, _) = Town(0);
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        h.Artifacts.Clear();
+        foreach (var r in h.Bag) r.Clear();
+        var named = f.Core.Artifacts.Values.Where(a => a.Name.Length > 0 && g.ArtifactSlotType(a.Id) is >= 1 and <= 5).ToList();
+        var a = named[0];
+        var b = named.First(x => x.Name != a.Name && g.ArtifactSlotType(x.Id) != g.ArtifactSlotType(a.Id));
+        Engine.Adventure.BagAdd(h, a.Id);
+        g.ScriptGiveArtifact(h, b.Id);
+        Assert.Equal(b.Name, g.S.Rumours.Last[p.Index].Artifact);
+        int row = h.Bag.FindIndex(r => r.Contains(a.Id));
+        int col = h.Bag[row].IndexOf(a.Id);
+        int doll = Array.IndexOf(Engine.Adventure.DollSlotTypes, g.ArtifactSlotType(a.Id));
+        Assert.Null(g.DollAt(h, doll));
+        Assert.True(g.Apply(new SwapMoveArtifactCmd(h.Id, h.Id, Engine.Adventure.BagSlot(row, col), doll, true) { Player = p.Index }).Ok);
+        Assert.Equal(a.Id, g.DollAt(h, doll));
+        Assert.Equal(a.Name, g.S.Rumours.Last[p.Index].Artifact);
+    }
+
     [Fact]
     public void EventsAreRecordedByPlayer()
     {

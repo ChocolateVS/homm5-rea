@@ -157,6 +157,24 @@ public static class TownLauncher
         h.InTown = town.Object;
         // `--town-dev-hero=def:<HeroId>` swaps the hero's definition (portrait checks, e.g. def:GodricMP).
         if (what.StartsWith("def:", StringComparison.Ordinal)) h.DefId = what[4..];
+        // `--town-dev-hero=pair`: a second hero of the owner sits in the garrison, each with one artifact in the bag
+        // (market artifact pages: Hero1 = the garrison hero, Hero2 = the visiting one).
+        if (what == "pair")
+        {
+            var g = adv.Session.Game;
+            var arts = g.Core.Artifacts.Values.Where(a => a.Name.Length > 0 && a.CostOfGold > 0).Select(a => a.Id).Take(2).ToList();
+            var second = adv.Session.S.Heroes.FirstOrDefault(x => x.Alive && x.Owner == town.Owner && x != h);
+            if (second == null && g.Heroes.Values.FirstOrDefault(d => adv.Session.S.Heroes.All(x => x.DefId != d.Id)) is { } def)
+                second = g.ScriptDeployHero(def, town.Owner, h.Pos);
+            if (second != null)
+            {
+                Array.Fill(town.Garrison, null);
+                second.Pos = h.Pos; second.InTown = town.Object; second.Garrisoned = true;
+                if (arts.Count > 1) H5.Adventure.Engine.Adventure.BagAdd(second, arts[1]);
+            }
+            if (arts.Count > 0) H5.Adventure.Engine.Adventure.BagAdd(h, arts[0]);
+            GD.Print($"[H5] dev pair: visiting {h.Name} ({string.Join(",", arts.Take(1))}), garrison {second?.Name} ({string.Join(",", arts.Skip(1))})");
+        }
         // `--town-dev-hero=garrison`: the hero sits in the garrison (empty visiting row checks).
         if (what == "garrison") { Array.Fill(town.Garrison, null); h.Garrisoned = true; }
         if (what == "avenger")
