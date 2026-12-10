@@ -153,8 +153,8 @@ public sealed partial class Adventure
     /// </summary>
     public int ThievesLevel(PlayerState p) =>
         ThievesDensOwned(p)
-        + S.Towns.Count(t => t.Owner == p.Index && t.Level("TB_TAVERN") > 0)
-        + S.Towns.Count(t => t.Owner == p.Index && SpecializationBonus(t) == "TOWN_BONUS_THIEVES_GUILD");
+        + TownsOf(p.Index).Count(t => t.Level("TB_TAVERN") > 0)
+        + TownsOf(p.Index).Count(t => SpecializationBonus(t) == "TOWN_BONUS_THIEVES_GUILD");
 
     /// <summary>
     /// CPlayersThievesInfo ctor (00504380) for the initial reveal index <paramref name="initial"/> (den of thieves:
@@ -179,7 +179,7 @@ public sealed partial class Adventure
         {
             active++;
             var heroes = S.Heroes.Where(h => h.Alive && h.Owner == p.Index).ToList();
-            int towns = S.Towns.Count(t => t.Owner == p.Index);
+            int towns = TownsOf(p.Index).Count();
             if (heroes.Count > 0) full[0].Add((p.Index, heroes.Count, null, null));
             if (towns > 0) full[1].Add((p.Index, towns, null, null));
             full[3].Add((p.Index, p.Purse[Purse.Gold], null, null));

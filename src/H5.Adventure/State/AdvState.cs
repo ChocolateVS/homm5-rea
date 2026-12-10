@@ -543,6 +543,14 @@ public sealed class TownState
     /// rumour every week (00cd2720), one more per bought rumour (see Adventure.Rumours).
     /// </summary>
     public List<RumourEntry> Rumours = new();
+    /// <summary>
+    /// The AdvMapTown record an unplaced town was built from (SiegeTown with a database reference, CAttackVirtualHeroExCmd
+    /// 00433a30); null for a town of the map. See <see cref="AdvState.UnplacedTowns"/>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Record;
+    /// <summary>A town that is on no floor (<see cref="AdvState.UnplacedTowns"/>): its <see cref="Object"/> is a key below −1, not a map object index.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Unplaced => Object < -1;
 
     public int Level(string type) => Built.TryGetValue(type, out var l) ? l : 0;
     /// <summary>Town level = number of buildings built, counting each upgrade (fan manual p.224 "Town Level").</summary>
@@ -719,6 +727,10 @@ public sealed class PendingBattle
     /// (<see cref="TownState.Object"/> −1); <see cref="DefenderObject"/> and <see cref="DefenderHero"/> stay −1.
     /// </summary>
     public TownState? VirtualTown;
+    /// <summary>The record's own position and floor (AdvMapTown Pos / Floor), where the town stays once the battle is over
+    /// (<see cref="AdvState.UnplacedTowns"/>); during the battle <see cref="TownState.Pos"/> is the attacker's cell.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Tile? VirtualTownPos;
     /// <summary>The record's GarrisonHero, built with the virtual town for its owner (not in the heroes list).</summary>
     public HeroState? VirtualHero;
     /// <summary>The AdvMapTown record's path (its CaptureTrigger is the script host's).</summary>
@@ -832,6 +844,19 @@ public sealed class AdvState
     /// <summary>Heroes that exist but are not on the map: player reserves (DeployReserveHero), kept out of taverns.</summary>
     public List<HeroState> OffMapHeroes = new();
     public List<TownState> Towns = new();
+    /// <summary>
+    /// Towns that belong to a player but are on no floor: the town CAttackVirtualHeroExCmd (00433a30) builds from an
+    /// AdvMapTown record for SiegeTown. The object's init (0041aa40 → the town's 00cd79d0) puts a counted reference in
+    /// its owner's town list (player vf 0xcc = 004feea0, list +0x98 read by vf 0xc4), and a capture moves it to the new
+    /// owner's (00cd5400: vf 0xd0 old, vf 0xcc new), so the town outlives the command's own reference. Unlike a map
+    /// object (0041aad0) it is never added to a floor (floor vf 0xc = 009990d0), the names table (world vf 0x140) or the
+    /// world's town list (world vf 0x54 = 00995420, +0x74), so nothing that walks those reaches it: no daily income
+    /// (0098ef10 walks each floor's vf 0x28 list), no weekly update (00993bf0 / 00993cd0 walk the floors' vf 0x30
+    /// lists), no build counter tick (009949d0 walks world +0x74). Keys: <see cref="TownState.Object"/> ≤ −2, found by
+    /// <see cref="Town"/>. Null while there is none (and absent from a save).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<TownState>? UnplacedTowns;
     /// <summary>The map objects' states by object index (a copy-on-write copy in the AI's simulations, <see cref="ObjStateMap"/>).</summary>
     public ObjStateMap Objects = new();
     /// <summary>
@@ -894,7 +919,7 @@ public sealed class AdvState
     [JsonIgnore] public int Month => (Day - 1) / 28 + 1;
 
     public HeroState? Hero(int id) => Heroes.Find(h => h.Id == id && h.Alive);
-    public TownState? Town(int obj) => Towns.Find(t => t.Object == obj);
+    public TownState? Town(int obj) => obj < -1 ? UnplacedTowns?.Find(t => t.Object == obj) : Towns.Find(t => t.Object == obj);
     public ObjState Obj(int index)
     {
         if (!Objects.TryGetValue(index, out var o)) Objects[index] = o = new ObjState { Object = index };
@@ -923,6 +948,7 @@ public sealed class AdvState
         var r = new List<string>();
         foreach (var h in Heroes) foreach (var s in h.Army) if (s is { Id: 0 }) r.Add($"hero {h.DefId}: {s.Creature}");
         foreach (var t in Towns) foreach (var s in t.Garrison) if (s is { Id: 0 }) r.Add($"town {t.Object}: {s.Creature}");
+        if (UnplacedTowns != null) foreach (var t in UnplacedTowns) foreach (var s in t.Garrison) if (s is { Id: 0 }) r.Add($"town {t.Object}: {s.Creature}");
         foreach (var c in Caravans) foreach (var s in c.Army) if (s is { Id: 0 }) r.Add($"caravan {c.Id}: {s.Creature}");
         return r;
     }

@@ -1062,6 +1062,7 @@ public partial class AdvWorld : Node3D
     /// <summary>Creates, updates or removes the node of a non-static object to match the game state.</summary>
     public void SyncObject(int index)
     {
+        if (index < 0) return;   // a town on no floor (AdvState.UnplacedTowns) has nothing on the map to refresh
         var o = Map.Objects[index];
         _session.S.Objects.TryGetValue(index, out var os);
         bool removed = os?.Removed == true;

@@ -217,8 +217,9 @@ public sealed partial class Adventure
     /// list, sink vf 0xc — PLAYER_REMOVE_HERO — only for a hero the list held). Ours tells both to the scripts
     /// (<see cref="VirtualHeroJoined"/>, <see cref="VirtualTownCaptured.GarrisonHero"/>) and keeps him out of the
     /// state's lists. The command drops its own reference to the town when the attack returns (00433a30).
-    /// GAP: the owner's town list holds a counted reference (004feea0; released only by vf 0xd0 = 004fdea0), so in the
-    /// exe the town outlives the battle as an unplaced town of a player; ours drops it once its capture is told.
+    /// The owner's town list holds a counted reference (004feea0; released only by vf 0xd0 = 004fdea0), so the town
+    /// outlives the battle as an unplaced town of a player: once the battle is resolved it joins
+    /// <see cref="AdvState.UnplacedTowns"/> (<see cref="KeepVirtualTown"/>) at the record's own position.
     /// </summary>
     public void ScriptSiegeVirtualTown(HeroState attacker, MapObject record, string recordPath)
     {
@@ -227,6 +228,7 @@ public sealed partial class Adventure
         if (!PlayableRaces.Contains(type))
             type = owner >= 0 ? PlayerByIndex(owner)!.Race : PlayableRaces[S.Rng.Next(PlayableRaces.Length)];
         record.Index = -1;
+        var recordPos = record.Pos;
         record.Pos = attacker.Pos;
         var t = InitTown(record, type, owner, record.Specialization, record.Buildings, record.Guards);
         HeroState? gh = null;
@@ -240,7 +242,7 @@ public sealed partial class Adventure
         S.Battle = new PendingBattle
         {
             AttackerHero = attacker.Id, Where = attacker.Pos, DefenderArmy = army, Siege = true,
-            VirtualTown = t, VirtualHero = gh, VirtualTownRecord = recordPath,
+            VirtualTown = t, VirtualHero = gh, VirtualTownRecord = recordPath, VirtualTownPos = recordPos,
             VirtualHeroDef = gh != null && Heroes.TryGetValue(gh.DefId, out var ghDef) && !(Core.Heroes.TryGetValue(gh.DefId, out var dbDef) && ReferenceEquals(dbDef, ghDef)) ? ghDef : null,
         };
         Emit(new BattleRequested(attacker.Id, -1, -1, attacker.Pos, army.Select(s => new ArmySlot(s.Creature, s.Count)).ToList()));

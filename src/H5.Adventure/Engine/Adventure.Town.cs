@@ -433,6 +433,9 @@ public sealed partial class Adventure
         var p = Current;
         if (t == null || t.Owner != p.Index) return "not your town";
         if (t.Level("TB_TAVERN") <= 0) return "no tavern";
+        // GAP: a hero hired in a town that is on no floor (AdvState.UnplacedTowns). The exe seats him (004f4200) and puts
+        // him on the map at his town's position (008e3900); what the map does with him there is not traced.
+        if (t.Unplaced) return "the town is not on the map";
         // The slot indexes the heroes this town's tavern shows (town hiring filter, exe FUN_00636a10).
         var offers = TownTavernOffers(p, t);
         if (c.TavernSlot < 0 || c.TavernSlot >= offers.Length || offers[c.TavernSlot] is not { } defId) return "no hero in that slot";
@@ -625,7 +628,7 @@ public sealed partial class Adventure
     string? DoDismissCreature(DismissCreatureCmd c)
     {
         var army = c.Hero >= 0 ? (S.Hero(c.Hero) is { Alive: true } h && h.Owner == Current.Index ? h.Army : null)
-            : c.Town >= 0 && S.Town(c.Town) is { } t && t.Owner == Current.Index ? t.Garrison : null;
+            : c.Town != -1 && S.Town(c.Town) is { } t && t.Owner == Current.Index ? t.Garrison : null;
         if (army == null) return "not your army";
         if (!CanDismissCreature(c.Hero, c.Town, c.Slot)) return "a hero cannot be left without troops";
         army[c.Slot] = null;

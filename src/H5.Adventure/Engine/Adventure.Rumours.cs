@@ -407,9 +407,9 @@ public sealed partial class Adventure
             case 0x15:
                 var ai = new AI.OriginalAdventureAI();
                 return heroes.Max(h => unchecked((int)ai.HeroEstimate(this, st, h)));
-            case 0x16: return S.Towns.Count(t => t.Owner == p.Index);
+            case 0x16: return TownsOf(p.Index).Count();
             case 0x17:
-                var towns = S.Towns.Where(t => t.Owner == p.Index).ToList();
+                var towns = TownsOf(p.Index).ToList();
                 if (towns.Count == 0) return null;
                 var diff = st.Difficulty[Math.Clamp(S.Difficulty, 0, st.Difficulty.Length - 1)];
                 return towns.Max(t => unchecked((int)AI.OriginalAdventureAI.TownValue(this, st, diff, t, p.Index)));

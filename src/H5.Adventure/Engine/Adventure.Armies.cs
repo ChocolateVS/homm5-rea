@@ -36,7 +36,7 @@ public sealed partial class Adventure
         where = null;
         if (caravan >= 0) { if (Caravan(caravan) is { } car && car.Owner == Current.Index) { where = car.Pos; return car.Army; } return null; }
         if (hero >= 0 && S.Hero(hero) is { } h && ExchangeHero(h)) { where = h.Pos; return h.Army; }
-        if (town >= 0 && S.Town(town) is { } t && t.Owner == Current.Index) { where = EntranceOf(t); return t.Garrison; }
+        if (town != -1 && S.Town(town) is { } t && t.Owner == Current.Index) { where = EntranceOf(t); return t.Garrison; }
         return BuildingArmy(town, out where);
     }
 

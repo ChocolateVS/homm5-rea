@@ -452,9 +452,9 @@ public sealed partial class Adventure
     /// Player +0x1c8 (recount 004fcd80: +1 per town of the player's list, vf 0xc4, whose HasAbility(0x2c) holds — Stronghold
     /// TB_SPECIAL_4, Pile of Skulls). The recount's call times are not traced; the count is taken at the battle start.
     /// </summary>
-    public int PileOfSkullsTowns(int player) => S.Towns.Count(t => t.Owner == player && t.Type == Towns.Stronghold && t.Level("TB_SPECIAL_4") > 0);
+    public int PileOfSkullsTowns(int player) => TownsOf(player).Count(t => t.Type == Towns.Stronghold && t.Level("TB_SPECIAL_4") > 0);
 
-    public bool OwnsTavernTown(int player) => S.Towns.Any(t => t.Owner == player && t.Level("TB_TAVERN") >= 1);
+    public bool OwnsTavernTown(int player) => TownsOf(player).Any(t => t.Level("TB_TAVERN") >= 1);
 
     /// <summary>
     /// The ransom CFinishCombat takes for a surrender (00af64b0 case 3 → the loser army's vf 0xf4 = 004da9a0):
@@ -736,7 +736,12 @@ public sealed partial class Adventure
                         break;
                 }
             }
-            if (pb.VirtualTown is { } vt) CaptureVirtualTown(att, vt, pb.VirtualTownRecord, pb.VirtualHero);
+            if (pb.VirtualTown is { } vt)
+            {
+                vt.Garrison = State.Army.Empty();
+                CaptureVirtualTown(att, vt, pb.VirtualTownRecord, pb.VirtualHero);
+                KeepVirtualTown(pb, vt);
+            }
             GainExperience(att, expAtt, modifiersApplied: true);
             NecromancyRaise(att, Killed(pb.DefenderArmy, c.DefenderSurvivors));   // exe FUN_00c26be0
             if (att.Army.StackCount() == 0) RemoveHero(att, "army destroyed");
@@ -763,6 +768,12 @@ public sealed partial class Adventure
             else if (pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } t && defHero == null)
             {
                 SaveArrangement(t.Placements, SetArmy(t.Garrison, c.DefenderSurvivors, c.DefenderOutcome), c.DefenderOutcome, town: true);
+            }
+            if (pb.VirtualTown is { } keptTown)
+            {
+                // The record town stays its owner's. GAP: its garrison hero is dropped with the battle (ours keeps him in no list).
+                if (defHero == null) SaveArrangement(keptTown.Placements, SetArmy(keptTown.Garrison, c.DefenderSurvivors, c.DefenderOutcome), c.DefenderOutcome, town: true);
+                KeepVirtualTown(pb, keptTown);
             }
             var winner = virtualHero ? null : defHero;
             if (attRetreated) RetreatHero(att, surrender, c.AttackerSurvivors, winner);

@@ -185,7 +185,7 @@ public sealed class ArmySlots
     H5.Adventure.State.AdvState? _infoState;
 
     H5.Adventure.State.Stack?[]? ArmyOf(ArmySlotView v) =>
-        v.Snapshot?.Army ?? (v.Hero >= 0 ? _infoState?.Hero(v.Hero)?.Army : v.Town >= 0 ? _infoState?.Town(v.Town)?.Garrison : null);
+        v.Snapshot?.Army ?? (v.Hero >= 0 ? _infoState?.Hero(v.Hero)?.Army : v.Town != -1 ? _infoState?.Town(v.Town)?.Garrison : null);
 
     H5.Adventure.State.Stack? StackOf(ArmySlotView v) => ArmyOf(v) is { } army && v.Slot < army.Length ? army[v.Slot] : null;
 

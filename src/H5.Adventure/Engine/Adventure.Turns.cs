@@ -673,6 +673,7 @@ public sealed partial class Adventure
         p.Alive = false;
         foreach (var h in S.Heroes.Where(h => h.Owner == p.Index && h.Alive)) { h.Alive = false; Emit(new HeroRemoved(h.Id, "player eliminated")); }
         foreach (var t in S.Towns.Where(t => t.Owner == p.Index)) { t.Owner = -1; t.OwnedSinceDay = S.Day; }
+        ReleaseUnplacedTowns(p.Index);
         foreach (var os in S.Objects.Values.Where(o => o.Owner == p.Index)) os.Owner = -1;
         // A ship's flagged owner refresh (00451c90) keeps an owner only while that player's state (vf 0x6c) is not 4.
         foreach (var b in S.Boats.Where(b => b.Owner == p.Index)) b.Owner = null;

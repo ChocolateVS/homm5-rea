@@ -30,6 +30,7 @@ public sealed partial class Adventure
         }
         foreach (var h in S.Heroes) Number(h.Army);
         foreach (var t in S.Towns) Number(t.Garrison);
+        if (S.UnplacedTowns != null) foreach (var t in S.UnplacedTowns) Number(t.Garrison);
         foreach (var c in S.Caravans) Number(c.Army);
     }
 

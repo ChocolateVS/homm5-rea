@@ -517,7 +517,7 @@ public sealed partial class Adventure
             case KindStayWithHeroes:
                 // b43220: a hero left → undecided; else a town of the player whose TB_TAVERN build record (town vf 0x30 =
                 // +0x68, key 4) has a map limit (+0x28) above 0 → undecided; else failed.
-                return HasHero(pl) || S.Towns.Any(t => t.Owner == pl && t.MaxLevel.GetValueOrDefault("TB_TAVERN") > 0)
+                return HasHero(pl) || TownsOf(pl).Any(t => t.MaxLevel.GetValueOrDefault("TB_TAVERN") > 0)
                     ? (false, false) : (true, false);
             case KindBuildBuilding:
             {
@@ -572,7 +572,7 @@ public sealed partial class Adventure
         return (true, false);
     }
 
-    bool HasTown(int player) => S.Towns.Any(t => t.Owner == player);
+    bool HasTown(int player) => TownsOf(player).Any();
     bool HasHero(int player) => S.Heroes.Any(h => h.Alive && h.Owner == player);
 
     /// <summary>Player vf 0x164: the player's reserve heroes (as the reserve script functions read it).</summary>

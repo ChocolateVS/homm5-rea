@@ -23,7 +23,7 @@ public class SiegeVirtualTownTests
     {
         var install = GameInstall.Locate();
         var fs = PakFileSystem.OpenInstall(install);
-        var mref = MapCatalog.Find(fs, install, "C6M5");
+        var mref = MapCatalog.Find(fs, install, "Maps/Scenario/C6M5/C6M5.xdb");
         if (mref == null || !fs.Exists("Maps/Scenario/C6M5/Ur-Hekal.xdb")) return null;
         var core = GameDatabase.Load(fs);
         var db = AdventureDb.Load(core, fs);

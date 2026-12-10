@@ -266,7 +266,7 @@ public sealed partial class Adventure
     string? DoBuyToCaravan(BuyToCaravanCmd c)
     {
         var p = Current;
-        if (S.Town(c.DestTown) is not { } dest) return "no such town";
+        if (S.Town(c.DestTown) is not { Unplaced: false } dest) return "no such town";   // GAP: caravans and a town on no floor (not traced)
         if (c.Count < 1 || string.IsNullOrEmpty(c.Creature)) return "invalid count";
         if (CaravanSourceOwner(c.Source) != p.Index) return "not your source";
         if (!Core.Creatures.TryGetValue(c.Creature, out var cd)) return "creature not available";
@@ -305,7 +305,7 @@ public sealed partial class Adventure
     string? DoMoveToCaravan(MoveToCaravanCmd c)
     {
         var p = Current;
-        if (S.Town(c.DestTown) is not { } dest || S.Town(c.SourceTown) is not { } src) return "no such town";
+        if (S.Town(c.DestTown) is not { Unplaced: false } dest || S.Town(c.SourceTown) is not { Unplaced: false } src) return "no such town";
         if (src.Owner != p.Index) return "not your town";
         if (c.Slot is < 0 or > 6 || c.Count < 1) return "invalid slot";
         var hero = GarrisonHeroOf(src);

@@ -85,7 +85,7 @@ public sealed partial class Adventure
     void TickBuildCounter(TownState t) => t.BuildCounter = Math.Min(t.BuildCounter + 1, TownBuildPeriod(t));
 
     /// <summary>Player vcall +0xd4 in 00cd0e20: one of the player's towns has a Capitol (town ability 0x2e = hall level 4).</summary>
-    bool PlayerHasCapitol(int player) => player >= 0 && S.Towns.Any(x => x.Owner == player && x.Level("TB_TOWN_HALL") >= 4);
+    bool PlayerHasCapitol(int player) => player >= 0 && TownsOf(player).Any(x => x.Level("TB_TOWN_HALL") >= 4);
 
     /// <summary>
     /// The hero whose Tear of Asha builds the grail (00cd0e20 / 00cd4a40): the visiting hero (town hero slot 1) first,

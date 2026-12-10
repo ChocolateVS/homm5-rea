@@ -36,6 +36,9 @@ public partial class TownScreen : Control
     Vector2? _pickAt;
     bool _rotating;
     Node? _music;
+    /// <summary>The town's visiting hero when this town was shown (screen +0x39c, set by the set-up 0061c5b0 from the
+    /// town's slot 0), −1 for none: what <see cref="HandOverVisitor"/> compares with.</summary>
+    int _visitorAtOpen = -1;
 
     TownScreen(AdventureScreen adv, TownState town)
     {
@@ -80,6 +83,7 @@ public partial class TownScreen : Control
     void LoadTown(TownState town)
     {
         Town = town;
+        _visitorAtOpen = VisitingHero()?.Id ?? -1;
         _scene?.QueueFree();
         var desc = TownData.InteriorOf(town.Type);
         if (desc != null)
@@ -187,7 +191,7 @@ public partial class TownScreen : Control
         };
         if (whole && fromHero >= 0 && fromHero != toHero && Session.S.Hero(fromHero) is { } h && h.Army.StackCount() < 2)
         {
-            Stack?[]? to = toHero >= 0 ? Session.S.Hero(toHero)?.Army : toTown >= 0 ? Session.S.Town(toTown)?.Garrison : null;
+            Stack?[]? to = toHero >= 0 ? Session.S.Hero(toHero)?.Army : toTown != -1 ? Session.S.Town(toTown)?.Garrison : null;
             var dest = to?[toSlot];
             if (dest is not { Count: > 0 } || dest.Creature == h.Army[fromSlot]?.Creature)
             {
@@ -418,6 +422,7 @@ public partial class TownScreen : Control
         var towns = Adv.MyTowns();
         if (towns.Count < 2) return;
         int i = towns.IndexOf(Town);
+        HandOverVisitor();   // 00616350 (the switch to another town) calls 00613b30 as the exit does
         LoadTown(towns[((i + dir) % towns.Count + towns.Count) % towns.Count]);
     }
 
@@ -560,6 +565,21 @@ public partial class TownScreen : Control
         Refresh();
     }
 
+    /// <summary>
+    /// 00613b30, run when the screen leaves a town (the exit 006161f0, the switch to another town 00616350): when the
+    /// town's visiting hero (the screen record's +0, refreshed by 00617a00 from slot 0) is not the one the screen was
+    /// opened with (+0x39c), the adventure interface (+0x3cc vf 8 = 0058c9f0 → 00606b50) gets the present one as its
+    /// selected hero — none when the visiting slot is empty now.
+    /// </summary>
+    void HandOverVisitor()
+    {
+        var now = VisitingHero();
+        if ((now?.Id ?? -1) != _visitorAtOpen) Adv.TownHandsOverHero(now);
+    }
+
+    /// <summary>Dev (`--town-unplaced=…,exit`): leaves the town as the exit button does.</summary>
+    internal void DevClose() => Close();
+
     void Close()
     {
         Current = null;
@@ -567,6 +587,8 @@ public partial class TownScreen : Control
         Adv.Hud.Visible = true;
         Adv.World.SyncObject(Town.Object);
         foreach (var h in Session.S.Heroes) Adv.World.SyncHero(h);
+        HandOverVisitor();
+        Adv.TownExited(Town);
         Adv.Hud.Refresh();
         QueueFree();
     }

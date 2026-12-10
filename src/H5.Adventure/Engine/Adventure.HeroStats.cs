@@ -27,7 +27,7 @@ public sealed partial class Adventure
 
     /// <summary>Owned towns of the hero's player of <paramref name="type"/> with <paramref name="building"/> built.</summary>
     int OwnedWith(HeroState h, string type, string building) =>
-        S.Towns.Count(t => t.Owner == h.Owner && t.Type == type && t.Level(building) > 0);
+        TownsOf(h.Owner).Count(t => t.Type == type && t.Level(building) > 0);
 
     // The record at player +0x198 (player vf 0x20 = 00500bf0) is written by the recount player vf 0x24 = 004fcc70: all of
     // it cleared, then per owned town (player vf 0xc4) +0 += town ability 0x1f (table 00f7c998: Dungeon TB_SPECIAL_6

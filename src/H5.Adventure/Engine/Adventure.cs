@@ -242,7 +242,7 @@ public sealed partial class Adventure
 
     // ------------------------------------------------------------------ helpers
 
-    MapObject O(int index) => Map.Objects[index];
+    MapObject O(int index) => index >= 0 ? Map.Objects[index] : UnplacedObject(index);
 
     PlayerState? PlayerByIndex(int idx)
     {

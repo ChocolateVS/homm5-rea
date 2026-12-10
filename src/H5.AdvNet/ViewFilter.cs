@@ -109,6 +109,8 @@ public static class ViewFilter
             Id = c.Id, Owner = c.Owner, Pos = c.Pos, Dest = new Tile(-1, -1, 0), Army = BandArmy(c.Army), Name = c.Name,
         }).ToList();
 
+        // A town on no floor is known to its owner's side only (it is in that player's town list and nowhere else).
+        v.UnplacedTowns = v.UnplacedTowns?.Where(t => Ally(t.Owner)).ToList() is { Count: > 0 } kept ? kept : null;
         foreach (var t in v.Towns)
         {
             if (Ally(t.Owner)) continue;
@@ -243,7 +245,7 @@ public static class ViewFilter
                 CreaturesRecruited cr => TownMine(cr.TownObject) ? cr : null,
                 HeroHired hh => HeroMine(hh.HeroId) || Explored(mine, ObjPos(hh.TownObject)) ? hh : null,
                 HeroRemoved hr => HeroSeen(hr.HeroId) ? hr : null,
-                ArmyChanged ac => (ac.HeroId >= 0 && HeroMine(ac.HeroId)) || (ac.TownObject >= 0 && TownMine(ac.TownObject)) ? ac : null,
+                ArmyChanged ac => (ac.HeroId >= 0 && HeroMine(ac.HeroId)) || (ac.TownObject != -1 && TownMine(ac.TownObject)) ? ac : null,
                 TilesRevealed tr => tr.Player == me ? tr : null,
                 BoatCreated bc => Explored(mine, bc.Pos) ? bc : null,
                 BoatMoved bm => Explored(mine, bm.From) || Explored(mine, bm.To) ? bm : null,

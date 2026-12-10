@@ -25,6 +25,8 @@ public static class TownLauncher
     /// send a caravan here, then open that caravan tab of the hire screen (with `--town-goto=fort`).</summary>
     public static string? CaravanTab;
     public static Vector2? OrbitBy;
+    /// <summary>Dev only (`--town-unplaced=TOWN_INFERNO[,select|exit]`): see WaitForAdventure.</summary>
+    public static string? Unplaced;
 
     public static bool HandleArg(string arg)
     {
@@ -42,6 +44,12 @@ public static class TownLauncher
         if (arg.StartsWith("--town-sacrificed=")) { Sacrificed = int.Parse(arg["--town-sacrificed=".Length..]); return true; }
         if (arg.StartsWith("--town-caravans=")) { CaravanTab = arg["--town-caravans=".Length..]; return true; }
         if (arg.StartsWith("--town-type=")) { DevType = arg["--town-type=".Length..]; return true; }
+        if (arg.StartsWith("--town-unplaced="))
+        {
+            Unplaced = arg["--town-unplaced=".Length..];
+            if (!OS.GetCmdlineUserArgs().Contains("--town-open")) Callable.From(WaitForAdventure).CallDeferred();
+            return true;
+        }
         if (arg.StartsWith("--town-dev-hero=")) { DevHero = arg["--town-dev-hero=".Length..]; return true; }
         if (arg == "--adventure-debug-cam") { Callable.From(DebugCam).CallDeferred(); return true; }
         if (arg.StartsWith("--town-orbit="))
@@ -251,7 +259,29 @@ public static class TownLauncher
             if (tree.CurrentScene is AdventureScreen adv && adv.Hud != null && adv.Session.IsHumanTurn)
             {
                 for (int k = 0; k < 10; k++) await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                var town = adv.MyTowns().FirstOrDefault();
+                if (Unplaced != null)
+                {
+                    // `--town-unplaced=TOWN_…[,select|exit]`: the human gets a town on no floor (AdvState.UnplacedTowns),
+                    // as after a SiegeTown of a town record; without --town-open the map stays up (",select" picks it
+                    // in the town list as a click does; ",exit" opens its screen and leaves it again).
+                    var parts = Unplaced.Split(',');
+                    var ut = adv.Session.Game.DevUnplacedTown(adv.Session.Human.Index, parts[0], new H5.Adventure.Map.Tile(0, 0, 0));
+                    adv.Hud.Refresh();
+                    GD.Print($"[H5] --town-unplaced: {ut.Type} key {ut.Object}, towns {adv.MyTowns().Count}");
+                    if (!OpenTown)
+                    {
+                        if (parts.Contains("select")) adv.SelectTownAt(adv.MyTowns().Count - 1);
+                        if (parts.Contains("exit"))
+                        {
+                            var us = TownScreen.Open(adv, ut);
+                            for (int k = 0; k < 30; k++) await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                            us.DevClose();
+                            GD.Print($"[H5] --town-unplaced: left the town, selected hero {adv.SelectedHeroId}");
+                        }
+                        return;
+                    }
+                }
+                var town = Unplaced != null ? adv.MyTowns().LastOrDefault() : adv.MyTowns().FirstOrDefault();
                 if (town == null) { GD.PushWarning("[H5] --town-open: the human player has no town"); return; }
                 GD.Print($"[H5] --town-open: {town.Name} {town.Type}");
                 if (DevType != null) town.Type = DevType;

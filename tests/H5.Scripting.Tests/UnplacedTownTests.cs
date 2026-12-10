@@ -1,0 +1,176 @@
+using H5.Adventure.Data;
+using H5.Adventure.Engine;
+using H5.Adventure.Map;
+using H5.Adventure.State;
+using H5.Core.Data;
+using H5.Core.IO;
+using H5.Scripting.Runtime;
+using Xunit;
+
+namespace H5.Scripting.Tests;
+
+/// <summary>
+/// The town SiegeTown builds from an AdvMapTown record after its battle (AdvState.UnplacedTowns): it stays in a
+/// player's town list (player vf 0xcc / vf 0xd0, read by vf 0xc4) and is on no floor, so the floor's and the world's
+/// lists (income, weekly update, build counter) never reach it. MMH 5.5's C6M5 (Ur-Hekal.xdb); on stock data the map
+/// is absent and the tests pass empty.
+/// </summary>
+public class UnplacedTownTests
+{
+    const string Record = "/Maps/Scenario/C6M5/Ur-Hekal.xdb#xpointer(/AdvMapTown)";
+
+    sealed record World(Adventure.Engine.Adventure G, AdventureScripting H, AdventureDb Db, AdvMap Map);
+
+    static World? Start()
+    {
+        var install = GameInstall.Locate();
+        var fs = PakFileSystem.OpenInstall(install);
+        var mref = MapCatalog.Find(fs, install, "Maps/Scenario/C6M5/C6M5.xdb");
+        if (mref == null || !fs.Exists("Maps/Scenario/C6M5/Ur-Hekal.xdb")) return null;
+        var core = GameDatabase.Load(fs);
+        var db = AdventureDb.Load(core, fs);
+        var loader = new MapLoader(core, fs);
+        var files = mref.Open(fs);
+        var map = loader.Load(files);
+        var g = Adventure.Engine.Adventure.NewGame(db, map, GameSetup.SinglePlayer(map, 1, -1, 1, campaign: true)).Game;
+        var h = AdventureScripting.Create(g, files, new EnumTables(fs), loader.Catalog);
+        h.AutoAnswerUi = true;
+        h.Start(null, null);
+        return new World(g, h, db, map);
+    }
+
+    /// <summary>Besieges the record with Godric and resolves the battle for the given side.</summary>
+    static TownState Siege(World w, bool win, string record = Record)
+    {
+        var godric = w.G.HeroByName("Godric")!;
+        w.H.L.DoString("function fight_heam() end", "test");
+        w.H.L.DoString($"SiegeTown('Godric', '{record}')", "test");
+        var pb = w.G.S.Battle!;
+        var town = pb.VirtualTown!;
+        var cmd = win
+            ? new ResolveBattleCmd(0, godric.Army.ToSlots(), new List<ArmySlot>()) { Player = godric.Owner }
+            : new ResolveBattleCmd(1, new List<ArmySlot>(), pb.DefenderArmy.Select(s => new ArmySlot(s.Creature, s.Count)).ToList()) { Player = godric.Owner };
+        Assert.True(w.H.Apply(cmd).Ok);
+        return town;
+    }
+
+    [Fact]
+    public void ACapturedRecordTownStaysInItsNewOwnersTownListOnNoFloor()
+    {
+        if (Start() is not { } w) return;
+        var g = w.G;
+        int me = g.HeroByName("Godric")!.Owner, mapTowns = g.S.Towns.Count, mine = g.TownsOf(me).Count();
+        var t = Siege(w, win: true);
+
+        Assert.Equal(mapTowns, g.S.Towns.Count);
+        Assert.Same(t, Assert.Single(g.S.UnplacedTowns!));
+        Assert.True(t.Unplaced);
+        Assert.Equal(-2, t.Object);
+        Assert.Same(t, g.S.Town(-2));
+        Assert.Equal(me, t.Owner);
+        Assert.Equal("Maps/Scenario/C6M5/Ur-Hekal.xdb", t.Record);
+        Assert.Equal(new Tile(0, 0, 0), t.Pos);                    // the record's own Pos / Floor
+        Assert.Equal(0, t.Garrison.StackCount());
+        // The player's town list (vf 0xc4) holds it after his map towns; no cell of the map is the town.
+        Assert.Equal(mine + 1, g.TownsOf(me).Count());
+        Assert.Same(t, g.TownsOf(me).Last());
+        Assert.Null(g.TownAt(new Tile(0, 0, 0)));
+        Assert.Equal(-2, g.TownObject(t).Index);
+        Assert.Equal(ObjectKind.Town, g.TownObject(t).Kind);
+        Assert.Empty(g.S.UnnumberedStacks());
+
+        // A second record town gets its own key.
+        var t2 = Siege(w, win: true, "/Maps/Scenario/C6M5/Ur-Hekal (2).xdb#xpointer(/AdvMapTown)");
+        Assert.Equal(-3, t2.Object);
+        Assert.Equal(new[] { t, t2 }, g.S.UnplacedTowns!);
+    }
+
+    [Fact]
+    public void ALostSiegeLeavesTheRecordTownWithItsOwner()
+    {
+        if (Start() is not { } w) return;
+        var t = Siege(w, win: false);
+        Assert.Same(t, Assert.Single(w.G.S.UnplacedTowns!));
+        Assert.Equal(1, t.Owner);                                   // PLAYER_2
+        Assert.Contains(t, w.G.TownsOf(1));
+        Assert.Empty(w.G.S.UnnumberedStacks());
+    }
+
+    [Fact]
+    public void AnUnplacedTownCountsForItsPlayerButGetsNoIncomeGrowthOrBuildDay()
+    {
+        if (Start() is not { } w) return;
+        var g = w.G;
+        var godric = g.HeroByName("Godric")!;
+        int me = godric.Owner;
+        var p = g.Player(me)!;
+        bool tavernBefore = g.OwnsTavernTown(me);
+        var t = Siege(w, win: true);
+        Assert.Equal(tavernBefore, g.OwnsTavernTown(me));           // the record has no tavern yet
+
+        // One building can be bought with the counter the town's init set (00cd6460) ...
+        for (int i = 0; i < 7; i++) p.Purse.R[i] = 100000;
+        Assert.False(g.BuildPeriodRunning(t));
+        Assert.True(w.H.Apply(new BuildCmd(t.Object, "TB_TAVERN") { Player = me }).Ok);
+        Assert.Equal(1, t.Level("TB_TAVERN"));
+        Assert.True(g.OwnsTavernTown(me));                          // 004d9e20 walks the player's town list
+        Assert.True(g.BuildPeriodRunning(t));
+        // ... a hero is not hired into it (GAP: his place on the map is not traced).
+        Assert.False(w.H.Apply(new HireHeroCmd(t.Object, 0) { Player = me }).Ok);
+
+        // The new day reaches the towns of the floors only: no income, no growth, no build counter tick.
+        t.Available[0] = 5;
+        var avail = t.Available.ToArray();
+        int day = g.S.Day;
+        for (int guard = 0; guard < 64 && g.S.Day < day + 8; guard++)
+        {
+            if (g.S.Battle != null || !g.Current.Human) break;
+            if (!w.H.Apply(new EndTurnCmd { Player = g.Current.Index }).Ok) break;
+        }
+        Assert.True(g.S.Day >= day + 8, $"day {g.S.Day} after {day}");
+        Assert.Equal(avail, t.Available);
+        Assert.True(g.BuildPeriodRunning(t));
+        Assert.True(t.BuiltToday);
+    }
+
+    [Fact]
+    public void AnUnplacedTownIsSavedAndRestored()
+    {
+        if (Start() is not { } w) return;
+        var t = Siege(w, win: true);
+        var json = w.G.S.Serialize();
+        var back = AdvStateCompat.Read(json, AdvStateCompat.Hash(System.Text.Encoding.UTF8.GetBytes(json)));
+        Assert.Equal(w.G.S.ComputeHash(), back.ComputeHash());
+        var bt = Assert.Single(back.UnplacedTowns!);
+        Assert.Equal((t.Object, t.Owner, t.Type, t.Record, t.Pos), (bt.Object, bt.Owner, bt.Type, bt.Record, bt.Pos));
+        Assert.Null(back.Battle);
+
+        // A game rebuilt from the state has the town in its owner's list and a stand-in object for it.
+        var g2 = new Adventure.Engine.Adventure(w.Db, w.Map, back);
+        Assert.Same(bt, g2.TownsOf(bt.Owner).Last());
+        Assert.Equal(bt.Pos, g2.TownObject(bt).Pos);
+        // The AI's copy of the state holds its own copy of the town.
+        var copy = H5.Adventure.AI.StateCopy.Of(back);
+        Assert.NotSame(bt, Assert.Single(copy.UnplacedTowns!));
+        Assert.Equal(back.ComputeHash(), copy.ComputeHash());
+    }
+
+    [Fact]
+    public void AStateWithoutUnplacedTownsSerialisesAsBefore()
+    {
+        if (Start() is not { } w) return;
+        Assert.Null(w.G.S.UnplacedTowns);
+        Assert.DoesNotContain("UnplacedTowns", w.G.S.Serialize());
+        Assert.DoesNotContain("\"Record\"", w.G.S.Serialize());
+    }
+
+    [Fact]
+    public void APlayerWhoIsOutReleasesHisUnplacedTowns()
+    {
+        if (Start() is not { } w) return;
+        var t = Siege(w, win: false);                               // PLAYER_2 keeps it
+        w.G.ScriptEliminate(t.Owner);
+        Assert.Null(w.G.S.UnplacedTowns);
+        Assert.Null(w.G.S.Town(-2));
+    }
+}

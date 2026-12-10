@@ -269,8 +269,9 @@ public partial class AdventureScreen : Control
     public List<HeroState> MyHeroes() =>
         Session.S.Heroes.Where(h => h.Alive && h.Owner == Session.Human.Index && !h.Garrisoned).ToList();
 
-    public List<TownState> MyTowns() =>
-        Session.S.Towns.Where(t => t.Owner == Session.Human.Index).ToList();
+    /// <summary>The player's town list (player vf 0xc4, read by index by the interface's 006044d0): his map towns, then
+    /// the towns he owns on no floor (AdvState.UnplacedTowns).</summary>
+    public List<TownState> MyTowns() => Session.Game.TownsOf(Session.Human.Index).ToList();
 
     HeroState? Selected => SelectedHeroId >= 0 ? Session.S.Hero(SelectedHeroId) : null;
 
@@ -310,6 +311,38 @@ public partial class AdventureScreen : Control
     {
         var heroes = MyHeroes();
         if (i >= 0 && i < heroes.Count) Select(heroes[i]);
+    }
+
+    /// <summary>
+    /// 00606b50: the interface's selected hero is set (or cleared) without moving the camera; the town screen hands its
+    /// visiting hero over with it (TownScreen.HandOverVisitor).
+    /// </summary>
+    public void TownHandsOverHero(HeroState? h)
+    {
+        if ((h?.Id ?? -1) == SelectedHeroId) return;
+        SelectedHeroId = h?.Id ?? -1;
+        _plotted = null;
+        World.ClearPath();
+        World.ShowSelection(h);
+        if (h != null) ShowKeptRoute(h);
+        Hud.Refresh();
+    }
+
+    /// <summary>
+    /// The adventure interface's "exit_town" observer 00599b80 (the town screen's exit 006161f0 sends the message with
+    /// the town's index in the player's town list, 00613940): the selection is checked (00607d30 → 00606cc0: with no
+    /// hero selected — or one who holds a garrison, 00603910 / 00b4c270 — the first hero of the player's list who holds none is taken), the town becomes the selected
+    /// town (006044d0) and the camera goes to the selected hero, or to the town when no hero is selected (00595360:
+    /// the object's floor, vf 0xac, then its position, vf 0xa0). GAP: 00606cc0 first tries the interface's remembered
+    /// hero (slot +0x14) and the player's vf 0xc hero; only the list walk is built.
+    /// </summary>
+    public void TownExited(TownState town)
+    {
+        // 00603910: no selected hero, or one that holds a town's garrison (00b4c270) → cleared, then the list walk.
+        if (Selected is not { Alive: true, Garrisoned: false }) TownHandsOverHero(MyHeroes().FirstOrDefault());
+        var at = Selected is { Alive: true } h ? h.Pos : town.Pos;
+        if (at.Floor != World.Floor) World.SetFloor(at.Floor);
+        World.Camera.CenterOn(at);
     }
 
     public void SelectTownAt(int i)

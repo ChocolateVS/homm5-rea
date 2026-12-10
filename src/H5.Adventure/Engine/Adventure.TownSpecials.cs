@@ -310,7 +310,7 @@ public sealed partial class Adventure
     /// marketplace is built plus 1 when the town's bonus (+0xdc) is TOWN_BONUS_MARKETPLACE.
     /// </summary>
     public int SlaveMarketMarketplaces(PlayerState p) =>
-        S.Towns.Where(t => t.Owner == p.Index).Sum(t => (t.Level("TB_MARKETPLACE") > 0 ? 1 : 0) + (SpecializationBonus(t) == "TOWN_BONUS_MARKETPLACE" ? 1 : 0));
+        TownsOf(p.Index).Sum(t => (t.Level("TB_MARKETPLACE") > 0 ? 1 : 0) + (SpecializationBonus(t) == "TOWN_BONUS_MARKETPLACE" ? 1 : 0));
 
     /// <summary>
     /// Slave Market (screen 007b99c0, price CAdvMapTown +0x120 = FUN_00cd0bc0, command 004298b0): the stack must be

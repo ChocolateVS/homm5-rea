@@ -264,7 +264,7 @@ public static class CreatureInfoWindow
         bool regrade = def.BaseCreature is { Length: > 0 } bc && bc != "CREATURE_UNKNOWN";   // enum 0
         int owner = a.Hero >= 0 ? st.Hero(a.Hero)?.Owner ?? -1 : st.Town(a.Town)?.Owner ?? -1;
         var player = st.Players.FirstOrDefault(p => p.Index == owner);
-        var town = a.UpgradeTown >= 0 ? st.Town(a.UpgradeTown) : null;
+        var town = a.UpgradeTown != -1 ? st.Town(a.UpgradeTown) : null;
         var g = a.Engine;
         if (town == null || g == null || player == null)
             return new Upgrade(regrade, false, false, 1, none, player?.Purse, stack.Creature, stack.Count);
