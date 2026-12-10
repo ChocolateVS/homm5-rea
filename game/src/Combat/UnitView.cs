@@ -258,7 +258,11 @@ void fragment() {
         var basePos = GlobalPosition + new Vector3(0, 0.05f, 0) + (cam.GlobalPosition - GlobalPosition).Normalized() * (0.45f * Size * ArenaGrid.TileSize);
         if (cam.IsPositionBehind(basePos)) { Plaque.Visible = false; return; }
         var screen = cam.UnprojectPosition(basePos);
-        Plaque.Position = (screen - Plaque.Size / 2).Round();
+        // The plaque is a window of the UI's virtual screen like the rest of the HUD (drawn × screen / virtual,
+        // 00b295d0 / 00b29360): it takes the interface scale.
+        float ui = Settings.VideoSettings.UiScale;
+        Plaque.Scale = new Vector2(ui, ui);
+        Plaque.Position = (screen - Plaque.Size * ui / 2).Round();
         Plaque.Visible = Count > 0;
     }
 

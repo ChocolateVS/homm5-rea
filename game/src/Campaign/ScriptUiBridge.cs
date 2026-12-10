@@ -194,7 +194,7 @@ public partial class ScriptUiBridge : Node
                 // (-1: everyone); it never opens a box.
                 int signPlayer = (int)F("player");
                 if (at is { } t && (signPlayer == -1 || signPlayer - 1 == Screen.Session.Human.Index))
-                    Screen.FlyTextAt(Screen.World.TileCenter(t), text);
+                    Screen.FlyTextAt(Screen.World.TileCenter(t), text, reserveMs: 0);
                 break;
             case "objective_state":
                 // The objective notice and its sound are for the objective's own player, and only

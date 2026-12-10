@@ -580,7 +580,7 @@ public static partial class AdventureLauncher
         }
         if (_objectiveTest is { } ot) After(1.0).Timeout += () => screen.DevObjective(ot);
         if (_visitTest is { } visit) After(_visitKeep ? 20 : 0.5).Timeout += () => { if (_visitKeep) AdventureScreen.DevAutoCloseBoxes = false; screen.DevVisit(visit); };
-        // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|flee|join|joinpaid|message|warning|question|dig|forge|week|aiattack`: opens that screen (screenshots).
+        // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|flee|join|joinpaid|message|warning|question|dig|forge|week|aiattack|owedlevel`: opens that screen (screenshots).
         if (_open is { } open) After(0.5).Timeout += () =>
         {
             if (open == "puzzle") screen.ShowPuzzleMap();
@@ -588,6 +588,7 @@ public static partial class AdventureLauncher
             else if (open is "message" or "warning" or "question") screen.DevStandardBox(open);
             else if (open is "forge" or "week") screen.DevDigOrForge(open);
             else if (open == "aiattack") After(6).Timeout += screen.DevAiAttack;   // after the opening boxes closed (`--adventure-auto-close`)
+            else if (open == "owedlevel") After(6).Timeout += screen.DevOweLevelUp;
             else if (open == "dig") After(8).Timeout += () => screen.DevDigOrForge(open);   // after a `--adventure-click … --adventure-go` walk
             else if (open == "hero") { if (screen.MyHeroes().FirstOrDefault() is { } h) Hero.HeroScreen.Open(screen, h); }
             else screen.ShowMissionBox(open == "objectives" ? "TabObjectives" : "TabKingdom");

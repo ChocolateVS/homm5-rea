@@ -39,6 +39,7 @@ public partial class AdventureScreen : Control
     /// <summary>Layer for modal screens (town, hero); anything in it locks map input.</summary>
     public Control DialogLayer => _dialogLayer;
     Control _flyLayer = null!;
+    readonly FlyoffClock _flyoffClock = new();
 
     /// <summary>Dev/test: the local player's turns are played by the bot (`--adventure-autoplay`).</summary>
     public static bool Autoplay;
@@ -816,7 +817,36 @@ public partial class AdventureScreen : Control
         // 00998520: a current human whose time left (0098e4e0) is 0 has the turn ended (CWorld slot 52).
         if (_turnTimer is { Expired: true } && Session.PendingEvents == 0) { EndTurn(); return; }
         Hud.ShowEnemyTurn(-1);
-        if (Autoplay) AutoplayStep();
+        if (Autoplay) { AutoplayStep(); return; }
+        if (OwedLevelUp() is { } owed) AnswerOwedLevelUp(owed);
+    }
+
+    /// <summary>
+    /// A hero of the player to move who still owes a level-up choice: the level was gained outside the owner's turn
+    /// (the hero defended against a computer player, an ally's or a script's gift), when the engine takes no command
+    /// of his. The exe opens the box as the level is gained (00b4c6b0); ours follows at the owner's next idle moment —
+    /// without it the hero could not move and the turn could not end ("a hero has a pending level-up").
+    /// </summary>
+    HeroState? OwedLevelUp()
+    {
+        if (Session.IsRemote || !Session.IsHumanTurn || Session.PendingEvents > 0 || Session.S.Battle != null || Session.S.Choice != null) return null;
+        int me = Session.Game.Current.Index;
+        return Session.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner == me && h.PendingLevelUps.Count > 0 && !_levelUpRefused.Contains(h.Id));
+    }
+
+    /// <summary>Heroes whose owed level-up choice the engine refused (not asked again every frame).</summary>
+    readonly HashSet<int> _levelUpRefused = new();
+
+    async void AnswerOwedLevelUp(HeroState h)
+    {
+        _playing = true;
+        try
+        {
+            await LevelUp(h);
+            if (h.PendingLevelUps.Count > 0) _levelUpRefused.Add(h.Id);
+        }
+        catch (Exception e) { GD.PushError($"[H5] adventure level-up {h.Id}: {e}"); }
+        _playing = false;
     }
 
     async void Play(AdvEvent ev, int player)
@@ -1330,7 +1360,7 @@ public partial class AdventureScreen : Control
                 Hud.Refresh();
                 if (HumanCaused(player) && Selected is { } sel)
                     for (int i = 0; i < 7; i++)
-                        if (rc.Delta[i] > 0) FlyTextAt(World.TileCenter(sel.Pos), $"+{rc.Delta[i]} {AdvTexts.ResourceName(i)}");
+                        if (rc.Delta[i] > 0) FlyTextAt(World.TileCenter(sel.Pos), $"+{rc.Delta[i]} {AdvTexts.ResourceName(i)}", reserveMs: FlyoffClock.ResourceSignMs);   // 009c91c0: 300 ms each
                 break;
             case BuildingBuilt bb:
                 World.SyncObject(bb.TownObject);
@@ -1409,9 +1439,14 @@ public partial class AdventureScreen : Control
                     Game.Instance.Db.Artifacts.TryGetValue(ag.Artifact, out var adef) ? adef.Description : "", ArtifactIcon(ag.Artifact), done));
                 break;
             case SpellLearned { Silent: false } sl when HumanCaused(player):
-                FlyTextAt(Selected is { } hs ? World.TileCenter(hs.Pos) : World.Camera.GlobalPosition, Game.Instance.Db.Spell(sl.Spell)?.Name ?? sl.Spell);
+                // Over the hero who learned it (a sign flies over its object, 009c8ef0: the object's position vf 0xa0);
+                // the selected hero only stands in when that hero is not on the map.
+                if ((s.Hero(sl.HeroId) is { Alive: true } learnt ? learnt : Selected) is { } hs)
+                    FlyTextAt(World.TileCenter(hs.Pos), Game.Instance.Db.Spell(sl.Spell)?.Name ?? sl.Spell);
                 break;
-            case LevelUpOffered lu when HumanCaused(player) && s.Hero(lu.HeroId) is { } lh && lh.PendingLevelUps.Count > 0:
+            // The box is the hero's owner's (hero gain 00b4c6b0 → the owning player's interface): a level another
+            // player's hero gains in this player's turn (the defender wins, a scripted attack) is not answered here.
+            case LevelUpOffered lu when HumanCaused(player) && s.Hero(lu.HeroId) is { } lh && lh.Owner == player && lh.PendingLevelUps.Count > 0:
                 await LevelUp(lh);
                 break;
             case ChoiceOffered co when HumanCaused(player) && s.Choice != null:
@@ -1917,6 +1952,17 @@ public partial class AdventureScreen : Control
         Session.Game.ScriptStartBattle(foe, mine.Id, -1, mine.Pos, mine.Army.Live().Select(s => s.Snapshot()).ToList(), false);
     }
 
+    /// <summary>
+    /// Dev (`--adventure-open=owedlevel`): the selected hero gains his next level's experience outside any command, as
+    /// when he wins a defence in a computer player's turn: no event reaches the screen and the level-up box is owed.
+    /// </summary>
+    public void DevOweLevelUp()
+    {
+        if (Selected is not { } h) return;
+        Session.Game.GainExperience(h, Game.Instance.Db.Experience.For(h.Level + 1) - h.Experience, modifiersApplied: true);
+        GD.Print($"[H5] owed level-up: hero {h.Id} level {h.Level} pending {h.PendingLevelUps.Count}");
+    }
+
     // ---------------------------------------------------------------- battles
 
     /// <summary>
@@ -2293,13 +2339,22 @@ public partial class AdventureScreen : Control
     int _tourFrames;
 
     /// <summary>A rising caption over a map position (the original's "flyoff" messages).</summary>
-    internal void FlyTextAt(Vector3 world, string text, Texture2D? icon = null)
+    /// <remarks>
+    /// The sign starts when the world's sign clock allows (world vf 0x168 = 0098c640, see <see cref="FlyoffClock"/>):
+    /// signs raised in the same moment follow each other, <paramref name="reserveMs"/> apart. 0: a sign that does not
+    /// ask the clock (a script's ShowFlyingSign, 005dc450 → the script map interface's vf 0x38: its timing is not traced).
+    /// </remarks>
+    internal void FlyTextAt(Vector3 world, string text, Texture2D? icon = null, int reserveMs = FlyoffClock.SignMs)
     {
+        long now = (long)Time.GetTicksMsec();
+        double wait = reserveMs > 0 ? (_flyoffClock.Reserve(now, reserveMs) - now) / 1000.0 : 0;
         // Stock sign style: Text/Interface/FlyingSignFormat_Text.txt ("<flying_signs>").
         Control label;
         if (icon == null)
         {
-            label = new BitmapText { Markup = $"<center>{AdvTexts.Get(AdvTexts.FlyingSignFormat)}{text}", Size = new Vector2(240, 24) };
+            // One line whatever its length: the sign's text element is created without a size (00599e50 → 00890130(0, 2,
+            // (0, 0)) → 00670cb0), so nothing wraps it ("Crystal Cavern captured" broke in two at 240 px).
+            label = new BitmapText { Markup = $"<center>{AdvTexts.Get(AdvTexts.FlyingSignFormat)}{text}", Size = new Vector2(240, 24), Wrap = false };
         }
         else
         {
@@ -2321,11 +2376,16 @@ public partial class AdventureScreen : Control
         void Place()
         {
             var cam = World.Camera;
-            if (cam.IsPositionBehind(start)) { label.Visible = false; return; }
-            label.Position = cam.UnprojectPosition(start) - new Vector2(120, 24 + (float)t * 30);
+            label.Visible = !cam.IsPositionBehind(start);
+            if (label.Visible) label.Position = cam.UnprojectPosition(start) - new Vector2(120, 24 + (float)t * 30);
         }
         Place();
         var tw = label.CreateTween();
+        if (wait > 0)
+        {
+            label.Modulate = new Color(1, 1, 1, 0);
+            tw.TweenInterval(wait);
+        }
         tw.TweenMethod(Callable.From<double>(v => { t = v; Place(); label.Modulate = new Color(1, 1, 1, (float)Math.Min(1, 2 * (1 - v))); }), 0.0, 1.0, 1.6);
         tw.TweenCallback(Callable.From(label.QueueFree));
     }
