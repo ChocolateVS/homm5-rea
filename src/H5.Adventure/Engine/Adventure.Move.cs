@@ -812,7 +812,11 @@ public sealed partial class Adventure
     void RevealOwned(PlayerState p)
     {
         foreach (var h in S.Heroes.Where(h => h.Alive && h.Owner == p.Index)) Reveal(p, h.Pos, LookRange(h), emit: false);
-        // TODO(exe): exact town/mine sight radii; towns use the hero radius here.
+        // Towns: a fixed 12 (an immediate, not BaseHeroLookRange): 004fc9d0 (IPlayer vf 0x198 via 004fd510, at map
+        // start / load) reveals every flagged object the player owns with 0098f4e0(12, 1, 0, mode 1), and the capture
+        // (CAdvMapFlagged::SetOwner 004530e0 → 00451f90) the same; no fort-level, building or capital term. The disc is
+        // dx² + dy² ≤ r² (004fc170). Not ported (AUDIT_ADVENTURE GAP): the other flagged objects (mines, dwellings, …) and
+        // mode 1's sharing with allies.
         foreach (var t in S.Towns.Where(t => t.Owner == p.Index)) Reveal(p, t.Pos, 12, emit: false);
     }
 
