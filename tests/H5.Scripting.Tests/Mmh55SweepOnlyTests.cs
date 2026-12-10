@@ -28,10 +28,10 @@ public class Mmh55SweepOnlyTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// +Defence = fort level, +Knowledge = 2 for the town's Special 1 (altar 1 counts 2), +Spell Power = mage-guild level;
     /// resigning (H55_ResetConquestHero) takes all of it back.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void GovernorGetsTheTownBonusesAndLosesThemOnResigning()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map, noMapScriptCheck: true);
         var h = HumanHero(g);
         var t = g.S.Towns.First();
@@ -66,10 +66,10 @@ public class Mmh55SweepOnlyTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// Dragonish artifact set (H55_ContinuesEvent "ArtSets", H55-Core.lua 8138–8178): four worn pieces give +2 to all four
     /// stats, all eight another +2; taking one off removes the full-set part only.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void DragonishSetGivesHalfAndFullSetBonuses()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map, noMapScriptCheck: true);
         var h = HumanHero(g);
         int player = h.Owner + 1;
@@ -98,10 +98,10 @@ public class Mmh55SweepOnlyTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// Insights is a script-side skill in 5.5 (H55_ContinuesEvent "BaseSkills", H55-Core.lua 9929–9950): Spell Power +
     /// floor(level / 10) while the hero has RANGER_FEAT_INSIGHTS, taken back when he loses it.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void InsightsAddsSpellPowerByLevel()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map, noMapScriptCheck: true);
         var h = HumanHero(g);
         int player = h.Owner + 1;
@@ -129,10 +129,10 @@ public class Mmh55SweepOnlyTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// an AI player takes (H55_MysticalGardenVisit) with the owner's name text and the garden description; the tooltip
     /// (00ce1730 / 00ce1820) shows those paths, which survive a save, and empty paths restore the object's own texts.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void ScriptTooltipOverrideIsShownAndSaved()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map, noMapScriptCheck: true);
         var garden = g.Map.Objects.First(o => o.Shared.Type == "BUILDING_MYSTICAL_GARDEN");
         var ai = g.S.Heroes.First(h => h.Alive && h.Owner >= 0 && g.Player(h.Owner) is { Human: false });

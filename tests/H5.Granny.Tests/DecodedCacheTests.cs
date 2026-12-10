@@ -23,10 +23,10 @@ public class DecodedCacheTests(GameFixture game) : IClassFixture<GameFixture>
         public void Put(string key, byte[] data) => Entries[key] = data;
     }
 
-    [Fact]
+    [SkippableFact]
     public void Cached_clip_and_skeleton_equal_the_decoded_ones()
     {
-        if (game.Fs == null) return;
+        Require.Install(game.Fs);
         var cache = new MemoryCache();
         try
         {
@@ -62,10 +62,10 @@ public class DecodedCacheTests(GameFixture game) : IClassFixture<GameFixture>
 
     static string Bytes(byte[] b) => Convert.ToHexString(b);
 
-    [Fact]
+    [SkippableFact]
     public void Xdb_cache_drops_least_recently_used_documents_past_its_budget()
     {
-        if (game.Fs == null) return;
+        Require.Install(game.Fs);
         var x = new XdbLoader(game.Fs) { MaxCachedBytes = 1 };
         var a = x.Load("Characters/Creatures/Haven/Footman.(Character).xdb");
         Assert.Equal(1, x.CachedCount);

@@ -16,7 +16,7 @@ public sealed class InstallFixture : IDisposable
     public InstallFixture()
     {
         try { Fs = PakFileSystem.OpenInstall(GameInstall.Locate()); }
-        catch (DirectoryNotFoundException) { Fs = null; } // tests needing game data become no-ops
+        catch (DirectoryNotFoundException) { Fs = null; } // tests needing game data are skipped (Require.Install)
     }
 
     public void Dispose() => Fs?.Dispose();
@@ -110,10 +110,10 @@ public class GameDataGeometryTests : IClassFixture<InstallFixture>
 
     public GameDataGeometryTests(InstallFixture f) => _fs = f.Fs;
 
-    [Fact]
+    [SkippableFact]
     public void DecodesFootmanGeometry()
     {
-        if (_fs == null) return;
+        Require.Install(_fs);
         var g = GeometryFile.Decode(_fs.ReadAllBytes(FootmanGeometry));
         Assert.Equal(4, g.Version);
         Assert.Equal(2, g.Meshes.Count);
@@ -126,10 +126,10 @@ public class GameDataGeometryTests : IClassFixture<InstallFixture>
         Assert.Equal(-1, weapon.AttachBone);
     }
 
-    [Fact]
+    [SkippableFact]
     public void FootmanBoundsMatchDescriptor()
     {
-        if (_fs == null) return;
+        Require.Install(_fs);
         var asset = new ModelLoader(new XdbLoader(_fs)).Load(FootmanModel);
         var size = asset.Mesh.BoundsMax - asset.Mesh.BoundsMin;
         var center = (asset.Mesh.BoundsMax + asset.Mesh.BoundsMin) * 0.5f;
@@ -141,10 +141,10 @@ public class GameDataGeometryTests : IClassFixture<InstallFixture>
         Assert.Equal("WeaponShape", asset.Mesh.Parts[0].Name);
     }
 
-    [Fact]
+    [SkippableFact]
     public void NormalsAgreeWithWinding()
     {
-        if (_fs == null) return;
+        Require.Install(_fs);
         var md = GeometryConverter.ToMeshData(GeometryFile.Decode(_fs.ReadAllBytes(FootmanGeometry)));
         double agree = 0; int n = 0;
         foreach (var p in md.Parts)
@@ -158,10 +158,10 @@ public class GameDataGeometryTests : IClassFixture<InstallFixture>
         Assert.True(agree / n > 0.7, $"mean normal agreement {agree / n}");
     }
 
-    [Fact]
+    [SkippableFact]
     public void EveryGeometryDecodes()
     {
-        if (_fs == null) return;
+        Require.Install(_fs);
         var failures = new List<string>();
         foreach (var path in _fs.Enumerate("bin/Geometries/"))
         {
@@ -171,10 +171,10 @@ public class GameDataGeometryTests : IClassFixture<InstallFixture>
         Assert.Empty(failures);
     }
 
-    [Fact]
+    [SkippableFact]
     public void ExportsValidGltf()
     {
-        if (_fs == null) return;
+        Require.Install(_fs);
         var asset = new ModelLoader(new XdbLoader(_fs)).Load(FootmanModel);
         var dir = Path.Combine(Path.GetTempPath(), "h5gltf_" + Guid.NewGuid().ToString("N"));
         try
@@ -194,10 +194,10 @@ public class GameDataGeometryTests : IClassFixture<InstallFixture>
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 
-    [Fact]
+    [SkippableFact]
     public void DecodesStockTextureFormats()
     {
-        if (_fs == null) return;
+        Require.Install(_fs);
         foreach (var path in new[]
                  {
                      "Textures/Creatures/Haven/Footman_LOD/Footman_weapon.tga.dds", // DXT3
@@ -215,10 +215,10 @@ public class GameDataTextureTests : IClassFixture<InstallFixture>
     readonly PakFileSystem? _fs;
     public GameDataTextureTests(InstallFixture f) => _fs = f.Fs;
 
-    [Fact]
+    [SkippableFact]
     public void EveryStockTextureDecodes()
     {
-        if (_fs == null) return;
+        Require.Install(_fs);
         // Decoded on every core; the failures keep the archive order of the sequential loop.
         var fs = _fs;
         var failures = fs.Paths.Where(p => p.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)).ToList()
@@ -234,10 +234,10 @@ public class GameDataTextureTests : IClassFixture<InstallFixture>
         Assert.True(failures.Count == 0, string.Join("\n", failures.Take(20)) + $"\n({failures.Count} failures)");
     }
 
-    [Fact]
+    [SkippableFact]
     public void EveryCompressedHeaderPassesGodotsLinearSizeCheckAfterTheFix()
     {
-        if (_fs == null) return;
+        Require.Install(_fs);
         var fixedPaths = new List<string>();
         foreach (var path in _fs.Paths.Where(p => p.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)).ToList())
         {

@@ -33,13 +33,14 @@ public class LocomotionTests(GameFixture game) : IClassFixture<GameFixture>
         AssertInPlace(s, clip, travel, "Hip", "Sword");
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData("Characters/Heroes/Knight_LOD.(Character).xdb", "Knight_Global")]          // Haven hero: rider + weapon on a horse
     [InlineData("Characters/Creatures/Dwarves/T1_Dwarf/Defender_LOD.(Character).xdb", "Hammer")]
     [InlineData("Characters/Heroes/Agrael_mounted_LOD.(Character).xdb", "Staff")]
     public void AdventureMovePropsStayWithTheBody(string character, string prop)
     {
-        if (game.Anims is not { } anims || !game.Fs!.Exists(character)) return;
+        var anims = Require.Install(game.Anims);
+        Assert.True(game.Fs!.Exists(character), character);
         var (model, arena, adv) = anims.ReadCharacter(character);
         var skel = anims.LoadSkeletonForModel(model!)!;
         var move = anims.LoadAnimSet((adv ?? arena)!)["move"];

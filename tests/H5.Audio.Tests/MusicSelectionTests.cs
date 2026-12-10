@@ -84,7 +84,7 @@ public class MusicDataTests
         return (fs, new MusicData(new XdbLoader(fs)), install);
     });
 
-    [StockFact]
+    [StockFact("asserts the stock combat track counts; MMH 5.5 gives TOWN_HEAVEN three")]
     public void RaceTableHasEveryFactionWithCombatMusic()
     {
         var d = Ctx.Value.Data;
@@ -100,7 +100,7 @@ public class MusicDataTests
         Assert.NotNull(d.Race("TOWN_HEAVEN")!.TownAmbientSoundSet);
     }
 
-    [StockFact]
+    [StockFact("MMH 5.5 music descriptors name hero themes (Music/DM/*.ogg) that its install does not ship")]
     public void EveryMusicDescriptorPointsAtAShippedOggFile()
     {
         var (fs, d, install) = Ctx.Value;

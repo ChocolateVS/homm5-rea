@@ -29,10 +29,10 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
     /// round(c·2·g) − 2·g creatures to every built dwelling of his town, c = 1 + level / 100 and g = H55_CreaturesGrowth;
     /// the town's own week growth is the engine's. Academy (g = 20, 14, 9, 5, 4, 2, 1), level 20: 8, 6, 4, 2, 2, 1, 0.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void GovernorAddsWeeklyGrowthToHisTown()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map, noMapScriptCheck: true);
         var h = HumanHero(g);
         int player = h.Owner + 1;
@@ -78,7 +78,7 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
     /// all four, its half part only at exactly 2; Lion: Attack +6; Archer: Luck +1. Taking one piece off takes the full
     /// part back.
     /// </summary>
-    [Theory]
+    [SkippableTheory]
     [InlineData("Necro", "6,70,71,33,55,83", "Necro,NecroHalf", 0, 0, 12, 0, 0, 0, 0, 6, 0, 0)]
     [InlineData("Pirate", "127,128,129,130,131,132", "Pirate,PirateHalf", 12, 0, 0, 0, 0, 6, 0, 0, 0, 0)]
     [InlineData("Dwarven", "48,49,50,51", "Dwarven,DwarvenHalf", 0, 8, 0, 0, 0, 0, 4, 0, 0, 0)]
@@ -89,7 +89,7 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
     public void ArtifactSetBonusIsGivenAndTakenBack(string set, string pieces, string flags,
         int a, int d, int sp, int k, int luck, int la, int ld, int lsp, int lk, int lluck)
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map, noMapScriptCheck: true);
         var h = HumanHero(g);
         int player = h.Owner + 1;
@@ -142,7 +142,7 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
     /// Memory Mentor the four Tomes for 126; Astrologer the four Sar-Issus pieces for 22; Black Market the four Guardian
     /// pieces for 125.
     /// </summary>
-    [Theory]
+    [SkippableTheory]
     [InlineData("Maps/Multiplayer/A2M4", "H55_SpellShopVisit", "97,98,99,100,101,102", 183)]
     [InlineData("Maps/Multiplayer/A2M4", "H55_SpellShopVisit", "159,160,161,162", 163)]
     [InlineData("Maps/Multiplayer/A2M1", "H55_MemoryMentorVisit", "76,77,78,79", 126)]
@@ -150,7 +150,7 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
     [InlineData("Maps/Multiplayer/A2M4", "H55_BlackMarketVisit", "13,120,121,122", 125)]
     public void BuildingExchangesACompleteSet(string map, string handler, string pieces, int result)
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(map, noMapScriptCheck: true);
         host.AutoAnswerUi = true;
         var h = HumanHero(g);
@@ -169,10 +169,10 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
     /// carries Legion T1 as his highest Legion piece gets round(Knowledge + bonus) (at least 1) more creatures of the
     /// first stack of his race's tier 1 (bonus: Recruitment 5, Crown of Courage 10, Valorious Armor 5), once per week.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void LegionAddsWeeklyRecruitsToTheHerosArmy()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map, noMapScriptCheck: true);
         var h = HumanHero(g);
         int player = h.Owner + 1;
@@ -200,13 +200,13 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
     /// Destruction Knowledge + floor(L / 10) = 3; Stamina (Bodybuilding) Defence + floor(L / 10) = 3, plus the "Statboost" +2 from level 10 (9469) = 5; Tribal (Caster
     /// Certificate) Spell Power + floor(L / 5) = 6.
     /// </summary>
-    [Theory]
+    [SkippableTheory]
     [InlineData("WARLOCK_FEAT_SECRETS_OF_DESTRUCTION", 0, 0, 0, 3)]
     [InlineData("HERO_SKILL_BODYBUILDING", 0, 5, 0, 0)]
     [InlineData("KNIGHT_FEAT_CASTER_CERTIFICATE", 0, 0, 6, 0)]
     public void LevelScaledScriptSkillIsGivenAndTakenBack(string perk, int a, int d, int sp, int k)
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map, noMapScriptCheck: true);
         var h = HumanHero(g);
         int player = h.Owner + 1;
@@ -235,10 +235,10 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
     /// of Magi this handler (H55-Core.lua 7573). Visiting one with no enemy hero within 8 tiles and answering "yes" refills
     /// the hero's mana and opens his own town by "interfacing" (H55_InterfacingStatus = 1, town remembered).
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void HutOfMagiDimensionDoorInterfacesWithTheOwnTown()
     {
-        if (!m.Present) return;
+        m.Require();
         // The variable as a map would set it: in force before the scripts' one-time setup (H55_DelayedVariables).
         var (g, host) = m.Start("Maps/Multiplayer/A1M9", new() { ["H55_DimensionDoorsOnThisMap"] = "1" }, noMapScriptCheck: true);
         host.AutoAnswerUi = true;
@@ -271,10 +271,10 @@ public class Mmh55ScriptEffectTests(Mmh55Install m) : IClassFixture<Mmh55Install
     /// removed; a worn move potion is removed and marks the hero, who then gets 2800 movement (clamped at his maximum)
     /// once his movement is at most 100.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void RpgPotionsAreDrunkAtTheDaysStart()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map, new() { ["H55_RPGPotions"] = "1" }, noMapScriptCheck: true);
         var h = HumanHero(g);
         int player = h.Owner + 1;

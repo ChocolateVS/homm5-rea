@@ -256,7 +256,7 @@ public class AiPart4Tests(Fixture f)
             OriginalAdventureAI.SetRole(h, HeroRole.Commander);
             ai.GarrisonHeroInTown(g, st, st.Difficulty[1], h, t);
             Assert.False(h.Garrisoned);
-            return;
+            return;   // hygiene: the MMH55 expectations are checked above; the rest is the stock data's
         }
         OriginalAdventureAI.SetRole(h, HeroRole.Collector, other.Id);
         ai.GarrisonHeroInTown(g, st, st.Difficulty[1], h, t);

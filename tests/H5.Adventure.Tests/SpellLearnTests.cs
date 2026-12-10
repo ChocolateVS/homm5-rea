@@ -74,7 +74,7 @@ public class SpellLearnTests(Fixture f)
         var g = f.NewGame();
         var h = Mage(g);
         h.Skills.Add(new SkillEntry("HERO_SKILL_LIGHT_MAGIC", Mastery.Expert));
-        if (g.Core.Spell("SPELL_MASS_BLESS") == null) return;
+        Assert.NotNull(g.Core.Spell("SPELL_MASS_BLESS"));
         Assert.False(g.CanLearnSpell(h, "SPELL_MASS_BLESS"));
         h.Perks.Add("HERO_SKILL_MASTER_OF_BLESSING");
         Assert.True(g.CanLearnSpell(h, "SPELL_MASS_BLESS"));

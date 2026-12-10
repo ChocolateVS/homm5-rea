@@ -67,7 +67,7 @@ public class NewAbilityTests(GameDataFixture f)
             new ArmySetup { Army = { new ArmySlot("CREATURE_MAGI", 20) } },
             new ArmySetup { Army = { new ArmySlot("CREATURE_COMBAT_MAGE", 10), new ArmySlot("CREATURE_PEASANT", 50) } },
             9, obstacles: Array.Empty<Cell>(), skipTactics: true);
-        if (!s.Units[0].Has(Ab.MagicAttack) || !s.Units[1].Has(Ab.EldritchAura)) return;   // data guard
+        Assert.True(s.Units[0].Has(Ab.MagicAttack) && s.Units[1].Has(Ab.EldritchAura));
         s.Units[0].Pos = new Cell(0, 0); s.Units[1].Pos = new Cell(10, 4); s.Units[2].Pos = new Cell(10, 5);
         var b = new Battle(f.Db, s);
         b.Begin();

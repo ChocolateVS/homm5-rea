@@ -41,7 +41,7 @@ public class OriginalAiExeTests(GameDataFixture f)
         Assert.Equal(AiDifficulty.Heroic, auto.LastRow);
     }
 
-    [StockFact]
+    [Fact]
     public void TheCompareAlwaysReadsPowerSavingWeights()   // FUN_00bfae20 0x00bfaf5d..0x00bfaf8a: switch falls through to +0x80
     {
         var st = CombatAiStats.Load(f.Db);

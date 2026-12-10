@@ -63,8 +63,7 @@ public class ScriptDialogTests
     public void DialogForComputerPlayersOnlyIsDropped()
     {
         var h = Game();
-        var ai = h.Session.Scripts!.Game.S.Players.FirstOrDefault(p => !p.Human && p.Alive);
-        if (ai == null) return;
+        var ai = h.Session.Scripts!.Game.S.Players.First(p => !p.Human && p.Alive);
         h.Session.Scripts.L.DoString($"MessageBoxForPlayers({1 << ai.Index}, \"{Text}\", \"H55T_Y\");", "test");
         Assert.True(h.Send(0, AdvNetCommands.Chat("hi")));
         Assert.Empty(h.Clients[0].ScriptDialogs);

@@ -16,8 +16,8 @@ namespace H5.AdvNet.Tests.Soak;
 /// server and the clients' state hashes must agree. Opt-in, since they need the deployed server and the same game data:
 ///   H5_ONLINE=1 dotnet test tests/H5.AdvNet.Tests --filter FullyQualifiedName~OnlineServerTests --logger "console;verbosity=detailed"
 /// H5_ONLINE_WSS (default wss://h5reborn.int.rowansserver.com/play/) and H5_ONLINE_TCP (default 192.168.178.124:27615)
-/// pick the routes; H5_ONLINE_DAYS the adventure test's days (default 5). A server that cannot be reached is a skip
-/// (the test passes with a note), not a failure.
+/// pick the routes; H5_ONLINE_DAYS the adventure test's days (default 5). Without H5_ONLINE, or with a server that cannot
+/// be reached, the tests are SKIPPED with the reason (never passed empty).
 /// </summary>
 public class OnlineServerTests(ITestOutputHelper output)
 {
@@ -35,23 +35,20 @@ public class OnlineServerTests(ITestOutputHelper output)
         return (GameDatabase.Load(PakFileSystem.OpenInstall(install)), install.DataFingerprint());
     });
 
-    /// <summary>False (with a note) when the test is not asked for or a route does not answer.</summary>
-    bool Enabled()
+    /// <summary>Skips the test (shown as skipped, with the reason) when it is not asked for or a route does not answer.</summary>
+    static void RequireServer()
     {
-        if (Environment.GetEnvironmentVariable("H5_ONLINE") is not ("1" or "true")) { output.WriteLine("H5_ONLINE not set: skipped"); return false; }
+        Skip.IfNot(Environment.GetEnvironmentVariable("H5_ONLINE") is "1" or "true", "opt-in: set H5_ONLINE=1 (plays on the deployed server)");
         var wss = new Uri(Wss);
         var (host, port) = TcpEndpoint();
         foreach (var (h, p) in new[] { (wss.Host, wss.Port), (host, port) })
         {
             using var c = new TcpClient();
-            try { if (!c.ConnectAsync(h, p).Wait(TimeSpan.FromSeconds(3)) || !c.Connected) throw new TimeoutException(); }
-            catch (Exception)
-            {
-                output.WriteLine($"{h}:{p} does not answer: skipped");
-                return false;
-            }
+            bool up;
+            try { up = c.ConnectAsync(h, p).Wait(TimeSpan.FromSeconds(3)) && c.Connected; }
+            catch (Exception) { up = false; }
+            Skip.IfNot(up, $"{h}:{p} does not answer");
         }
-        return true;
     }
 
     sealed class Player(string name, bool webSocket)
@@ -163,10 +160,10 @@ public class OnlineServerTests(ITestOutputHelper output)
         await Pump(players, () => players.All(p => p.Replica != null), "game start");
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task DuelOnTheHostedServer()
     {
-        if (!Enabled()) return;
+        RequireServer();
         var (db, fp) = Data.Value;
         var players = await Connect(db, fp);
         try
@@ -177,10 +174,10 @@ public class OnlineServerTests(ITestOutputHelper output)
         finally { foreach (var p in players) await p.Net.DisposeAsync(); }
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task TripleDuelOnTheHostedServer()
     {
-        if (!Enabled()) return;
+        RequireServer();
         var (db, fp) = Data.Value;
         var players = await Connect(db, fp);
         static JsonObject Page(params int[] presets) => new()
@@ -197,10 +194,10 @@ public class OnlineServerTests(ITestOutputHelper output)
     }
 
     /// <summary>A user map the server does not have: the creator sends it with the room, both players get the game start and build the map from it.</summary>
-    [Fact]
+    [SkippableFact]
     public async Task UploadedUserMapOnTheHostedServer()
     {
-        if (!Enabled()) return;
+        RequireServer();
         var (db, fp) = Data.Value;
         var players = await Connect(db, fp);
         var (a, b) = (players[0], players[1]);
@@ -230,10 +227,10 @@ public class OnlineServerTests(ITestOutputHelper output)
     /// P1 joins over wss; every update's hash is checked by the replicas, a connection is cut and resumed, a copy is
     /// corrupted and resynced).
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public async Task AdventureMapOnTheHostedServer()
     {
-        if (!Enabled()) return;
+        RequireServer();
         int days = int.TryParse(Environment.GetEnvironmentVariable("H5_ONLINE_DAYS"), out var d) ? d : 5;
         // The two humans start side by side, so their heroes also fight each other (an interactive battle on the server).
         var plan = new SoakPlan(Env.TestMap, 2, days) { Server = Tcp, ServerWs = Wss, StartAdjacent = true, DisconnectDay = 3, DesyncDay = 2, SaveDay = 0 };
@@ -250,10 +247,10 @@ public class OnlineServerTests(ITestOutputHelper output)
     /// instead), the players reconnect, find the save and the game's autosave in ListSaves and resume it; the resumed
     /// state's hash must be the saved one.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public async Task SaveRestartResumeOnTheHostedServer()
     {
-        if (!Enabled()) return;
+        RequireServer();
         var restart = Environment.GetEnvironmentVariable("H5_ONLINE_RESTART") is { Length: > 0 } r ? r : "ssh server docker restart h5reborn-server";
         var plan = new SoakPlan(Env.TestMap, 2, 4)
         {

@@ -13,7 +13,7 @@ namespace H5.Scripting.Tests;
 /// The town SiegeTown builds from an AdvMapTown record after its battle (AdvState.UnplacedTowns): it stays in a
 /// player's town list (player vf 0xcc / vf 0xd0, read by vf 0xc4) and is on no floor, so the floor's and the world's
 /// lists (income, weekly update, build counter) never reach it. MMH 5.5's C6M5 (Ur-Hekal.xdb); on stock data the map
-/// is absent and the tests pass empty.
+/// is absent and the tests are skipped (Require.Found).
 /// </summary>
 public class UnplacedTownTests
 {
@@ -21,12 +21,13 @@ public class UnplacedTownTests
 
     sealed record World(Adventure.Engine.Adventure G, AdventureScripting H, AdventureDb Db, AdvMap Map);
 
-    static World? Start()
+    static World Start()
     {
         var install = GameInstall.Locate();
         var fs = PakFileSystem.OpenInstall(install);
         var mref = MapCatalog.Find(fs, install, "Maps/Scenario/C6M5/C6M5.xdb");
-        if (mref == null || !fs.Exists("Maps/Scenario/C6M5/Ur-Hekal.xdb")) return null;
+        Require.Found(mref, "map C6M5 (the original campaigns ship with MMH 5.5 only)");
+        Assert.True(fs.Exists("Maps/Scenario/C6M5/Ur-Hekal.xdb"));
         var core = GameDatabase.Load(fs);
         var db = AdventureDb.Load(core, fs);
         var loader = new MapLoader(core, fs);
@@ -54,10 +55,10 @@ public class UnplacedTownTests
         return town;
     }
 
-    [Fact]
+    [SkippableFact]
     public void ACapturedRecordTownStaysInItsNewOwnersTownListOnNoFloor()
     {
-        if (Start() is not { } w) return;
+        var w = Start();
         var g = w.G;
         int me = g.HeroByName("Godric")!.Owner, mapTowns = g.S.Towns.Count, mine = g.TownsOf(me).Count();
         var t = Siege(w, win: true);
@@ -85,10 +86,10 @@ public class UnplacedTownTests
         Assert.Equal(new[] { t, t2 }, g.S.UnplacedTowns!);
     }
 
-    [Fact]
+    [SkippableFact]
     public void ALostSiegeLeavesTheRecordTownWithItsOwner()
     {
-        if (Start() is not { } w) return;
+        var w = Start();
         var t = Siege(w, win: false);
         Assert.Same(t, Assert.Single(w.G.S.UnplacedTowns!));
         Assert.Equal(1, t.Owner);                                   // PLAYER_2
@@ -96,10 +97,10 @@ public class UnplacedTownTests
         Assert.Empty(w.G.S.UnnumberedStacks());
     }
 
-    [Fact]
+    [SkippableFact]
     public void AnUnplacedTownCountsForItsPlayerButGetsNoIncomeGrowthOrBuildDay()
     {
-        if (Start() is not { } w) return;
+        var w = Start();
         var g = w.G;
         var godric = g.HeroByName("Godric")!;
         int me = godric.Owner;
@@ -133,10 +134,10 @@ public class UnplacedTownTests
         Assert.True(t.BuiltToday);
     }
 
-    [Fact]
+    [SkippableFact]
     public void AnUnplacedTownIsSavedAndRestored()
     {
-        if (Start() is not { } w) return;
+        var w = Start();
         var t = Siege(w, win: true);
         var json = w.G.S.Serialize();
         var back = AdvStateCompat.Read(json, AdvStateCompat.Hash(System.Text.Encoding.UTF8.GetBytes(json)));
@@ -155,19 +156,19 @@ public class UnplacedTownTests
         Assert.Equal(back.ComputeHash(), copy.ComputeHash());
     }
 
-    [Fact]
+    [SkippableFact]
     public void AStateWithoutUnplacedTownsSerialisesAsBefore()
     {
-        if (Start() is not { } w) return;
+        var w = Start();
         Assert.Null(w.G.S.UnplacedTowns);
         Assert.DoesNotContain("UnplacedTowns", w.G.S.Serialize());
         Assert.DoesNotContain("\"Record\"", w.G.S.Serialize());
     }
 
-    [Fact]
+    [SkippableFact]
     public void APlayerWhoIsOutReleasesHisUnplacedTowns()
     {
-        if (Start() is not { } w) return;
+        var w = Start();
         var t = Siege(w, win: false);                               // PLAYER_2 keeps it
         w.G.ScriptEliminate(t.Owner);
         Assert.Null(w.G.S.UnplacedTowns);

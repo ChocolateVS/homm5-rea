@@ -52,10 +52,10 @@ public class AiGeometryTests(InstallFixture install) : IClassFixture<InstallFixt
         Assert.Equal(-11f, box.Enter(new Vector3(0, 0, -10f), new Vector3(0, 0, -1), Vector3.Zero, 0f)!.Value, 4);
     }
 
-    [Fact]
+    [SkippableFact]
     public void EveryFileDecodesAndIsEnteredFromAbove()
     {
-        if (install.Fs is not { } fs) return;
+        var fs = Require.Install(install.Fs);
         int files = 0, hit = 0, closed = 0;
         var swapped = new List<string>();
         foreach (var path in fs.Enumerate("bin/AIGeometries/"))
@@ -89,10 +89,10 @@ public class AiGeometryTests(InstallFixture install) : IClassFixture<InstallFixt
         Assert.True(hit > closed * 0.9, $"{hit} of {closed} meshes entered through their centre");
     }
 
-    [Fact]
+    [SkippableFact]
     public void ACreatureModelNamesItsCollisionMesh()
     {
-        if (install.Fs is not { } fs) return;
+        var fs = Require.Install(install.Fs);
         var loader = new ModelLoader(new XdbLoader(fs));
         const string model = "_(Model)/Creatures/Haven/Peasant.(Model).xdb";
         Assert.Equal("bin/AIGeometries/AEC49067-9649-45F1-923F-6FFBEB0B7C0E", loader.AiGeometryBinPath(model));

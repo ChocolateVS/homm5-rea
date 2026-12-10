@@ -8,6 +8,11 @@
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- Shared/Require.cs: [SkippableFact] / [SkippableTheory] + Require.* skip a test loudly when its data is absent
+       (a plain [Fact] that reaches a Require.* skip FAILS, so a precondition can never pass silently). -->
+  <ItemGroup>
+    <PackageReference Include="Xunit.SkippableFact" Version="1.4.13" />
+  </ItemGroup>
   <!-- Shared/ParallelFixtureCollections.cs: classes of a [ClassesRunInParallel] collection run in parallel. -->
   <ItemGroup>
     <AssemblyAttribute Include="Xunit.CollectionBehaviorAttribute">

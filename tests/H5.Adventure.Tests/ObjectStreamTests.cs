@@ -33,8 +33,8 @@ public class ObjectStreamTests(Fixture f)
     {
         foreach (var id in new[] { "A2M1", "A1M2", "A1M5", "A2M11" })
         {
-            Engine.Adventure g;
-            try { g = f.NewGame(id); } catch { continue; }
+            if (!f.HasMap(id)) continue;
+            var g = f.NewGame(id);
             var hut = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Building && o.Shared.Type == "BUILDING_WITCH_HUT");
             var tree = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Building && o.Shared.Type == "BUILDING_TREE_OF_KNOWLEDGE");
             if (hut == null && tree == null) continue;
@@ -113,8 +113,8 @@ public class ObjectStreamTests(Fixture f)
     {
         foreach (var id in new[] { "A2M7", "A2M1" })
         {
-            Engine.Adventure g;
-            try { g = f.NewGame(id); } catch { continue; }
+            if (!f.HasMap(id)) continue;
+            var g = f.NewGame(id);
             var sphinx = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Sphinx);
             if (sphinx == null) continue;
             for (int k = 0; k < 7; k++) g.S.Rng.Next(100);   // the game RNG's state does not matter

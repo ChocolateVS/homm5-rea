@@ -199,8 +199,7 @@ public class CaravanTests(Fixture f)
     public void MoveToCaravanTakesTheWholeStackIntoANewCaravanOnly()
     {
         var (g, town, d) = Setup(f);
-        var other = g.S.Towns.FirstOrDefault(t => t != town && t.Owner != town.Owner && g.CaravanStartTiles(t.Object).Count > 0);
-        if (other == null) return;
+        var other = g.S.Towns.First(t => t != town && t.Owner != town.Owner && g.CaravanStartTiles(t.Object).Count > 0);
         other.Owner = town.Owner;
         foreach (var h in g.S.Heroes.Where(h => h.InTown == other.Object)) { h.InTown = -1; h.Garrisoned = false; }
         Array.Fill(other.Garrison, null);
@@ -302,7 +301,7 @@ public class CaravanTests(Fixture f)
         for (int i = 1; i < path.Count; i++)
         {
             var fl = g.Map.Floor(path[i].Floor)!;
-            if (fl.Ground.Length != fl.Width * fl.Height) return;
+            Assert.Equal(fl.Width * fl.Height, fl.Ground.Length);
             int k = path[i].Y * fl.Width + path[i].X;
             int step = Engine.Adventure.ExeStepCost(fl.Ground[k], fl.Road[k], path[i - 1].X != path[i].X && path[i - 1].Y != path[i].Y, speed - cost[i - 1], s, 0);
             Assert.Equal(cost[i - 1] + step, cost[i]);
@@ -348,8 +347,8 @@ public class AbandonedMineTests(Fixture f)
         // 008b59d0 (the owner setter of vtable 00e50df4) → 008b5840: a GuardsVariants entry drawn by weight goes into the army.
         foreach (var id in new[] { "A1M2", "A1M5", "A2M11", "A1L1", "A2M1" })
         {
-            Engine.Adventure g;
-            try { g = f.NewGame(id); } catch { continue; }
+            if (!f.HasMap(id)) continue;
+            var g = f.NewGame(id);
             var mine = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.AbandonedMine && o.ActiveTiles.Any());
             if (mine == null) continue;
             if (!mine.Shared.GuardVariants.Any(v => v.Chance > 0 && v.Guards.Count > 0))
@@ -382,8 +381,8 @@ public class AbandonedMineTests(Fixture f)
         Assert.Equal((-1, 0), Engine.Adventure.AbandonedMineYield(0));
         foreach (var id in new[] { "A1M2", "A1M5", "A2M11", "A1L1" })
         {
-            Engine.Adventure g;
-            try { g = f.NewGame(id); } catch { continue; }
+            if (!f.HasMap(id)) continue;
+            var g = f.NewGame(id);
             var mine = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.AbandonedMine && o.AbanMineWeights is { Length: >= 7 } w && w.Take(7).Sum() > 0);
             if (mine == null) continue;
             var os = g.S.Obj(mine.Index);

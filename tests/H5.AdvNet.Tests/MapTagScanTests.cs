@@ -80,8 +80,7 @@ public class MapTagScanTests
     [Fact]
     public void InstallListMatchesTheTagsOnDisk()
     {
-        GameInstall install;
-        try { install = GameInstall.Locate(); } catch (DirectoryNotFoundException) { return; }
+        var install = GameInstall.Locate();   // no install: the test fails with Locate's message
         using var fs = PakFileSystem.OpenInstall(install);
         var users = MapTagScan.UserMapFiles(install.Root);
         var list = MapTagScan.Scan(fs, users);

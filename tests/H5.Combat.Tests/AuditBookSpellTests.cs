@@ -42,7 +42,7 @@ public class AuditBookSpellTests(GameDataFixture f)
     /// A worn artifact's spell is re-derived like any book entry: 00b5a410 runs 00b53b10 after 00b541f0, and every entry with
     /// an artifact passes vf 0x158 (00b526f0) into 00b4bb40 — the mass version with its Master perk (00a33cf0 / 00a33eb0).
     /// </summary>
-    [StockFact]
+    [Fact]
     public void ArtifactBookSpellGetsItsMassVersion()
     {
         var b = Started(f, 3);
@@ -58,7 +58,7 @@ public class AuditBookSpellTests(GameDataFixture f)
     /// A wand entry (artifact with a charge object, FUN_00a34490) is castable while the charge object has a charge
     /// (vf 0x220 = 00bc0030 → FUN_00ca62e0) and the cast spends a charge, not mana (vf 0x224 = 00bbf610 → FUN_00ca62f0).
     /// </summary>
-    [StockFact]
+    [Fact]
     public void WandEntrySpendsAChargeInsteadOfMana()
     {
         var b = Started(f, 4);
@@ -81,7 +81,7 @@ public class AuditBookSpellTests(GameDataFixture f)
     /// tested (vf 0x220 = 00bc0030) and paid (vf 0x224 = 00bbf610) on its own: the mana entry needs the mana, the wand
     /// entry a charge â€” so with no mana the wand entry is still castable, and either entry can be picked.
     /// </summary>
-    [StockFact]
+    [Fact]
     public void WandOfAKnownSpellIsASecondEntry()
     {
         var b = Started(f, 4);

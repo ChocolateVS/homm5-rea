@@ -20,7 +20,7 @@ public class UiQueryTests(GameDataFixture f)
     }
 
     /// <summary>The log's multiplier is the engine's: splitting the folded total gives back ElementalChainExtra's bonus.</summary>
-    [StockFact]
+    [Fact]
     public void ElementalVisionMultiplierMatchesTheEngine()
     {
         var s = BattleSetup.Create(f.Db,

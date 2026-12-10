@@ -61,6 +61,7 @@ public class AltarTests(Fixture f)
         var g = f.NewGame("A2M13");
         var altar = g.Map.Objects.First(o => o.Shared.Type == Engine.Adventure.SacrificialAltar);
         var heroes = g.S.Heroes.Where(x => x.Alive && x.Owner == g.Current.Index).Take(2).ToList();
+        if (heroes.Count < 2) heroes.Add(Fixture.SecondHero(g, heroes[0]));   // A2M13 starts with one hero a player
         foreach (var x in heroes) x.Army[0] = new Stack("CREATURE_PEASANT", 5);
         var a = heroes[0];
         a.VisitedSinceBattle.Add(altar.Index);   // already holds an effect of the altar's key: nothing added …
@@ -68,7 +69,6 @@ public class AltarTests(Fixture f)
         Assert.True(g.Apply(new SacrificeCreatureOnAltarCmd(a.Id, altar.Index, 0, 1) { Player = g.Current.Index }).Ok);
         Assert.Equal(la, a.NextBattleLuck);
         Assert.True(g.S.Obj(altar.Index).AltarBlessed);   // … but the altar's flag is set all the same
-        if (heroes.Count < 2) return;
         var b = heroes[1];
         int lb = b.NextBattleLuck;
         Assert.True(g.Apply(new SacrificeCreatureOnAltarCmd(b.Id, altar.Index, 0, 1) { Player = g.Current.Index }).Ok);

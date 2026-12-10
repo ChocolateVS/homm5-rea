@@ -11,7 +11,7 @@ namespace H5.Adventure.Tests;
 [Collection("adv")]
 public class AiFloodTests(Fixture f)
 {
-    [StockFact]
+    [Fact]
     public void MonstersBeyondTheirGuardZoneAreDestinationsAtTheGuardedTileCost()
     {
         var g = f.NewGame("A2M13", 1);

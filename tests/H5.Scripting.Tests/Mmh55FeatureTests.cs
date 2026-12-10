@@ -10,7 +10,9 @@ using Xunit;
 namespace H5.Scripting.Tests;
 
 /// <summary>
-/// The 5.5 install (MMH55 scripts on the stock engine), shared by the feature tests. Absent install: tests return early.
+/// The 5.5 install (MMH55 scripts on the stock engine), shared by the feature tests: the run's own install when that
+/// is MMH 5.5 (H5_GAME_DIR, e.g. the build server's), else the PC's 5.5 folder, so on a PC these tests also run in the
+/// stock pass. No 5.5 install: <see cref="Require"/> skips the test with the reason.
 /// </summary>
 public sealed class Mmh55Install : IDisposable
 {
@@ -24,15 +26,29 @@ public sealed class Mmh55Install : IDisposable
 
     public Mmh55Install()
     {
-        Present = Directory.Exists(Root) && PakLoadOrder.IsMmh55Install(Root);
-        if (!Present) return;
-        Install = GameInstall.At(Root);
+        var root = FindRoot();
+        Present = root != null;
+        if (root == null) return;
+        Install = GameInstall.At(root);
         Fs = PakFileSystem.OpenInstall(Install);
         var core = GameDatabase.Load(Fs);
         Db = AdventureDb.Load(core, Fs);
         Loader = new MapLoader(core, Fs);
         Ids = new EnumTables(Fs);
     }
+
+    public const string Absent = "needs an MMH 5.5 install: this run is on stock data and " + Root + " is absent";
+
+    /// <summary>The run's install when it is MMH 5.5, else the PC's 5.5 folder, else null.</summary>
+    public static string? FindRoot()
+    {
+        try { if (GameInstall.Locate() is { } run && PakLoadOrder.IsMmh55Install(run.Root)) return run.Root; }
+        catch (DirectoryNotFoundException) { }
+        return Directory.Exists(Root) && PakLoadOrder.IsMmh55Install(Root) ? Root : null;
+    }
+
+    /// <summary>Skips the test (visibly, with the reason) when no MMH 5.5 install is there.</summary>
+    public void Require() => Skip.IfNot(Present, Absent);
 
     /// <summary>
     /// A new game on the map with the MMH55 scripts running (bots' setup, one human = player 1), after the startup and
@@ -76,10 +92,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// calls ControlHeroCustomAbility(hero, CUSTOM_ABILITY_4, CUSTOM_ABILITY_ENABLED) for human heroes, and the cast of
     /// SPELL_ABILITY_CUSTOM4 fires CUSTOM_ABILITY_TRIGGER → H55_TownManagement(hero, 4) (exe FUN_00b56970, 008656e0).
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void TownManagementAbilityIsGivenAndItsCastRunsTheScript()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map);
         var h = HumanHero(g);
         Assert.Contains("SPELL_ABILITY_CUSTOM4", h.Spells);
@@ -93,10 +109,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
         Assert.True(host.World.PendingUi.Count > before, "H55_TownManagement opened no dialog");
     }
 
-    [Fact]
+    [SkippableFact]
     public void DisabledCustomAbilityCannotBeCastAndRemovedOneLeavesTheBook()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map);
         var h = HumanHero(g);
         host.L.DoString($"ControlHeroCustomAbility(\"{h.DefId}\", CUSTOM_ABILITY_2, CUSTOM_ABILITY_DISABLED);", "test");
@@ -114,10 +130,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// UpgradeTownBuilding. TransformTown recreates the town (exe 0x005c9ee0, vf 0xf4 record): new type, same name and
     /// owner, buildings back to the initial state, empty garrison.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void TransformTownRecreatesTheTownAndConversionRebuildsIt()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map);
         var t = g.S.Towns.First(x => x.Owner >= 0);
         var o = g.Map.Objects[t.Object];
@@ -139,10 +155,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// UpgradeTownBuilding (0x005e7a30 → 0x0042fd40 → 0x00cd4a40 free, vf 0xb4 = 0x00cd0de0 on the current level): one
     /// level past the map limit, then no more; the limit itself is not changed.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void UpgradeTownBuildingGoesOneLevelPastTheLimit()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map);
         var t = g.S.Towns.First();
         var name = g.Map.Objects[t.Object].Name;
@@ -161,10 +177,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// so this uses MMH55's RemoveMapScriptCheck behaviour), the town becomes the hero's race, the resources are paid and
     /// the recorded buildings are rebuilt by UpgradeTownBuilding.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void TownConversionConvertsAndRebuilds()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start("Maps/Multiplayer/A2M1", noMapScriptCheck: true);
         var h = HumanHero(g);
         var p = g.Player(h.Owner)!;
@@ -204,10 +220,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// NeutralStackSize (H55_ModifyStackSize: AddObjectCreatures round(count·k − count) per stack) and ForceMixedStacks
     /// (H55_MixStacks: each stack is split into several creature types) run once the start-up has processed the map.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void NeutralStackSizeAndMixedStacksChangeTheNeutrals()
     {
-        if (!m.Present) return;
+        m.Require();
         const string mp = "Maps/Multiplayer/A2M1";
         var (g1, h1) = m.Start(mp, new() { ["H55_GenerateMixedStacks"] = "0" }, segments: 300, noMapScriptCheck: true);
         var (g2, h2) = m.Start(mp, new() { ["H55_GenerateMixedStacks"] = "0", ["H55_NeutralStackSize"] = "2" }, segments: 300, noMapScriptCheck: true);
@@ -230,10 +246,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// Town Gate (H55_TeleportNow from the Town Management dialog): the hero is put on the target town's active tile
     /// (H55_GetTownActiveTile: position + rotated entrance offset) with SetObjectPosition, paying move points and 25 mana.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void TownGateTeleportsTheHeroToTheTownEntrance()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start("Maps/Multiplayer/A2M1", noMapScriptCheck: true);
         var h = HumanHero(g);
         var t = g.S.Towns.OrderByDescending(x => Math.Abs(x.Pos.X - h.Pos.X) + Math.Abs(x.Pos.Y - h.Pos.Y)).First();
@@ -252,10 +268,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     }
 
     /// <summary>LowResGame: every human player loses 10 wood, 10 ore, 5 of each rare resource and 10000 gold at the start.</summary>
-    [Fact]
+    [SkippableFact]
     public void LowResGameTakesTheHumansResources()
     {
-        if (!m.Present) return;
+        m.Require();
         const string mp = "Maps/Multiplayer/A2M1";
         var (g0, _) = m.Start(mp, segments: 60, noMapScriptCheck: true);
         var (g1, h1) = m.Start(mp, new() { ["H55_LowResGame"] = "1" }, segments: 60, noMapScriptCheck: true);
@@ -266,10 +282,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     }
 
     /// <summary>NoArtifactMerchantsInTowns: DestroyTownBuildingToLevel(…, 0, 0) on Academy TB_SPECIAL_3 / Dungeon TB_SPECIAL_4 caps them at 0.</summary>
-    [Fact]
+    [SkippableFact]
     public void NoArtifactMerchantsInTownsForbidsTheMerchants()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start("Maps/Multiplayer/A2M1", new() { ["H55_NoArtifactMerchantsInTowns"] = "1" }, segments: 60, noMapScriptCheck: true);
         Assert.Empty(Mmh55Install.OwnErrors(host));
         var towns = g.S.Towns.Where(t => t.Type is "TOWN_ACADEMY" or "TOWN_DUNGEON").ToList();
@@ -282,10 +298,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// PERK_WISDOM learns one of the two H55_UnusualSpells of circle 4 of each of his unusual schools (H55_GetUnusualSchools)
     /// he has the skill of at level 15 (circle 5 at 25), once per school. They run on our script host.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void Mmh55WisdomTeachesACircleFourUnusualSpellAtLevelFifteen()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start(Map);
         var h = HumanHero(g);
         h.Level = 15;
@@ -309,10 +325,10 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// (0x005d2220 → hero vf 0x74): the recruit window must open for the hero's owner, so the script-made visit carries
     /// that player (AdventureScripting.CauseOf), not "nobody" (-1), which the client does not play as the human's visit.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void ScriptedDwellingVisitIsPlayedForTheHerosOwner()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start("Maps/Multiplayer/A2M1");
         var h = HumanHero(g);
         var name = host.World.Triggers.First(t => t.Key.StartsWith("4|") && t.Value == "H55_T4DwellingVisit").Key[2..];

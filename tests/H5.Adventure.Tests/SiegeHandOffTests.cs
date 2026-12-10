@@ -180,12 +180,17 @@ public class SiegeHandOffTests(Fixture f)
         var town = g.S.Towns.First(t => t.Owner >= 0);
         Assert.Equal((0, 0), g.GrailHeroBonus(town.Owner));
         town.Built["TB_GRAIL"] = 1;
-        var (atk, luck) = g.GrailHeroBonus(town.Owner);
-        switch (town.Type)
+        // Every case, not only the first town's race on the test map.
+        foreach (var type in new[] { town.Type, "TOWN_HEAVEN", "TOWN_PRESERVE", "TOWN_STRONGHOLD", "TOWN_ACADEMY", "TOWN_INFERNO" })
         {
-            case "TOWN_HEAVEN" or "TOWN_PRESERVE": Assert.Equal((0, 2), (atk, luck)); break;
-            case "TOWN_STRONGHOLD": Assert.Equal((4, 0), (atk, luck)); break;
-            default: Assert.Equal((0, 0), (atk, luck)); break;
+            town.Type = type;
+            var (atk, luck) = g.GrailHeroBonus(town.Owner);
+            switch (type)
+            {
+                case "TOWN_HEAVEN" or "TOWN_PRESERVE": Assert.Equal((0, 2), (atk, luck)); break;
+                case "TOWN_STRONGHOLD": Assert.Equal((4, 0), (atk, luck)); break;
+                default: Assert.Equal((0, 0), (atk, luck)); break;
+            }
         }
     }
 }

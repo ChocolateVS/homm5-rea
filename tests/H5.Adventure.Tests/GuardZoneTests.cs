@@ -101,8 +101,8 @@ public class GuardZoneTests(Fixture f)
         // 00ceab70 walks the floor's object list, which the loader fills in map order (0041aad0 → floor vf 0xc → 0099d300).
         foreach (var id in new[] { "A2M1", "A1M2", "A1M5", "A2M11" })
         {
-            Engine.Adventure g;
-            try { g = f.NewGame(id); } catch { continue; }
+            if (!f.HasMap(id)) continue;
+            var g = f.NewGame(id);
             var stacks = g.Map.Objects.Where(o => o.Kind == ObjectKind.Monster && !g.S.Obj(o.Index).Removed).ToList();
             foreach (var a in stacks)
                 foreach (var b in stacks)

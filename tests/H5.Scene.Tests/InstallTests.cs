@@ -22,10 +22,10 @@ public sealed class InstallFixture : IDisposable
 
 public class InstallTests(InstallFixture install) : IClassFixture<InstallFixture>
 {
-    [Fact]
+    [SkippableFact]
     public void MainMenuLayoutMatchesOriginal()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var root = new UiLoader(install.Xdb).Load("UI/MainMenu2.(WindowScreen).xdb");
         UiLayout.Apply(root);
         var single = root.Find("SingleGameBtn")!;
@@ -35,12 +35,12 @@ public class InstallTests(InstallFixture install) : IClassFixture<InstallFixture
         Assert.Equal("UI/Consts/Tags/menu.txt", single.ButtonStates[0].Visuals["Normal"].TextFormatPath);
     }
 
-    [Fact]
+    [SkippableFact]
     public void HeroMeetingBackdropHasOneLayerPerPage()
     {
         // H5_Game.exe 006c8330 shows Back_Meet (meeting) or Back_Single and collects its Layer1..Layer5;
         // 006c2710 shows layer i for page i (Army, Inventory, Skills, Abilities, Biography).
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var root = new UiLoader(install.Xdb).Load("UI/HeroScreen3.(WindowScreen).xdb");
         UiLayout.Apply(root);
         string[] pages = { "Army", "Inventory", "Skills", "Abilities", "Biography" };
@@ -56,14 +56,14 @@ public class InstallTests(InstallFixture install) : IClassFixture<InstallFixture
         Assert.True(root.Find("HeroPage_Meet")!.Rect.X < root.Find("Bookmarks_HeroMeet")!.Rect.X);
     }
 
-    [Fact]
+    [SkippableFact]
     public void HeroScreenBookmarksSwitchOnlyFromTheirSecondState()
     {
         // User report: only the first page of the hero screen worked. The bookmarks are AutoChangeState = false, so a
         // click runs the commands of the state the button is in; state 0 (the page shown, 006c2710 sets vf 0xc(!shown))
         // has none and state 1 sends "bookmark" with the page number. HeroScreen.BookmarkState gives 0 / 1 accordingly.
         // The hire screen's tabs follow the same rule (006dee30: vf 0xc(i != selected)).
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var root = new UiLoader(install.Xdb).Load("UI/HeroScreen3.(WindowScreen).xdb");
         string[] bookmarks = { "Army", "Invertory", "Skills", "Abilities", "Biography" };
         foreach (var group in new[] { "Bookmarks_HeroSingle", "Bookmarks_HeroMeet" })
@@ -86,10 +86,10 @@ public class InstallTests(InstallFixture install) : IClassFixture<InstallFixture
         }
     }
 
-    [Fact]
+    [SkippableFact]
     public void FontsDecode()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var table = UiFontTable.Load(install.Xdb);
         Assert.Equal(14, table.Fonts.Count);
         var header = table.Find("Header", 28)!; // h2 asks for 28; nearest atlas
@@ -98,10 +98,10 @@ public class InstallTests(InstallFixture install) : IClassFixture<InstallFixture
         Assert.True(s.Advance > 0 && s.Width >= s.B);
     }
 
-    [Fact]
+    [SkippableFact]
     public void MarkupExpandsMacrosToFontAndColor()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var runs = new UiMarkup(install.Xdb).Parse("<menu>Quit");
         var r = Assert.Single(runs);
         Assert.Equal("Header", r.Style.Face);
@@ -109,10 +109,10 @@ public class InstallTests(InstallFixture install) : IClassFixture<InstallFixture
         Assert.Equal(0xFF294761u, r.Style.Color);
     }
 
-    [Fact]
+    [SkippableFact]
     public void AllTerrainsDecode()
     {
-        if (install.Fs == null) return;
+        Require.Install(install.Fs);
         var files = install.Fs.Paths.Where(p => p.EndsWith("Terrain.bin", StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.True(files.Count > 250);
         foreach (var p in files)
@@ -123,10 +123,10 @@ public class InstallTests(InstallFixture install) : IClassFixture<InstallFixture
         }
     }
 
-    [Fact]
+    [SkippableFact]
     public void BeachArenaHasExpectedLayers()
     {
-        if (install.Fs == null) return;
+        Require.Install(install.Fs);
         var t = TerrainReader.Read(install.Fs.ReadAllBytes("Maps/CombatArenas/Beach_Grass_Small_01/GroundTerrain.bin"));
         Assert.Equal((72, 72), (t.TilesX, t.TilesY));
         Assert.Equal(5, t.Layers.Count);

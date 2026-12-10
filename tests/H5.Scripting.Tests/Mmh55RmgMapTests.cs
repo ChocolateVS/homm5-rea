@@ -64,10 +64,10 @@ public class Mmh55RmgMapTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// witch huts → H55_ARMG_Duel = 1; the witch huts, abandoned mines and boosters then get the duel handlers
     /// (H55-AdvMap.lua 1269–1350, 1484) instead of the normal ones.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void DuelTemplateMapIsDetectedAsADuel()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = StartDuel(7);
         Assert.Empty(Mmh55Install.OwnErrors(host));
         Assert.Equal(1, Num(host, "H55_ARMG_Duel"));
@@ -87,10 +87,10 @@ public class Mmh55RmgMapTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// H55_ExpTable[H55_Duel_HeroLevel] experience (level 25 by default) and marks the hut visited; a second hut gives
     /// nothing.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void DuelWitchHutGivesTheDuelLevelOnce()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = StartDuel(7);
         var h = HumanHero(g);
         string Exp = $"GetHeroStat(\"{h.DefId}\", STAT_EXPERIENCE)";
@@ -112,10 +112,10 @@ public class Mmh55RmgMapTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// H55_Duel_Relics + H55_Duel_Majors + H55_Duel_Minors random artifacts (4 + 8 + 4 by default, H55_ArtifactAwardDuel)
     /// and marks it visited; a second mine gives none.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void DuelAbandonedMineGivesTheDuelArtifactsOnce()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = StartDuel(7);
         var h = HumanHero(g);
         int Count() => h.Artifacts.Count(a => !string.IsNullOrEmpty(a)) + h.Backpack.Count;
@@ -136,10 +136,10 @@ public class Mmh55RmgMapTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// H55_IllegalVisit (H55-AdvMap.lua 1292–1350, 2107): in a duel the boosters (fountains, temples, wells, …) only show
     /// "Duel/Booster.txt" over the hero and are marked visited; the hero gets none of the object's own effect.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void DuelBoosterIsRefused()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = StartDuel(7);
         var h = HumanHero(g);
         string Stats = $"GetHeroStat(\"{h.DefId}\", STAT_LUCK) * 1000000 + GetHeroStat(\"{h.DefId}\", STAT_MORALE) * 10000 + GetHeroStat(\"{h.DefId}\", STAT_MANA_POINTS)";
@@ -158,10 +158,10 @@ public class Mmh55RmgMapTests(Mmh55Install m) : IClassFixture<Mmh55Install>
     /// H55_LittleWheel value is at most 47 + 3 × Luck, else loses it; the tavern is then depleted for that player and a
     /// second visit changes nothing.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void CasinoTavernBetsTheGold()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = StartRmg("2P-Mini-Tu", 1, 11);
         host.AutoAnswerUi = true;
         Assert.Empty(Mmh55Install.OwnErrors(host));

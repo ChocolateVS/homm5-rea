@@ -45,8 +45,7 @@ public class DismissCreatureTests(Fixture f)
     public void OnlyTheOwnerDismisses()
     {
         var g = f.NewGame();
-        var other = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Owner != g.Current.Index);
-        if (other == null) return;
+        var other = g.S.Heroes.First(x => x.Alive && x.Owner != g.Current.Index);
         other.Army[5] = new Stack("CREATURE_PEASANT", 1);
         other.Army[6] = new Stack("CREATURE_PEASANT", 1);
         Assert.False(g.Apply(new DismissCreatureCmd(other.Id, -1, 5) { Player = g.Current.Index }).Ok);

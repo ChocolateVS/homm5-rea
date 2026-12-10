@@ -120,7 +120,7 @@ public class SaveModesRoundTripTests(Fixture f)
             return r;
         };
         try { for (int t = 0; t < 30 && !a.G.S.Finished; t++) new SimpleAdventureBot().PlayTurn(a.G, 9000UL + (ulong)t); }
-        catch (Stop) { }
+        catch (Stop) { }   // hygiene: the sink's own signal; "b was loaded" is asserted next
         Assert.NotNull(b);
         a.G.CommandSink = null;
         Play(a, 5, 63);

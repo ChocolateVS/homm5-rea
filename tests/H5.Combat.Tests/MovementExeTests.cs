@@ -7,7 +7,7 @@ namespace H5.Combat.Tests;
 [Collection("game")]
 public class MovementExeTests(GameDataFixture f)
 {
-    [StockFact]
+    [Fact]
     public void StepCostsAreTwoAndThree()
     {
         var b = f.Duel("CREATURE_FOOTMAN", 10, "CREATURE_FOOTMAN", 10, posA: new Cell(2, 2), posB: new Cell(11, 9));
@@ -21,7 +21,7 @@ public class MovementExeTests(GameDataFixture f)
 
     // The combat AI's whole-path planner (approach moves) uses the same search without a budget, so its path costs
     // and the move reach are on one scale (was 100 / 141 octile with a corner rule).
-    [StockFact]
+    [Fact]
     public void AiWholePathMatchesTheMoveSearch()
     {
         var b = f.Duel("CREATURE_FOOTMAN", 10, "CREATURE_FOOTMAN", 10, posA: new Cell(2, 2), posB: new Cell(11, 9));
@@ -34,7 +34,7 @@ public class MovementExeTests(GameDataFixture f)
         Assert.True(dist.Values.Max() > b.SpeedOf(u) * Battle.MoveBudgetPerSpeed);   // beyond this turn's reach
     }
 
-    [StockFact]
+    [Fact]
     public void DiagonalStepMayPassBetweenTwoBlockedCells()
     {
         var b = f.Duel("CREATURE_FOOTMAN", 10, "CREATURE_FOOTMAN", 10, posA: new Cell(2, 2), posB: new Cell(11, 9));
@@ -45,7 +45,7 @@ public class MovementExeTests(GameDataFixture f)
         Assert.Equal(3, reach[new Cell(3, 3)]);   // no corner rule: only the entered cell is tested
     }
 
-    [StockFact]
+    [Fact]
     public void FlyersUseTheSameMetricOnAnEmptyBoard()
     {
         var b = f.Duel("CREATURE_GRIFFIN", 5, "CREATURE_PEASANT", 10, posA: new Cell(1, 1), posB: new Cell(11, 9));

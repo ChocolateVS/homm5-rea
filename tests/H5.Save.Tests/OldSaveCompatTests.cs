@@ -24,20 +24,20 @@ public class OldSaveCompatTests(Fixture f)
     public static IEnumerable<object[]> Fixtures() =>
         Directory.GetFiles(FixtureDir, "*.sav").Select(p => new object[] { Path.GetFileName(p) }).OrderBy(x => (string)x[0]);
 
-    [Theory]
+    [SkippableTheory]
     [MemberData(nameof(Fixtures))]
     public void OldSaveLoadsAndPlaysOn(string file)
     {
         bool mmh55 = file.Split('-')[1] == "mmh55";
-        if (mmh55 != f.Install.IsMmh55) return;   // made on the other data set
+        Require.That(mmh55 == f.Install.IsMmh55, $"a {(mmh55 ? "MMH 5.5" : "stock 3.1")} save: its state names that data set's records (this run: {Require.DataSet})");
         CheckSave(SaveArchive.FromBytes(File.ReadAllBytes(Path.Combine(FixtureDir, file))), scripts: false);
     }
 
-    [Fact]
+    [SkippableFact]
     public void LocalCorpusLoads()
     {
-        var dir = Environment.GetEnvironmentVariable("H5_SAVE_CORPUS");
-        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+        var dir = Require.OptIn("H5_SAVE_CORPUS", "a folder of complete saves");
+        Assert.True(Directory.Exists(dir), "H5_SAVE_CORPUS: no such folder: " + dir);
         var fp = f.Install.DataFingerprint();
         var failures = new List<string>();
         int checkedCount = 0;

@@ -28,11 +28,10 @@ public class SoakTests(ITestOutputHelper output)
     [Fact]
     public Task ServerRestartResumesTheRunningGame() => Run(new SoakPlan(Env.TestMap, 2, 4) { ServerSaves = true, Restart = true, SaveDay = 2, DisconnectDay = 0, DesyncDay = 0 });
 
-    [Fact]
+    [SkippableFact]
     public async Task Configured()
     {
-        var spec = Environment.GetEnvironmentVariable("H5_SOAK");
-        if (string.IsNullOrWhiteSpace(spec)) return;
+        var spec = Require.OptIn("H5_SOAK", "map:players:days[,…] soak plans");
         ulong seed = ulong.TryParse(Environment.GetEnvironmentVariable("H5_SOAK_SEED"), out var s) ? s : 1;
         foreach (var item in spec.Split(',', StringSplitOptions.RemoveEmptyEntries))
         {

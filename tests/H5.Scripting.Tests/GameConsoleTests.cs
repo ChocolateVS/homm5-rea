@@ -68,10 +68,10 @@ public class GameConsoleTests
 [Collection("GameConsole")]
 public class Mmh55ConsoleTests(Mmh55Install m) : IClassFixture<Mmh55Install>
 {
-    [Fact]
+    [SkippableFact]
     public void FixAiFromTheConsole()
     {
-        if (!m.Present) return;
+        m.Require();
         var (_, host) = m.Start("Maps/Multiplayer/A2M1", noMapScriptCheck: true);
         // H55-Core.lua line 86: the start-up sets the console password (one human: not disabled again).
         Assert.Equal("schwinge-des-todes", BaseLibrary.ConsoleVar("dev_console_password"));

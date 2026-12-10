@@ -137,7 +137,7 @@ public class GeneratorTests(RmgFixture f) : IClassFixture<RmgFixture>
         Assert.Contains(f.Db.Creatures, c => c.Id == "CREATURE_FOOTMAN" && c.Power > 0);
     }
 
-    [StockTheory]
+    [StockTheory("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     // Player races of the user's RMG maps (Maps/*_RMG_Map_*.h5m): player 1 was fixed on the setup
     // screen (Dungeon/Preserve), the others were drawn by the generator. Zone creation reproduces them.
     [InlineData("S1-2P2-4Z4K1S", 1, 1736315553, 4, 6, new[] { 6, 8, 3, 10 })]   // S_S4_RMG_Map_009
@@ -150,7 +150,7 @@ public class GeneratorTests(RmgFixture f) : IClassFixture<RmgFixture>
         Assert.Equal(expected, races);
     }
 
-    [StockTheory]
+    [StockTheory("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     // Start towns of the nine stock RMG maps (Maps/*_RMG_Map_*.h5m), position and race as saved: the zone radius
     // (0x00905070) and border distance (0x00904240) are truncated, a centre is tested against the zones placed before
     // it only; the races are passed as on the map (fixed and random races take the same draws).
@@ -170,7 +170,7 @@ public class GeneratorTests(RmgFixture f) : IClassFixture<RmgFixture>
         Assert.Equal(expected, towns);
     }
 
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void SameSeedSameMap()
     {
         var a = f.Generate("S1-2P2-4Z4K1S", 1, 4242, 4);
@@ -179,7 +179,7 @@ public class GeneratorTests(RmgFixture f) : IClassFixture<RmgFixture>
         Assert.Equal(a.Generator.Rng.Counter, b.Generator.Rng.Counter);
     }
 
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void ZonesCoverTheMapAndAreSeparated()
     {
         var r = f.Generate("S1-2P2-4Z4K1S", 1, 99, 4);
@@ -230,11 +230,12 @@ public class GeneratorWaterSweepTests(RmgFixture f) : IClassFixture<RmgFixture>
     [Fact]
     public void WaterOptionBordersEverySurfaceZone()
     {
-        int unreachable = 0;
+        int unreachable = 0, generated = 0;
         RmgFixture.EachInParallel(f.Db.Templates.Values.Where(t => !t.TestTemplate), t =>
         {
             int? size = Enumerable.Range(0, 7).Cast<int?>().FirstOrDefault(s => t.ListedFor(s, false, true, t.MaxPlayers));
-            if (size == null) return;
+            if (size == null) return;   // hygiene: a template listed for no size with water; the count below needs some that are
+            Interlocked.Increment(ref generated);
             var o = new RmgOptions { Template = t.Name, Size = size.Value, Seed = 4711, Players = t.MaxPlayers, WaterAmount = 2 };
             var r = new RmgGenerator(f.Db, o).Generate();
             var g = r.Generator;
@@ -249,6 +250,7 @@ public class GeneratorWaterSweepTests(RmgFixture f) : IClassFixture<RmgFixture>
             Interlocked.Add(ref unreachable, r.Warnings.Count(w => w.StartsWith("unreachable") && !w.Contains("floor 1")));
             Assert.Contains(r.Objects, ob => ob.Note == "water treasure");
         });
+        Assert.True(generated > 0, "no template listed with water");
         Assert.Equal(0, unreachable);
     }
 }
@@ -260,7 +262,7 @@ public class GeneratorTerrainTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// Lakes (exe 0x00924940 → 0x00916f80): the depth grid is written under lake tiles and the tiles with more than
     /// two 0x80 neighbours become 0x82; mountains raise the ground (0x00915e00) before the height pass.
     /// </summary>
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void LakesWriteTheDepthGridAndBlockTheirTiles()
     {
         var r = f.Generate("S3-4P2-4Z4K1M", 4, 1638846894, 4);
@@ -275,7 +277,7 @@ public class GeneratorTerrainTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// order; its zone tiles and the transitive DarkGround (208 vertices: 176 at 255, 32 at 0x80) and Snow_(2) (2582)
     /// counts are reproduced exactly (the roads differ with the object positions).
     /// </summary>
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void TerrainLayersMatchTheStockMap()
     {
         var o = new RmgOptions { Template = "S0-1P2Z2K3T", Size = 0, Seed = 1658912490, Players = 2, ResourceLevel = 0, ExpLevel = 0 };
@@ -292,7 +294,7 @@ public class GeneratorTerrainTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// Shipyards (exe 0x00bac930): with the water option every Shipyard zone of S3-5P2-8Z8K2M (8) gets one per round
     /// (two rounds above size 100), each with a guard and a ShipTile whose tile the adventure map reads as water.
     /// </summary>
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void WaterZonesBuildShipyards()
     {
         var o = new RmgOptions { Template = "S3-5P2-8Z8K2M", Size = 4, Seed = 1, Players = 8, WaterAmount = 2 };
@@ -365,11 +367,11 @@ public class GeneratorTerrainTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// MMH55's 4P-Diamond-XL-# allows 8 players but has 4 start zones: the exe gives start zones to the first 4
     /// player records (0x0090bd80) and still writes 8 active players (0x009058e0: ActivePlayer for i &lt; Players).
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void MorePlayersThanStartZonesKeepsTheExtraPlayersActive()
     {
-        var t = f.Db.Templates.Values.FirstOrDefault(t => t.Zones.Count(z => z.CanBePlayerStart) < t.MaxPlayers);
-        if (t == null) return; // stock data has no such template
+        var t = Require.Found(f.Db.Templates.Values.FirstOrDefault(t => t.Zones.Count(z => z.CanBePlayerStart) < t.MaxPlayers),
+            "an RMG template with fewer start zones than players");
         var (size, ug) = Enumerable.Range(0, 7).SelectMany(s => new[] { (s, false), (s, true) })
             .First(c => t.ListedFor(c.Item1, c.Item2, false, t.MaxPlayers));
         var r = new RmgGenerator(f.Db, new RmgOptions { Template = t.Name, Size = size, Underground = ug, Seed = 7, Players = t.MaxPlayers }).Generate();
@@ -383,7 +385,7 @@ public class GeneratorTerrainTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// time (0x00ba7690), shrines are Shrines of Magic (0x00920000), BuffPoints place nothing (0x00918b30), loose
     /// treasures come from the 9-entry table (0x0091f8a0), each zone gets tiles/4000 + 1 Redwood Observatories.
     /// </summary>
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void ObjectRulesFollowTheExe()
     {
         var o = new RmgOptions { Template = "S1-2P2-4Z4K1S", Size = 2, Seed = 1736932596, Players = 4 };
@@ -404,7 +406,7 @@ public class GeneratorTerrainTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// Underground zones get their loose treasures and chests too, after the statics: 0x00907150 calls 0x00905e60
     /// only for zones with floor +0xf4 == 0, and 0x00906380 ("additional objects set") calls it for the others.
     /// </summary>
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void UndergroundZonesGetTreasuresAfterTheStatics()
     {
         var o = new RmgOptions { Template = "S1-2P2-4Z4K1S", Size = 2, Underground = true, Seed = 77, Players = 2 };
@@ -423,7 +425,7 @@ public class GeneratorTerrainTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// 0x20 / 36 with the edge bands (32 / 26 / 21, heights 36 / 30 / 24) and 0x10 / 18 inside; the rock fill raises
     /// vertices to 0x20 / 36; the map's terrain carries the grids (chunks 5, 7, 15).
     /// </summary>
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void TerrainGridsFollowTheExe()
     {
         var g = new RmgGenerator(f.Db, new RmgOptions { Template = "S1-2P2-4Z4K1S", Size = 2, Underground = true, Seed = 77, Players = 2 });
@@ -457,7 +459,7 @@ public class GeneratorUndergroundTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// gives their object preset (SubInferno 0, Dwarven 2, Subterra 6); underground statics are placed; teleports carry
     /// GroupID = min zone x 100 + max zone (0x00914980), two per group; towns get a Specialization (0x00923e50).
     /// </summary>
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void UndergroundClassesStaticsAndTeleportGroups()
     {
         RmgFixture.EachInParallel(new[] { 77, 78, 79, 80 }, seed =>
@@ -520,7 +522,7 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// terrain then matches bit for bit: heights (every FADD / FMUL / FDIV / FSQRT of 0x00918180 chopped to 24 bits),
     /// the depth grid and the texture layers.
     /// </summary>
-    [StockTheory]
+    [StockTheory("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     [InlineData("L_I4_RMG_Map_001")]
     [InlineData("L_S4_RMG_Map_006")]
     [InlineData("M_S4_RMG_Map_011")]
@@ -630,7 +632,7 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
         Assert.Equal(a.Next(1000), b.Next(1000));
     }
 
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void MineAndPrisonCountsFollowTheTemplate()
     {
         var r = f.Generate("S1-2P2-4Z4K1S", 1, 5150, 4);
@@ -649,7 +651,7 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
         Assert.True(guarded >= 26, $"{guarded} of 28 mines guarded");
     }
 
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void GraalOptionBuriesATearOfAshaAndPlacesObelisks()
     {
         var o = new RmgOptions { Template = "S1-2P2-4Z4K1S", Size = 1, Seed = 5150, Players = 4, Grail = true };
@@ -667,7 +669,7 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
         Assert.DoesNotContain(plain.Objects, x => x.Shared == f.Db.Params.Grail);
     }
 
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void GeneratedMapPlaysInTheAdventureEngine()
     {
         var r = f.Generate("S0-1P2Z2K3T", 0, 2024, 2);

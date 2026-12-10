@@ -118,8 +118,8 @@ public class RandomTownDwellingTests(Fixture f)
         int towns = 0, dwellings = 0;
         foreach (var id in new[] { "A1M4", "A1M5", "A2M1", "A2M2", "A2M3", "A2M4" })
         {
-            Engine.Adventure g;
-            try { g = f.NewGame(id, seed: 3); } catch { continue; }
+            if (!f.HasMap(id)) continue;
+            var g = f.NewGame(id, seed: 3);
             foreach (var o in g.Map.Objects)
             {
                 // Only the objects whose race comes from the draw: unowned, RND_NONE / RND_OWN (0041b450 / 0041b9f0).

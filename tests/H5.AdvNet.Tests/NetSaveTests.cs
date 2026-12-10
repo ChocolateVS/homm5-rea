@@ -106,7 +106,7 @@ public class NetSaveTests
         for (int d = 0; d < 4; d++) PassTurn(h);
         var notices = Notices(h, 1).ToList();
         Assert.DoesNotContain(notices, n => n["ordered"] != null);
-        if (!option) { Assert.Empty(notices); Assert.Empty(all); return; }
+        if (!option) { Assert.Empty(notices); Assert.Empty(all); return; }   // hygiene: the option-off case (a theory argument), checked here
         // One per day (days 1..5), named 1, 2, 3, 1, 2; day 1's notice went with the game start.
         Assert.Equal(new[] { 2, 3, 1, 2 }, notices.Select(n => (int)n["auto"]!));
         Assert.Equal(new[] { "Autosave 1", "Autosave 2", "Autosave 3", "Autosave 1", "Autosave 2" }, all.Select(a => a.Header.Name));

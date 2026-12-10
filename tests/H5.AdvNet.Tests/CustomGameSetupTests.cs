@@ -146,14 +146,14 @@ public class CustomGameSetupTests
         var lm = Env.Maps.Load(new AdvNetSettings { Map = Env.TestMap });
         var s = new CustomGameSetup(lm.Map, lm.Db, "Me", false);
         int row = s.Slots.FindIndex(x => x.HeroSelectable && x.Races.Count > 0);
-        if (row < 0) return; // map without a town-created hero
+        Assert.True(row >= 0, "the test map has no slot with a selectable hero");
         var slot = s.Slots[row];
         slot.Race ??= slot.Races[0];
         slot.Heroes = s.Slots[row].Heroes.Count > 0 ? slot.Heroes : new();
         s.Apply(row, CustomGameSetup.Change.Race, true, "Me");
         if (slot.Race == null) s.Apply(row, CustomGameSetup.Change.Race, true, "Me");
         s.Apply(row, CustomGameSetup.Change.Hero, true, "Me");
-        if (slot.Hero == null) return;
+        Assert.NotNull(slot.Hero);
         var (game, _) = Adventure.Engine.Adventure.NewGame(lm.Db, lm.Map, s.ToGameSetup(3, 1));
         Assert.Contains(game.S.Heroes, h => h.Owner == slot.MapPlayer && h.DefId == slot.Hero);
     }

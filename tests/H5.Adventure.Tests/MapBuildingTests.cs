@@ -201,7 +201,7 @@ public class WitchHutAndTreeTests(Fixture f)
         foreach (var s in Engine.Adventure.WitchHutSkills) Assert.True(f.Db.Perks.ContainsKey(Engine.Adventure.WitchHutSkillFor("HERO_CLASS_BARBARIAN", s)));
     }
 
-    [StockFact]
+    [Fact]
     public void WitchHutTeachesItsSkillOnce()
     {
         var g = f.NewGame("A2M1");
@@ -229,7 +229,7 @@ public class WitchHutAndTreeTests(Fixture f)
         Assert.Equal(skill, g.WitchHutSkill(hut.Index));
     }
 
-    [StockFact]
+    [Fact]
     public void WitchHutMarksThePlayerOnlyWhenItTeaches()
     {
         // 00b02740 case 0x37: player vf 0x100 (the visited set) only on the learn path; a refusal leaves it unset.
@@ -250,7 +250,7 @@ public class WitchHutAndTreeTests(Fixture f)
         Assert.Contains(hut.Index, p.VisitedObjects);
     }
 
-    [StockFact]
+    [Fact]
     public void WitchHutLearnsThroughVf1c8InPlaceWithTheOnLearnEffects()
     {
         // 00b02740 case 0x37 → hero vf 0x1c8 = 00b57ab0: a known skill keeps its place in the list and goes up one level,
@@ -280,7 +280,7 @@ public class WitchHutAndTreeTests(Fixture f)
         Assert.Equal(Mastery.None, other.MasteryOf("HERO_SKILL_LEARNING"));
     }
 
-    [StockFact]
+    [Fact]
     public void CasterCertificateGivesOneHundredManaOnce()
     {
         // 00b54770 case 0x51: +2 spell power (00b4cbc0(3, 2)) and, once per hero (+0x2bc), mana +0x158 += 100.
@@ -486,7 +486,7 @@ public class GrailTests(Fixture f)
         var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
         var obelisks = g.Map.Objects.Where(o => o.Shared.Type == "BUILDING_OBELISK").ToList();
         Assert.Equal(0, g.PuzzlePiecesOpen(p));
-        if (obelisks.Count == 0) return;
+        Assert.NotEmpty(obelisks);
         g.InteractWithObject(h, obelisks[0].Index);
         Assert.Equal(Engine.Adventure.PuzzlePiecesFor(1, obelisks.Count), g.PuzzlePiecesOpen(p));
         foreach (var o in obelisks) g.InteractWithObject(h, o.Index);
@@ -759,7 +759,7 @@ public class SphinxTests(Fixture f)
             Assert.Equal(h.Army.Live().Select(s => (s.Creature, s.Count)), pb.DefenderArmy.Select(s => (s.Creature, s.Count)));
             var battle = g.CreatePendingBattle(1);
             Assert.NotNull(battle.Heroes[1]);
-            return;
+            return;   // hygiene: the wrong-answer case (a theory argument) ends with the checks above
         }
         if (reward == 0) Assert.Equal(gold + riddle.Gold, p.Purse[Purse.Gold]);
         else if (reward == 1) Assert.Contains(riddle.Artifact!, h.Artifacts);
@@ -796,7 +796,7 @@ public class SphinxTests(Fixture f)
         Assert.Null(g.S.Battle);
         Assert.False(g.S.Obj(sx.Index).SphinxUsed);
         Assert.Equal(win, h.Alive);
-        if (!win) return;
+        if (!win) return;   // hygiene: the lost battle (a theory argument) is checked above; the rest is the winner's
         Assert.Equal(exp, h.Experience);
         g.InteractWithObject(h, sx.Index);
         Assert.NotNull(g.S.Obj(sx.Index).Riddle);

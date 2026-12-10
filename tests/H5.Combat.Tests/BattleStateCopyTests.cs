@@ -59,7 +59,7 @@ public class BattleStateCopyTests(GameDataFixture f)
             var s = JsonRoundTrip(states[rng.Next(states.Count)]);
             Fuzz(s, rng, 0);
             // Some combinations cannot be serialised at all (a computed property over a null list): no round trip to match.
-            try { s.Serialize(); } catch (Exception) { continue; }
+            try { s.Serialize(); } catch (Exception) { continue; }   // hygiene: the count of checked states is asserted below
             CheckCopy(s);
             checkedStates++;
         }

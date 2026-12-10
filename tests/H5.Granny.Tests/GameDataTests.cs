@@ -32,10 +32,10 @@ public class GameDataTests(GameFixture game) : IClassFixture<GameFixture>
     const string FootmanCharacter = "Characters/Creatures/Haven/Footman.(Character).xdb";
     const string FootmanModel = "_(Model)/Creatures/Haven/Footman.(Model).xdb";
 
-    [Fact]
+    [SkippableFact]
     public void FootmanSkeletonDecodes()
     {
-        if (game.Fs == null) return;
+        Require.Install(game.Fs);
         var g = Gr2File.Read(game.Fs.ReadAllBytes("bin/Skeletons/" + FootmanSkeleton));
         Assert.Equal(6, g.FormatVersion);
         Assert.Equal(2u, g.Sections[0].Compression); // Oodle1
@@ -47,10 +47,10 @@ public class GameDataTests(GameFixture game) : IClassFixture<GameFixture>
         Assert.Equal(1.05f, s.Bones[0].Scale.X, 4);
     }
 
-    [Fact]
+    [SkippableFact]
     public void FootmanAttackIsContinuousAndCarriesHitEvent()
     {
-        if (game.Fs == null) return;
+        Require.Install(game.Fs);
         var a = GrannyConvert.ReadGrannyAnimations(Gr2File.Read(game.Fs.ReadAllBytes("bin/animations/" + FootmanAttack00))).Single();
         Assert.Equal(2.1333f, a.Duration, 3);
         Assert.Contains(a.TextEvents, e => e.Text == "action" && MathF.Abs(e.Time - 0.7667f) < 1e-3f);
@@ -76,10 +76,10 @@ public class GameDataTests(GameFixture game) : IClassFixture<GameFixture>
         }
     }
 
-    [Fact]
+    [SkippableFact]
     public void FootmanAnimSetResolvesByKind()
     {
-        if (game.Anims == null) return;
+        Require.Install(game.Anims);
         var (model, arena, _) = game.Anims.ReadCharacter(FootmanCharacter);
         Assert.Equal(FootmanModel, model);
         Assert.Equal(FootmanSkeleton, game.Anims.SkeletonUidForModel(model!));
@@ -91,10 +91,10 @@ public class GameDataTests(GameFixture game) : IClassFixture<GameFixture>
         GrannyConvert.Validate(set["attack00"].Clip);
     }
 
-    [Fact]
+    [SkippableFact]
     public void SkinnedFootmanPoseLunges()
     {
-        if (game.Anims == null || game.Fs == null) return;
+        Require.Install(game.Anims); Require.Install(game.Fs);
         var ml = game.Anims.Install(new ModelLoader(new XdbLoader(game.Fs)));
         var asset = ml.Load(FootmanModel);
         var skel = asset.Skeleton!;

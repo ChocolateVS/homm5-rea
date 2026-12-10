@@ -12,10 +12,10 @@ namespace H5.Scripting.Tests;
 /// </summary>
 public class Mmh55AiCheatTests(Mmh55Install m) : IClassFixture<Mmh55Install>
 {
-    [Fact]
+    [SkippableFact]
     public void ComputerPlayersGetTheWeeklyCheatGoldAndCreatures()
     {
-        if (!m.Present) return;
+        m.Require();
         var (g, host) = m.Start("Maps/Multiplayer/A2M1", noMapScriptCheck: true);
         var ai = g.S.Towns.FirstOrDefault(t => t.Owner >= 0 && g.Player(t.Owner) is { Human: false });
         Assert.NotNull(ai);

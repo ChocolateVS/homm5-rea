@@ -5,10 +5,10 @@ namespace H5.Scene.Tests;
 /// <summary>The exe's markup text layout (H5_Game.exe CMLStream 00cc0820, CMLLayout 00cc0c20, font table 00a54310).</summary>
 public class TextLayoutTests(InstallFixture install) : IClassFixture<InstallFixture>
 {
-    [Fact]
+    [SkippableFact]
     public void FontTablePicksSmallestNominalNotBelowTheSize()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var fonts = UiFontTable.Load(install.Xdb);
         // Header atlases are 22/26/32/38 nominal: 28 uses 32 (scaled 0.875), 40 the largest (38).
         Assert.Equal(32, fonts.Find("Header", 28)!.Nominal);
@@ -19,10 +19,10 @@ public class TextLayoutTests(InstallFixture install) : IClassFixture<InstallFixt
         Assert.Equal(16, fonts.Find("NoSuchFace", 20)!.Nominal);
     }
 
-    [Fact]
+    [SkippableFact]
     public void TokenizerFollowsTheExeCategories()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var m = new UiMarkup(install.Xdb);
         static string Kinds(UiMlStream s) => string.Join(",", s.Items.Select(i => i.Kind switch
         {
@@ -47,10 +47,10 @@ public class TextLayoutTests(InstallFixture install) : IClassFixture<InstallFixt
         Assert.Equal((1, true), (o2.OutlineSize, o2.ForceFontSize));
     }
 
-    [Fact]
+    [SkippableFact]
     public void LinePitchIsTheNominalSizeAfterTheFirstCell()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var m = new UiMarkup(install.Xdb);
         var fonts = UiFontTable.Load(install.Xdb);
         // Default 18: cell 21, internal leading 3. One line = 21, three lines = 21 + 2 * 18.
@@ -64,10 +64,10 @@ public class TextLayoutTests(InstallFixture install) : IClassFixture<InstallFixt
         Assert.Equal(22, one.RoundedHeight);
     }
 
-    [Fact]
+    [SkippableFact]
     public void WrappingKeepsTrailingSpaceAndDropsLeadingSpace()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var m = new UiMarkup(install.Xdb);
         var fonts = UiFontTable.Load(install.Xdb);
         var f = fonts.Find("Default", 18)!;
@@ -81,10 +81,10 @@ public class TextLayoutTests(InstallFixture install) : IClassFixture<InstallFixt
         Assert.Equal(21f + 18f, c.Height);
     }
 
-    [Fact]
+    [SkippableFact]
     public void HeaderTwentyEightIsScaledFromTheThirtyTwoAtlas()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var m = new UiMarkup(install.Xdb);
         var fonts = UiFontTable.Load(install.Xdb);
         var b = UiTextLayout.Layout(m.Tokenize("<font face=Header size=28>H"), fonts, 500);
@@ -116,10 +116,10 @@ public class TextLayoutTests(InstallFixture install) : IClassFixture<InstallFixt
 /// <summary>WindowMSButton AutoChangeState (instance +0xfc, reader 00be4a60; click handling 00b924d0 / 00b929f0).</summary>
 public class ButtonStateTests(InstallFixture install) : IClassFixture<InstallFixture>
 {
-    [Fact]
+    [SkippableFact]
     public void AutoChangeStateIsLoadedPerButton()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var loader = new UiLoader(install.Xdb);
         var check = loader.Load("UI/GameOptions/Templates/CheckBox/Button.(WindowMSButton).xdb");
         Assert.True(check.AutoChangeState);

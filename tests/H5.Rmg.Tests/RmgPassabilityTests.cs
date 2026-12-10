@@ -5,7 +5,7 @@ namespace H5.Rmg.Tests;
 /// <summary>The adventure passability (H5_Game.exe 00990800) of a generated underground map.</summary>
 public class RmgPassabilityTests(RmgFixture f) : IClassFixture<RmgFixture>
 {
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void UndergroundRockChunk15AndZoneBordersAreRefused()
     {
         var g = new RmgGenerator(f.Db, new RmgOptions { Template = "S1-2P2-4Z4K1S", Size = 2, Underground = true, Seed = 77, Players = 2 });
@@ -41,7 +41,7 @@ public class RmgPassabilityTests(RmgFixture f) : IClassFixture<RmgFixture>
 /// <summary>True Random Towns maps (generator +0xa5) resolved by the adventure start (0041b450 / 0041b9f0).</summary>
 public class RmgRandomTownTests(RmgFixture f) : IClassFixture<RmgFixture>
 {
-    [StockFact]
+    [StockFact("generates from a stock RMG template that the MMH 5.5 template set does not have")]
     public void RandomDwellingsFollowTheirZoneTown()
     {
         var o = new RmgOptions { Template = "S1-2P2-4Z4K1S", Size = 2, Seed = 77, Players = 2, RandomTowns = true };

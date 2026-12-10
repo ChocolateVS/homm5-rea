@@ -35,7 +35,7 @@ public class NeutralSplitTests(Fixture f)
 
     static (string, int) P(int n) => ("CREATURE_PEASANT", n);
 
-    [StockFact]
+    [Fact]
     public void A_weak_hero_meets_four_stacks_and_the_middle_ones_may_be_upgraded()
     {
         var g = f.NewGame();
@@ -54,7 +54,7 @@ public class NeutralSplitTests(Fixture f)
         Assert.Equal(new[] { P(26), (u, 26), (u, 25), P(25) }, Split(g, h, "CREATURE_PEASANT", 102, s));
     }
 
-    [StockFact]
+    [Fact]
     public void The_count_roll_moves_by_one_but_not_past_the_maximum()
     {
         var g = f.NewGame();
@@ -75,7 +75,7 @@ public class NeutralSplitTests(Fixture f)
         Assert.Equal(3, Split(g, strong, "CREATURE_PEASANT", 100, high).Count);
     }
 
-    [StockFact]
+    [Fact]
     public void A_ratio_of_exactly_one_half_is_not_below_the_first_threshold()
     {
         var g = f.NewGame();
@@ -85,7 +85,7 @@ public class NeutralSplitTests(Fixture f)
         Assert.Equal(3, Split(g, h, "CREATURE_PEASANT", 100, keep).Count);
     }
 
-    [StockFact]
+    [Fact]
     public void Two_stacks_or_fewer_creatures_than_stacks()
     {
         var g = f.NewGame();

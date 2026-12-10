@@ -23,16 +23,25 @@ public static class DataFixture
     public static T Pick<T>(T stock, T mmh55) => Mmh55 ? mmh55 : stock;
 
     public const string StockOnly = "asserts stock 3.1 data values; MMH55 data differs (docs/mmh55/W1_DATA.md §4)";
+
+    /// <summary>True when [StockFact] / [StockTheory] tests are skipped: on MMH55 data, unless H5_STOCK_TESTS_ON_MMH=1.</summary>
+    public static bool SkipStockOnly => Mmh55 && Environment.GetEnvironmentVariable("H5_STOCK_TESTS_ON_MMH") is not ("1" or "true");
+
+    public static string StockOnlyReason(string? why) => why == null ? StockOnly : $"stock 3.1 only: {why}";
 }
 
-/// <summary>A fact whose expected values are stock 3.1 data: skipped on the MMH55 fixture.</summary>
+/// <summary>
+/// A fact whose expected values are stock 3.1 data: skipped on the MMH55 fixture, with <paramref name="why"/> (what
+/// MMH55 changes) in the skip text when given. <c>H5_STOCK_TESTS_ON_MMH=1</c> runs them there all the same: one that
+/// passes no longer needs the mark (the audit of 2026-12-10 took it off 26 tests that way).
+/// </summary>
 public sealed class StockFactAttribute : FactAttribute
 {
-    public StockFactAttribute() { if (DataFixture.Mmh55) Skip = DataFixture.StockOnly; }
+    public StockFactAttribute(string? why = null) { if (DataFixture.SkipStockOnly) Skip = DataFixture.StockOnlyReason(why); }
 }
 
-/// <summary>A theory whose expected values are stock 3.1 data: skipped on the MMH55 fixture.</summary>
+/// <summary>A theory whose expected values are stock 3.1 data: skipped on the MMH55 fixture (see <see cref="StockFactAttribute"/>).</summary>
 public sealed class StockTheoryAttribute : TheoryAttribute
 {
-    public StockTheoryAttribute() { if (DataFixture.Mmh55) Skip = DataFixture.StockOnly; }
+    public StockTheoryAttribute(string? why = null) { if (DataFixture.SkipStockOnly) Skip = DataFixture.StockOnlyReason(why); }
 }

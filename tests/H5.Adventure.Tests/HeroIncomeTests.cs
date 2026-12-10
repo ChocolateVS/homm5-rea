@@ -47,7 +47,7 @@ public class HeroIncomeTests(Fixture f)
     public void TaxpayersInTheArmyPayAGoldEachDoubledForThePeasantSpecialist()
     {
         var (g, h) = Hero();
-        if (!f.Core.Creatures["CREATURE_PEASANT"].Has("ABILITY_TAXPAYER")) return;
+        Assert.True(f.Core.Creatures["CREATURE_PEASANT"].Has("ABILITY_TAXPAYER"));
         h.Army[0] = new Stack("CREATURE_PEASANT", 40);           // ability 0x46 via 00b61ba0
         Assert.Equal(40, g.HeroIncome(h)[Purse.Gold]);
         h.Specialization = "HERO_SPEC_PEASANTS";                 // vf 0x190(4) → ×2

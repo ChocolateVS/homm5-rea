@@ -90,6 +90,7 @@ public class InteractionTests(Fixture f)
             Assert.Equal(far, t.Dest);
             return;
         }
+        Assert.Fail("no object with two reachable entrances on A2M1");
     }
 
     [Fact]
@@ -109,6 +110,7 @@ public class InteractionTests(Fixture f)
             Assert.Equal(0, t.Days);
             return;
         }
+        Assert.Fail("no free tile beside the hero on A2M1");
     }
 
     /// <summary>
@@ -289,53 +291,61 @@ public class InteractionTests(Fixture f)
                 else Assert.Null(g.S.Choice);
                 Assert.Equal((morale - def.MoraleLossOnEmpty, luck - def.LuckLossOnEmpty), (h.NextBattleMorale, h.NextBattleLuck));
             }
-            if (seen == 3) return;
+            if (seen == 3) break;
         }
-        Assert.Fail($"banks of both SearchDialog modes not found on the sampled maps ({seen})");
+        Assert.True(seen == 3, $"banks of both SearchDialog modes not found on the sampled maps ({seen})");
     }
 
     [Fact]
     public void PrisonFreesItsHeroOnceAndStays()
     {
-        foreach (var id in new[] { "A2M1", "A2M11", "A2M7", "A2M13" })
+        foreach (var id in PrisonMaps)
         {
             var g = f.NewGame(id);
             var prison = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Prison && o.Hero != null && o.ActiveTiles.Any());
             if (prison == null) continue;
             var h = MyHero(g);
-            int heroes = g.S.Heroes.Count;
+            // The prisoner is a hero of the game from its start (00455ea0), not alive and ownerless until he is freed.
+            int heroes = g.S.Heroes.Count, alive = g.S.Heroes.Count(x => x.Alive && x.Owner == h.Owner);
             // 00455860: the prisoner joins without a text and the prison stays; the next visit finds it empty ([2]).
             var ev = VisitFromEntrance(g, h, prison);
             Assert.Contains(ev, e => e is HeroHired);
             Assert.DoesNotContain(ev, e => e is ObjectVisited { What: "prison:freed" } or ObjectRemoved);
             Assert.False(g.S.Obj(prison.Index).Removed);
-            Assert.Equal(heroes + 1, g.S.Heroes.Count);
+            Assert.Equal(heroes, g.S.Heroes.Count);
+            Assert.Equal(alive + 1, g.S.Heroes.Count(x => x.Alive && x.Owner == h.Owner));
             Assert.Contains(VisitFromEntrance(g, h, prison), e => e is ObjectVisited { What: "prison:empty" });
             return;
         }
+        Assert.Fail("no prison with a hero on the test maps");
     }
+
+    /// <summary>Maps of both data sets with a prison holding a hero (the multiplayer maps have none: until 2026-12-10
+    /// the two prison tests sampled four of those and passed without a check).</summary>
+    static readonly string[] PrisonMaps = { "A2S2", "A2S5", "A2S1", "A2S4" };
+
     [Fact]
     public void PrisonExitIsTheFreeCellNearestTheVisitor()
     {
         // 00cec660 / 00cec8e0: candidates around the prison's active cells in the table order (0,−1), (1,0), (0,1), (−1,0),
         // (−1,−1), (1,−1), (1,1), (−1,1); free ones only; the nearest to the visitor (squared distance), first on a tie.
-        foreach (var id in new[] { "A2M1", "A2M11", "A2M7", "A2M13" })
+        foreach (var id in PrisonMaps)
         {
             var g = f.NewGame(id);
             var prison = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Prison && o.Hero != null && o.ActiveTiles.Any());
             if (prison == null) continue;
             var h = MyHero(g);
-            VisitFromEntrance(g, h, prison);
-            var freed = g.S.Heroes.Last();
+            var freed = g.S.Hero(VisitFromEntrance(g, h, prison).OfType<HeroHired>().Single().HeroId)!;
             int[] dx = { 0, 1, 0, -1, -1, 1, 1, -1 }, dy = { -1, 0, 1, 0, -1, -1, 1, 1 };
             int D(Tile t) => (t.X - h.Pos.X) * (t.X - h.Pos.X) + (t.Y - h.Pos.Y) * (t.Y - h.Pos.Y);
             var expected = prison.ActiveTiles.SelectMany(a => Enumerable.Range(0, 8).Select(i => a.Offset(dx[i], dy[i]))).Distinct()
-                .Where(t => t == freed.Pos || (g.Map.Floor(t.Floor) is { } fl && fl.InBounds(t.X, t.Y) && !fl.IsBlocked(t.X, t.Y) && !fl.IsWater(t.X, t.Y) && t != h.Pos && !g.S.Heroes.Any(x => x.Alive && x != freed && x.Pos == t)))
+                .Where(t => t == freed.Pos || (g.Map.Floor(t.Floor) is { } fl && fl.InBounds(t.X, t.Y) && !fl.IsBlocked(t.X, t.Y) && !fl.IsWater(t.X, t.Y) && t != h.Pos && g.ObjectAtTile(t) == null && !g.S.Heroes.Any(x => x.Alive && x != freed && x.Pos == t)))
                 .ToList();
             Assert.Contains(freed.Pos, expected);
             Assert.True(expected.All(t => D(t) >= D(freed.Pos)));
             return;
         }
+        Assert.Fail("no prison with a hero on the test maps");
     }
 
     /// <summary>

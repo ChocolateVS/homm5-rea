@@ -54,11 +54,11 @@ public class Mmh55SettingsTests
     }
 
     /// <summary>The 5.5 install's own file (MMH55-Index default copy, or the Utility-written MMH55-Settings.pak one).</summary>
-    [Fact]
+    [SkippableFact]
     public void RealSettingsFileParsesEverySetting()
     {
-        const string root = "G:/HoMM 5 - Tribes of the East (5.5)";
-        if (!PakLoadOrder.IsMmh55Install(root)) return;
+        var root = Mmh55Install.FindRoot();
+        Skip.If(root == null, Mmh55Install.Absent);
         using var fs = PakFileSystem.OpenInstall(GameInstall.At(root));
         Assert.True(fs.TryReadAllBytes(Mmh55Settings.ScriptPath, out var b));
         var s = Mmh55Settings.Parse(H5.Scripting.Runtime.ScriptText.FromBytes(b));

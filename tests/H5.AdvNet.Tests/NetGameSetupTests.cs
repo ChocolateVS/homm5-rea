@@ -42,12 +42,22 @@ public class NetGameSetupTests
         Assert.NotEqual(0, g.Locks(hostRow, Guest, Host) & NetGameSetup.LockRace);
         Assert.NotEqual(0, g.Locks(guestRow, Host, Host) & NetGameSetup.LockRace);
         Assert.False(g.Request(Guest, Host, hostRow, CustomGameSetup.Change.Race, true));
-        if (g.Rows[guestRow].Races.Count > 1)
+        // Its own row's race, on a map that leaves the guest a choice (A2M1's players all own towns: one race each).
+        bool chose = false;
+        foreach (var id in new[] { Env.TestMap, "A2M7", "A2M11", "A2M13", "A2M2", "A2M3", "A2M4", "A2M5", "A2M6", "A2M8", "A2M9", "A2M10", "A2M12" })
         {
-            Assert.Equal(0, g.Locks(guestRow, Guest, Host) & NetGameSetup.LockRace);
-            Assert.True(g.Request(Guest, Host, guestRow, CustomGameSetup.Change.Race, true));
-            Assert.NotNull(g.Rows[guestRow].Race);
+            var lm = Env.Maps.Load(new AdvNetSettings { Map = id });
+            var c = NetGameSetup.Create(lm.Map, lm.Db, Host, "H");
+            if (!c.Join(Guest, "G")) continue;
+            int row = c.Rows.ToList().IndexOf(c.RowOf(Guest)!);
+            if (c.Rows[row].Races.Count <= 1) continue;
+            Assert.Equal(0, c.Locks(row, Guest, Host) & NetGameSetup.LockRace);
+            Assert.True(c.Request(Guest, Host, row, CustomGameSetup.Change.Race, true));
+            Assert.NotNull(c.Rows[row].Race);
+            chose = true;
+            break;
         }
+        Assert.True(chose, "no sampled map gives the guest's row a choice of race");
         // Ready (state 3) locks the row's options (only state 0 is editable).
         Assert.True(g.Request(Guest, Host, guestRow, CustomGameSetup.Change.State, true));
         Assert.Equal(NetSlotState.Ready, g.Rows[guestRow].NetState);

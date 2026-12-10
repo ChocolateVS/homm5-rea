@@ -80,7 +80,7 @@ public class AiArtifactPurchaseTests(Fixture f)
         var ai = new OriginalAdventureAI();
         var st = AdventureAiStats.Load(g.Core);
         ai.BuyArtifacts(g, st, h, t.Object);
-        if (!h.Artifacts.Contains("RING_OF_LIFE")) return;   // not worth it with this data set's values
+        Assert.Contains("RING_OF_LIFE", h.Artifacts);
         string cheap = OriginalAdventureAI.ArtifactItemValue(g, st, "NIGHTMARISH_RING") <= OriginalAdventureAI.ArtifactItemValue(g, st, "RING_OF_LIGHTING_PROTECTION")
             ? "NIGHTMARISH_RING" : "RING_OF_LIGHTING_PROTECTION";
         Assert.Equal(new[] { cheap }, h.Backpack);

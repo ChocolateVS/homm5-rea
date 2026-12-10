@@ -47,7 +47,7 @@ public class HeroPerkTests(GameDataFixture f)
     public void RemoteControlTakesAnEnemyWarMachine()
     {
         var s = BattleSetup.CreateDuel(f.Db, 12, 0, 3, skipTactics: true, arena: "Grass_Big_01");
-        if (!s.Units.Any(u => u.IsWarMachine && u.Side == 1)) return;   // preset without war machines
+        Assert.Contains(s.Units, u => u.IsWarMachine && u.Side == 1);   // preset 3 brings war machines
         s.Heroes[0].Perks.Add("HERO_SKILL_REMOTE_CONTROL");
         new Battle(f.Db, s).Begin();
         Assert.Contains(s.Units, u => u.IsWarMachine && u.Side == 0 && u.CreatureId != "WAR_MACHINE_CATAPULT");

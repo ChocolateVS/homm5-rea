@@ -34,7 +34,7 @@ public class TavernMentorTests(Fixture f)
         int n = g.S.Heroes.Count(h => h.Alive && h.Owner == p.Index) + 4;
         Assert.Equal(n * 500, g.HireCost(p, t));
         const string spec = "GameMechanics/TownSpecialization/Fortress/Random/Heroes.xdb";
-        if (g.Db.TownSpecializationBonus(spec) != "TOWN_BONUS_HEROES") return;   // MMH55 data only
+        Assert.Equal("TOWN_BONUS_HEROES", g.Db.TownSpecializationBonus(spec));   // in both data sets
         t.Specialization = spec;
         Assert.Equal(n * 4500 / 10, g.HireCost(p, t));
         Assert.Equal(n * 500, g.HireCost(p));

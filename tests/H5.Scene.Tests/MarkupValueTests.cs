@@ -4,10 +4,10 @@ namespace H5.Scene.Tests;
 
 public class MarkupValueTests(InstallFixture install) : IClassFixture<InstallFixture>
 {
-    [Fact]
+    [SkippableFact]
     public void InsertedValuesAreParsedAsMarkup()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var values = new Dictionary<string, string> { ["who"] = "<color=FFFF1212>Red", ["plain"] = "Footman" };
         var runs = new UiMarkup(install.Xdb).Parse("Owned by <value=who> and <value=plain>", null, values);
         var red = Assert.Single(runs, r => r.Text.Contains("Red"));
@@ -17,10 +17,10 @@ public class MarkupValueTests(InstallFixture install) : IClassFixture<InstallFix
         Assert.Contains(runs, r => r.Text == "Footman" && r.ValueName == "plain");
     }
 
-    [Fact]
+    [SkippableFact]
     public void HotkeyTagExpandsLikeTheExe()
     {
-        if (install.Xdb == null) return;
+        Require.Install(install.Xdb);
         var prev = UiMarkup.HotkeyResolver;
         UiMarkup.HotkeyResolver = a => a == "input_Combat_Wait" ? new[] { "W" } : null;
         try

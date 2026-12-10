@@ -128,7 +128,7 @@ public class TownBuildRulesTests(Fixture f)
     public void GrailNeedsATearOfAshaInTheTownAndUsesItUp()
     {
         var (g, t) = Town();
-        if (f.Db.MaxLevel(t.Type, "TB_GRAIL") <= 0) return;
+        Assert.True(f.Db.MaxLevel(t.Type, "TB_GRAIL") > 0);
         Max(g, t, "TB_GRAIL");
         t.BuiltToday = false;
         Assert.Equal(BuildDenial.Grail, g.BuildCheck(t, "TB_GRAIL", g.Current.Purse));
@@ -138,7 +138,7 @@ public class TownBuildRulesTests(Fixture f)
         global::H5.Adventure.Engine.Adventure.BagAdd(h, Engine.Adventure.GrailArtifact);
         var why = g.BuildCheck(t, "TB_GRAIL", g.Current.Purse);
         Assert.NotEqual(BuildDenial.Grail, why);
-        if (why != BuildDenial.CanBuild) return;   // other requirements (town level) of this faction's grail
+        Assert.Equal(BuildDenial.CanBuild, why);
         var r = g.Apply(new BuildCmd(t.Object, "TB_GRAIL") { Player = g.Current.Index });
         Assert.True(r.Ok, r.Error);
         Assert.DoesNotContain(Engine.Adventure.GrailArtifact, h.Backpack);
@@ -148,7 +148,7 @@ public class TownBuildRulesTests(Fixture f)
     public void ShipyardNeedsWater()
     {
         var (g, t) = Town();
-        if (f.Db.MaxLevel(t.Type, "TB_SHIPYARD") <= 0) return;
+        Assert.True(f.Db.MaxLevel(t.Type, "TB_SHIPYARD") > 0);
         Max(g, t, "TB_SHIPYARD");
         var why = g.BuildCheck(t, "TB_SHIPYARD", g.Current.Purse);
         if (!g.TownShipyardHasWater(t.Object)) Assert.Equal(BuildDenial.NoWater, why);

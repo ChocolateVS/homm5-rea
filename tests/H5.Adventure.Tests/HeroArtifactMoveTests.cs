@@ -115,8 +115,7 @@ public class HeroArtifactMoveTests(Fixture f)
     {
         var (g, h) = Hero(f);
         int p = g.Current.Index;
-        var other = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Id != h.Id && x.Owner == p);
-        if (other == null) return;
+        var other = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Id != h.Id && x.Owner == p) ?? Fixture.SecondHero(g, h);
         other.Pos = h.Pos;
         var helm = Of(g, "HEAD");
         Engine.Adventure.BagAdd(h, helm);

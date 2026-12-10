@@ -26,7 +26,12 @@ public class CaravanRulesTests(Fixture f)
     {
         var g = f.NewGame();
         var dest = g.S.Towns.First(t => t.Owner == g.Current.Index);
-        foreach (var s in g.CaravanSources(dest))
+        // The game starts with one town and no dwelling a player: his are the dwellings he is given here.
+        foreach (var o in g.Map.Objects.Where(o => o.Kind == Map.ObjectKind.Dwelling && o.ActiveTiles.Any() && o.Pos.Floor == dest.Pos.Floor))
+            g.S.Obj(o.Index).Owner = dest.Owner;
+        var sources = g.CaravanSources(dest).ToList();
+        Assert.NotEmpty(sources);
+        foreach (var s in sources)
         {
             Assert.NotEqual(dest.Object, s.Object);
             Assert.True(s.Days >= 1);

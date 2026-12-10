@@ -64,10 +64,10 @@ public class MapStartTests(Fixture f)
     /// Caldwell_DSU to (74,18) on the human's day 1 and waits for him there before removing him; ours refused the move
     /// ("not your hero"), so he stayed and the wait never ended.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void AScriptedRealTimeMoveMovesAHeroOutsideItsOwnersTurn()
     {
-        if (Map.MapCatalog.Find(f.Fs, f.Install, "Maps/Scenario/A1C1M1") is null) return;   // the original campaigns ship with MMH 5.5 only
+        Require.Found(Map.MapCatalog.Find(f.Fs, f.Install, "Maps/Scenario/A1C1M1"), "map A1C1M1 (the original campaigns ship with MMH 5.5 only)");
         var map = f.Map("Maps/Scenario/A1C1M1");
         var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.SinglePlayer(map, 1, campaign: true)).Game;
         var h = g.S.Heroes.Single(x => x.DefId == "Caldwell_DSU");

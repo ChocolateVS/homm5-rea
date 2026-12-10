@@ -58,7 +58,7 @@ public class CameraPosTests
 
 public class CampaignTests(GameFixture g) : IClassFixture<GameFixture>
 {
-    [StockFact]
+    [StockFact("asserts the stock campaign list A2C0..A2C3; MMH 5.5 lists other campaigns")]
     public void StandardSetLoadsAllStockCampaigns()
     {
         var set = CampaignLoader.LoadStandardSet(g.Xdb);
@@ -81,7 +81,7 @@ public class CampaignTests(GameFixture g) : IClassFixture<GameFixture>
         Assert.Contains(c1.Missions[0].Bonuses, b => b.Type == "E_BONUS_CREATURE" && b.Creature == "CREATURE_VAMPIRE" && b.Count == 10);
     }
 
-    [StockFact]
+    [Fact]
     public void HeroesPoolTargetsAreZeroBasedMissions()
     {
         var set = CampaignLoader.LoadStandardSet(g.Xdb);

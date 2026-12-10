@@ -61,12 +61,14 @@ public class LevelUpRulesTests(Fixture f)
         return h;
     }
 
-    [Fact]
+    [SkippableFact]
     public void ClassPerksGoToTheStandardSlotAndTheUltimateOpensWithItsPrerequisites()
     {
         var g = f.NewGame("A2M1");
         var h = Knight(g);
-        if (!g.Db.Perks.TryGetValue("HERO_SKILL_ABSOLUTE_CHARGE", out var ult) || !ult.IsUltimate) return;
+        var ult = g.Db.Perks["HERO_SKILL_ABSOLUTE_CHARGE"];
+        // MMH 5.5 has no SKILLTYPE_UINQUE_PERK at all: its HERO_SKILL_ABSOLUTE_CHARGE is a SKILLTYPE_SPECIAL_PERK of 24 classes.
+        Require.That(ult.IsUltimate, $"no ultimate perk in the {Require.DataSet} data (HERO_SKILL_ABSOLUTE_CHARGE is a {ult.Type})");
         h.Skills.Add(new SkillEntry("HERO_SKILL_TRAINING", Mastery.Basic));
         var open = g.OpenPerks(h);
         // Class perks of the knight's racial skill are open; another class's are not.

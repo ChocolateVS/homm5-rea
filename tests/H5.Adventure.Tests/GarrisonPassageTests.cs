@@ -91,8 +91,7 @@ public class GarrisonPassageTests(Fixture f)
         Assert.Contains(r.Events, e => e is ObjectVisited { What: "garrison" });
 
         // While he is inside, another hero of his cannot pass: the cell holds a hero (009d1570 → the hero branch).
-        var other = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Id != h.Id && x.Owner == h.Owner);
-        if (other != null)
+        var other = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Id != h.Id && x.Owner == h.Owner) ?? Fixture.SecondHero(g, h);
         {
             other.Pos = a;
             other.InTown = -1;

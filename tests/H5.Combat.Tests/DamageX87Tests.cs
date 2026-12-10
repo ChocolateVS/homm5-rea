@@ -54,7 +54,7 @@ public class DamageX87Tests(GameDataFixture f)
     }
 
     /// <summary>00a59809..00a59827: Forgetfulness keeps FISTP-chop((1 − 0.5) · 3) = 1 creature (Math.Round gave 2).</summary>
-    [StockFact]
+    [Fact]
     public void ForgetfulnessTruncatesTheKeptCount()
     {
         var b = f.Duel("CREATURE_PEASANT", 3, "CREATURE_PEASANT", 100);

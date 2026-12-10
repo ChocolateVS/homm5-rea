@@ -93,12 +93,11 @@ public class ImaAdpcmTests
         Assert.Equal(samples, ImaAdpcm.DecodeWav(ms.ToArray()).Samples);
     }
 
-    /// <summary>Decodes every WAVE sound in the original archives (skipped without an install).</summary>
+    /// <summary>Decodes every WAVE sound in the original archives (fails without an install).</summary>
     [Fact]
     public void DecodesAllOriginalWaveSounds()
     {
-        GameInstall install;
-        try { install = GameInstall.Locate(); } catch (DirectoryNotFoundException) { return; }
+        var install = GameInstall.Locate();   // no install: the test fails with Locate's message
         using var fs = PakFileSystem.OpenInstall(install);
         // Decoded on every core; the failures keep the archive order of the sequential loop.
         var results = fs.Enumerate("bin/Sounds").ToList().AsParallel().AsOrdered().Select((bool Wave, string? Failure) (path) =>

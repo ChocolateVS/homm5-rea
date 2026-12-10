@@ -51,6 +51,21 @@ public sealed class Fixture
         }
     }
 
+    /// <summary>Whether this data set has the map: a test sampling several maps passes over the absent ones only
+    /// (never <c>try { NewGame } catch { continue; }</c>, which hides a map that fails to start).</summary>
+    public bool HasMap(string id) => MapCatalog.Find(Fs, Install, id) != null;
+
+    /// <summary>A second hero of the same player (a copy of the first with a new id, one cell east): the multiplayer
+    /// maps start with one hero a player, and a test of two own heroes must not pass empty for want of the second.</summary>
+    public static HeroState SecondHero(Engine.Adventure g, HeroState h)
+    {
+        var o = H5.Adventure.AI.StateCopy.Of(g.S).Heroes.First(x => x.Id == h.Id);
+        o.Id = g.S.Heroes.Max(x => x.Id) + 1;
+        o.Pos = h.Pos with { X = h.Pos.X + 1 };
+        g.S.Heroes.Add(o);
+        return o;
+    }
+
     public Engine.Adventure NewGame(string mapId = "A2M1", ulong seed = 7, int humans = 0) =>
         Engine.Adventure.NewGame(Db, Map(mapId), GameSetup.AllPlayers(Map(mapId), humans, seed)).Game;
 }

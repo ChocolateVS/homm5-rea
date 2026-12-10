@@ -37,10 +37,10 @@ public class ScriptHostSelectionTests(Mmh55Install m) : IClassFixture<Mmh55Insta
     }
 
     /// <summary>A stock multiplayer map has no MapScript: MMH55 (H55-Core's detector threads) runs in single player only.</summary>
-    [Fact]
+    [SkippableFact]
     public void Mmh55RunsOnAMultiplayerMapPlayedSinglePlayer()
     {
-        if (!m.Present) return;
+        m.Require();
         var (sp, map) = StartOn("Maps/Multiplayer/A2M1", multiplayer: false);
         Assert.Null(map.ScriptPath);
         Assert.NotEmpty(sp.L.Threads);
@@ -49,10 +49,10 @@ public class ScriptHostSelectionTests(Mmh55Install m) : IClassFixture<Mmh55Insta
     }
 
     /// <summary>The exe's hero lists iterate HEROES_ANY; the cut-scene Godric_ds is not in it (and is a ScenarioHero).</summary>
-    [Fact]
+    [SkippableFact]
     public void DialogSceneHeroIsNotInTheHeroLists()
     {
-        if (!m.Present) return;
+        m.Require();
         var ds = m.Db!.Core.HeroByPath("MapObjects/DialogScenes/Godrik_ds.(AdvMapHeroShared).xdb");
         Assert.NotNull(ds);
         Assert.False(m.Db.InHeroesAny(ds!));

@@ -13,18 +13,19 @@ namespace H5.Scripting.Tests;
 /// SiegeTown with a database AdvMapTown reference (005d4460 → CAttackVirtualHeroExCmd, execute 00433a30 → the map-object
 /// factory 0041d360 → the common attack 00433440): a town built from the record for this attack, with the record's
 /// GarrisonHero. C6M5 (Ur-Hekal.xdb, garrison hero Biara.xdb) ships with the MMH55 data set only: on stock data the
-/// tests have nothing to run on.
+/// tests are skipped (Require.Found).
 /// </summary>
 public class SiegeVirtualTownTests
 {
     const string Record = "/Maps/Scenario/C6M5/Ur-Hekal.xdb#xpointer(/AdvMapTown)";
 
-    static (Adventure.Engine.Adventure G, AdventureScripting H)? Start()
+    static (Adventure.Engine.Adventure G, AdventureScripting H) Start()
     {
         var install = GameInstall.Locate();
         var fs = PakFileSystem.OpenInstall(install);
         var mref = MapCatalog.Find(fs, install, "Maps/Scenario/C6M5/C6M5.xdb");
-        if (mref == null || !fs.Exists("Maps/Scenario/C6M5/Ur-Hekal.xdb")) return null;
+        Require.Found(mref, "map C6M5 (the original campaigns ship with MMH 5.5 only)");
+        Assert.True(fs.Exists("Maps/Scenario/C6M5/Ur-Hekal.xdb"));
         var core = GameDatabase.Load(fs);
         var db = AdventureDb.Load(core, fs);
         var loader = new MapLoader(core, fs);
@@ -39,10 +40,10 @@ public class SiegeVirtualTownTests
 
     static int Num(AdventureScripting h, string global) => h.L.GetGlobal(global).TryToNumber(out var n) ? (int)n : int.MinValue;
 
-    [Fact]
+    [SkippableFact]
     public void ATownRecordIsBesiegedWithItsGarrisonHeroAndItsCaptureTriggerRuns()
     {
-        if (Start() is not var (g, h)) return;
+        var (g, h) = Start();
         var godric = g.HeroByName("Godric")!;
         int towns = g.S.Towns.Count, heroes = g.S.Heroes.Count, objects = g.Map.Objects.Count;
         int errors = h.Errors.Count;
@@ -95,10 +96,10 @@ public class SiegeVirtualTownTests
         Assert.True(h.L.GetGlobal("vt_order").IsNil);   // told before the town's capture
     }
 
-    [Fact]
+    [SkippableFact]
     public void ALostSiegeOfATownRecordLeavesNothingBehind()
     {
-        if (Start() is not var (g, h)) return;
+        var (g, h) = Start();
         var godric = g.HeroByName("Godric")!;
         int towns = g.S.Towns.Count, heroes = g.S.Heroes.Count(x => x.Alive);
         h.L.DoString("function fight_heam() vt_called = 1 end function vt_rem(hero) vt_removed = hero end Trigger(PLAYER_REMOVE_HERO_TRIGGER, PLAYER_2, 'vt_rem')", "test");
@@ -113,10 +114,10 @@ public class SiegeVirtualTownTests
         Assert.DoesNotContain(g.S.Heroes, x => x.DefId == "Biara" && x.Alive && x.Garrisoned);
     }
 
-    [Fact]
+    [SkippableFact]
     public void TheTownArgumentErrorsFollowTheNative()
     {
-        if (Start() is not var (g, h)) return;
+        var (g, h) = Start();
         int errors = h.Errors.Count;
         h.L.DoString("SiegeTown('Godric', '')", "test");
         h.L.DoString("SiegeTown('Godric', '/Maps/Scenario/C6M5/NoSuchTown.xdb#xpointer(/AdvMapTown)')", "test");
@@ -134,10 +135,10 @@ public class SiegeVirtualTownTests
     /// database does not have is defined in the running game only: its definition travels with the pending battle, and a
     /// game rebuilt from that state (a load, the net session's rebuild) has the hero again.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void ARecordHeroOutsideTheDatabaseSurvivesARebuildOfTheGame()
     {
-        if (Start() is not var (g, h)) return;
+        var (g, h) = Start();
         int own = g.Heroes.Own.Count;
         h.L.DoString($"SiegeTown('Godric', '{Record}')", "test");
         var pb = g.S.Battle!;

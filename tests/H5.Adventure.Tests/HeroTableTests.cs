@@ -73,11 +73,11 @@ public class HeroTableTests(Fixture f)
     /// (DeployReserveHero, UnreserveHero, the hero triggers). The shipped maps' own heroes are all ScenarioHero and/or
     /// outside HEROES_ANY, so a new game of an unedited shipped map did not see them.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void AMapNamingAnotherMapsHeroPlaysTheSameAfterThatMapWasLoaded()
     {
         const string definer = "A1C1M1", hero = "Caldwell_DSU";
-        if (MapCatalog.Find(f.Fs, f.Install, definer) == null) return;
+        Require.Found(MapCatalog.Find(f.Fs, f.Install, definer), "map A1C1M1 (the original campaigns ship with MMH 5.5 only)");
         (string Hash, bool InPool, bool Exists) Play(bool definerFirst)
         {
             var (core, db, loader) = Fresh();

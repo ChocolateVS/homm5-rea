@@ -22,7 +22,7 @@ public class CursorTargetingTests(GameDataFixture f)
     // it up by one (low (4, 5), overlapping its own cells); the other cell (4, 6) takes the first anchor (4, 6) → low
     // (3, 5), up and left by one. Hovering its own high corner (5, 5): anchor (5, 5) is where it stands (no path), so
     // (5, 6) → up by one.
-    [StockFact]
+    [Fact]
     public void TwoByTwoStackMovesByOneFromTheRowAbove()
     {
         var b = f.Duel("CREATURE_GRIFFIN", 5, "CREATURE_PEASANT", 10, 1, new Cell(4, 4), new Cell(11, 0));

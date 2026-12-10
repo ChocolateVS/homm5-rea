@@ -74,7 +74,7 @@ public class AuditSpecTests(GameDataFixture f)
 
     // exe FUN_00989790 / FUN_0098a430 case 0x36: Prayer adds the integer bonus (RPGStats +0x59c) to attack and defence for any
     // caster; only morale (00989fd0 case 0x36) takes trunc(chop(chop(bonus · WhiteKnight_PrayerMultiplier) + morale)).
-    [StockFact]
+    [Fact]
     public void WhiteKnightScalesOnlyPrayersMorale()
     {
         var s = Setup(f.Db, h => { h.Specialization = "HERO_SPEC_WHITE_KNIGHT"; h.Perks.Add(Sk.Benediction); }, ("CREATURE_FOOTMAN", 10));
