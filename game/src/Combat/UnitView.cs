@@ -180,11 +180,15 @@ void fragment() {
         return first;
     }
 
+    /// <summary>The stack's collision mesh, the pick ray's target (exe FUN_00a70650); null: none, picked by its cells only.</summary>
+    public H5.Assets.Geometry.AiGeometry? Hull { get; private set; }
+
     Node3D BuildModel(ArenaScene arena)
     {
         string? characterPath = CharacterPathOf(CreatureId, IsWarMachine);
         if (characterPath != null && Game.Instance.Fs.Exists(characterPath))
         {
+            Hull = CharacterBuilder.AiGeometryOf(characterPath);
             try { return CharacterBuilder.Build(characterPath); }
             catch (Exception e) { GD.PushWarning($"[H5] unit model {characterPath}: {e.Message}"); }
         }

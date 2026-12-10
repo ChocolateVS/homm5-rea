@@ -90,6 +90,41 @@ public sealed class ArenaGrid
         return InBounds(c) ? c : null;
     }
 
+    /// <summary>
+    /// The height of the exe's pick plane (the combat's vf 0x30 = FUN_0050ef50, read by the hover builder FUN_00544230 at
+    /// 0054434c): the terrain height at the scene's mount point plus AdditionalHeight — one flat plane for the whole
+    /// field, not the terrain under the cursor.
+    /// </summary>
+    public float PickHeight => HeightAt(OriginTileX, OriginTileY + Height + 1);
+
+    /// <summary>
+    /// The exe's ground point of a pick ray (FUN_0054dcd0, 0054dd06..0054dd8c): where the ray meets the flat plane at
+    /// <see cref="PickHeight"/>; t = −(origin.z − h) / dir.z with no test of its sign.
+    /// </summary>
+    public Vector3? PlaneAtRay(Vector3 origin, Vector3 dir)
+    {
+        if (dir.Y == 0) return null;
+        float h = PickHeight, t = -(origin.Y - h) / dir.Y;
+        return new Vector3(origin.X + dir.X * t, h, origin.Z + dir.Z * t);
+    }
+
+    /// <summary>The cell under a world point with no bounds test (combat vf 0x70 = FUN_00af15a0).</summary>
+    public Vector2I CellAtWorldUnbounded(Vector3 world)
+    {
+        var m = WorldToMap(world);
+        return new Vector2I(Mathf.FloorToInt(m.X - OriginTileX), Mathf.FloorToInt(m.Y - OriginTileY));
+    }
+
+    /// <summary>A world point in fractional grid coordinates (cell units, origin at the grid corner).</summary>
+    public Vector2 GridPointAtWorld(Vector3 world)
+    {
+        var m = WorldToMap(world);
+        return new Vector2(m.X - OriginTileX, m.Y - OriginTileY);
+    }
+
+    /// <summary>The point of the pick plane over fractional grid coordinates (where a cursor aimed at them must be).</summary>
+    public Vector3 PickPlanePoint(float gx, float gy) => MapToWorld(OriginTileX + gx, OriginTileY + gy, PickHeight);
+
     /// <summary>Intersects a picking ray with the terrain under the grid (march, then bisect).</summary>
     public Vector2I? CellAtRay(Vector3 origin, Vector3 dir, bool bordered = false) =>
         GroundAtRay(origin, dir) is { } w ? CellAtWorld(w, bordered) : null;

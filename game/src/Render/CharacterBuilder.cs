@@ -103,6 +103,28 @@ public static class CharacterBuilder
         return ReadAheadPaths(modelPath, adventureMap ? advSet ?? arenaSet : arenaSet ?? advSet);
     }
 
+    static readonly Dictionary<string, H5.Assets.Geometry.AiGeometry?> _aiGeometries = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The collision mesh of a Character xdb's model (Model → Geometry → AIGeometry → bin/AIGeometries/&lt;uid&gt;), what
+    /// the exe's pick ray is tested against (NAI::CStaticConvexHull); null when the model has none. Kept per character.
+    /// </summary>
+    public static H5.Assets.Geometry.AiGeometry? AiGeometryOf(string characterXdbPath)
+    {
+        if (_aiGeometries.TryGetValue(characterXdbPath, out var g)) return g;
+        try
+        {
+            var (modelPath, _, _) = Anims.ReadCharacter(characterXdbPath);
+            g = modelPath == null ? null : new ModelLoader(Game.Instance.Xdb).LoadAiGeometry(modelPath);
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or System.Xml.XmlException)
+        {
+            GD.PushWarning($"[H5] collision mesh of {characterXdbPath}: {e.Message}");
+            g = null;
+        }
+        return _aiGeometries[characterXdbPath] = g;
+    }
+
     /// <summary>The pak entries a model's mesh is built from: its geometry and the textures not loaded yet.</summary>
     public static IEnumerable<string> ModelReadAheadPaths(string modelPath)
     {

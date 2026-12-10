@@ -400,6 +400,7 @@ public partial class CombatScreen : Control
             c.Rotation = new Vector3(0, ArenaGrid.FacingYaw(side), 0);
             Arena.Units.AddChild(c);
             _heroes[side] = c;
+            if (CharacterBuilder.AiGeometryOf(characterPath) is { } hull) _heroHulls[side] = hull; else _heroHulls.Remove(side);
             ReturnToIdleWhenDone(c);
         }
         catch (Exception e) { GD.PushWarning($"[H5] hero model {characterPath}: {e.Message}"); }
@@ -555,7 +556,7 @@ public partial class CombatScreen : Control
             GetTree().CreateTimer(1.0).Timeout += () =>
             {
                 var m = CombatLauncher.FakeMouse!.Value;
-                var act = Resolve(Arena.CellAtScreen(m, bordered: true), m, out var cur, out _);
+                var act = Resolve(PickCell(m), m, out var cur, out _);
                 GD.Print($"[H5] teleport {tp[1]} unit {mine.Id} {mine.Pos} -> cell {to}: {act?.Command} cursor {cur}");
                 if (tp[1] == "cast" && act != null) Submit(act.Command);
             };
@@ -585,8 +586,8 @@ public partial class CombatScreen : Control
             GetTree().CreateTimer(1.0).Timeout += () =>
             {
                 var m = CombatLauncher.FakeMouse!.Value;
-                var act = Resolve(Arena.CellAtScreen(m, bordered: true), m, out var cur, out _);
-                GD.Print($"[H5] hover-grid {gp[1]} {unitPos} +({gp[2]}) -> cell {Arena.CellAtScreen(m, bordered: true)}: {act?.Command} cursor {cur}");
+                var act = Resolve(PickCell(m), m, out var cur, out _);
+                GD.Print($"[H5] hover-grid {gp[1]} {unitPos} +({gp[2]}) -> cell {PickCell(m)}: {act?.Command} cursor {cur}");
                 if (kind.StartsWith("gridclick:") && act != null) { if (act.Kind == TeleportPick) { _teleportUnit = act.Target; _lastHover = null; } else Submit(act.Command); }
             };
             return;
@@ -664,10 +665,28 @@ public partial class CombatScreen : Control
                 return;
             }
         }
+        else if (kind == "head")
+        {
+            // "head": defend until a stack of ours has a melee target, then put the mouse on the top of that target's
+            // model (its collision hull, not its cells: the pick of FUN_0054dcd0) and log what is picked there.
+            id = la.Melee.Keys.Cast<int?>().FirstOrDefault();
+            if (id == null)
+            {
+                if (!Session.Busy && !_playing) Session.Submit(la.IsHero ? new WaitCmd(la.Actor) { Side = la.Side } : new DefendCmd(la.Actor) { Side = la.Side });
+                return;
+            }
+        }
         else id = kind == "shoot" ? la.Shoot.Cast<int?>().FirstOrDefault() : la.Melee.Keys.Cast<int?>().FirstOrDefault();
         if (id is not int tid || Session.Battle.State.Unit(tid) is not { } t) return;
         var p = Arena.Camera.UnprojectPosition(Arena.Grid.StackCenter(new Vector2I(t.Pos.X, t.Pos.Y), t.Size) + new Vector3(0, 0.3f, 0));
         CombatLauncher.FakeMouse = p + new Vector2(-6, 4);
+        if (kind == "head" && View(tid) is { Hull: { } hull } hv)
+        {
+            float top = hull.Parts.SelectMany(q => q.Vertices).Select(v => v.Z).DefaultIfEmpty(1.5f).Max();
+            var m = Arena.Camera.UnprojectPosition(hv.Position + new Vector3(0, top * 0.85f, 0));
+            CombatLauncher.FakeMouse = m;
+            GD.Print($"[H5] hover-head unit {tid} {t.CreatureId} at {t.Pos} size {t.Size} hull top {top:0.00}: pick cell {PickCell(m)}, terrain cell {Arena.CellAtScreen(m, bordered: true)}, plane {Arena.Grid.PickHeight:0.000}");
+        }
         CombatLauncher.HoverTarget = null;
         // `--tooltip-unit=-1[:CLICKS]` with --hover-target: right-click the hovered target (tooltip + prediction).
         if (CombatLauncher.TooltipUnit is { Unit: < 0 } htu)
@@ -1699,6 +1718,66 @@ public partial class CombatScreen : Control
     Vector2I? _lastHover;
     Vector2 _lastMouse;
 
+    readonly Dictionary<int, H5.Assets.Geometry.AiGeometry> _heroHulls = new();
+
+    /// <summary>
+    /// The exe's hover pick (FUN_00544230 → FUN_0054dcd0). The ray's point on the flat pick plane gives the ground cell
+    /// (005443aa) and the point the melee angle is measured from (00544530); the ray is also tested against every
+    /// object's collision hull (NAI::CAIMap vf 0x24 = FUN_00467a70: the model's AIGeometry mesh placed by the object's
+    /// position and its angle about Z, FUN_00a70650), and the nearest hull entered whose object FUN_00a6e140 accepts —
+    /// alive, and a hidden stack only for its own side — selects that object: the cell becomes its own cell or the one
+    /// of its cells strictly nearer (Manhattan) to the ground cell. Without a hull hit the ground cell's occupants
+    /// decide (FUN_00b3db60), as <see cref="Resolve"/> does. Null: no point, or a cell off the bordered field.
+    /// Not traced: the exe's own cell (vf 0x40) and cell order (vf 0xc4) of a large stack — the high corner (the exe's
+    /// anchor) first, then x outer, y inner; the buildings' hulls (FUN_00bfc930) are not tested.
+    /// </summary>
+    public (Vector2I Cell, Vector2 Point)? Pick(Vector2 screen)
+    {
+        var cam = Arena.Camera;
+        Vector3 origin = cam.ProjectRayOrigin(screen), dir = cam.ProjectRayNormal(screen);
+        if (Arena.Grid.PlaneAtRay(origin, dir) is not { } ground) return null;
+        var cell = Arena.Grid.CellAtWorldUnbounded(ground);
+        // Godot (x, y, z) = exe (x, z, −y): a turn about Godot +Y is the same turn about the exe's +Z.
+        static System.Numerics.Vector3 Exe(Vector3 v) => new(v.X, -v.Z, v.Y);
+        System.Numerics.Vector3 o = Exe(origin), d = Exe(dir);
+        var b = Session.Battle;
+        int viewer = MySideToAct() ?? Session.ViewSide;   // FUN_00540990: the side the screen acts for
+        float best = float.PositiveInfinity;
+        Cell[]? cells = null;
+        foreach (var (id, view) in _units)
+        {
+            if (view.Hull == null || view.Dead || !view.Visible) continue;
+            if (b.State.Unit(id) is not { Alive: true } u) continue;
+            if (u.HasEffect(H5.Combat.Fx.Invisible) && b.Controller(u) != viewer) continue;
+            if (view.Hull.Enter(o, d, Exe(view.Position), view.Rotation.Y) is not { } t || t >= best) continue;
+            best = t;
+            var list = new List<Cell> { new(u.Pos.X + u.Size - 1, u.Pos.Y + u.Size - 1) };
+            for (int x = 0; x < u.Size; x++) for (int y = 0; y < u.Size; y++) list.Add(new Cell(u.Pos.X + x, u.Pos.Y + y));
+            cells = list.ToArray();
+        }
+        foreach (var (side, node) in _heroes)
+        {
+            if (!_heroHulls.TryGetValue(side, out var hull) || !IsInstanceValid(node) || !node.Visible) continue;
+            if (hull.Enter(o, d, Exe(node.Position), node.Rotation.Y) is not { } t || t >= best) continue;
+            best = t;
+            var (ca, cb) = BattleSetup.HeroCells(b.State, side);
+            cells = new[] { ca, cb };
+        }
+        if (cells != null)
+        {
+            var near = cells[0];
+            int Dist(Cell c) => Math.Abs(cell.X - c.X) + Math.Abs(cell.Y - c.Y);
+            foreach (var c in cells) if (Dist(c) < Dist(near)) near = c;
+            cell = new Vector2I(near.X, near.Y);
+        }
+        if (cell.X < -ArenaGrid.MarginX || cell.Y < -ArenaGrid.MarginY
+            || cell.X >= ArenaGrid.Width + ArenaGrid.MarginX || cell.Y >= ArenaGrid.Height + ArenaGrid.MarginY) return null;
+        return (cell, Arena.Grid.GridPointAtWorld(ground));
+    }
+
+    /// <summary>The cell <see cref="Pick"/> gives for a screen point (border cells included), or null.</summary>
+    public Vector2I? PickCell(Vector2 screen) => Pick(screen)?.Cell;
+
     void UpdateHover()
     {
         var mouse = MousePos;
@@ -1712,7 +1791,7 @@ public partial class CombatScreen : Control
             return;
         }
         // Border cells too: the war machines stand there (exe FUN_00c551f0), and the exe picks without a bounds test.
-        var cell = Arena.CellAtScreen(mouse, bordered: true);
+        var cell = PickCell(mouse);
         if (cell == _lastHover && mouse.DistanceTo(_lastMouse) < 2) return;
         _lastHover = cell;
         _lastMouse = mouse;
@@ -2199,12 +2278,12 @@ public partial class CombatScreen : Control
     /// The attack position from the cursor (FUN_00547e50): the ring of positions round the target (00b3d010), the
     /// sector of the hover angle (00544230: cursor point − target centre) among them (0053e570), that entry when the
     /// attack from it is valid, else the nearest valid one round the ring; plus the action's direction (+0x3c).
-    /// The exe's cursor point is the ray's first hit (the creature model when it is hit, 0054dcd0); ours is the ground.
+    /// The cursor point is the ray's point on the flat pick plane (00544530 reads the ground point), see <see cref="Pick"/>.
     /// </summary>
     (Cell From, int Dir)? PickAttackFrom(Unit me, Unit target, List<Cell> froms, Vector2 mouse)
     {
         var ring = CursorTargeting.AttackRing(target.Pos, target.Size, me.Size);
-        var p = Arena.GridPointAtScreen(mouse) ?? new Vector2(target.Pos.X + target.Size * 0.5f, target.Pos.Y + target.Size * 0.5f);
+        var p = Pick(mouse)?.Point ?? new Vector2(target.Pos.X + target.Size * 0.5f, target.Pos.Y + target.Size * 0.5f);
         int angle = CursorTargeting.HoverAngle(p.X - (target.Pos.X + target.Size * 0.5), p.Y - (target.Pos.Y + target.Size * 0.5));
         var valid = froms.ToHashSet();
         if (CursorTargeting.PickAttackIndex(angle, ring.Count, i => valid.Contains(ring[i])) is not int idx) return null;
@@ -2257,7 +2336,7 @@ public partial class CombatScreen : Control
             // Right click (not a camera drag) shows the small creature tooltip next to the cursor
             // (exe 00575430); repeated right-clicks on the same stack cycle info → info → active
             // effects (click count mod 3; fan manual p.304).
-            if (!_camera.RightDragged && !_playing && _mode == InputMode.Normal && Arena.CellAtScreen(rel.Position, bordered: true) is { } rc
+            if (!_camera.RightDragged && !_playing && _mode == InputMode.Normal && PickCell(rel.Position) is { } rc
                 && Session.Battle.State.At(new Cell(rc.X, rc.Y)) is { } info && !info.IsObject)
                 ShowTooltip(info, rel.Position);
             return;
@@ -2266,7 +2345,7 @@ public partial class CombatScreen : Control
         if (e is not InputEventMouseButton { Pressed: true } mb) return;
         if (mb.ButtonIndex == MouseButton.Left) HideTooltip();
         if (_playing) return;
-        var cell = Arena.CellAtScreen(mb.Position, bordered: true);
+        var cell = PickCell(mb.Position);
         if (mb.ButtonIndex == MouseButton.Right)
         {
             if (_mode != InputMode.Normal) CancelTargeting();
@@ -2503,7 +2582,7 @@ public partial class CombatScreen : Control
             if (!Equals(_dragFrom, rs)) { TacticsBarClick(rs, side); GetViewport().SetInputAsHandled(); }
             return;
         }
-        if (Arena.CellAtScreen(mb.Position) is not { } rc) return;
+        if (PickCell(mb.Position) is not { } rc || !ArenaGrid.InBounds(rc)) return;
         var at = new Cell(rc.X, rc.Y);
         if (Session.Battle.State.Unit(carried) is { Alive: true } cu && cu.Occupies(at)) return;   // released where it was picked up
         if (Resolve(rc, mb.Position, out _, out _) is { } drop)

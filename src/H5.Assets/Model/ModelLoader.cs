@@ -67,6 +67,23 @@ public sealed class ModelLoader(XdbLoader xdb)
         return geomEl == null ? null : ReadGeometryDesc(geomEl).BinPath;
     }
 
+    /// <summary>
+    /// The pak entry of a (Model)'s collision mesh (bin/AIGeometries/&lt;uid&gt;: Geometry → AIGeometry → uid, the key
+    /// NAI::CLoadAIGeometry FUN_00bd2d70 loads by), or null when the model has none.
+    /// </summary>
+    public string? AiGeometryBinPath(string modelXdbPath)
+    {
+        modelXdbPath = PakFileSystem.Normalize(modelXdbPath);
+        var (geomEl, geomFile) = ResolveWithFile(xdb.Load(modelXdbPath).Root?.Element("Geometry"), modelXdbPath);
+        var (ai, _) = ResolveWithFile(geomEl?.Element("AIGeometry"), geomFile);
+        var uid = ((string?)ai?.Element("uid") ?? "").Trim();
+        return uid.Length == 0 ? null : "bin/AIGeometries/" + uid;
+    }
+
+    /// <summary>The decoded collision mesh of a (Model), or null when it has none.</summary>
+    public AiGeometry? LoadAiGeometry(string modelXdbPath) =>
+        AiGeometryBinPath(modelXdbPath) is { } path && Fs.TryReadAllBytes(path, out var bin) ? AiGeometry.Decode(bin) : null;
+
     /// <summary>The .dds files of a (Model)'s materials' diffuse and bump textures (what the renderer loads).</summary>
     public IEnumerable<string> TexturePaths(string modelXdbPath)
     {
