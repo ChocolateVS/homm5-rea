@@ -109,6 +109,8 @@ public class AuditAbilityTestsC(GameDataFixture f)
             var r = leap ? b.Apply(new UseAbilityCmd(u.Id, Ab.Leap) { Side = 0, TargetId = t.Id })
                          : b.Apply(new AttackCmd(u.Id, t.Id) { Side = 0 });
             Assert.True(r.Ok, r.Error);
+            // The fight's attack kind (exe 00a65260 record +8) rides on the strike's event: 0x140 for the Leap, 0 otherwise.
+            Assert.All(r.Events.OfType<AttackStarted>(), e => Assert.Equal(leap ? 0x140 : 0, e.Special));
             return r.Events.OfType<Damaged>().Where(d => d.Target == u.Id && d.Source == t.Id).Sum(d => d.Damage);
         }
         int normal = Retaliation(false), leaped = Retaliation(true);

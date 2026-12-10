@@ -73,6 +73,11 @@ public sealed class CinematicCameras
         public double Time;
         /// <summary>A creature fight: the event that gets the strike moments. Every other event has begin and end only.</summary>
         public bool Fight;
+        /// <summary>
+        /// A fight of an ability-driven attack kind: the exe stores its EVENT_END only for attack kind 0 (00a65b94), so
+        /// the event never carries that moment — a segment keyed to it is left out and a track ending on it has no window.
+        /// </summary>
+        public bool NoEventEnd;
         /// <summary>The event's moments so far (seconds from its begin), in the order they were stored.</summary>
         public List<(double T, Moment Id, bool Predicted)> Moments = new();
         /// <summary>The playback reached the event's end: no further moment comes.</summary>
@@ -258,7 +263,7 @@ public sealed class CinematicCameras
     /// Opens an event and starts its track camera, if one matches: the event's EVENT_BEGIN is now. <paramref name="fight"/>:
     /// a creature fight, whose strike moments follow by <see cref="Mark"/>. Returns true when a track was taken.
     /// </summary>
-    public bool Begin(Action action, Participant actor, Participant? target, string? spell, Vector3? point = null, bool fight = false)
+    public bool Begin(Action action, Participant actor, Participant? target, string? spell, Vector3? point = null, bool fight = false, bool noEventEnd = false)
     {
         End();
         var at = point ?? target?.Pos ?? actor.Pos;
@@ -266,9 +271,9 @@ public sealed class CinematicCameras
         if (d == null) return false;
         if (!d.Forced && (!Enabled || !AntiRepeatAllows(RepeatType(action, actor)))) return false;
         var track = d.Tracks[d.Tracks.Count == 1 ? 0 : _rng.Next(d.Tracks.Count)];
-        _active = new Active { Track = track, Actor = actor, Target = target, Point = at, Fight = fight };
+        _active = new Active { Track = track, Actor = actor, Target = target, Point = at, Fight = fight, NoEventEnd = noEventEnd };
         _active.Moments.Add((0, Moment.EventBegin, false));
-        if (Trace) GD.Print($"[H5] cine begin {action} {System.IO.Path.GetFileName(d.Path)} fight={fight} segments={string.Join(",", track.Segments.Select(g => $"{g.Start}{g.Offset:+0.##;-0.##}"))} end={track.End}{track.EndOffset:+0.##;-0.##}");
+        if (Trace) GD.Print($"[H5] cine begin {action} {System.IO.Path.GetFileName(d.Path)} fight={fight}{(noEventEnd ? " (no EVENT_END: ability kind)" : "")} segments={string.Join(",", track.Segments.Select(g => $"{g.Start}{g.Offset:+0.##;-0.##}"))} end={track.End}{track.EndOffset:+0.##;-0.##}");
         Process(0);
         return _active != null;
     }
@@ -286,6 +291,7 @@ public sealed class CinematicCameras
         if (a == null || a.Closed) return;
         // Only the fight event carries ids 2..5 (00a673c0); no writer of SPELL_HIT exists.
         if (id is not (Moment.EventBegin or Moment.EventEnd) && !a.Fight) return;
+        if (id == Moment.EventEnd && a.NoEventEnd) return;
         var m = (a.Time + inSeconds, id, predicted);
         int old = predicted ? -1 : a.Moments.FindIndex(x => x.Id == id && x.Predicted);
         if (old >= 0) a.Moments[old] = m; else a.Moments.Add(m);
@@ -352,7 +358,7 @@ public sealed class CinematicCameras
         // 007d8b30: entry i plays until entry i + 1's time, the last one until the first moment with the track's
         // EndMoment id + EndOffset; when the event has no such moment the last entry gets no window.
         int endMoment = a.Moments.FindIndex(m => m.Id == a.Track.End);
-        bool endComes = !a.Closed && (a.Fight || a.Track.End is Moment.EventBegin or Moment.EventEnd);
+        bool endComes = !a.Closed && !(a.NoEventEnd && a.Track.End == Moment.EventEnd) && (a.Fight || a.Track.End is Moment.EventBegin or Moment.EventEnd);
         double? end = endMoment >= 0 ? a.Moments[endMoment].T + OffsetSeconds(a.Track.EndOffset)
             : endComes ? null : entries.Count > 0 ? entries[^1].T : 0;
         // An expected moment does not end the track (the walk may take longer), except the expected EVENT_END of a shot,

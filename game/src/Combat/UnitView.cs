@@ -414,6 +414,13 @@ void fragment() {
     }
 
     /// <summary>
+    /// The time a clip played through exe 008b8e40 mode 2 reports back (008b8060): its first "action" key, half the
+    /// clip's length (float 00e0ab70) without one, over the animation speed. The death routine (unit vf 0x13c =
+    /// 008a63c0 → 00a6fa50) returns the death's start + this for the dying stack's "death" clip.
+    /// </summary>
+    public float ReactionTime(string kind) => ActionTimes(kind) is { Count: > 0 } keys ? keys[0] : Length(kind) * 0.5f;
+
+    /// <summary>
     /// Real-time moments of every "action" key of a clip, in order (exe 008b8060 fills the vector the shooting routine
     /// 00a6fef0 takes its launch times from: missile i leaves at the clip's i-th key, at the clip's start without one).
     /// </summary>

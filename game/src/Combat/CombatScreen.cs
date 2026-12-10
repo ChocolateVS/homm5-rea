@@ -953,6 +953,19 @@ public partial class CombatScreen : Control
                 break;
 
             case UnitDied ud when View(ud.UnitId) is { } dead:
+                // The damage routine's wrapper (exe 00a613c0) starts the death at max(the damage's time, the stack's busy
+                // time) (unit vf 0x140 = 00a6a420 → vf 0x13c = 008a63c0) and hands back what that returns — the start +
+                // the "death" clip's first action key, half the clip without one (00a6fa50 → 008b8e40 mode 2 → 008b8060)
+                // — through 00a61310 to the damage queue's flush (008d7f40, the latest of its entries); the strike ends
+                // at max(00a64120, flush) (00a64830 / 00a646b0), so a further strike, the walk back, the turn-backs and
+                // the event's end wait for it. 00a64120 adds its 1000 ms only for a living target.
+                if (_lastBlow is { } lb && lb.Target == ud.UnitId && dead.Has("death"))
+                {
+                    _strikePauseUntil = Math.Max(_strikePauseUntil, Now + dead.ReactionTime("death"));
+                    MaybeCapture(ref _deathCount, CombatLauncher.DeathScreenshot, dead.ReactionTime("death") * 0.9);
+                    if (CinematicCameras.Trace || CombatLauncher.DeathScreenshot != null)
+                        GD.Print($"[H5] death of unit {ud.UnitId}: the strike ends {dead.ReactionTime("death"):0.00} s after it (clip {dead.Length("death"):0.00} s, action keys {dead.ActionTimes("death").Count})");
+                }
                 // Death track cameras (stock sieges) only when no fight camera is already running.
                 if (!_cine.Playing && Participant(dead) is { } dying) _cine.Begin(CinematicCameras.Action.Death, dying, null, null);
                 dead.Dead = true;
@@ -1216,6 +1229,12 @@ public partial class CombatScreen : Control
     /// strike's start is known only when the walk and the turn to face are over; their expected length is given first.
     /// Only a creature's fight stores the strike moments: a war machine's shots (00b3bb50 / 00b3bd40) have begin and end.
     /// </summary>
+    /// <summary>
+    /// The attack kinds of the fight routine that are driven by an ability (exe 00a65260, the kind tests around 00a65b94).
+    /// The engine's strikes carry 0x9b (Battle Dive finish), 0x140 (Leap), 0x14b (Harpoon Strike) and 0x15b of them.
+    /// </summary>
+    static readonly HashSet<int> AbilityFightKinds = new() { 0x5e, 0x5f, 0x9b, 0x9e, 0xa9, 0xb8, 0x140, 0x14b, 0x159, 0x15b };
+
     void BeginFight(AttackStarted a, UnitView? walker, Moved? walk)
     {
         _fight = (a.Attacker, a.Target);
@@ -1224,8 +1243,9 @@ public partial class CombatScreen : Control
         Node3D? attackerNode = Actor.IsHero(a.Attacker) ? _heroes.GetValueOrDefault(Actor.HeroSide(a.Attacker)) : View(a.Attacker);
         if (Participant(attackerNode, walk?.Path.Count > 0 ? walk.Path[^1] : null) is not { } actor) return;
         bool creature = attackerNode is UnitView { IsWarMachine: false };
+        // EVENT_END is stored only for attack kind 0 (00a65b94): the ability-driven kinds skip it.
         if (!_cine.Begin(a.Kind == AttackKind.Ranged ? CinematicCameras.Action.Ranged : CinematicCameras.Action.Melee, actor, Participant(target), null,
-                fight: creature)) return;
+                fight: creature, noEventEnd: creature && AbilityFightKinds.Contains(a.Special))) return;
         if (walker != null && walk != null && target != null)
             _cine.Mark(CinematicCameras.Moment.AttackStart, ApproachSeconds(walker, walk, target), predicted: true);
     }
@@ -1530,8 +1550,14 @@ public partial class CombatScreen : Control
         return fallback;
     }
 
+    /// <summary>The last blow of a fight (a strike, a shot or a retaliation; not a spell's or an ability's damage).</summary>
+    (int Target, double At)? _lastBlow;
+    /// <summary>The top creature's health last seen for each stack (SyncWithState and the Damaged events played since).</summary>
+    readonly Dictionary<int, int> _topHealthSeen = new();
+
     void OnDamaged(Damaged d)
     {
+        _lastBlow = d.Kind is AttackKind.Melee or AttackKind.Ranged or AttackKind.Retaliation ? (d.Target, Now) : null;
         if (View(d.Target) is not { } v) return;
         v.Count = d.CountLeft;
         if (d.CountLeft > 0) v.PlayAction("hit");
@@ -1546,6 +1572,7 @@ public partial class CombatScreen : Control
             _elementalVision = null;
             evLine = ElementalVisionLine(ev, d);
         }
+        if (d.CountLeft > 0) _topHealthSeen[d.Target] = d.TopHealth;
         if (d.Killed > 0) _signs.Casualty(v, () => v.GlobalPosition, -d.Killed);   // exe: the stack's position (vf 0x3c)
         if (evLine != null) Hud.Log.AddLine(evLine);
         if (d.By == "TREMORS")
@@ -1570,7 +1597,8 @@ public partial class CombatScreen : Control
     /// The Elemental Chains entry (exe 00977e60): the engine reports the spell damage with the bonus folded in, so the
     /// bonus is split off the total with the hero's multiplier (D + trunc(D·m − D) = total). Its dead count is 00a6bd90 on
     /// the stack before the hit: exact while the stack survives (its health before = after + damage); for a stack the hit
-    /// destroys the top creature's health before the hit is not known here and the full health is used.
+    /// destroys, the top creature's health is the one last seen for it (<see cref="_topHealthSeen"/>: the state after the
+    /// batch before and the blows played since; a heal earlier in the same batch is not in it).
     /// </summary>
     string? ElementalVisionLine(AbilityTriggered ev, Damaged d)
     {
@@ -1580,7 +1608,8 @@ public partial class CombatScreen : Control
         if (bonus <= 0) return null;
         int hp = Math.Max(1, u.MaxHealthCache > 0 ? u.MaxHealthCache : u.BaseHealth);
         int count = d.CountLeft + d.Killed;
-        int top = d.CountLeft > 0 ? ((d.CountLeft - 1) * hp + d.TopHealth + d.Damage - 1) % hp + 1 : hp;
+        int top = d.CountLeft > 0 ? ((d.CountLeft - 1) * hp + d.TopHealth + d.Damage - 1) % hp + 1
+            : Math.Clamp(_topHealthSeen.GetValueOrDefault(d.Target, hp), 1, hp);
         int dead = Math.Clamp(bonus / hp + (top <= bonus % hp ? 1 : 0), 0, count);
         string? spell = CombatLogText.SpellOf(d.By) ?? (d.Kind == AttackKind.Spell ? _lastCast?.Spell : null);
         // The flying sign over the target (00977f9c..: RPGRoot FLYING_SIGN_ELEMENTAL_DAMAGE with damage = the bonus,
@@ -1599,7 +1628,7 @@ public partial class CombatScreen : Control
     (int Unit, int Luck)? _catapultShot;
 
     bool _doubleShotCaptured;
-    int _shotCount, _spellCount, _moveCount, _heroStrikeCount, _heroAfterCount;
+    int _shotCount, _spellCount, _moveCount, _heroStrikeCount, _heroAfterCount, _deathCount;
 
     /// <summary>The gating marks of the stacks gating in, by unit.</summary>
     readonly Dictionary<int, Effects.EffectPlayer> _gatingMarks = new();
@@ -1771,6 +1800,7 @@ public partial class CombatScreen : Control
         foreach (var u in s.Units)
         {
             if (u.IsObject) continue;
+            if (u.Alive) _topHealthSeen[u.Id] = u.TopHealth;
             if (IsTowerUnit(u)) continue;
             if (!_units.TryGetValue(u.Id, out var v))
             {

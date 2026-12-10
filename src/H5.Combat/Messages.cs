@@ -120,7 +120,8 @@ public sealed record LuckProc(int UnitId, bool Good) : BattleEvent;
 public sealed record Moved(int UnitId, IReadOnlyList<Cell> Path, bool Flying) : BattleEvent;
 public sealed record Teleported(int UnitId, Cell From, Cell To) : BattleEvent;
 /// <summary>An attack begins (for animation). Kind: melee, ranged, retaliation, hero...</summary>
-public sealed record AttackStarted(int Attacker, int Target, AttackKind Kind, string? Ability = null) : BattleEvent;
+/// <summary><paramref name="Special"/>: the exe's attack kind of the fight (00a65260's record +8; 0 = a plain attack).</summary>
+public sealed record AttackStarted(int Attacker, int Target, AttackKind Kind, string? Ability = null, int Special = 0) : BattleEvent;
 public sealed record Missed(int Attacker, int Target, string Reason) : BattleEvent;
 public sealed record Damaged(int Target, int Damage, int Killed, int CountLeft, int TopHealth, int Source, AttackKind Kind, string? By = null) : BattleEvent;
 /// <summary>Hit points restored (By: the healing source, as passed to Battle.Heal).</summary>

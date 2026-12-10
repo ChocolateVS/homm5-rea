@@ -101,6 +101,38 @@ public class AuditShotTests(GameDataFixture f)
     }
 
     /// <summary>
+    /// exe 00a759b0 (the war machine's vf 0x214, vtable 00e70594): the Ballista spends a shot per missile unless its side
+    /// has an Ammo Cart (side vf 0xfc(4)) or its hero wears the Treeborn Quiver; the strike's event carries the attack
+    /// kind (0 for a plain shot).
+    /// </summary>
+    [Fact]
+    public void BallistaSpendsNoShotBesideAnAmmoCart()
+    {
+        var preset = f.Db.DuelPresets[0].Hero;
+        foreach (var (cart, quiver) in new[] { (false, false), (true, false), (false, true) })
+        {
+            var hero = new HeroInstance { Shared = preset.Shared, Level = 1, Ballista = true, AmmoCart = cart };
+            if (quiver) hero.Artifacts.Add(Battle.TreebornQuiver);
+            var s = BattleSetup.Create(f.Db,
+                new ArmySetup { Hero = hero, Army = { new ArmySlot("CREATURE_FOOTMAN", 20) } },
+                new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 5000) } },
+                3, obstacles: Array.Empty<Cell>(), skipTactics: true);
+            var b = new Battle(f.Db, s);
+            b.Begin();
+            var ballista = s.Units.First(u => u.Side == 0 && u.CreatureId == "WAR_MACHINE_BALLISTA");
+            var t = s.Units.First(u => u.CreatureId == "CREATURE_PEASANT");
+            s.Active = ballista.Id;
+            int before = ballista.Shots;
+            var r = b.Apply(new ShootCmd(ballista.Id, t.Id) { Side = 0 });
+            Assert.True(r.Ok, r.Error);
+            int strikes = r.Events.OfType<AttackStarted>().Count(e => e.Attacker == ballista.Id);
+            Assert.True(strikes >= 1);
+            Assert.All(r.Events.OfType<AttackStarted>(), e => Assert.Equal(0, e.Special));
+            Assert.Equal(cart || quiver ? before : before - strikes, ballista.Shots);
+        }
+    }
+
+    /// <summary>
     /// exe 00a6b710: a missile takes the higher arc when its shooter and its target are on different sides of the town
     /// wall — not the arrow towers (kind 4), not a stack with ABILITY_MAGIC_ATTACK (0x33), never outside a siege.
     /// </summary>

@@ -27,6 +27,8 @@ public static class CombatLauncher
     public static (int N, string Path)? AttackScreenshot;
     /// <summary>`--sign-screenshot=N:path`: capture 0.4 s after the Nth casualty sign appears.</summary>
     public static (int N, string Path)? SignScreenshot;
+    /// <summary>`--death-screenshot=N:PATH`: capture the Nth death by a blow near the end of the time the strike is held for it.</summary>
+    public static (int N, string Path)? DeathScreenshot;
     /// <summary>`--hero-strike-screenshot=N:PATH`: capture at the hit of the Nth hero strike.</summary>
     public static (int N, string Path)? HeroStrikeScreenshot;
     /// <summary>`--hero-after-screenshot=N:PATH`: capture 4 s after the Nth hero strike or spell cast starts (the hero back in its idle at its stand).</summary>
@@ -166,6 +168,7 @@ public static class CombatLauncher
         if (arg == "--open-spellbook") { OpenSpellbook = true; return true; }
         if (arg.StartsWith("--shot-screenshot=")) { ShotScreenshot = ParseShot(arg["--shot-screenshot=".Length..]); return true; }
         if (arg.StartsWith("--spell-screenshot=")) { SpellScreenshot = ParseShot(arg["--spell-screenshot=".Length..]); return true; }
+        if (arg.StartsWith("--death-screenshot=")) { DeathScreenshot = ParseShot(arg["--death-screenshot=".Length..]); return true; }
         if (arg.StartsWith("--sign-screenshot="))
         {
             var v = arg["--sign-screenshot=".Length..];

@@ -266,7 +266,7 @@ public sealed partial class Battle
         for (int i = 0; i < shots && u.Alive && t.Alive; i++)
         {
             if (u.Shots <= 0 && !HasAmmoCart(u.Side)) break;
-            if (u.IsWarMachine) u.Shots = Math.Max(0, u.Shots - 1); else SpendShots(u);
+            SpendShots(u);
             var hit = new Hit { Kind = AttackKind.Ranged, WardingArrows = true };
             var r = Strike(u, t, hit, pattern: true);
             if (u.IsWarMachine && u.Alive && t.Alive) SpecBallistaShot(u, t);
@@ -292,6 +292,10 @@ public sealed partial class Battle
     /// not below 0, nothing with an ammo cart) — two for the Hunters' double shot (0x2c forces two records).
     /// Nothing either while the stack's hero wears the Treeborn Quiver: 008a0ab0 skips the spending when the side's
     /// hero has vf 0x320 (00b5ac00, hero +0x244) above 0, the worn count of artifact 0x5f (00b5a410 case 0x5f).
+    /// <para>A war machine has its own vf 0x214 (vtable 00e70594 → 00a759b0), called from the same place: only type 1
+    /// (the Ballista, +0x1c of its record) spends, one shot per missile, under the same two conditions — no shot with
+    /// an Ammo Cart on its side (side vf 0xfc(4)) or under a hero wearing the Quiver. Ours spent the Ballista's shots
+    /// beside an Ammo Cart, so it ran dry once the cart was destroyed.</para>
     /// </summary>
     void SpendShots(Unit u)
     {
@@ -308,7 +312,7 @@ public sealed partial class Battle
     StrikeResult Strike(Unit a, Unit t, Hit hit, bool pattern, bool extraAdjacentAll = false, bool rangedRetaliation = false)
     {
         bool ranged = hit.Kind == AttackKind.Ranged || rangedRetaliation;
-        Emit(new AttackStarted(a.Id, t.Id, hit.Kind));
+        Emit(new AttackStarted(a.Id, t.Id, hit.Kind, Special: hit.Special));
         int targetHpBefore = t.TotalHealth;
 
         // Luck: rolled once per attack before the target loop, while the damage roll is

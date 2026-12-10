@@ -117,9 +117,17 @@ public partial class ProjectilePlayer : Node3D
     {
         var l = _shot.Line;
         if (l.Effects.Count == 0 || l.SegmentLength <= 0f) return 0f;
-        int segments = Math.Max(1, (int)MathF.Ceiling(dist / l.SegmentLength));
-        return segments * l.StepDelayMs / 1000f;
+        // 00a71ad0 returns the time after the last step: one StepDelay per segment drawn (SkipSegmentsNumber .. count − 1).
+        return Math.Max(0, LineSegments(dist, l.SegmentLength) - Math.Max(0, l.SkipSegmentsNumber)) * l.StepDelayMs / 1000f;
     }
+
+    /// <summary>
+    /// The segment count of a line shot (exe 00a71ad0 @ 00a71be8..00a71c1a): the muzzle → hit point length (00465720)
+    /// / SegmentLength + 0.75 (float 00e34c5c), truncated (the FISTP runs with the control word's rounding bits set to
+    /// chop) — a last piece shorter than a quarter of a segment gets no effect, and neither does a line that short.
+    /// </summary>
+    static int LineSegments(float dist, float segmentLength) =>
+        segmentLength > 0f ? (int)MathF.Truncate(dist / segmentLength + 0.75f) : 1;
 
     void PlayLine(Node3D world, float dist)
     {
@@ -128,16 +136,16 @@ public partial class ProjectilePlayer : Node3D
         // living EffectLifeTime.
         var l = _shot.Line;
         float seg = l.SegmentLength > 0f ? l.SegmentLength : dist;
-        int count = Math.Max(1, (int)MathF.Ceiling(dist / seg));
+        int count = LineSegments(dist, seg);
         float yaw = YawTowards(_from, _to);
         var dir = dist > 0f ? (_to - _from) / dist : Vector3.Forward;
-        for (int i = l.SkipSegmentsNumber; i < count; i++)
+        for (int i = Math.Max(0, l.SkipSegmentsNumber); i < count; i++)
         {
             // 00a71ad0: segment i's effect stands at muzzle + i × SegmentLength along the line (its start, not its middle),
             // lives EffectLifeTime and starts StepDelay after the one before, both divided by the animation speed.
             var pos = _from + dir * Math.Min(dist, i * seg);
             var effect = l.Effects[i % l.Effects.Count];
-            float delay = (i - l.SkipSegmentsNumber) * l.StepDelayMs / 1000f;
+            float delay = (i - Math.Max(0, l.SkipSegmentsNumber)) * l.StepDelayMs / 1000f;
             float life = l.EffectLifeTimeMs / 1000f;
             var timer = GetTree().CreateTimer(delay);
             timer.Timeout += () =>
