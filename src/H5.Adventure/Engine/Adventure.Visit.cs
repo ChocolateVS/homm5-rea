@@ -730,7 +730,7 @@ public sealed partial class Adventure
         else
         {
             // A RandomHero prisoner: the pool hero drawn at the game start with the army he was given then.
-            freed = HeroFromDef(Core.Heroes[os.PrisonerDef!], h.Owner, exit);
+            freed = HeroFromDef(Heroes[os.PrisonerDef!], h.Owner, exit);
             SetUpHeroBook(freed);
             for (int i = 0; i < freed.Army.Length; i++)
                 freed.Army[i] = os.PrisonerArmy?.ElementAtOrDefault(i) is { } st ? new Stack(st.Creature, st.Count) : null;

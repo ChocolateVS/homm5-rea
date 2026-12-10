@@ -302,7 +302,7 @@ public partial class CombatScreen : Control
     string? HeroCharacterPath(int side)
     {
         var h = Session.Battle.State.Heroes[side];
-        if (!h.Present || !Game.Instance.Db.Heroes.TryGetValue(h.HeroId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
+        if (!h.Present || !Game.Instance.Heroes.TryGetValue(h.HeroId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
         var r = H5.Core.Xdb.XdbRef.Parse((string?)Game.Instance.Xdb.Load(def.SourcePath).Root!.Element("HeroCharacterArena")?.Attribute("href"), def.SourcePath);
         return r.IsEmpty ? null : r.Path;
     }
@@ -372,7 +372,7 @@ public partial class CombatScreen : Control
         var h = Session.Battle.State.Heroes[side];
         if (!h.Present) return;
         string? characterPath = null;
-        if (Game.Instance.Db.Heroes.TryGetValue(h.HeroId, out var def) && Game.Instance.Fs.Exists(def.SourcePath))
+        if (Game.Instance.Heroes.TryGetValue(h.HeroId, out var def) && Game.Instance.Fs.Exists(def.SourcePath))
         {
             var root = Game.Instance.Xdb.Load(def.SourcePath).Root!;
             var r = H5.Core.Xdb.XdbRef.Parse((string?)root.Element("HeroCharacterArena")?.Attribute("href"), def.SourcePath);

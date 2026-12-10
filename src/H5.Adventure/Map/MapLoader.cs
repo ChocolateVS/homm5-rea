@@ -36,6 +36,7 @@ public sealed class MapLoader
     {
         var path = files.MapXdbPath;
         var root = files.LoadXml(path).Root ?? throw new InvalidDataException($"{path}: empty");
+        var heroes = new HeroTable(_db);
         var m = new AdvMap
         {
             Id = files.MapDir, XdbPath = files.MapXdbPath, Source = files.Source,
@@ -72,7 +73,7 @@ public sealed class MapLoader
             if (r.Str("Name") is { Length: > 0 } rn)
                 m.Regions.TryAdd(rn, new MapRect(r.Int("Floor"), Math.Min(x1, x2), Math.Min(y1, y2), Math.Max(x1, x2), Math.Max(y1, y2)));
         }
-        ReadReserveHeroes(root, m, files);
+        ReadReserveHeroes(root, m, files, heroes);
         ReadObjectives(root, m, files);
         ReadScript(root, m, files);
 
@@ -88,7 +89,7 @@ public sealed class MapLoader
             if (e == null) continue;
             try
             {
-                var o = ReadObject(e, files);
+                var o = ReadObject(e, files, heroes);
                 o.Index = index++;
                 o.Uid = (string?)item.Attribute("id") ?? "";
                 m.Objects.Add(o);
@@ -96,6 +97,7 @@ public sealed class MapLoader
             catch (Exception ex) { m.Warnings.Add($"object {e.Name.LocalName}: {ex.Message}"); }
         }
         ApplyStaticBlocking(m);
+        m.OwnHeroes.AddRange(heroes.Own);
         return m;
     }
 
@@ -342,18 +344,18 @@ public sealed class MapLoader
     /// <paramref name="files"/> is opened on the record's own file, so its relative hrefs resolve from there.
     /// Null when the file is missing or its root is not an AdvMapTown.
     /// </summary>
-    public MapObject? ReadTownRecord(MapFiles files)
+    public MapObject? ReadTownRecord(MapFiles files, HeroTable heroes)
     {
         if (!files.Exists(files.MapXdbPath)) return null;
         XElement? root;
         try { root = files.LoadXml(files.MapXdbPath).Root; }
         catch (System.Xml.XmlException) { return null; }
         if (root == null || root.Name.LocalName != "AdvMapTown" || root.Href("Shared") is not { Length: > 0 }) return null;
-        var o = ReadObject(root, files);
+        var o = ReadObject(root, files, heroes);
         return o.Shared == null ? null : o;
     }
 
-    MapObject ReadObject(XElement e, MapFiles files)
+    MapObject ReadObject(XElement e, MapFiles files, HeroTable heroes)
     {
         var tag = e.Name.LocalName;
         var pos = e.Element("Pos");
@@ -479,7 +481,7 @@ public sealed class MapLoader
                     && files.Exists(ghPath) && files.LoadXml(ghPath).Root is { } ghRoot && ghRoot.Name.LocalName == "AdvMapHero")
                     gh = ghRoot;
                 if (gh != null && gh.Element("Shared") != null)
-                    o.GarrisonHero = LoadHero(gh, files);
+                    o.GarrisonHero = LoadHero(gh, files, heroes);
                 break;
             case ObjectKind.Hero:
             case ObjectKind.Prison:
@@ -491,10 +493,10 @@ public sealed class MapLoader
                 if (o.Kind == ObjectKind.Prison && !o.RandomHero && e.Element("PrisonedHero")?.Element("AdvMapHero") is { } ph && ph.Element("Shared") != null)
                 {
                     o.OverrideMask = ph.Int("OverrideMask");
-                    o.Hero = LoadHero(ph, files);
+                    o.Hero = LoadHero(ph, files, heroes);
                 }
                 else if (o.Kind == ObjectKind.Hero || (e.Element("Editable") != null && !o.RandomHero))
-                    o.Hero = LoadHero(e, files);
+                    o.Hero = LoadHero(e, files, heroes);
                 break;
         }
         return o;
@@ -520,7 +522,7 @@ public sealed class MapLoader
         (overrideMask & 0x40) != 0 ? map : Math.Max(shared, map);
 
     /// <summary>Reserve heroes are inline AdvMapHero objects in each player's &lt;ReserveHeroes&gt; list.</summary>
-    void ReadReserveHeroes(XElement root, AdvMap m, MapFiles files)
+    void ReadReserveHeroes(XElement root, AdvMap m, MapFiles files, HeroTable heroes)
     {
         int i = 0;
         foreach (var p in root.Items("players"))
@@ -532,7 +534,7 @@ public sealed class MapLoader
             {
                 if (item.Element("AdvMapHero") is { } h)
                 {
-                    var hi = LoadHero(h, files);
+                    var hi = LoadHero(h, files, heroes);
                     mp.ReserveHeroInstances.Add(hi);
                     if (hi.Shared?.Id is { Length: > 0 } id) mp.ReserveHeroes.Add(id);
                 }
@@ -543,12 +545,12 @@ public sealed class MapLoader
                     // own next to the map — the same record either way, read the same.
                     if (files.Exists(path) && files.LoadXml(path).Root is { Name.LocalName: "AdvMapHero" } ext)
                     {
-                        var hi = LoadHero(ext, files);
+                        var hi = LoadHero(ext, files, heroes);
                         mp.ReserveHeroInstances.Add(hi);
                         if (hi.Shared?.Id is { Length: > 0 } id) mp.ReserveHeroes.Add(id);
                         continue;
                     }
-                    var def = _db.Heroes.Values.FirstOrDefault(d => d.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase));
+                    var def = heroes.ByPath(path);
                     if (def != null) mp.ReserveHeroes.Add(def.Id);
                 }
             }
@@ -557,47 +559,30 @@ public sealed class MapLoader
 
     /// <summary>
     /// Some campaign heroes use shared files not named *.(AdvMapHeroShared).xdb (e.g.
-    /// MapObjects/Stronghold/Gottai.xdb), which the database's catalogue scan does not pick up;
-    /// define such a hero from its file on first use so map heroes always have their identity.
+    /// MapObjects/Stronghold/Gottai.xdb), which the database's catalogue scan does not pick up, and a user map may carry
+    /// a shared hero in its own archive: such a hero is defined from its file for THIS map's game only
+    /// (<see cref="HeroTable"/>, <see cref="AdvMap.OwnHeroes"/>) — never in the database, which every game of the
+    /// process shares. A campaign variant that reuses a stock hero's InternalName (RedHeaven07_Orlando is "Orlando")
+    /// is the game's hero of that name; the stock definition stays the database's.
     /// </summary>
-    void EnsureHeroDef(XElement heroObject, MapFiles files)
+    static void EnsureHeroDef(XElement heroObject, MapFiles files, HeroTable heroes)
     {
         var path = XdbRef.Parse(heroObject.Href("Shared"), files.MapXdbPath).Path;
-        if (path.Length == 0 || _db.Heroes.Values.Any(h => h.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase))) return;
+        if (path.Length == 0 || heroes.ByPath(path) != null) return;
         if (!files.Exists(path)) return;
         var root = files.LoadXml(path).Root;
         if (root == null || root.Name.LocalName != "AdvMapHeroShared") return;
-        var ed = root.Element("Editable");
-        var def = new HeroDef
-        {
-            Id = root.Str("InternalName") is { Length: > 0 } id ? id : Path.GetFileName(path).Split('.')[0],
-            SourcePath = path, Class = root.Str("Class"), Specialization = root.Str("Specialization"), Town = root.Str("TownType"),
-            Name = files.ReadText(ed.Href("NameFileRef"), path)?.Trim() ?? "",
-        };
-        var ps = root.Element("PrimarySkill");
-        if (ps != null && ps.Str("SkillID") is { Length: > 0 } psId && psId != "HERO_SKILL_NONE")
-            def.PrimarySkill = new SkillEntry(psId, MasteryParse.Parse(ps.Str("Mastery")));
-        def.Attack = ed.Int("Offence"); def.Defence = ed.Int("Defence"); def.SpellPower = ed.Int("Spellpower"); def.Knowledge = ed.Int("Knowledge");
-        foreach (var s in ed.Items("skills")) def.Skills.Add(new SkillEntry(s.Str("SkillID"), MasteryParse.Parse(s.Str("Mastery"))));
-        def.Perks.AddRange(ed.StrItems("perkIDs"));
-        def.Spells.AddRange(ed.StrItems("spellIDs"));
-        def.Ballista = ed.Bool("Ballista"); def.FirstAidTent = ed.Bool("FirstAidTent"); def.AmmoCart = ed.Bool("AmmoCart");
-        def.FavoriteEnemies.AddRange(ed.Items("FavoriteEnemies").Select(e => e.Value.Trim()).Where(v => v.StartsWith("CREATURE_")));
-        def.TalismanLevel = ed.Int("TalismanLevel");
-        // Campaign variants reuse a stock hero's InternalName (RedHeaven07_Orlando is "Orlando"):
-        // keep both definitions, the variant under its file path; scripts still see def.Id.
-        if (!_db.Heroes.TryAdd(def.Id, def)) _db.Heroes[path] = def;
-        _db.HeroesByPath[def.SourcePath] = def;
+        heroes.Add(GameDatabase.ReadHero(root, path, files.ReadText));
     }
 
     /// <summary>"BLD_UPG_NONE" → 0, "BLD_UPG_1" → 1 … "BLD_UPG_5" → 5.</summary>
     public static int UpgradeLevel(string s) =>
         s.StartsWith("BLD_UPG_", StringComparison.Ordinal) && int.TryParse(s[8..], out var n) ? n : 0;
 
-    HeroInstance LoadHero(XElement e, MapFiles files)
+    HeroInstance LoadHero(XElement e, MapFiles files, HeroTable heroes)
     {
-        EnsureHeroDef(e, files);
-        var hi = _db.LoadHeroInstance(e, files.MapXdbPath);
+        EnsureHeroDef(e, files, heroes);
+        var hi = _db.LoadHeroInstance(e, files.MapXdbPath, heroes);
         // A placed hero only overrides the shared hero's editable data where the map
         // author changed it; empty sections fall back to the shared definition.
         // TODO(exe): confirm the exact OverrideMask bit meanings (observed: 1 = name).

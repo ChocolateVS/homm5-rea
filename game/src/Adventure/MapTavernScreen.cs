@@ -250,7 +250,7 @@ public static class TavernHeroView
     public static void Show(UiScreen ui, string? defId, H5.Adventure.State.Stack?[]? army = null)
     {
         var db = Game.Instance.Db;
-        if (defId == null || !db.Heroes.TryGetValue(defId, out var def))
+        if (defId == null || !Game.Instance.Heroes.TryGetValue(defId, out var def))
         {
             ui.SetVisible("HeroInfo", false);
             return;

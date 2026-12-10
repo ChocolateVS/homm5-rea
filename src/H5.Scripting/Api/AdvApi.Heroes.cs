@@ -345,7 +345,7 @@ public sealed partial class AdventureScripting
         {
             var name = c.Str(0);
             if (name.Length == 0) throw c.Error("Hero name is not specified");
-            if (!Core.Heroes.TryGetValue(name, out var def) && Game.HeroByNameAnywhere(name) == null)
+            if (!Game.Heroes.TryGetValue(name, out var def) && Game.HeroByNameAnywhere(name) == null)
                 throw c.Error($"Hero \"{name}\" is not exists");
             int owner = ReserveOwner(name);
             var deployed = Game.HeroByName(name);
@@ -357,7 +357,7 @@ public sealed partial class AdventureScripting
             if (Map.Floor(floor) == null) throw c.Error($"Floor #{floor} is not exists");
             var at = FreeTileOrNull(new Tile(c.Int(1), c.Int(2), floor));
             if (at is not { } tile) throw c.Error("Can`t find an empty cell to deploy hero");
-            def ??= Core.Heroes[Game.HeroByNameAnywhere(name)!.DefId];
+            def ??= Game.Heroes[Game.HeroByNameAnywhere(name)!.DefId];
             Change(() => Game.ScriptDeployHero(def, owner, tile));
         });
         // 0x005c2c90: owner player vf 0x170 takes the hero out of its reserve.
@@ -365,7 +365,7 @@ public sealed partial class AdventureScripting
         {
             var name = c.Str(0);
             if (name.Length == 0) throw c.Error("Hero name is not specified");
-            if (!Core.Heroes.ContainsKey(name) && Game.HeroByNameAnywhere(name) == null)
+            if (!Game.Heroes.ContainsKey(name) && Game.HeroByNameAnywhere(name) == null)
                 throw c.Error($"Hero \"{name}\" is not exists");
             int owner = ReserveOwner(name);
             var deployed = Game.HeroByName(name);

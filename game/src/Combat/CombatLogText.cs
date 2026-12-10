@@ -511,7 +511,7 @@ public static class CombatIcons
 
     public static string? Hero(string heroId, bool large)
     {
-        if (!Game.Instance.Db.Heroes.TryGetValue(heroId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
+        if (!Game.Instance.Heroes.TryGetValue(heroId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
         var root = Game.Instance.Xdb.Load(def.SourcePath).Root!;
         // FaceTextureSmall is empty on 27 of 119 stock shared heroes (TotE/HoF ones such as Brand,
         // Shadwyn, Hangvul) and on the MMH 5.5 MP heroes (GodricMP); the original screens still show

@@ -95,6 +95,9 @@ public sealed partial class Adventure
     public AdventureDb Db { get; }
     public GameDatabase Core => Db.Core;
     public AdvMap Map { get; }
+    /// <summary>The shared heroes of this game: the database's and the map's own (<see cref="AdvMap.OwnHeroes"/>), plus
+    /// what the game itself defines later (SiegeTown's record heroes). Every hero lookup of the game goes through it.</summary>
+    public HeroTable Heroes { get; private set; }
     public AdvState S { get; }
     List<AdvEvent> _ev = new();
 
@@ -102,6 +105,7 @@ public sealed partial class Adventure
     {
         Db = db;
         Map = map;
+        Heroes = new HeroTable(db?.Core, map?.OwnHeroes);
         S = state;
         // A save from before the objectives system: the map's objectives, as a new game has them.
         if (S.Objectives == null && S.Players.Count > 0) { InitObjectives(); ObjectivesMigrated = true; UpgradeLegacyDaysWithoutTown(); }
@@ -126,6 +130,7 @@ public sealed partial class Adventure
     public Adventure Simulation(AdvState state)
     {
         var a = new Adventure(Db, Map, state) { _simulation = true };
+        a.Heroes = Heroes;
         a._activeIndex = _activeIndex;
         // The indexes and grids come from the map, not the state: the copy shares them (each is rebuilt on its own when
         // the scripts drop it).

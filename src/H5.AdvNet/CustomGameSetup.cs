@@ -271,7 +271,7 @@ public sealed class CustomGameSetup
             if (o.GarrisonHero?.Shared?.Id is { Length: > 0 } g) used.Add(g);
         }
         foreach (var p in _map.Players) foreach (var r in p.ReserveHeroes) used.Add(r);
-        foreach (var d in db.Core.Heroes.Values.OrderBy(d => d.Id, StringComparer.Ordinal))
+        foreach (var d in new H5.Core.Data.HeroTable(db.Core, _map.OwnHeroes).Values.OrderBy(d => d.Id, StringComparer.Ordinal))
         {
             if (used.Contains(d.Id) || d.Class.Length == 0 || !AllRaces.Contains(d.Town)) continue;
             if (d.Id.StartsWith("TEST", StringComparison.OrdinalIgnoreCase) || !db.InHeroesAny(d)) continue;

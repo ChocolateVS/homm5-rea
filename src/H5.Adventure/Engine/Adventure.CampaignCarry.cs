@@ -134,7 +134,7 @@ public sealed partial class Adventure
     {
         if (_campaignExtraNext >= _campaignExtras.Count) return null;
         var r = _campaignExtras[_campaignExtraNext++];
-        if (!Core.Heroes.TryGetValue(r.ScriptName, out var def)) return null;
+        if (!Heroes.TryGetValue(r.ScriptName, out var def)) return null;
         var h = HeroFromDef(def, owner, pos);
         ApplyCampaignRecord(h, r);
         return h;

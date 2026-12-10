@@ -572,7 +572,7 @@ public sealed partial class AdventureScripting
                 if (c.Count < 2) throw c.Error("Parameter lost: hero name");
                 if (!IsLuaString(c.Arg(1))) throw c.Error("Invalid parameter type: hero name must be string");
                 filter = c.Str(1);
-                if (Game.HeroByName(filter) == null && !Core.Heroes.ContainsKey(filter))
+                if (Game.HeroByName(filter) == null && !Game.Heroes.ContainsKey(filter))
                     throw c.Error($"Hero with name \"{filter}\" is not exists");
                 fnArg = 2;
                 break;

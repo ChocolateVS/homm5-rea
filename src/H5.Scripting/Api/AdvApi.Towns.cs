@@ -156,7 +156,7 @@ public sealed partial class AdventureScripting
                 if (recordPath.Length > 0)
                 {
                     recordFiles = MapFiles.FromPak(_game, recordPath);
-                    record = new MapLoader(Game.Core, _catalog).ReadTownRecord(recordFiles);
+                    record = new MapLoader(Game.Core, _catalog).ReadTownRecord(recordFiles, Game.Heroes);
                 }
                 if (record == null) throw c.Error($"Town \"{townName}\" is not exists");
             }

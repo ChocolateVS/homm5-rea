@@ -653,7 +653,7 @@ public partial class AdventureScreen : Control
     }
 
     static string HeroTown(HeroState h) =>
-        Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) && def.Town is { Length: > 0 } t ? t : "TOWN_HEAVEN";
+        Game.Instance.Heroes.TryGetValue(h.DefId, out var def) && def.Town is { Length: > 0 } t ? t : "TOWN_HEAVEN";
 
     /// <summary>Number of days (1 = today) the hero needs to reach a tile, for the cursor variants.</summary>
     int DaysTo(HeroState hero, List<Tile> path)

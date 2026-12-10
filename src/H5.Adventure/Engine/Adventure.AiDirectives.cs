@@ -8,24 +8,24 @@ namespace H5.Adventure.Engine;
 public sealed partial class Adventure
 {
     /// <summary>Whether a hero passes a hiring filter (exe FUN_00c069d0: script name + hero race).</summary>
-    public static bool FilterAccepts(GameDatabase core, HeroFilter f, string defId) =>
-        core.Heroes.TryGetValue(defId, out var d) ? f.Accepts(defId, d.Town) : !f.DeniedHeroes.Contains(defId);
+    public static bool FilterAccepts(HeroTable heroes, HeroFilter f, string defId) =>
+        heroes.TryGetValue(defId, out var d) ? f.Accepts(defId, d.Town) : !f.DeniedHeroes.Contains(defId);
 
     /// <summary>
     /// The heroes a town's tavern shows the player (exe FUN_00636a10): the player's offers minus those the
     /// town's filter (AllowHeroHiringByRaceInTown / AllowHiringOfHeroInTown) rejects; when the first is
     /// rejected the second moves into slot 0. Applies to human and AI players alike.
     /// </summary>
-    public static string?[] TownTavernOffers(GameDatabase core, PlayerState p, TownState t)
+    public static string?[] TownTavernOffers(HeroTable heroes, PlayerState p, TownState t)
     {
         var offers = new string?[p.Tavern.Length];
         int n = 0;
         foreach (var id in p.Tavern)
-            if (id != null && FilterAccepts(core, t.HireFilter, id)) offers[n++] = id;
+            if (id != null && FilterAccepts(heroes, t.HireFilter, id)) offers[n++] = id;
         return offers;
     }
 
-    public string?[] TownTavernOffers(PlayerState p, TownState t) => TownTavernOffers(Core, p, t);
+    public string?[] TownTavernOffers(PlayerState p, TownState t) => TownTavernOffers(Heroes, p, t);
 
     /// <summary>Hero count up to which the player may hire (exe FUN_004f4570: heroes &lt; max − SetPlayerHeroesCountNotForHire).</summary>
     public int HiringHeroLimit(PlayerState p) => MaxHeroesFor(p) - p.HeroesNotForHire;
@@ -73,7 +73,7 @@ public sealed partial class Adventure
     /// the player filter (+0x644) is not traced; the CHeroesFilter rule (FUN_00c069d0) is applied when the
     /// player's offers are rolled, and offers the new filter rejects are re-rolled when it changes.
     /// </summary>
-    bool TavernAccepts(PlayerState p, string defId) => FilterAccepts(Core, p.TavernFilter, defId);
+    bool TavernAccepts(PlayerState p, string defId) => FilterAccepts(Heroes, p.TavernFilter, defId);
 
     /// <summary>Re-rolls the offers of <paramref name="p"/> that its tavern filter now rejects (see <see cref="TavernAccepts"/>).</summary>
     public void ScriptRefreshTavern(PlayerState p)

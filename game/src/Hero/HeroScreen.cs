@@ -220,7 +220,7 @@ public partial class HeroScreen : Control
         vp.AddChild(scene);
         Callable.From(() =>
         {
-            if (!Game.Instance.Db.Heroes.TryGetValue(_hero.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return;
+            if (!Game.Instance.Heroes.TryGetValue(_hero.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return;
             var root = Game.Instance.Xdb.Load(def.SourcePath).Root!;
             var href = (string?)root.Element("HeroCharacterAdventure")?.Attribute("href");
             if (string.IsNullOrEmpty(href)) return;
@@ -354,7 +354,7 @@ public partial class HeroScreen : Control
         }
 
         // Biography.
-        if (Find(panel, "Biography") is { } bio && Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var hd) && Game.Instance.Fs.Exists(hd.SourcePath))
+        if (Find(panel, "Biography") is { } bio && Game.Instance.Heroes.TryGetValue(h.DefId, out var hd) && Game.Instance.Fs.Exists(hd.SourcePath))
         {
             var root = Game.Instance.Xdb.Load(hd.SourcePath).Root!;
             var text = Game.Instance.Xdb.ReadText((string?)root.Element("BiographyFileRef")?.Attribute("href"), hd.SourcePath) ?? "";
@@ -447,13 +447,13 @@ public partial class HeroScreen : Control
 
     internal static Texture2D? SpecializationIcon(HeroState h)
     {
-        if (!Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
+        if (!Game.Instance.Heroes.TryGetValue(h.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
         var href = (string?)Game.Instance.Xdb.Load(def.SourcePath).Root?.Element("SpecializationIcon")?.Attribute("href");
         return string.IsNullOrEmpty(href) ? null : Game.Instance.LoadTexture(XdbRef.Parse(href, def.SourcePath).Path);
     }
 
     internal static string SpecializationName(HeroState h) =>
-        Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) ? def.SpecializationName : "";
+        Game.Instance.Heroes.TryGetValue(h.DefId, out var def) ? def.SpecializationName : "";
 
     /// <summary>What each skills-table window shows now (its clicking tooltip reads it when the right button goes down).</summary>
     readonly Dictionary<Control, (string Id, int Level, HeroState Hero)> _skillTips = new();
@@ -537,7 +537,7 @@ public partial class HeroScreen : Control
         {
             if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
             Clear();
-            if (!mb.Pressed || !Game.Instance.Db.Heroes.TryGetValue(hero().DefId, out var def)) return;
+            if (!mb.Pressed || !Game.Instance.Heroes.TryGetValue(hero().DefId, out var def)) return;
             const string Common = "UI/Tooltips/CommonAdvObjTooltip/";
             var title = (UiResources.Instance.Text(Common + "name.txt") ?? "").Replace("<value=name>", def.SpecializationName.Trim()).Trim();
             var desc = def.SpecializationDescription.Trim();

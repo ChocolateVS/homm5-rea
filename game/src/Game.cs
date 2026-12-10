@@ -22,6 +22,20 @@ public partial class Game : Node
     /// <summary>Typed rules data (creatures, spells, presets…), loaded on first use.</summary>
     public H5.Core.Data.GameDatabase Db => _db ??= H5.Core.Data.GameDatabase.Load(Fs);
 
+    H5.Core.Data.HeroTable? _heroes, _dbHeroes;
+    /// <summary>
+    /// The shared heroes the screens look a hero's definition up in: the running game's table (the database's heroes
+    /// and the ones its map defines, set by the adventure session) or, with no game (menus, duels), the database's.
+    /// The database itself never holds a map's heroes: they must not reach the next game.
+    /// </summary>
+    public H5.Core.Data.HeroTable Heroes
+    {
+        get => _heroes ?? (_dbHeroes ??= new H5.Core.Data.HeroTable(Db));
+        set => _heroes = value;
+    }
+    /// <summary>Back to the database's heroes (the main menu: no game is running).</summary>
+    public void ClearGameHeroes() => _heroes = null;
+
     readonly Dictionary<string, Texture2D> _textures = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The game being run: stock 3.1 or MMH 5.5 (chosen at startup, see <see cref="FrontEnd.TargetPrompt"/>).</summary>

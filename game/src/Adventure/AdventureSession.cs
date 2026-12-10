@@ -40,6 +40,7 @@ public sealed class AdventureSession
         Map = map;
         Game = game;
         Seed = seed;
+        H5Reborn.Game.Instance.Heroes = game.Heroes;
         foreach (var e in opening) _events.Enqueue((e, -1));
         // Capture everything, including the bots' turns, so the map shows what happened.
         Game.Observer = (cmd, result) =>

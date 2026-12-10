@@ -28,7 +28,7 @@ public sealed partial class OriginalAdventureAI
         (string Id, TownState Town, bool Tavern, bool Forced)? choice = null;
         for (int slot = 0; slot < me.Tavern.Length && slot < 2; slot++)
         {
-            if (me.Tavern[slot] is not { } id || !g.Core.Heroes.ContainsKey(id)) continue;
+            if (me.Tavern[slot] is not { } id || !g.Heroes.ContainsKey(id)) continue;
             if (heroes > 0 && me.Purse[Purse.Gold] < g.HireCost(me)) continue;
             var r = HireScore(g, st, diff, towns, id, coef, overLimit);
             if (r == null) continue;
@@ -71,7 +71,7 @@ public sealed partial class OriginalAdventureAI
         List<TownState> towns, string id, double[] coef, bool overLimit)
     {
         var me = g.Current;
-        var def = g.Core.Heroes[id];
+        var def = g.Heroes[id];
         int ri = Array.IndexOf(TownTypes, def.Town);
         if (ri < 0) return null;
         bool forced = me.AiHireFilter.AllowedHeroes.Contains(id);
@@ -84,7 +84,7 @@ public sealed partial class OriginalAdventureAI
         foreach (var t in towns)
         {
             if (me.AiHiringDisabledTowns.Contains(t.Object)) continue;
-            if (!Engine.Adventure.FilterAccepts(g.Core, me.AiHireFilter, id) || !Engine.Adventure.FilterAccepts(g.Core, t.HireFilter, id)) continue;
+            if (!Engine.Adventure.FilterAccepts(g.Heroes, me.AiHireFilter, id) || !Engine.Adventure.FilterAccepts(g.Heroes, t.HireFilter, id)) continue;
             if (TownInDanger(g, st, diff, preview, t)) continue;
             var total = new Purse();
             total[Purse.Gold] = g.HireCost(me, t);

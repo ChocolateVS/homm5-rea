@@ -105,7 +105,7 @@ public partial class AdventureAudio : Node
     MusicTrack? HeroMusic()
     {
         if (Selected is not { } h) return null;
-        var def = Game.Instance.Db.Heroes.GetValueOrDefault(h.DefId);
+        var def = Game.Instance.Heroes.GetValueOrDefault(h.DefId);
         return def == null ? null : AudioSystem.Data.HeroMusic(def.SourcePath);
     }
 

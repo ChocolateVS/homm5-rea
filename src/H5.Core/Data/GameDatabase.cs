@@ -296,13 +296,32 @@ public sealed class GameDatabase
         {
             XElement root;
             try { root = _x.Load(path).Root!; } catch (Exception e) { Warnings.Add($"{path}: {e.Message}"); continue; }
-            RegisterHero(ReadHero(_x, root, path));
+            RegisterHero(ReadHero(root, path, _x.ReadText));
+        }
+        // The exe's list of all heroes is RPGRoot's HEROES_ANY group (00837590; AdventureDb.InHeroesAny): every member
+        // is a hero from the start, also one whose file the name scan above misses (MMH55's OrnellaNecro, Agbeth).
+        // Done here, not when the adventure rules load or a map places the hero: the database does not change after
+        // Load, whatever the process loads next.
+        const string rpgRoot = "GameMechanics/RPGStats/RPGRoot.xdb";
+        if (!fs.Exists(rpgRoot)) return;
+        foreach (var item in _x.Load(rpgRoot).Root?.Element("SharedGroups")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+        {
+            if (item.Str("ID") != "HEROES_ANY") continue;
+            var gp = XdbRef.Parse(item.Href("Group"), rpgRoot).Path;
+            if (gp.Length == 0 || !fs.Exists(gp)) continue;
+            foreach (var l in _x.Load(gp).Root?.Element("links")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+                EnsureHero(XdbRef.Parse((string?)l.Attribute("href"), gp).Path, _x);
         }
     }
 
-    static HeroDef ReadHero(XdbLoader x, XElement root, string path)
+    /// <summary>
+    /// A shared hero (AdvMapHeroShared) from its record. <paramref name="readText"/>(href, the record's path) reads a text
+    /// file: the archives' for the database's heroes, the map's files for a hero only a map defines (MapLoader) — one
+    /// reader, so a hero reads the same whoever defines it.
+    /// </summary>
+    public static HeroDef ReadHero(XElement root, string path, Func<string?, string?, string?> readText)
     {
-        string Text(XElement? e, string name) => x.ReadText(e.Href(name), path)?.Trim() ?? "";
+        string Text(XElement? e, string name) => readText(e.Href(name), path)?.Trim() ?? "";
         var ed = root.Element("Editable");
         var h = new HeroDef
         {
@@ -327,9 +346,9 @@ public sealed class GameDatabase
     /// Defines the shared hero of an archive path that the *.(AdvMapHeroShared).xdb scan missed (a file named otherwise,
     /// such as MMH55's OrnellaNecro / Agbeth members of RPGRoot's HEROES_ANY group, the exe's list of all heroes):
     /// the hero exists from the start, not only once some map that places it has been loaded. Returns the hero, or null
-    /// when the path is not a shared hero.
+    /// when the path is not a shared hero. Load only.
     /// </summary>
-    public HeroDef? EnsureHero(string sharedPath, XdbLoader x)
+    HeroDef? EnsureHero(string sharedPath, XdbLoader x)
     {
         var path = PakFileSystem.Normalize(sharedPath);
         if (HeroByPath(path) is { } known) return known;
@@ -337,12 +356,13 @@ public sealed class GameDatabase
         XElement? root;
         try { root = x.Load(path).Root; } catch (Exception e) { Warnings.Add($"{path}: {e.Message}"); return null; }
         if (root == null || root.Name.LocalName != "AdvMapHeroShared") return null;
-        var h = ReadHero(x, root, path);
+        var h = ReadHero(root, path, x.ReadText);
         RegisterHero(h);
         return h;
     }
 
-    /// <summary>Adds a shared hero to the lookups (also used for map-embedded/campaign variants).</summary>
+    /// <summary>Adds a shared hero to the lookups — at database load only: a hero that one map defines belongs to that
+    /// game's <see cref="HeroTable"/>, never here (the database is shared by every game of the process).</summary>
     public void RegisterHero(HeroDef h)
     {
         HeroesByPath[h.SourcePath] = h;
@@ -367,10 +387,12 @@ public sealed class GameDatabase
         ballista = ed.Bool("Ballista"); tent = ed.Bool("FirstAidTent"); cart = ed.Bool("AmmoCart");
     }
 
-    public HeroInstance LoadHeroInstance(XElement root, string path)
+    /// <summary><paramref name="heroes"/>: the game's hero table when the instance belongs to a map (its Shared may be a
+    /// hero only that map defines); the database's own heroes otherwise (duel presets).</summary>
+    public HeroInstance LoadHeroInstance(XElement root, string path, HeroTable? heroes = null)
     {
         var sharedPath = XdbRef.Parse(root.Href("Shared"), path).Path;
-        var shared = HeroByPath(sharedPath);
+        var shared = heroes != null ? heroes.ByPath(sharedPath) : HeroByPath(sharedPath);
         var hi = new HeroInstance
         {
             SourcePath = path, Shared = shared, DisplayName = root.Str("Name"),

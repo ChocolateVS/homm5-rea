@@ -10,8 +10,10 @@ namespace H5.Adventure.Tests;
 /// <summary>
 /// The game data and the reference maps of ONE test class: xunit makes one instance per class of the "adv"
 /// collection (<see cref="ClassesRunInParallelAttribute"/>), and the classes run in parallel. Each instance loads its
-/// own databases (~1 s) because they are not read-only: loading a map registers its heroes in the
-/// <see cref="GameDatabase"/> (MapLoader), and tests edit the <see cref="AdvMap"/> they get from <see cref="Map"/>.
+/// own databases (~1 s) because tests edit what they get from it: the <see cref="AdvMap"/> of <see cref="Map"/> and the
+/// catalogue's shared records behind its objects (<c>o.Shared.Hole</c>, <c>GuardVariants</c>, <c>DwellingCreatures</c> —
+/// they belong to the <see cref="AdventureDb"/>). Loading a map itself no longer changes a database (a map's own heroes
+/// are its <see cref="AdvMap.OwnHeroes"/>).
 /// Only the archives (<see cref="Fs"/>, read-only and thread-safe) are shared by the whole process.
 /// </summary>
 public sealed class Fixture

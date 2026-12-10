@@ -381,7 +381,7 @@ public sealed partial class Adventure
             var town = S.Towns.FirstOrDefault(t => Map.Objects[t.Object].Uid == mp.MainTownUid) ?? S.Towns.FirstOrDefault(t => t.Owner == p.Index);
             if (town == null) continue;
             // Candidates as the exe's hero lists (00c9f330): HEROES_ANY members of the race that are not ScenarioHero.
-            var def = Core.Heroes.Values.Where(d => d.Town == town.Type && IsHireable(d, mp) && Db.InHeroesAny(d) && !Db.IsScenarioHero(d))
+            var def = Heroes.Values.Where(d => d.Town == town.Type && IsHireable(d, mp) && Db.InHeroesAny(d) && !Db.IsScenarioHero(d))
                 .OrderBy(d => d.Id, StringComparer.Ordinal).ToList();
             if (def.Count == 0) continue;
             // Custom game: the starting hero chosen on UI/CustomGameWait (00c9e1e0) replaces the random pick.
@@ -413,13 +413,13 @@ public sealed partial class Adventure
             {
                 var os = S.Obj(o.Index);
                 if (os.Removed || os.PrisonerDef != null) continue;
-                var cand = S.HeroPool.Where(id => Core.Heroes.ContainsKey(id) && !S.Players.Any(p => p.Tavern.Contains(id))).ToList();
+                var cand = S.HeroPool.Where(id => Heroes.ContainsKey(id) && !S.Players.Any(p => p.Tavern.Contains(id))).ToList();
                 if (cand.Count == 0) continue;
                 // 0045580d: the seed H(world seed, prison +8) (008e7860) goes to the pool's vf 0x30, whose 00ce7f50 draws
                 // 008e7840(seed, 0, n − 1) over the candidates.
                 var id = cand[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 0, cand.Count - 1)];
                 S.HeroPool.Remove(id);
-                var d = Core.Heroes[id];
+                var d = Heroes[id];
                 var tmp = new HeroState { DefId = id, Town = d.Town, Specialization = d.Specialization };
                 GiveStartingArmy(tmp, full: true);
                 os.PrisonerDef = id;
@@ -445,7 +445,7 @@ public sealed partial class Adventure
         // of town type 9 (Fortress) and 10 (Stronghold) when its Version (+0x48) is 1, of 10 when it is 2 — maps saved
         // before those races. The pool's own order (HeroPool sorted by id here) is not traced.
         var used = new HashSet<string>(S.Heroes.Select(h => h.DefId).Concat(S.OffMapHeroes.Select(h => h.DefId)));
-        foreach (var d in Core.Heroes.Values.OrderBy(d => d.Id, StringComparer.Ordinal))
+        foreach (var d in Heroes.Values.OrderBy(d => d.Id, StringComparer.Ordinal))
             if (!used.Contains(d.Id) && d.Class.Length > 0 && PlayableRaces.Contains(d.Town) && InPoolList(d.Id)) S.HeroPool.Add(d.Id);
     }
 
@@ -455,7 +455,7 @@ public sealed partial class Adventure
     /// </summary>
     bool InPoolList(string defId)
     {
-        if (!Core.Heroes.TryGetValue(defId, out var d)) return false;
+        if (!Heroes.TryGetValue(defId, out var d)) return false;
         bool scenario = Db.IsScenarioHero(d);
         if (scenario && !Map.AdditionallyRollableHeroes.Contains(d.Id)) return false;
         if (Map.AvailableHeroes.Count == 0) return Db.InHeroesAny(d);

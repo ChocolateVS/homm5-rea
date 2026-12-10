@@ -386,7 +386,7 @@ public static partial class AdvDialogs
 
     public static Texture2D? HeroFace(HeroState h)
     {
-        if (!Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
+        if (!Game.Instance.Heroes.TryGetValue(h.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return null;
         var root = Game.Instance.Xdb.Load(def.SourcePath).Root!;
         var href = (string?)root.Element("FaceTexture")?.Attribute("href");
         return string.IsNullOrEmpty(href) ? null : Game.Instance.LoadTexture(XdbRef.Parse(href, def.SourcePath).Path);

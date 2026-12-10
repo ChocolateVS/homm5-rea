@@ -221,7 +221,7 @@ public partial class AdvHud : Control
     {
         if (_faces.TryGetValue(h.DefId, out var t)) return t;
         t = null;
-        if (Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) && Game.Instance.Fs.Exists(def.SourcePath))
+        if (Game.Instance.Heroes.TryGetValue(h.DefId, out var def) && Game.Instance.Fs.Exists(def.SourcePath))
         {
             var root = Game.Instance.Xdb.Load(def.SourcePath).Root!;
             var href = (string?)root.Element("FaceTextureSmall")?.Attribute("href") ?? (string?)root.Element("FaceTexture")?.Attribute("href");

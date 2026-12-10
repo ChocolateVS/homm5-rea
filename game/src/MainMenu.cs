@@ -21,6 +21,7 @@ public partial class MainMenu : Control
 
     public override void _Ready()
     {
+        Game.Instance.ClearGameHeroes();
         // The original lays its UI out in real screen pixels (no scaling), re-anchoring
         // panels to the corners at higher resolutions.
         Dev.LoadTrace.Begin("main menu");

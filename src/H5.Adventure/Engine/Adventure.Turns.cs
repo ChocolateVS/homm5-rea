@@ -593,7 +593,7 @@ public sealed partial class Adventure
     string? DrawTavernHero(PlayerState p, bool raceFirst)
     {
         var mp = Map.Players[p.Index];
-        List<string> Candidates(bool race) => S.HeroPool.Where(id => Core.Heroes.TryGetValue(id, out var d) && IsHireable(d, mp) &&
+        List<string> Candidates(bool race) => S.HeroPool.Where(id => Heroes.TryGetValue(id, out var d) && IsHireable(d, mp) &&
             !mp.BannedHeroRaces.Contains(d.Town) && (!race || d.Town == p.Race) &&
             !S.Players.Any(o => o.Tavern.Contains(id)) && TavernAccepts(p, id)).ToList();
         var pool = raceFirst ? Candidates(true) : new List<string>();
@@ -609,7 +609,7 @@ public sealed partial class Adventure
     {
         p.Tavern[i] = defId;
         var back = S.Heroes.Find(x => !x.Alive && x.Retreat != 0 && x.DefId == defId);
-        var h = back ?? new HeroState { DefId = defId, Town = Core.Heroes[defId].Town, Specialization = Core.Heroes[defId].Specialization };
+        var h = back ?? new HeroState { DefId = defId, Town = Heroes[defId].Town, Specialization = Heroes[defId].Specialization };
         GiveStartingArmy(h, full);
         p.TavernArmy[i] = back != null ? State.Army.Empty() : h.Army;
     }
@@ -626,9 +626,9 @@ public sealed partial class Adventure
             if (AdvStateCompat.TakeTavernFullArmy(p) is not { } full) continue;
             for (int i = 0; i < p.Tavern.Length && i < p.TavernArmy.Length; i++)
             {
-                if (p.Tavern[i] is not { } defId || p.TavernArmy[i].Any(st => st != null) || !Core.Heroes.ContainsKey(defId)) continue;
+                if (p.Tavern[i] is not { } defId || p.TavernArmy[i].Any(st => st != null) || !Heroes.ContainsKey(defId)) continue;
                 if (S.Heroes.Exists(x => !x.Alive && x.Retreat != 0 && x.DefId == defId)) continue;
-                var h = new HeroState { DefId = defId, Town = Core.Heroes[defId].Town, Specialization = Core.Heroes[defId].Specialization };
+                var h = new HeroState { DefId = defId, Town = Heroes[defId].Town, Specialization = Heroes[defId].Specialization };
                 GiveStartingArmy(h, i >= full.Length || full[i]);
                 p.TavernArmy[i] = h.Army;
             }

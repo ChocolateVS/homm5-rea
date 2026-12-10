@@ -350,10 +350,6 @@ public sealed partial class AdventureDb
         db.LoadRiddles(x);
         db.LoadRumours(x);
         db.LoadMonsterGroups(x);
-        // The exe's list of all heroes is the HEROES_ANY group (00837590, InHeroesAny): every member is a hero from the
-        // start. Before, members whose file the core's name scan misses joined Core.Heroes only when a map placing them
-        // was loaded, so a game's hero pool depended on which maps the process had opened before.
-        foreach (var path in db.SharedGroup("HEROES_ANY")) core.EnsureHero(path, x);
         return db;
     }
 

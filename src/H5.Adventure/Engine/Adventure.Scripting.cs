@@ -94,7 +94,7 @@ public sealed partial class Adventure
     /// A ScenarioHero of the list is built as well: 00ce8220 only leaves him out of the rollable list (vf 0x40).
     /// </summary>
     public bool PoolHeroExists(string name) =>
-        name.Length > 0 && Core.Heroes.TryGetValue(name, out var d) && HeroByNameAnywhere(name) == null &&
+        name.Length > 0 && Heroes.TryGetValue(name, out var d) && HeroByNameAnywhere(name) == null &&
         (InPoolList(name) || (Map.AvailableHeroes.Count == 0 ? Db.InHeroesAny(d) : Map.AvailableHeroes.Contains(d.Id)));
 
     /// <summary>
@@ -107,7 +107,7 @@ public sealed partial class Adventure
     /// </summary>
     public HeroState ScriptPoolHero(string defId)
     {
-        var h = HeroFromDef(Core.Heroes[defId], -1, default);
+        var h = HeroFromDef(Heroes[defId], -1, default);
         SetUpHeroBook(h);
         S.PoolAiDisabled.Remove(defId);   // HeroFromDef applied it: the flag is the object's from here on
         h.Alive = false;

@@ -1274,7 +1274,7 @@ public partial class AdvWorld : Node3D
 
     Character? BuildHero(H5.Adventure.State.HeroState h)
     {
-        if (!Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) || TryLoad(def.SourcePath)?.Root is not { } shared)
+        if (!Game.Instance.Heroes.TryGetValue(h.DefId, out var def) || TryLoad(def.SourcePath)?.Root is not { } shared)
         {
             GD.PushWarning($"[H5] hero {h.Id} '{h.DefId}': no shared hero descriptor");
             return null;
@@ -1324,7 +1324,7 @@ public partial class AdvWorld : Node3D
         // The ring is a child of the hero node and may already be gone with it.
         if (_selection != null && IsInstanceValid(_selection)) _selection.QueueFree();
         _selection = null;
-        if (h == null || !Game.Instance.Db.Heroes.TryGetValue(h.DefId, out var def) || TryLoad(def.SourcePath)?.Root is not { } shared) return;
+        if (h == null || !Game.Instance.Heroes.TryGetValue(h.DefId, out var def) || TryLoad(def.SourcePath)?.Root is not { } shared) return;
         var href = (string?)shared.Element("Selection")?.Attribute("href");
         if (string.IsNullOrEmpty(href) || Mesh(XdbRef.Parse(href, def.SourcePath).Path) is not { } entry) return;
         _selection = new MeshInstance3D { Name = "Selection", Mesh = SelfLitDecal((entry.Mesh, entry.Model)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };

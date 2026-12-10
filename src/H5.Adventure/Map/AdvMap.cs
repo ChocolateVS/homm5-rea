@@ -79,6 +79,12 @@ public sealed class AdvMap
     /// <summary>map.xdb AdditionallyRollableHeroes (AdvMapDesc +0x2f4): ScenarioHero heroes the hero pool still takes (00ce8220).</summary>
     public List<string> AdditionallyRollableHeroes = new();
     /// <summary>
+    /// The shared heroes only this map defines (its placed, garrison, prison and reserve heroes whose shared file is not
+    /// one of the database's), in the order the loader met them: the game's <see cref="H5.Core.Data.HeroTable"/> lays
+    /// them over the database's heroes. They belong to the map, not to the process.
+    /// </summary>
+    public List<H5.Core.Data.HeroDef> OwnHeroes = new();
+    /// <summary>
     /// map.xdb root isUntransferable, parallel to <see cref="ArtifactIds"/> (to the artifact table's numbers when that list
     /// is empty): CArtifactsGenerator 009cf6c0 keeps the flagged ones in a set (slot 6 = 009cfba0), which the defeated
     /// hero's artifact transfer 00af60c0 leaves out. Raw "0" / "1" items.

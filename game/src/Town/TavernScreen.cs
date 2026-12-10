@@ -93,7 +93,7 @@ public sealed partial class TavernScreen : TownSubScreen
     /// <summary>The town's offers after its hiring filter; a lone second hero moves to the first bookmark (00636a10).</summary>
     string?[] Offers()
     {
-        var offers = H5.Adventure.Engine.Adventure.TownTavernOffers(Game.Instance.Db, Me, Owner.Town);
+        var offers = H5.Adventure.Engine.Adventure.TownTavernOffers(Owner.Session.Game.Heroes, Me, Owner.Town);
         return new[] { offers.Length > 0 ? offers[0] : null, offers.Length > 1 ? offers[1] : null };
     }
 

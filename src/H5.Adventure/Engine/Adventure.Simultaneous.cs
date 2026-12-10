@@ -206,7 +206,7 @@ public sealed partial class Adventure
                 int limit = 0;
                 HeroState? probe = null;
                 foreach (var defId in S.HeroPool)
-                    if (Core.Heroes.TryGetValue(defId, out var def))
+                    if (Heroes.TryGetValue(defId, out var def))
                     {
                         var hh = HeroFromDef(def, t.Owner, entrance);
                         int mp = ComputeMaxMovePoints(hh);

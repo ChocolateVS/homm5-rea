@@ -92,7 +92,7 @@ public sealed partial class Adventure
         if (PlayerByIndex(player) is not { } p) return false;
         p.CampaignBonus = number;
         string target = b.TargetHero.Length > 0
-            ? Core.Heroes.Values.FirstOrDefault(d => d.SourcePath.TrimStart('/').Equals(b.TargetHero.TrimStart('/'), StringComparison.OrdinalIgnoreCase))?.Id ?? ""
+            ? Heroes.Own.Concat(Heroes.Values).FirstOrDefault(d => d.SourcePath.TrimStart('/').Equals(b.TargetHero.TrimStart('/'), StringComparison.OrdinalIgnoreCase))?.Id ?? ""
             : "";
         var hero = CampaignBonusHero(player, target);
         bool given = false;

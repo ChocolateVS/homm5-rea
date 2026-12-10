@@ -545,7 +545,7 @@ public sealed partial class Adventure
         returning = h != null;
         if (h == null)
         {
-            h = HeroFromDef(Core.Heroes[defId], owner, pos);
+            h = HeroFromDef(Heroes[defId], owner, pos);
             SetUpHeroBook(h);
             var p = PlayerByIndex(owner);
             int slot = p == null ? -1 : Array.IndexOf(p.Tavern, defId);
@@ -581,7 +581,7 @@ public sealed partial class Adventure
 
     HeroInstance ToInstance(HeroState h)
     {
-        Core.Heroes.TryGetValue(h.DefId, out var def);
+        Heroes.TryGetValue(h.DefId, out var def);
         return new HeroInstance
         {
             DisplayName = h.Name, Shared = def, Experience = (int)Math.Min(int.MaxValue, h.Experience), Level = h.Level,
