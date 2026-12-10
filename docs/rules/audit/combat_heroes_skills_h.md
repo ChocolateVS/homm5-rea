@@ -149,8 +149,8 @@ enemy hero's Shatter (`004e6190`, ids 0xbf/0xc3/0xc7/0xcb with Weaken 0xc1/0xc5/
 | `HERO_SKILL_WEAKEN_DARK` | FIXED | 004e6190 | the same for Dark | (same code) |
 | `HERO_SKILL_WEAKEN_LIGHT` | FIXED | 004e6190 | the same for Light | (same code) |
 | `HERO_SKILL_WEAKEN_SUMMONING` | FIXED | 004e6190 | the same for Summoning | (same code) |
-| `HERO_SKILL_POWER_OF_HASTE` | GAP | 00b4b4c1..00b4b4e4 | the exe raises the mastery to Advanced when the cast spell id (00a34110) is SPELL_HASTE (0x18); the engine (and the perk text "Mass Haste on advanced level") use SPELL_MASS_HASTE — whether 00a34110 returns the base spell for mass casts is not traced; unchanged |  |
-| `HERO_SKILL_POWER_OF_STONE` | GAP | 00b4b4eb..00b4b50e | the same with SPELL_STONESKIN (0x19) vs SPELL_MASS_STONESKIN; unchanged |  |
+| `HERO_SKILL_POWER_OF_HASTE` | GAP → covered by AUDIT_COMBAT.md (FIXED) | 00b4b4c1..00b4b4e4 | the exe raises the mastery to Advanced when the cast spell id (00a34110) is SPELL_HASTE (0x18); the engine (and the perk text "Mass Haste on advanced level") use SPELL_MASS_HASTE — whether 00a34110 returns the base spell for mass casts is not traced; unchanged |  |
+| `HERO_SKILL_POWER_OF_STONE` | GAP → covered by AUDIT_COMBAT.md (FIXED) | 00b4b4eb..00b4b50e | the same with SPELL_STONESKIN (0x19) vs SPELL_MASS_STONESKIN; unchanged |  |
 
 Not changed: for runic / warcry schools 00b4b440 returns 0 while the engine uses Runelore / Voice mastery — runes and
 warcries are resolved by their own code (spells R partition).
@@ -193,7 +193,7 @@ adventure hand-off as hero spell power.
 | `HERO_SKILL_STORM_WIND` | MATCH | 008a4330 (008a457f..008a45ae), 008a1e50 | enemy hero's perk: flyers' initiative × (1 − StormWind_InitiativePenalty); speed in 008a1e50 (see the engine's SpeedOf) |  |
 | `HERO_SKILL_FOG_VEIL` | MATCH | 008a4330 (008a45b2..008a45f0), 008a2630 | enemy hero's perk: shooters' (004bb150) initiative × (1 − FogVeil_InitiativePenalty) and damage range × (1 − FogVeil_DamageDecrease) |  |
 | `WEREWOLF_CLAW_NECKLACE` | FIXED | 004bbfb0 (004bc000), 004bc020 | + CountArtifact(17) to every creature's min and max damage (after Frenzy). Was missing | AuditSkillTestsH.WerewolfClawNecklaceAddsDamage |
-| `HERO_SKILL_LUCKY_SPELLS` | GAP | 00983790 (00983ab3..00983b6c) | Warlock's Luck: rolled ONCE per cast, for every spell in the damage list 004e5cb0 (not only Destructive), when the caster is a hero with the perk: the multiplier is the hero unit's luck roll (vcall 0x1d0, > 1 → "lucky" log) applied to all targets. The engine rolls per target, Destructive only, with min(0.5, luck·0.1); not changed because the hero unit's vcall 0x1d0 (roll and multiplier) is not identified |  |
+| `HERO_SKILL_LUCKY_SPELLS` | GAP → covered by AUDIT_COMBAT.md (FIXED) | 00983790 (00983ab3..00983b6c) | Warlock's Luck: rolled ONCE per cast, for every spell in the damage list 004e5cb0 (not only Destructive), when the caster is a hero with the perk: the multiplier is the hero unit's luck roll (vcall 0x1d0, > 1 → "lucky" log) applied to all targets. The engine rolls per target, Destructive only, with min(0.5, luck·0.1); not changed because the hero unit's vcall 0x1d0 (roll and multiplier) is not identified |  |
 
 ## Hero skills without a combat effect
 

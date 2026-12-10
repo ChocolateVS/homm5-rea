@@ -90,4 +90,24 @@ public class ArmyMoraleExeTests(GameDataFixture f)
         s.Heroes[0].Morale = 3;
         Assert.Equal(3, b.MoraleOf(imp));
     }
+
+    [Fact]
+    public void SummonedStacksTakeTheHerosWeekAdjustedMoraleWithoutTheTavern()
+    {
+        // 00bbffc0 (combat hero vf 0x1b8): hero morale (vf 0xc) through the week for the hero's race (vf 0x254), stored as
+        // the summoned stack's base; the stack's getter 004ba9d0 applies the week again for the creature's own race.
+        var (b, s) = Setup(true, Foot, Fire);
+        var fire = s.Units.First(u => u.Side == 0 && u.CreatureId == Fire);
+        fire.Summoned = true;
+        s.Heroes[0].Morale = 3;
+        s.SideBonuses[0].Morale = 1;                               // a tavern: only in the deployed stacks' base (0045b7b0)
+        Assert.Equal(3, b.MoraleOf(fire));
+        s.Week = MoonWeek.Sorrow;                                  // Haven hero: group 1 −2; the elemental has no group
+        Assert.Equal(1, b.MoraleOf(fire));
+        s.Week = MoonWeek.Hope;                                    // +1 for the hero, +1 again in the getter
+        Assert.Equal(5, b.MoraleOf(fire));
+        var imp = s.Units.First(u => u.Side == 1);
+        imp.Summoned = true;                                       // no hero: base 0, then the getter's week
+        Assert.Equal(1, b.MoraleOf(imp));
+    }
 }

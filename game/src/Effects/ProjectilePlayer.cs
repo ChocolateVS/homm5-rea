@@ -138,8 +138,14 @@ public partial class ProjectilePlayer : Node3D
         var l = _shot.Line;
         float seg = l.SegmentLength > 0f ? l.SegmentLength : dist;
         int count = LineSegments(dist, seg);
-        float yaw = YawTowards(_from, _to);
-        var dir = dist > 0f ? (_to - _from) / dist : Vector3.Forward;
+        // 00a71ad0: every segment's effect is placed (008b95e0) with the line's yaw (004b5d40: atan2 of the horizontal
+        // difference, 0 for none) and its pitch (00a69ca0: −atan2(dz, |dxy|) of the line, the walk path's convention),
+        // so the effect's forward axis follows the line in 3D, not only around the vertical.
+        var d = _to - _from;
+        float horiz = new Vector2(d.X, d.Z).Length();
+        float yaw = horiz > 0f ? YawTowards(_from, _to) : 0f;
+        var basis = new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, Mathf.Atan2(d.Y, horiz));
+        var dir = dist > 0f ? d / dist : Vector3.Forward;
         for (int i = Math.Max(0, l.SkipSegmentsNumber); i < count; i++)
         {
             // 00a71ad0: segment i's effect stands at muzzle + i × SegmentLength along the line (its start, not its middle),
@@ -151,7 +157,7 @@ public partial class ProjectilePlayer : Node3D
             var timer = GetTree().CreateTimer(delay);
             timer.Timeout += () =>
             {
-                var fx = EffectPlayer.PlayAt(effect, world, pos, yaw);
+                var fx = EffectPlayer.Play(effect, world, new Transform3D(basis, pos));
                 if (fx != null && life > 0f) GetTree().CreateTimer(life).Timeout += () => { if (IsInstanceValid(fx)) fx.Stop(); };
             };
         }

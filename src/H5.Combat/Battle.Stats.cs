@@ -361,11 +361,12 @@ public sealed partial class Battle
             if (!(HeroOf(u).HasPerk(Sk.ArtificialGlory) && (u.Has(Ab.Mechanical) || u.IsWarMachine))) return 0;
         }
         var h = HeroOf(u);
-        int m = (h.Present ? h.Morale : 0) + Side(u).Morale;
         // Army composition: the stack's morale base as the combat army sets it when it deploys (CCombatArmy 004dc0d0 →
         // 0045b7b0 with a hero, 0045b7a0 without → 0045b4d0). A stack made in the battle (008abad0 / 00c550f0) takes the
-        // hero's morale alone.
-        if (!u.Summoned) m += ArmyMoraleTerms(u, h);
+        // combat hero's vf 0x1b8 (00bbffc0): the hero's morale (vf 0xc, no tavern) with the week applied for the HERO's
+        // race (vf 0x254 → 0045a0e0 → 00bcdd00); without a hero its base stays 0. The getter below applies the week again.
+        int m = u.Summoned ? (h.Present ? MoonWeek.MoraleLuck(h.Morale, h.Town, S.Week) : 0)
+            : (h.Present ? h.Morale : 0) + Side(u).Morale + ArmyMoraleTerms(u, h);
         // Week of the month on the base morale (exe 004ba9d0 → 00bcdd00); Balance also drops the effects (00a6acd0).
         m = MoonWeek.MoraleLuck(m, u.Town, S.Week);
         m += MicroArtifacts.Bonus(u, MicroEffect.Morale);   // exe 004ba9d0: MAE_MORALE after the week adjustment
