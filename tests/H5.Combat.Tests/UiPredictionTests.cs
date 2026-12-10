@@ -72,4 +72,25 @@ public class UiPredictionTests(GameDataFixture f)
         b.AddEffect(a, new Effect { Id = H5.Combat.Fx.RuneBerserking, Remaining = 10 });
         Assert.Equal(2, b.PredictAttack(a.Id, t.Id, null, ranged: false)!.Strikes);
     }
+
+    /// <summary>
+    /// exe 00a63020 (00a6359f..00a635b8): a shot by a stack with ELVES_DOUBLE_SHOT (0x2c) is predicted as ONE attack with
+    /// each target's damage doubled — the attack count (008a0f90) is 2 only for ability 8, which no creature has.
+    /// </summary>
+    [Fact]
+    public void HuntersDoubleShotIsPredictedAsOneAttackOfTwiceTheDamage()
+    {
+        var b = f.Duel("CREATURE_WOOD_ELF", 10, "CREATURE_PEASANT", 500, posA: new Cell(0, 4), posB: new Cell(4, 4));
+        var (a, t) = (b.State.Units[0], b.State.Units[1]);
+        Assert.Contains(Ab.DoubleShot, a.Abilities);
+        var two = b.PredictAttack(a.Id, t.Id, null, ranged: true)!;
+        a.Abilities.Remove(Ab.DoubleShot);
+        var one = b.PredictAttack(a.Id, t.Id, null, ranged: true)!;
+        Assert.Equal(1, two.Strikes);
+        Assert.Equal(1, one.Strikes);
+        Assert.True(one.MinDamage > 0);
+        Assert.Equal(one.MinDamage * 2, two.MinDamage);
+        Assert.Equal(one.MaxDamage * 2, two.MaxDamage);
+        Assert.Equal(Battle.KillsFor(two.MinDamage, t), two.MinKills);
+    }
 }

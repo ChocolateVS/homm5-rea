@@ -39,6 +39,11 @@ public sealed partial class Battle
         bool ballista = ranged && a.IsWarMachine && a.CreatureId == "WAR_MACHINE_BALLISTA";
         int damageShots = ballista ? strikes : 1;
         if (ballista) strikes = 1;
+        // The Hunters' double shot (ability 0x2c ELVES_DOUBLE_SHOT) is shown the same way: for a shot (attacker vf 0x1e0
+        // and not the forced-melee argument: the byte at 00a63066 / 00a6306d) 00a6359f..00a635b8 doubles each target's min
+        // and max damage after the perks and before the Ballista's shots, while the attack count (creature vf 0x1c0 =
+        // 008a0f90) is 2 only for ability 8 ABILITY_DOUBLE_SHOT, which no shipped creature has — so the plain format, no "x 2".
+        if (ranged && !a.IsWarMachine && strikes == 2) { damageShots = 2; strikes = 1; }
 
         // The exe sums the prediction over every target the attack pattern hits (00a63020 loops the target list
         // from FUN_00a62030), each with its share, the hero's per-target elemental extras (Cold Steel FUN_00a5c000,
