@@ -1320,8 +1320,11 @@ public partial class CombatScreen : Control
             if (a.Kind == AttackKind.Ranged && target != null && CreatureModels.ShotFor(u.CreatureId) is { } shotXdb)
             {
                 var arrived = false;
-                var aim = (target.GlobalPosition + target.SignAnchor()) * 0.5f;
-                var p = Effects.ProjectilePlayer.Fire(shotXdb, Arena, u, aim, () => arrived = true);
+                var aim = target.HitPoint(u.GlobalPosition);
+                // A siege shot across the wall takes the higher arc (00a6b710).
+                float wallArc = Session.Battle.State.Unit(a.Attacker) is { } su && Session.Battle.State.Unit(a.Target) is { } tu
+                                && Session.Battle.ShotArcsOverTheWall(su, tu) ? H5.Combat.Battle.WallShotArc : 0f;
+                var p = Effects.ProjectilePlayer.Fire(shotXdb, Arena, u, aim, () => arrived = true, wallArc);
                 double flight = p?.FlightTime ?? 0, lastArrival = flight;
                 if (twoMissiles)
                 {
@@ -1329,7 +1332,7 @@ public partial class CombatScreen : Control
                     // The second record's launch, counted from now (the first key): its own key, else the clip's start.
                     double second = Math.Max(0, (keys.Count > 1 ? keys[1] : 0) - Math.Max(0.15f, action));
                     bool landed2 = false;
-                    void Fire2() { if (IsInstanceValid(u) && IsInstanceValid(target)) Effects.ProjectilePlayer.Fire(shotXdb, Arena, u, aim, () => landed2 = true); else landed2 = true; }
+                    void Fire2() { if (IsInstanceValid(u) && IsInstanceValid(target)) Effects.ProjectilePlayer.Fire(shotXdb, Arena, u, aim, () => landed2 = true, wallArc); else landed2 = true; }
                     if (second > 0.01) GetTree().CreateTimer(second).Timeout += Fire2; else Fire2();
                     lastArrival = Math.Max(flight, second + flight);
                     _secondShot = (a.Attacker, a.Target, () => landed2, Now + Math.Min(4.0, second + flight + 0.2), false);

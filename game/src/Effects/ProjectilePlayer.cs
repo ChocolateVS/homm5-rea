@@ -14,13 +14,14 @@ namespace H5Reborn.Effects;
 /// Height, +0x64 Speed in world units per millisecond); the flight lasts ROUND(length of that polyline / (Speed ×
 /// animation speed)) ms (008b8a70 → 00a44140 / 00a440d0: the sum of the segments' lengths). The missile is moved
 /// along the polyline at constant speed (the path animation itself, 008ad190, is not traced). A siege shot across
-/// the wall takes another arc (00a6b710), which is not ported.
+/// the wall takes a higher arc (00a6b710): Height becomes (d × Height + 6) / d, d = shooter position → hit point
+/// (<c>wallArc</c>; the rule is <see cref="H5.Combat.Battle.ShotArcsOverTheWall"/>).
 /// </summary>
 public partial class ProjectilePlayer : Node3D
 {
     ShotDef _shot = null!;
     Vector3 _from, _to;
-    float _duration, _apex, _t;
+    float _duration, _apex, _t, _extraHeight;
     Vector3[]? _path;
     float[]? _pathLength;
     const int PathSegments = 20;
@@ -33,7 +34,7 @@ public partial class ProjectilePlayer : Node3D
     /// Fires a shot from <paramref name="shooter"/> (its facing gives forward/right for the
     /// start offsets) towards world point <paramref name="to"/>. Returns null if the shot is unknown.
     /// </summary>
-    public static ProjectilePlayer? Fire(string shotXdb, Node3D world, Node3D shooter, Vector3 to, Action? onHit = null)
+    public static ProjectilePlayer? Fire(string shotXdb, Node3D world, Node3D shooter, Vector3 to, Action? onHit = null, float wallArc = 0f)
     {
         var shot = EffectAssets.Loader.LoadShot(shotXdb);
         if (shot == null) { onHit?.Invoke(); return null; }
@@ -45,6 +46,9 @@ public partial class ProjectilePlayer : Node3D
         var from = shooter.GlobalPosition + fwd * m.ForwardOffset + Vector3.Up * m.StartZOffset + right * m.RightOffset;
 
         var p = new ProjectilePlayer { _shot = shot, _from = from, _to = to, _onHit = onHit, Name = "Shot" };
+        // 00a6b710: the extra height is spread over the distance from the shooter's position (not the muzzle).
+        float reach = shooter.GlobalPosition.DistanceTo(to);
+        if (wallArc > 0f && reach > 1e-3f) p._extraHeight = wallArc / reach;
         world.AddChild(p);
         p.Start(world);
         return p;
@@ -77,7 +81,7 @@ public partial class ProjectilePlayer : Node3D
 
         if (missile && m.Speed > 0f)
         {
-            _apex = m.Height * dist;
+            _apex = (m.Height + _extraHeight) * dist;
             _path = new Vector3[PathSegments + 1];
             _pathLength = new float[PathSegments + 1];
             for (int i = 0; i <= PathSegments; i++)
@@ -129,7 +133,9 @@ public partial class ProjectilePlayer : Node3D
         var dir = dist > 0f ? (_to - _from) / dist : Vector3.Forward;
         for (int i = l.SkipSegmentsNumber; i < count; i++)
         {
-            var pos = _from + dir * Math.Min(dist, (i + 0.5f) * seg);
+            // 00a71ad0: segment i's effect stands at muzzle + i × SegmentLength along the line (its start, not its middle),
+            // lives EffectLifeTime and starts StepDelay after the one before, both divided by the animation speed.
+            var pos = _from + dir * Math.Min(dist, i * seg);
             var effect = l.Effects[i % l.Effects.Count];
             float delay = (i - l.SkipSegmentsNumber) * l.StepDelayMs / 1000f;
             float life = l.EffectLifeTimeMs / 1000f;

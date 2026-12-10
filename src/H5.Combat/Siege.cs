@@ -241,6 +241,20 @@ public sealed partial class Battle
 
     public bool InsideTown(Unit u) => u.Cells().Any(InsideTown);
 
+    /// <summary>What a shot across the town wall adds to its arc's top, in world units (exe 00a6b710: float 00e3a3a8).</summary>
+    public const float WallShotArc = 6f;
+
+    /// <summary>
+    /// Whether a unit's missile flies the higher arc over the town wall (exe 00a6b710, called by the missile flight
+    /// 00a71810 for a plain shot record): in a siege (combat vf 0x50), the shooter not a town building (kind vf 0 ≠ 4:
+    /// the arrow towers) and without ability 0x33 ABILITY_MAGIC_ATTACK, when the shooter's cell (vf 0x40) and the cell
+    /// of the hit point (arena vf 0x70) are on different sides of the wall (00b3de90). The arc's Height then becomes
+    /// (distance × Height + <see cref="WallShotArc"/>) / distance, the distance from the shooter's position to the hit point.
+    /// </summary>
+    public bool ShotArcsOverTheWall(Unit shooter, Unit target) =>
+        S.Siege != null && !shooter.IsObject && !HasAbilityNow(shooter, Ab.MagicAttack)
+        && InsideTown(ExePos(shooter)) != InsideTown(ExePos(target));
+
     /// <summary>Whether a shot from <paramref name="a"/> at <paramref name="t"/> is halved by the town walls.</summary>
     public bool WallsHalveShot(Unit a, Unit t) => ShotCrossesWalls(a, t);
 

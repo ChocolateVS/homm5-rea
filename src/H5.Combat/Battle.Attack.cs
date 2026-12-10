@@ -104,6 +104,8 @@ public sealed partial class Battle
     }
 
     /// <summary>Ring of Machine Affinity (hero vcall +0x314 in FUN_00a75bf0 / FUN_00977190 / FUN_008a4800).</summary>
+    /// <summary>ArtifactEffect 0x5f.</summary>
+    internal const string TreebornQuiver = "ARTIFACT_TREEBORN_QUIVER";
     static bool HasMachineAffinityRing(HeroState h) => h.Present && h.Artifacts.Contains("ARTIFACT_RING_OF_MACHINE_AFFINITY");
 
     // ------------------------------------------------------------------ melee
@@ -288,10 +290,13 @@ public sealed partial class Battle
     /// <summary>
     /// A creature's shot spends one shot per missile (exe 00a64980: unit vf 0x214 = 008a0ab0 once per missile record,
     /// not below 0, nothing with an ammo cart) — two for the Hunters' double shot (0x2c forces two records).
+    /// Nothing either while the stack's hero wears the Treeborn Quiver: 008a0ab0 skips the spending when the side's
+    /// hero has vf 0x320 (00b5ac00, hero +0x244) above 0, the worn count of artifact 0x5f (00b5a410 case 0x5f).
     /// </summary>
     void SpendShots(Unit u)
     {
         if (HasAmmoCart(u.Side)) return;
+        if (HeroOf(u) is { Present: true } h && h.Artifacts.Contains(TreebornQuiver)) return;
         u.Shots = Math.Max(0, u.Shots - (HasAbilityNow(u, Ab.DoubleShot) ? 2 : 1));
     }
 
@@ -345,7 +350,11 @@ public sealed partial class Battle
             // second arrow rolls (and shows) its luck even when the first one killed.
             if (ti != 0 && !hit.NoLuck && HasAbilityNow(a, Ab.DoubleShot))
                 luckMult = RollLuck(a, t);
-            if (!target.Alive) continue;
+            if (!target.Alive)
+            {
+                if (doubleShot && ti == targets.Count - 1 && target.Id == t.Id && primaryKilled > 0) SecondArrowOnTheFallen(a, target, hit, luckMult, targetHpBefore);
+                continue;
+            }
             bool primary = target.Id == t.Id;
             if (IncorporealMiss(a, target, ranged))
             {
@@ -399,14 +408,9 @@ public sealed partial class Battle
             if (primary) OnHitExtras(a, target, !ranged, hit.Kind == AttackKind.Retaliation, dmg);
             // Warding Arrows: -0.2 ATB on shot (p.181).
             // exe FUN_00a5b000, in the target loop after the on-hit effects (00a608d0): every arrow that lands,
-            // ATB = max(0, ATB − clamp(WardingArrowsATBAffect, 0, 1)).
-            if (hit.WardingArrows && primary && target.Alive && HasAbilityNow(a, Ab.WardingArrows)
-                && ProcRoll(a, target, Stats.Get("combat/Creatures/Sylvan/WardingArrows_ProcFactor", 1), targetHpBefore))
-            {
-                Emit(new AbilityTriggered(a.Id, Ab.WardingArrows, target.Id));
-                SetAtb(target.Id, Math.Max(0, GetAtb(target.Id) - Math.Clamp(Stats.Get("combat/Creatures/Sylvan/WardingArrowsATBAffect", 0.2), 0, 1)));
-                RageEvent(target, "ReceiveBashRP");   // 00a5b0d1..00a5b0e2
-            }
+            // ATB = max(0, ATB − clamp(WardingArrowsATBAffect, 0, 1)). The routine has no test of the target's life
+            // (the strike's damage is still in its queue there): the roll is also made for a shot that kills.
+            if (hit.WardingArrows && primary) WardingArrows(a, target, targetHpBefore);
             if (!a.Alive) break;
         }
         } finally { EndMoment(); }
@@ -439,6 +443,46 @@ public sealed partial class Battle
 
     /// <summary>The engine's generic "combat ability roll": succeeds when rand(0..99) &lt; chance (exe 00a5a170).</summary>
     bool RollPercent(int chance) => chance >= 100 || chance > 0 && S.Rng.Next(101) < chance;   // rand(0,100) is inclusive (exe 008c04c0)
+
+    /// <summary>
+    /// Warding Arrows (exe FUN_00a5b000): a shot (not strike type 0x5e) by a stack with ability 0x2d rolls
+    /// WardingArrows_ProcFactor against the target and takes clamp(WardingArrowsATBAffect, 0, 1) off its ATB, not below 0.
+    /// The routine does not ask whether the target lives: it runs inside the strike's target loop, where the damage is
+    /// still queued, so the roll is made (and the ATB written, the ability logged) for an arrow that kills too.
+    /// </summary>
+    void WardingArrows(Unit a, Unit target, int targetHpBefore)
+    {
+        if (!HasAbilityNow(a, Ab.WardingArrows)
+            || !ProcRoll(a, target, Stats.Get("combat/Creatures/Sylvan/WardingArrows_ProcFactor", 1), targetHpBefore)) return;
+        Emit(new AbilityTriggered(a.Id, Ab.WardingArrows, target.Id));
+        double atb = Math.Max(0, GetAtb(target.Id) - Math.Clamp(Stats.Get("combat/Creatures/Sylvan/WardingArrowsATBAffect", 0.2), 0, 1));
+        if (target.Alive)
+        {
+            SetAtb(target.Id, atb);
+            RageEvent(target, "ReceiveBashRP");   // 00a5b0d1..00a5b0e2
+        }
+        else target.Atb = atb;   // the fallen stack keeps the value; nothing to show
+    }
+
+    /// <summary>
+    /// The second arrow of a double shot whose first arrow killed the target. The exe's strike (00a673c0) queues the
+    /// damage of every target-list entry and deals it after the loop (the queue's vf 8 = 008d7f40, which drops the
+    /// entries of a target that is dead by then), so the second entry still runs the loop body against the living
+    /// target: the incorporeal test (00a5c1c0), the favoured-enemy roll (00a5ae40), the damage roll (00a597a0) and
+    /// Warding Arrows (00a5b000). Ours deals the first arrow at once, so those rolls are made here and the entry's
+    /// damage and log line are dropped as the flush drops them.
+    /// The entry's other on-hit rolls (00a608d0) are not made here: the stacks with ability 0x2c have none of their own.
+    /// </summary>
+    void SecondArrowOnTheFallen(Unit a, Unit target, Hit hit, double luckMult, int targetHpBefore)
+    {
+        int events = _ev.Count;
+        bool missed = IncorporealMiss(a, target, ranged: true);
+        if (!missed)
+            ComputeDamage(a, target, new Hit { Kind = hit.Kind, Multiplier = hit.Multiplier, FixedRoll = hit.FixedRoll, IgnoreDefence = hit.IgnoreDefence, TotalRoll = hit.TotalRoll },
+                ranged: true, luckMult);
+        _ev.RemoveRange(events, _ev.Count - events);   // the dropped entry's own texts
+        if (!missed && hit.WardingArrows) WardingArrows(a, target, targetHpBefore);
+    }
 
     bool IncorporealMiss(Unit a, Unit t, bool ranged)
     {

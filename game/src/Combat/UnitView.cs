@@ -264,6 +264,23 @@ void fragment() {
 
     float _height = -1;
 
+    /// <summary>
+    /// Where a missile shot from <paramref name="from"/> hits this stack (exe unit vf 0xa8 = 00a6a590 → 00a6a4c0): its
+    /// position plus the visual record's MountPoint, whose x axis is turned towards the given point (taken as the
+    /// shooter's position; without a point the unit's facing vf 0xa4 is used) and whose z is the height. A unit
+    /// without a visual record gets (0, 0, vf 0x44) there, which is not traced: the old middle of the body is kept.
+    /// </summary>
+    public Vector3 HitPoint(Vector3 from)
+    {
+        if (CreatureModels.MountPointFor(CreatureId) is not { } m) return (GlobalPosition + SignAnchor()) * 0.5f;
+        // The game's (x, y, z up) is (x, z, −y) here.
+        float dx = from.X - GlobalPosition.X, dy = -(from.Z - GlobalPosition.Z);
+        float len = MathF.Sqrt(dx * dx + dy * dy);
+        float cos = len > 1e-6f ? dx / len : 1f, sin = len > 1e-6f ? dy / len : 0f;
+        float x = cos * m.X - sin * m.Y, y = cos * m.Y + sin * m.X;
+        return GlobalPosition + new Vector3(x, m.Z, -y);
+    }
+
     /// <summary>Where flying signs start: above the creature's head (bind-pose mesh top).</summary>
     public Vector3 SignAnchor()
     {

@@ -66,6 +66,45 @@ public class WarMachineAuditTests(GameDataFixture f)
         Assert.Equal(Battle.KillsFor(p3.MaxDamage, t3), p3.MaxKills);
     }
 
+    // exe 00a63020 tail (00a6361e..00a636a6) → 0085fc80 / 0085f0f0: a Bombardier's Ballista adds its Fireball to the
+    // prediction — the damage and kills of every stack in the area (the target, its neighbours, the shooter's own),
+    // once, to both figures; the kills stay capped by the target's count.
+    [Fact]
+    public void BombardierBallistaPredictionAddsTheFireballArea()
+    {
+        (AttackPrediction p, Battle b, Unit ballista, Unit target) Predict(bool bombardier, bool neighbours)
+        {
+            var (b, ballista, target) = BallistaBattle(Sk.Ballista);
+            var h = b.State.Heroes[0];
+            h.Specialization = bombardier ? "HERO_SPEC_BOMBARDIER" : "";
+            h.Level = 30;
+            if (neighbours)
+            {
+                BattleSetup.AddCreature(f.Db, b.State, 1, "CREATURE_FOOTMAN", 40, new Cell(9, 6), summoned: false);
+                BattleSetup.AddCreature(f.Db, b.State, 0, "CREATURE_FOOTMAN", 40, new Cell(8, 5), summoned: false);
+            }
+            b.State.Active = ballista.Id;
+            return (b.PredictAttack(ballista.Id, target.Id, null, ranged: true)!, b, ballista, target);
+        }
+        var plain = Predict(false, true).p;
+        var (alone, ba, ballistaA, targetA) = Predict(true, false);
+        var (crowd, bc, ballistaC, targetC) = Predict(true, true);
+        var (onlyTarget, _) = ba.PredictedBombardierFireball(ballistaA, targetA);
+        var (area, areaKills) = bc.PredictedBombardierFireball(ballistaC, targetC);
+        Assert.True(onlyTarget > 0);
+        Assert.True(area > onlyTarget);   // both neighbours, the shooter's own stack too
+        Assert.Equal(plain.MinDamage + onlyTarget, alone.MinDamage);
+        Assert.Equal(plain.MaxDamage + onlyTarget, alone.MaxDamage);
+        Assert.Equal(plain.MinDamage + area, crowd.MinDamage);
+        Assert.Equal(plain.MaxDamage + area, crowd.MaxDamage);
+        Assert.Equal(Math.Min(targetC.Count, plain.MinKills + areaKills), crowd.MinKills);
+        Assert.Equal(1, crowd.Strikes);
+        var rng = bc.State.Rng;
+        var before = (rng.S0, rng.S1, rng.S2, rng.S3);
+        bc.PredictAttack(ballistaC.Id, targetC.Id, null, ranged: true);
+        Assert.Equal(before, (rng.S0, rng.S1, rng.S2, rng.S3));
+    }
+
     [Fact]
     public void BallistaStopsShootingWhenTheTargetDies()
     {

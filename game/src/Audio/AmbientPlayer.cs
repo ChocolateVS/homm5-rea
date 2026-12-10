@@ -39,7 +39,7 @@ public partial class AmbientPlayer : Node
         {
             layer.Loop = new AudioStreamPlayer { Stream = def.Stream, Bus = AudioSystem.AmbientBus, VolumeDb = -80, Autoplay = true };
             AddChild(layer.Loop);
-            layer.Loop.Finished += () => layer.Loop?.Play();   // keep the bed running even if the stream isn't flagged as looping
+            layer.Loop.Finished += () => { if (layer.Loop is { } bed && IsInstanceValid(bed) && bed.IsInsideTree()) bed.Play(); };   // keep the bed running even if the stream isn't flagged as looping (not once it has left the tree)
         }
         layer.Wait = NextPause(set);
         _layers.Add(layer);

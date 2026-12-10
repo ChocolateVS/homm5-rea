@@ -71,6 +71,14 @@ public sealed partial class Battle
             lo = PredictedTargetDamage(a, target, lo, damageShots, axe); hi = PredictedTargetDamage(a, target, hi, damageShots, axe);
             int klo = KillsFor(lo, target), khi = KillsFor(hi, target);
             if (vorpal) { klo = Math.Min(target.Count, klo + 1); khi = Math.Min(target.Count, khi + 1); }
+            // The Bombardier's Fireball (00a6361e..00a636a6 → 0085fc80): the damage and the kills of every stack in the
+            // Fireball's area are added to this target's two damage figures and two kill counts, once (not per shot).
+            if (ballista && primary)
+            {
+                var (splash, splashKills) = PredictedBombardierFireball(a, target);
+                lo += splash; hi += splash;
+                klo = Math.Min(target.Count, klo + splashKills); khi = Math.Min(target.Count, khi + splashKills);
+            }
             // A phantom image (target effect 0x28 SPELL_PHANTOM) is shown as wholly killed, whatever the damage
             // (00a636ac..00a636bf: both kill counts become the stack's count, vf 0x1d8; any other target's are capped by it).
             if (target.IsClone) klo = khi = target.Count;
@@ -84,6 +92,38 @@ public sealed partial class Battle
         if (primaryKMin * Math.Max(1, strikes) >= t.Count) { key = "COMBAT_NO_RETALIATE"; retaliates = false; }
         else (retaliates, key) = RetaliationReason(a, t, ranged);
         return new AttackPrediction(dMin, dMax, kMin, kMax, strikes, retaliates, key);
+    }
+
+    /// <summary>
+    /// The Bombardier ballista's Fireball in the shot's prediction (exe 0085fc80, from 00a63020's per-target block):
+    /// 0085f0f0 collects the stacks in the Fireball's area at the target with each one's spell damage (0097d600 on the
+    /// base damage 00976b90 of spell 3 at the Bombardier's power, no rolls); of those that are not dead and pass
+    /// 00a6af50 (on the field, seen by the shooter's side) the damage as the perk extras see a blow (00a5bbf0 with the
+    /// clamp flag: Arcane Armor, Blood Rage, Last Stand, at most the stack's health) and its kills (00a6bd90) are summed —
+    /// the shooter's own stacks in the area included.
+    /// </summary>
+    internal (int Damage, int Kills) PredictedBombardierFireball(Unit ballista, Unit target)
+    {
+        int l = Spec(HeroOf(ballista), "HERO_SPEC_BOMBARDIER");
+        if (l < 0 || Db.Spell("SPELL_FIREBALL") is not { } fb) return (0, 0);
+        var rng = S.Rng;
+        ulong s0 = rng.S0, s1 = rng.S1, s2 = rng.S2, s3 = rng.S3;
+        try
+        {
+            var cells = AreaCells("SPELL_FIREBALL", target.Pos);
+            double dmg = SpellBaseDamage(fb, fb, Mastery.Expert, BombardierPower(l));
+            int damage = 0, kills = 0;
+            foreach (var v in S.Living.Where(u => !u.IsObject && !u.OffField && u.Cells().Any(cells.Contains)))
+            {
+                if (v.Side != ballista.Side && v.HasEffect(H5.Combat.Fx.Invisible)) continue;
+                if (SpellDamageFinal(v, fb, dmg, ballista.Side, false, null) is not double d) continue;
+                int x = PerkBasis(v, Math.Max(0, (int)Math.Floor(d)));
+                damage += x;
+                kills += KillsFor(x, v);
+            }
+            return (damage, kills);
+        }
+        finally { rng.S0 = s0; rng.S1 = s1; rng.S2 = s2; rng.S3 = s3; }
     }
 
     /// <summary>

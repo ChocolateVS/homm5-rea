@@ -398,6 +398,26 @@ public static class CreatureModels
         return v != null && Game.Instance.Fs.Exists(v) ? v : null;
     }
 
+    static readonly Dictionary<string, Vector3?> _mountPoints = new();
+
+    /// <summary>
+    /// CreatureVisual MountPoint of a creature or war machine in the game's axes (z up), or null without a visual
+    /// record. The point a missile is aimed at: unit vf 0xa8 = 00a6a590 adds the vector at +0xd0 of the unit's visual
+    /// record (vf 0x2b4) — read as MountPoint, the record's only vector — turned by 00a6a4c0 to the unit's position.
+    /// </summary>
+    public static Vector3? MountPointFor(string creatureId)
+    {
+        if (_mountPoints.TryGetValue(creatureId, out var known)) return known;
+        Vector3? mount = null;
+        if (VisualFor(creatureId) is { } visual && Game.Instance.Xdb.Load(visual).Root?.Element("MountPoint") is { } e)
+        {
+            static float F(System.Xml.Linq.XElement? x) =>
+                float.TryParse(x?.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 0f;
+            mount = new Vector3(F(e.Element("x")), F(e.Element("y")), F(e.Element("z")));
+        }
+        return _mountPoints[creatureId] = mount;
+    }
+
     /// <summary>Creature or war machine → CreatureVisual → AnimShot (the (Shot) xdb a shooter fires), or null.</summary>
     public static string? ShotFor(string creatureId)
     {
