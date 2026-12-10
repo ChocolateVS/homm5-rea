@@ -58,6 +58,54 @@ public static class H5Lighting
         Add("h5_warfog_a", RenderingServer.GlobalShaderParameterType.Sampler2D, white);
         Add("h5_warfog_b", RenderingServer.GlobalShaderParameterType.Sampler2D, white);
         Add("h5_warfog", RenderingServer.GlobalShaderParameterType.Vec4, Vector4.Zero);
+        Add("h5_point_lights", RenderingServer.GlobalShaderParameterType.Sampler2D, PointLightTexture(Array.Empty<PointLight>(), Vector3.One));
+        Add("h5_point_light_count", RenderingServer.GlobalShaderParameterType.Float, 0f);
+    }
+
+    /// <summary>A point light in Godot world space (2 units per map tile): position, Radius and Color as authored.</summary>
+    public readonly record struct PointLight(Vector3 Position, float Radius, Vector3 Color);
+
+    /// <summary>Lights the shaders loop over per vertex (the largest stock / MMH 5.5 arena map has 52).</summary>
+    public const int MaxPointLights = 64;
+
+    /// <summary>
+    /// The scene's static point lights (map objects' "pointLights") for the H5Lit shaders; <see cref="Apply"/> clears them,
+    /// so call it after that. From H5_Game.exe: the light list of the lighting state (+0x68, 0x20 per light: position, radius,
+    /// colour, filled by FUN_00cf9060) keeps (DymanicLightsModifications · Color)³ (state +0xa4); every lit vertex of an
+    /// object whose box the light's sphere reaches (FUN_00cfa830) gets, per light (FUN_00cf9550 / SSE FUN_00cf96c0, then the
+    /// MMX kernel FUN_00cf8c20), max(N·D, 0) · (1 − d²/R²) / (64·d²/R² + 0.25) · colour³ added up with saturation, and the
+    /// finished vertex colours (lit and shadowed) become cbrt(colour³ + sum) (FUN_00cf8f30, table DAT_010c5990 built at
+    /// 00c14570 as 255·(i/16384)^(1/3)). Not traced: how a map object's pointLights reach that list (taken as the object's
+    /// origin + Pos, Radius unscaled, in world units) and the single-direction variant for animated objects (FUN_00cf8d80);
+    /// ours lights every vertex the same way.
+    /// </summary>
+    public static void SetPointLights(IReadOnlyList<PointLight> lights, XElement? light)
+    {
+        Register();
+        var mod = light?.Element("DymanicLightsModifications") is { } m
+            ? new Vector3(F(m.Element("x"), 1), F(m.Element("y"), 1), F(m.Element("z"), 1)) : Vector3.One;
+        if (lights.Count > MaxPointLights) GD.PushWarning($"H5Lighting: {lights.Count} point lights, only the first {MaxPointLights} are drawn");
+        _pointLights = PointLightTexture(lights, mod);
+        RenderingServer.GlobalShaderParameterSet("h5_point_lights", _pointLights);
+        RenderingServer.GlobalShaderParameterSet("h5_point_light_count", (float)Math.Min(lights.Count, MaxPointLights));
+    }
+
+    static ImageTexture? _pointLights;   // kept alive: the global parameter holds no reference of its own
+
+    /// <summary>MaxPointLights × 2 float texels: row 0 = position and radius, row 1 = (modification · colour)³.</summary>
+    static ImageTexture PointLightTexture(IReadOnlyList<PointLight> lights, Vector3 mod)
+    {
+        var data = new float[MaxPointLights * 2 * 4];
+        for (int i = 0; i < Math.Min(lights.Count, MaxPointLights); i++)
+        {
+            var l = lights[i];
+            data[i * 4] = l.Position.X; data[i * 4 + 1] = l.Position.Y; data[i * 4 + 2] = l.Position.Z; data[i * 4 + 3] = l.Radius;
+            int c = (MaxPointLights + i) * 4;
+            for (int k = 0; k < 3; k++) { float v = mod[k] * l.Color[k]; data[c + k] = v * v * v; }
+        }
+        var bytes = new byte[data.Length * 4];
+        Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length);
+        return ImageTexture.CreateFromImage(Image.CreateFromData(MaxPointLights, 2, false, Image.Format.Rgbaf, bytes));
     }
 
     public readonly record struct Fog(bool Enabled, Vector3 Color, float MinDist, float MaxDist, float MinZ, float MaxZ);
@@ -100,6 +148,7 @@ public static class H5Lighting
         RenderingServer.GlobalShaderParameterSet("h5_sun_dir", SunDirection(F(light?.Element("Pitch"), 45), F(light?.Element("Yaw"), 45)));
         RenderingServer.GlobalShaderParameterSet("h5_light_scale", ScaleFor(light));
         SetFog(ReadFog(light, lightFile, resolve));
+        RenderingServer.GlobalShaderParameterSet("h5_point_light_count", 0f);
         // Fog of war belongs to the adventure map only; it re-enables it after applying its light.
         DisableWarFog();
     }

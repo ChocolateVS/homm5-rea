@@ -27,8 +27,6 @@ void vertex() {
 	vec3 wn = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	vec3 lit_c, shadow_c;
 	h5_vertex_colors(wn, lit_c, shadow_c);
-	v_lit = lit_c;
-	v_shadow = shadow_c;
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (on_terrain) {
 		// The same expression as AdvTerrain.gdshader's: the surface must coincide with the CragTerrain copy under it.
@@ -36,6 +34,9 @@ void vertex() {
 		wp.y += lift;
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
 	}
+	h5_point_lights_add(wp, wn, lit_c, shadow_c);
+	v_lit = lit_c;
+	v_shadow = shadow_c;
 	float depth = -(VIEW_MATRIX * vec4(wp, 1.0)).z;
 	v_fog = use_fog ? h5_fog_factor(depth, wp.y) : 1.0;
 	v_war = h5_warfog_at(wp);

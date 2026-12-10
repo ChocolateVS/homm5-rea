@@ -8,6 +8,12 @@ namespace H5Reborn.Arena;
 /// <summary>A scenery object placed on an arena map (tile coordinates, radians about +Z).</summary>
 public sealed record ArenaStatic(string ModelPath, float X, float Y, float Z, float Rot, bool TerrainAligned);
 
+/// <summary>
+/// A "pointLights" entry of a map object: the object's origin (map tiles; Z above the terrain) and the light's Pos relative
+/// to it, Radius and Color as authored (world units, see <see cref="H5Reborn.Render.H5Lighting.SetPointLights"/>).
+/// </summary>
+public sealed record ArenaPointLight(float X, float Y, float Z, System.Numerics.Vector3 Offset, float Radius, System.Numerics.Vector3 Color);
+
 /// <summary>Sun, ambient, fog and sky settings from a Lights/_(AmbientLight) xdb.</summary>
 public sealed class ArenaLight
 {
@@ -38,6 +44,8 @@ public sealed class ArenaDefinition
     /// <summary>Texture (xdb) path per terrain layer, parallel to Terrain.Layers.</summary>
     public List<string?> LayerTextures = new();
     public List<ArenaStatic> Statics = new();
+    /// <summary>The point lights the map's objects carry (most underground, lava and bank arenas are lit by them).</summary>
+    public List<ArenaPointLight> PointLights = new();
     public ArenaLight Light = new();
     public string? ObstaclesGroup, Music, AmbientSoundSet, CamerasSet;
     /// <summary>
@@ -147,6 +155,10 @@ public sealed class ArenaDefinition
             var o = obj.Elements().FirstOrDefault();
             if (o?.Element("Pos") is not { } pos) continue;
             if (int.TryParse((string?)o.Element("Floor"), out var objFloor) && objFloor != def.Floor) continue;
+            foreach (var l in o.Element("pointLights")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+                if (l.Element("Radius") is { } radius && F(radius) > 0)
+                    def.PointLights.Add(new ArenaPointLight(F(pos.Element("x")), F(pos.Element("y")), F(pos.Element("z")),
+                        V(l.Element("Pos"), default), F(radius), V(l.Element("Color"), new(1f))));
             var sharedPath = Href(o.Element("Shared"), def.MapPath);
             if (sharedPath == null || !Game.Instance.Fs.Exists(sharedPath)) continue;
             var shared = xdb.Load(sharedPath).Root!;

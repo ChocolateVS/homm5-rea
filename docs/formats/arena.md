@@ -21,6 +21,9 @@
    * `objects`: `AdvMapStatic` items with `Pos {x,y,z}` (tiles), `Rot` (radians), `Floor`,
      `Shared` → `(AdvMapStaticShared)` (model, footprint). These are the scenery around the field.
    * `GroundAmbientLights` → `AmbientLight` (below), `ReflectiveWater`.
+   * `objects/*/pointLights` → `Item { Pos, Color, Radius }`: point lights carried by the objects (lava, dirt,
+     underground and boss arenas, every MMH 5.5 bank arena); several maps have a black `AmbientLight` and are lit
+     by these alone. Formula: docs/rules/AUDIT_COMBAT_UI.md "Arena rendering".
 
 ### Combat grid placement (resolved)
 

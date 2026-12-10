@@ -29,6 +29,9 @@ global uniform float h5_fog_enabled;  // 0 = off, 1 = on
 global uniform sampler2D h5_warfog_a;  // new grid (R8, one texel per tile corner)
 global uniform sampler2D h5_warfog_b;  // previous grid
 global uniform vec4 h5_warfog;         // x = t (A weight), y = enabled, z/w = texel index masks (nextPow2 - 1)
+// filter_nearest: read with texelFetch; a float texture is not filterable on every WebGL 2 device.
+global uniform sampler2D h5_point_lights : filter_nearest, repeat_disable;   // RGBAF, one column per light: row 0 = world position, radius; row 1 = colour cubed
+global uniform float h5_point_light_count;
 
 vec3 h5_srgb_to_linear(vec3 c) {
 	c = clamp(c, 0.0, 1.0);
@@ -40,6 +43,27 @@ void h5_vertex_colors(vec3 world_normal, out vec3 lit, out vec3 shadowed) {
 	float pos = max(d, 0.0), neg = max(-d, 0.0);
 	lit = clamp(h5_ambient_color + h5_light_color * pos + h5_shade_color * neg, 0.0, 1.0);
 	shadowed = clamp(h5_ambient_color + h5_incident_color * pos + h5_shade_color * neg, 0.0, 1.0);
+}
+
+// Static point lights (map objects' pointLights; H5Lighting.SetPointLights has the exe functions): per vertex and light
+// max(N.D, 0) * (1 - q) / (64 q + 0.25) * colour^3 with q = d^2 / R^2, summed with saturation (16-bit fixed point in the
+// exe: the factor tops out at 4, each term and the sum at 1), and the vertex colours become cbrt(colour^3 + sum).
+void h5_point_lights_add(vec3 world_pos, vec3 world_normal, inout vec3 lit, inout vec3 shadowed) {
+	int n = int(h5_point_light_count + 0.5);
+	if (n <= 0) return;
+	vec3 nn = normalize(world_normal);
+	vec3 acc = vec3(0.0);
+	for (int i = 0; i < n; i++) {
+		vec4 pr = texelFetch(h5_point_lights, ivec2(i, 0), 0);
+		vec3 d = pr.xyz - world_pos;
+		float d2 = dot(d, d), r2 = pr.w * pr.w;
+		if (d2 >= r2 || d2 <= 0.0) continue;
+		float q = d2 / r2;
+		float s = min(max(dot(nn, d) * inversesqrt(d2), 0.0) * (1.0 - q) / (64.0 * q + 0.25), 4.0);
+		acc = min(acc + min(s * texelFetch(h5_point_lights, ivec2(i, 1), 0).rgb, 1.0), 1.0);
+	}
+	lit = pow(min(lit * lit * lit + acc, 1.0), vec3(1.0 / 3.0));
+	shadowed = pow(min(shadowed * shadowed * shadowed + acc, 1.0), vec3(1.0 / 3.0));
 }
 
 float h5_fog_factor(float view_depth, float world_height) {

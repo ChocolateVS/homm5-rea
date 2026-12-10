@@ -61,7 +61,9 @@ public partial class ArenaScene : Node3D
         Definition = def;
         Grid = new ArenaGrid(def);
 
-        var terrain = TerrainBuilder.Build(def.Terrain, def.LayerTextures, def.AdditionalHeight);
+        // The scene's AdditionalHeight lifts the battlefield over the map (Boat_Arena: 11, the decks of the ships), not the
+        // map: a unit's height is the terrain's (FUN_00420360) plus it (combat vf 0x38 = FUN_0050f080; ArenaGrid.HeightAt).
+        var terrain = TerrainBuilder.Build(def.Terrain, def.LayerTextures);
         AddChild(terrain);
         _cragMaterial = TerrainBuilder.WorldMapped(terrain, def.Terrain);
         yield return 1;
@@ -132,7 +134,7 @@ public partial class ArenaScene : Node3D
             // The CragTerrain surfaces (CastShadow false in the material) as their own instance that casts no shadow.
             if (entry.Crag != null)
                 node.AddChild(new MeshInstance3D { Name = "CragTerrain", Mesh = entry.Crag, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-            node.Position = ArenaGrid.MapToWorld(mx, my, Definition.Terrain.SampleHeight(mx, my) + Definition.AdditionalHeight + s.Z);
+            node.Position = ArenaGrid.MapToWorld(mx, my, Definition.Terrain.SampleHeight(mx, my) + s.Z);
             // Rotation about map +Z maps to rotation about Godot +Y by the same angle.
             node.Rotation = new Vector3(0, s.Rot, 0);
             root.AddChild(node);
@@ -180,6 +182,15 @@ public partial class ArenaScene : Node3D
     {
         // Original-renderer lighting and fog for H5Lit materials (models, terrain).
         H5Lighting.Apply(light.Source, light.SourceFile, owner: this);
+        // The map objects' point lights: an object's origin is the centre of its tile on the terrain (BuildStatics); the
+        // light's Pos is added to it in world units, map +Z up.
+        H5Lighting.SetPointLights(Definition.PointLights.Select(l =>
+        {
+            float mx = l.X + 0.5f, my = l.Y + 0.5f;
+            var origin = ArenaGrid.MapToWorld(mx, my, Definition.Terrain.SampleHeight(mx, my) + l.Z);
+            return new H5Lighting.PointLight(origin + new Vector3(l.Offset.X, l.Offset.Z, -l.Offset.Y), l.Radius,
+                new Vector3(l.Color.X, l.Color.Y, l.Color.Z));
+        }).ToList(), light.Source);
         // The original lights in an overbright (×2) range: LightColor ~0.5 is a normal sun.
         var env = new Godot.Environment
         {
