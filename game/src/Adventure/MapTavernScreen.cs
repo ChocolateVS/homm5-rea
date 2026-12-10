@@ -48,7 +48,9 @@ public sealed partial class MapTavernScreen : MapBuildingScreen
         SetJogButton("button_0", "Exit", T("exit_tavern"));
         SetJogButton("button_2", "Buy", T("hire_hero"));
         SetJogButton("button_4", "HeroInfo", T("hero_info"));
-        foreach (var unused in new[] { "button_1", "button_3" }) _jog.SetVisible(unused, false);
+        // Buttons 1 / 3: the jog class's town shortcuts (00783a60) with no interface (tavern +0x22c is set only from the
+        // town screen, 006186b0 → 006371b0): shown with their looks, disabled.
+        H5Reborn.Town.TownJog.SetShortcuts(_jog, Ui.Bus, null);
         Ui.Bus.On("jd_button_0_reaction", Close);
         Ui.Bus.On("jd_button_2_reaction", Action);
 

@@ -19,8 +19,8 @@ namespace H5Reborn.Town;
 /// <item>YouGiveIcon/YouGetIcon (ResourcesInfo Icon), YouGiveText = amount given, YouGetEdit = amount
 ///   received, ScrollBar = received amount from 0 to the maximum affordable;</item>
 /// <item>the generic 5-button jog dial (UI/Common/JogDial/JogDial.xdb, created by FUN_00783f10) with
-///   Exit (button_0), Max (button_1, confirmation ExchangeMaximumMessage) and Exchange (button_2,
-///   hotkey jd_button_2 per TTJogDialExchange).</item>
+///   Exit (button_0), Max (button_4, confirmation ExchangeMaximumMessage), Exchange (button_2,
+///   hotkey jd_button_2 per TTJogDialExchange) and the town shortcuts 1 / 3 (TownJog).</item>
 /// </list>
 /// Rates and the exchange arithmetic come from the engine (AdventureEngine.MarketRates/MarketQuote,
 /// tables from the exe); the exchange is an <see cref="ExchangeResourcesCmd"/>.
@@ -41,7 +41,7 @@ public sealed class MarketController
     const string ResTable = "GameMechanics/RefTables/ResourcesInfo.xdb";
     internal static readonly string[] Ids = { "E_WOOD", "E_ORE", "E_MERCURY", "E_CRYSTAL", "E_SULFUR", "E_GEM", "E_GOLD" };
 
-    public MarketController(Control host, UiScreen ui, AdventureSession session, Func<PlayerState> me, int marketObject, Action changed, Action close)
+    public MarketController(Control host, UiScreen ui, AdventureSession session, Func<PlayerState> me, int marketObject, Action changed, Action close, TownScreen? town = null)
     {
         _host = host;
         _ui = ui;
@@ -85,11 +85,14 @@ public sealed class MarketController
         _jog = new UiScreen("UI/Common/JogDial/JogDial.xdb", ui.Bus);
         host.AddChild(_jog);
         SetJogButton("button_0", "Exit", "UI/Town/TTExit.txt");
-        SetJogButton("button_1", "Max", "UI/MarketplaceAndMail/Market/Texts/TTJogDialMaximum.txt");
+        // 0062e7f0 (the page's activation) sets button 2 Exchange / TTJogDialExchange and button 4 / TTJogDialMaximum;
+        // its click handler 00629a60 runs the exchange for 2 and the maximum for 4. Buttons 1 / 3 are the dial's town
+        // shortcuts (see TownJog).
+        SetJogButton("button_4", "Max", "UI/MarketplaceAndMail/Market/Texts/TTJogDialMaximum.txt");
         SetJogButton("button_2", "Exchange", "UI/MarketplaceAndMail/Market/Texts/TTJogDialExchange.txt");
-        foreach (var unused in new[] { "button_3", "button_4" }) _jog.SetVisible(unused, false);
+        TownJog.SetShortcuts(_jog, ui.Bus, town);
         ui.Bus.On("jd_button_0_reaction", () => { if (_shown) close(); });
-        ui.Bus.On("jd_button_1_reaction", () => { if (_shown) AskMaximum(); });
+        ui.Bus.On("jd_button_4_reaction", () => { if (_shown) AskMaximum(); });
         ui.Bus.On("jd_button_2_reaction", () => { if (_shown) Exchange(_received); });
         // Dev: H5_MARKET_PRESELECT=give,get (resource indices) for screenshot checks.
         if (OS.GetEnvironment("H5_MARKET_PRESELECT") is { Length: > 0 } pre && pre.Split(',') is { Length: 2 } pp
@@ -260,7 +263,7 @@ public sealed class MarketController
             if (!fromScroll) _scroll.Setup(steps + 1, gold ? _received / rate : _received);
             _scroll.Enabled = steps > 0;
         }
-        if (_jog?.Find("button_1") is { } maxBtn) maxBtn.Enabled = max > 0;
+        if (_jog?.Find("button_4") is { } maxBtn) maxBtn.Enabled = max > 0;
         if (_jog?.Find("button_2") is { } exBtn) exBtn.Enabled = _received > 0;
     }
 

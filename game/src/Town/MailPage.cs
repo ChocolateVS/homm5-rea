@@ -48,7 +48,7 @@ public sealed class MailPage
     bool _shown;
 
     /// <param name="leaveOthers">Hides the market and the hero artifact pages (the screen's current page, 0062c760).</param>
-    public MailPage(Control host, UiScreen ui, AdventureSession session, Func<PlayerState> me, Action changed, Action close, Action leaveOthers)
+    public MailPage(Control host, UiScreen ui, AdventureSession session, Func<PlayerState> me, Action changed, Action close, Action leaveOthers, TownScreen? town = null)
     {
         _host = host;
         _ui = ui;
@@ -65,7 +65,7 @@ public sealed class MailPage
         SetJogButton("button_0", "Exit", "UI/Town/TTExit.txt");
         SetJogButton("button_2", "Buy", "UI/MarketplaceAndMail/Mail/Texts/TTJogDialSend.txt");
         SetJogButton("button_4", "Max", "UI/MarketplaceAndMail/Mail/Texts/TTJogDialMaximum.txt");
-        foreach (var unused in new[] { "button_1", "button_3" }) _jog.SetVisible(unused, false);
+        TownJog.SetShortcuts(_jog, _jog.Bus, town);
         _jog.Bus.On("jd_button_0_reaction", close);
         _jog.Bus.On("jd_button_2_reaction", () => Send(_amount));
         _jog.Bus.On("jd_button_4_reaction", AskMaximum);

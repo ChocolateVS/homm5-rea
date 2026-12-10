@@ -729,14 +729,14 @@ public sealed partial class MarketScreen : TownSubScreen
     public MarketScreen(TownScreen owner) : base(owner, "UI/MarketplaceAndMail.(WindowScreen).xdb")
     {
         // The exchange refreshes this screen's own resource bar as well as the (hidden) town HUD.
-        _market = new MarketController(this, Ui, owner.Session, () => Me, -1, () => { TownUi.SetResourceBar(Ui, Me); Owner.Refresh(); }, Close);
+        _market = new MarketController(this, Ui, owner.Session, () => Me, -1, () => { TownUi.SetResourceBar(Ui, Me); Owner.Refresh(); }, Close, owner);
         // 006183c0 → 0062d690 (00618499..006184ca): hero 1 is the town screen's record +0x14, hero 2 its record +0, no
         // altar (sell mode). The record's writer 00617a00 fills +0x14 from the town's slot 1 (vf 0(1): the garrison
         // hero — without one the row's army is the town's own, vf 4 → vf 0x2c) and +0 from slot 0 (the visiting hero).
         _artifacts = new MarketArtifactsPage(this, Ui, owner.Session, () => Me, owner.GarrisonHero()?.Id, owner.VisitingHero()?.Id, -1,
-            () => { TownUi.SetResourceBar(Ui, Me); Owner.Refresh(); }, Close, _market.Show);
+            () => { TownUi.SetResourceBar(Ui, Me); Owner.Refresh(); }, Close, _market.Show, owner);
         _mail = new MailPage(this, Ui, owner.Session, () => Me, () => { TownUi.SetResourceBar(Ui, Me); Owner.Refresh(); }, Close,
-            () => { _market.Show(false); _artifacts.Leave(); });
+            () => { _market.Show(false); _artifacts.Leave(); }, owner);
         _artifacts.PageActivated += () => _mail.Show(false);
     }
 

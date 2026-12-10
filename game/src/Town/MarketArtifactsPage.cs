@@ -68,7 +68,7 @@ public sealed class MarketArtifactsPage
     /// <param name="altar">The altar object (sacrifice mode), or -1 (sell mode).</param>
     /// <param name="showMarket">Shows or hides the market page and its jog dial (activate_market / a hero page).</param>
     public MarketArtifactsPage(Control host, UiScreen ui, AdventureSession session, Func<PlayerState> me, int? hero1, int? hero2,
-        int altar, Action changed, Action close, Action<bool> showMarket)
+        int altar, Action changed, Action close, Action<bool> showMarket, TownScreen? town = null)
     {
         _host = host;
         _ui = ui;
@@ -122,7 +122,7 @@ public sealed class MarketArtifactsPage
         SetJogButton("button_0", "Exit", "UI/Town/TTExit.txt");
         SetJogButton("button_2", Sacrifice ? "SacrificeArtifact" : "Buy", null);
         SetJogButton("button_4", "Max", null);
-        foreach (var unused in new[] { "button_1", "button_3" }) _jog.SetVisible(unused, false);
+        TownJog.SetShortcuts(_jog, _jog.Bus, town);
         _jog.Bus.On("jd_button_0_reaction", close);
         _jog.Bus.On("jd_button_2_reaction", AskSell);
 

@@ -41,18 +41,8 @@ public sealed partial class TavernScreen : TownSubScreen
         SetJogButton("button_0", "Exit", T("exit_tavern"));
         SetJogButton("button_2", "Buy", T("hire_hero"));
         SetJogButton("button_4", "HeroInfo", T("hero_info"));
-        // 00783f10 → 00783a60 (jog class 00784030, vtable 00e3fd2c) is handed the town screen's interface +0x18c
-        // (006186b0 → 006371b0; tavern +0x22c): button 1 EnterDwellings / ToLeft, enabled when interface vf 4(0) ≠ 0;
-        // button 3 BuildPlan when vf 4(1) = 1, else BuildPlanDone / ToRight, enabled when vf 4(1) ≠ 0 (the values as
-        // TownBuildScreen.UpdateJog). A click on 1 / 3 calls the interface's slot 0 (007832b0), as on the build screen.
-        bool owns = owner.OwnsTown();
-        int plan = owns ? 1 + (owner.Town.BuiltToday ? 1 : 0) : 0;
-        SetJogButton("button_1", "EnterDwellings", TownUi.Text(JogText("ToLeft"), ""));
-        SetJogButton("button_3", plan == 1 ? "EnterTownBuild" : "EnterTownBuildDone", TownUi.Text(JogText("ToRight"), ""));
-        if (_jog.Find("button_1") is { } dwellings) dwellings.Enabled = owns && owner.CanEnterFort();
-        if (_jog.Find("button_3") is { } buildPlan) buildPlan.Enabled = plan != 0;
-        Ui.Bus.On("jd_button_1_reaction", () => { if (Owner.OwnsTown() && Owner.CanEnterFort()) Owner.OpenSub("fort"); });
-        Ui.Bus.On("jd_button_3_reaction", () => { if (Owner.OwnsTown()) Owner.OpenSub("hall"); });
+        // Buttons 1 / 3: the town shortcuts of the jog class (00783a60), handed the town screen's interface.
+        TownJog.SetShortcuts(_jog, Ui.Bus, owner);
         Ui.Bus.On("jd_button_0_reaction", Close);
         Ui.Bus.On("jd_button_2_reaction", Action);
         Ui.Bus.On("jd_button_4_reaction", HeroInfo);
@@ -79,7 +69,6 @@ public sealed partial class TavernScreen : TownSubScreen
 
     static string T(string key) => UiGameRoot.RelatedTextAt(Texts, key) ?? "";
 
-    static string JogText(string name) => $"UI/Common/JogDial/TownJogDial/{name}.txt";
 
     void SetJogButton(string name, string preset, string tooltip)
     {
