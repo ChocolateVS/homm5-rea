@@ -195,7 +195,7 @@ public sealed partial class Adventure
     }
 
     /// <summary>The shared's RandomType (enum 009fbe50): 0 specific, 1..7 the creature level, 8 the military post.</summary>
-    static int RandomDwellingType(MapObject o) => (o.PlacedShared ?? o.Shared).DwellingRandomType switch
+    internal static int RandomDwellingType(MapObject o) => (o.PlacedShared ?? o.Shared).DwellingRandomType switch
     {
         "DWELLING_TYPE_RANDOM_1L" => 1, "DWELLING_TYPE_RANDOM_2L" => 2, "DWELLING_TYPE_RANDOM_3L" => 3,
         "DWELLING_TYPE_RANDOM_4L" => 4, "DWELLING_TYPE_RANDOM_5L" => 5, "DWELLING_TYPE_RANDOM_6L" => 6,

@@ -26,6 +26,7 @@ public sealed partial class Adventure
         g.SetupObjects();
         g._campaignExtras = setup.Campaign ? setup.CampaignExtras : new();
         g.SetupHeroes();
+        g.ComputeWorldIds();
         g.ApplyStartBonuses(setup);
         g.SetupBoats();
         g.SetupHeroPool();
@@ -133,7 +134,7 @@ public sealed partial class Adventure
             // A random town owned by a player becomes that player's race.
             if (!PlayableRaces.Contains(type))
                 type = owner >= 0 ? PlayerByIndex(owner)!.Race : PlayableRaces[S.Rng.Next(PlayableRaces.Length)];
-            var t = InitTown(o, type, owner, o.Specialization, o.Buildings, o.Guards);
+            var t = InitTown(o, type, owner, o.Specialization, o.Buildings, o.Guards, mapLoad: true);
             S.Towns.Add(t);
         }
     }
@@ -142,7 +143,7 @@ public sealed partial class Adventure
     /// Town init FUN_00cd5be0 from its init record: the map load fills the record from the AdvMapTown (FUN_00cd1650),
     /// TransformTown from the old town (vf 0xf4 = FUN_00cd3ce0, no buildings, army or spells).
     /// </summary>
-    TownState InitTown(MapObject o, string type, int owner, string? specialization, IEnumerable<TownBuildingInit> buildings, IEnumerable<ArmySlot> garrison)
+    TownState InitTown(MapObject o, string type, int owner, string? specialization, IEnumerable<TownBuildingInit> buildings, IEnumerable<ArmySlot> garrison, bool mapLoad = false)
     {
         var t = new TownState { Object = o.Index, Type = type, Owner = owner, Pos = o.Pos, Specialization = specialization };
         // Town init 00cd6460 over the map's buildings list (AdvMapTown +0x1a4: Type, InitialUpgrade, MaxUpgrade):
@@ -168,6 +169,11 @@ public sealed partial class Adventure
             foreach (var d in defs)
                 if (!t.MaxLevel.ContainsKey(d.Type)) { t.MaxLevel[d.Type] = Db.MaxLevel(type, d.Type); t.Built.TryAdd(d.Type, 0); }
         foreach (var g in garrison) t.Garrison.TryAdd(g.Creature, g.Count);
+        // 00cd79d0: a neutral town (owner id 0) whose garrison slots made no creature gets one stack of its type's
+        // TownTypesInfo NeutralCreature (00413550 +0xa0), count 2 x its weekly growth (record +0xa8). Applied at map load
+        // (0041d360 → 0041aad0); whether a script-made town takes this init is not traced.
+        if (mapLoad && owner < 0 && t.Garrison.All(s => s is not { Count: > 0 }) && Db.TownNeutralCreature.TryGetValue(type, out var nc) && Core.Creatures.TryGetValue(nc, out var ncd))
+            t.Garrison.TryAdd(nc, 2 * ncd.WeeklyGrowth);
         // Initial creature pools: the start levels go through the build path (00cd6460 → vf 0x6c → 00cd4a40), whose
         // new pool (FUN_00cd0710 at 00cd4e42) holds the base creature's WeeklyGrowth. No weekly update runs at map
         // start: 00993bf0 (IAdvMapWeeklyUpdate vf 4 on every object) is reached only from the new-day function
@@ -187,7 +193,50 @@ public sealed partial class Adventure
 
     void SetupObjects()
     {
-        foreach (var o in Map.Objects) SetupObject(o);
+        _newGamePass = true;
+        // World ids (docs/rules/WORLD_IDS.md): when the map is traced to the end, each object takes its id before its set-up
+        // (its own streams key on it) — the statics' ids from passes 1-2, then pass 3 in list order, as 0041e600.
+        WorldIds.Trace? ids = null;
+        int next = 0;
+        if (WorldIdsTraceable())
+        {
+            ids = WorldIds.Compute(Map, null, staticsOnly: true);
+            S.WorldIds = ids.ObjectId;
+            next = ids.Next;
+        }
+        var facts = new WorldFacts(this);
+        foreach (var o in Map.Objects)
+        {
+            // The artifact generator's counts (+4 of its records, 009cf5f0) rise for every artifact made through it, in the
+            // order 0041d360 makes the objects: a placed hero's artifacts with the hero (009aa300), before later picks.
+            if (HeroMadeAtLoad(o) is { } h) foreach (var a in h.Artifacts) CountGeneratedArtifact(a);
+            if (ids == null || o.Kind == ObjectKind.Static) { SetupObject(o); continue; }
+            S.WorldIds![o.Index] = next;                     // own offset 0 (a random artifact's comes after its pick)
+            SetupObject(o);
+            var (n, own, _, gap) = WorldIds.ObjectRule(o, facts);
+            if (gap != null) throw new InvalidOperationException($"world ids: {gap} at #{o.Index}");
+            S.WorldIds[o.Index] = n == 0 ? -1 : next + own;
+            next += n;
+        }
+        _newGamePass = false;
+    }
+    bool _newGamePass;
+
+    /// <summary>The hero 0041d360 makes with this object at a new game: a map hero of a player in the game (0041ce20),
+    /// a prison's editor hero (00456134), a town's garrison hero with a live owner (00cd79d0).</summary>
+    HeroInstance? HeroMadeAtLoad(MapObject o) => o.Kind switch
+    {
+        ObjectKind.Hero when PlayerByIndex(o.Owner) != null => o.Hero,
+        ObjectKind.Prison when !o.RandomHero => o.Hero,
+        ObjectKind.Town when PlayerByIndex(o.Owner) != null => o.GarrisonHero,
+        _ => null,
+    };
+
+    /// <summary>009cf5f0: a new artifact of a type the generator lists (009cf2c0) raises its count by one.</summary>
+    void CountGeneratedArtifact(string id)
+    {
+        if (id.Length == 0 || !ArtifactPools().Any(p => p.Contains(id))) return;
+        S.ArtifactsGenerated[id] = S.ArtifactsGenerated.GetValueOrDefault(id) + 1;
     }
 
     /// <summary>Rolls the dynamic state of one placed object (also used for script-created objects).</summary>
@@ -223,13 +272,23 @@ public sealed partial class Adventure
                 case ObjectKind.Artifact:
                 {
                     var os = S.Obj(o.Index);
-                    os.ArtifactId = o.ArtifactId ?? RandomArtifact(o.Shared.Type switch
+                    if (o.ArtifactId != null)
                     {
-                        "ARTF_RANDOM_MINOR" => "ARTF_CLASS_MINOR",
-                        "ARTF_RANDOM_MAJOR" => "ARTF_CLASS_MAJOR",
-                        "ARTF_RANDOM_RELIC" => "ARTF_CLASS_RELIC",
-                        _ => null,
-                    });
+                        os.ArtifactId = o.ArtifactId;
+                        if (_newGamePass) CountGeneratedArtifact(o.ArtifactId);   // init 004ec660 → generator vf 0 (009cf5f0)
+                    }
+                    else
+                    {
+                        // 0041bc30: the generator (009cf1e0: Type 0..2 one class, 3 any) draws on the seed 008e7a40(world seed,
+                        // the position's x, y, z truncated by FISTP); the pick is released (vf 0x14) and the object's init
+                        // makes it again (009cf5f0): its count rises by one in all.
+                        var (lo, hi) = o.Shared.Type switch
+                        {
+                            "ARTF_RANDOM_MINOR" => (0, 0), "ARTF_RANDOM_MAJOR" => (1, 1), "ARTF_RANDOM_RELIC" => (2, 2), _ => (0, 2),
+                        };
+                        os.ArtifactId = GenerateArtifact(lo, hi, false, null,
+                            ExeHashRandom.Hash(S.WorldSeed, (int)o.RawX, (int)o.RawY, (int)o.RawZ));
+                    }
                     // 004ec660 -> 00ca8300 -> 00ca7e40: a wand / scroll keeps the map's spellID, else rolls one; a Rune of
                     // Flame always rolls (NewArtifactInstance); other artifacts carry none.
                     os.SpellId = os.ArtifactId != null && HasInstanceSpell(os.ArtifactId)
@@ -419,7 +478,7 @@ public sealed partial class Adventure
                 if (cand.Count == 0) continue;
                 // 0045580d: the seed H(world seed, prison +8) (008e7860) goes to the pool's vf 0x30, whose 00ce7f50 draws
                 // 008e7840(seed, 0, n − 1) over the candidates.
-                var id = cand[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 0, cand.Count - 1)];
+                var id = cand[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(o.Index)), 0, cand.Count - 1)];
                 S.HeroPool.Remove(id);
                 var d = Heroes[id];
                 var tmp = new HeroState { DefId = id, Town = d.Town, Specialization = d.Specialization };
@@ -563,6 +622,40 @@ public sealed partial class Adventure
             Roll(tierBase[2], "Tier2", false);
             Roll(spec, "", true);
         }
+    }
+
+    /// <summary>
+    /// The CCreatures <see cref="GiveStartingArmy"/>(full) makes for a hero of this town and specialisation (world ids,
+    /// docs/rules/WORLD_IDS.md): one per forced roll, one per unforced roll whose count is &gt; 0 — known without the draw
+    /// only when the roll's low end lo = growth · min (chopped) is already ≥ 1 (the count is trunc(lo + (hi − lo)·u·2⁻³²)).
+    /// Null when a count depends on the draw or a tier base is missing.
+    /// </summary>
+    public int? StartingArmyCreatures(string town, string specialization)
+    {
+        var tierBase = StartArmyBases(town);
+        var gen = Db.Stats.Node("HeroArmyGeneration");
+        int n = 0;
+        bool known = true;
+        void Roll(string? creature, string tierKey, bool forced)
+        {
+            if (creature == null || !Core.Creatures.TryGetValue(creature, out var cr)) { known = false; return; }
+            if (forced) { n++; return; }
+            float lo = X87.Chop((float)cr.WeeklyGrowth * (float)gen.Dbl($"MinWeekGrowthCoef_{tierKey}"));
+            if ((int)lo >= 1) n++; else known = false;
+        }
+        var spec = SpecialisationCreatures.GetValueOrDefault(specialization);
+        int specTier = spec != null && Core.Creatures.TryGetValue(spec, out var sc) ? sc.Tier : 0;
+        if (spec == null)
+            for (int t = 1; t <= 3; t++) Roll(tierBase[t], $"Tier{t}", false);
+        else if (specTier is >= 1 and <= 3)
+            n += gen.Int($"NumSuchStacks_SpecTier{specTier}");
+        else
+        {
+            Roll(tierBase[1], "Tier1", false);
+            Roll(tierBase[2], "Tier2", false);
+            Roll(spec, "", true);
+        }
+        return known ? n : null;
     }
 
     /// <summary>FUN_00b57de0's table: [tier] = the last creature id 1..179 of the town with tier 1..3 and no BaseCreature.</summary>
@@ -842,7 +935,7 @@ public sealed partial class Adventure
     /// </summary>
     (int Amount, int State) TreasureDraw(MapObject o)
     {
-        int st = ExeHashRandom.Hash(S.WorldSeed, o.Index);
+        int st = ExeHashRandom.Hash(S.WorldSeed, WorldId(o.Index));
         if (o.TreasureCustom && o.Shared.Type != "TREASURE_CAMPFIRE") return (o.TreasureAmount, st);
         int min = o.Shared.MinResource, max = Math.Max(o.Shared.MinResource, o.Shared.MaxResource);
         return (ExeHashRandom.Next(ref st, min, max), st);
@@ -850,7 +943,7 @@ public sealed partial class Adventure
 
     /// <summary>00a82720: the chest's minor-artifact roll and the shipwreck's roll, 008e7840(H(world seed, object +8, 1), 0, 99)
     /// (008e7930 at 00a82851 / 00a82a13).</summary>
-    int TreasureChanceRoll(MapObject o) => ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index, 1), 0, 99);
+    int TreasureChanceRoll(MapObject o) => ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(o.Index), 1), 0, 99);
 
     void RollBank(MapObject o, string bankId)
     {

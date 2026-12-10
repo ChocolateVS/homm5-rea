@@ -391,7 +391,7 @@ public sealed partial class Adventure
     {
         if (os.SkillId == null)
         {
-            os.SkillId = WitchHutSkills[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 0, 0xb)];
+            os.SkillId = WitchHutSkills[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(o.Index)), 0, 0xb)];
         }
         string? skill = os.SkillId == null ? null : WitchHutSkillFor(h.Class, os.SkillId);
         var mastery = skill == null ? Mastery.None : h.MasteryOf(skill);
@@ -433,7 +433,7 @@ public sealed partial class Adventure
     void VisitTreeOfKnowledge(HeroState h, MapObject o)
     {
         var os = S.Obj(o.Index);
-        if (os.Variant < 0) os.Variant = TreeOfKnowledgeVariant(ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 1, 100));
+        if (os.Variant < 0) os.Variant = TreeOfKnowledgeVariant(ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(o.Index)), 1, 100));
         Emit(new ObjectVisited(h.Id, o.Index, h.VisitedOnce.Contains(o.Index) ? "BUILDING_TREE_OF_KNOWLEDGE:visited" : "BUILDING_TREE_OF_KNOWLEDGE"));
     }
 

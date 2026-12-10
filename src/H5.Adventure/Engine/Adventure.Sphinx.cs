@@ -26,7 +26,7 @@ public sealed partial class Adventure
     /// r = 008e7840(0, 100) on the sphinx's own seed H(world seed, sphinx +8, 0) (009cb1b1..009cb1d8: world vf 0x124 = +0x50,
     /// 008e7930), the same at every visit; the sphinx's world id (+8) is taken as its map object index.
     /// </summary>
-    int PickRiddleRoll(MapObject o) => ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index, 0), 0, 100);
+    int PickRiddleRoll(MapObject o) => ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(o.Index), 0), 0, 100);
 
     /// <summary>The pool index for a pool of <paramref name="n"/> and roll <paramref name="r"/> (009cb1e1 → 00ced7b9).</summary>
     public static int RiddleIndex(int n, int r) => Math.Clamp((int)X87.Mul(n, X87.Mul(r, 0.01f)), 0, n - 1);
@@ -77,13 +77,13 @@ public sealed partial class Adventure
     /// <summary>009cb070's answer order: the shown slot of each answer index (0 = the right one) and the right slot.</summary>
     public (int[] Order, int Correct) SphinxAnswerOrder(MapObject o, int answers)
     {
-        int correct = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index, 1), 0, 2);
+        int correct = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(o.Index), 1), 0, 2);
         var rest = Enumerable.Range(1, answers - 1).ToList();
         var order = new int[3];
         for (int i = 0; i < 3; i++)
         {
             if (i == correct) { order[i] = 0; continue; }
-            int k = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index, i + 2), 0, rest.Count - 1);
+            int k = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(o.Index), i + 2), 0, rest.Count - 1);
             order[i] = rest[k];
             rest.RemoveAt(k);
         }

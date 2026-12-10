@@ -291,7 +291,7 @@ public sealed partial class Adventure
     void TownSpellsOnBuild(TownState t, string building, int oldLevel)
     {
         if (!S.Networked) return;
-        int draws = ExeHashRandom.Range(ExeHashRandom.Hash(t.Object, S.TurnPasses, WorldPlayerEntries), 0, 5);
+        int draws = ExeHashRandom.Range(ExeHashRandom.Hash(WorldId(t.Object), S.TurnPasses, WorldPlayerEntries), 0, 5);
         for (int i = 0; i < draws; i++) S.Rng.NextU64();
         if (building == "TB_MAGIC_GUILD") RollMageGuild(t, oldLevel + 1, 5);
         if (building != "TB_SPECIAL_1") return;

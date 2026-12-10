@@ -836,6 +836,12 @@ public sealed class AdvState
     public string MoonWeek = "WEEK_OF_NOTHING";
     /// <summary>CWorld +0x50: the game's random seed (world vfunc 0x124), from which the moon calendar draws.</summary>
     public int WorldSeed;
+    /// <summary>
+    /// The exe's world id (object +8) of each map object, by map index, as the new game gives them (docs/rules/WORLD_IDS.md,
+    /// <see cref="Engine.WorldIds"/>); the key of the per-object hashed streams. Null when the map's ids are not traced to
+    /// the end (and in older saves): the streams then key on the map index.
+    /// </summary>
+    public int[]? WorldIds;
     /// <summary>CWorld +0x100: the moon calendar (null only for states saved before it existed).</summary>
     public MoonCalendarState? Moon;
     /// <summary>CWorld +0x198: players that bought a week at a Tower of Astrologer this week.</summary>

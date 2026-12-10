@@ -54,7 +54,8 @@ public class WorldIdsTests(Fixture f)
         Assert.Equal(first + 15, t.ObjectId[3]);                                    // mine: 11 + 3 creatures
         Assert.Equal(first + 29, t.ObjectId[4]);
         Assert.Equal(first + 35, t.ObjectId[5]);                                    // specific artifact: 5 + its CArtifact
-        Assert.Equal(-1, t.ObjectId[1]);                                            // a static's own id: pass split unknown
+        Assert.Equal(first - 4, t.ObjectId[1]);                                     // the static: pass 2 (no passableTiles)
+        Assert.Equal(-1, t.ObjectId[6]);                                            // no shared: no object
         Assert.Equal(7, t.GapObject);
         Assert.NotNull(t.Gap);
         Assert.Equal(-1, t.ObjectId[8]);
@@ -72,24 +73,40 @@ public class WorldIdsTests(Fixture f)
         Assert.Equal(7, WorldIds.ObjectRule(wand).Count);                           // + CArtifactCastingSource (00ca7ce0)
     }
 
-    /// <summary>Real maps: the ids up to the first untraced object follow the rules; the stop is reported.</summary>
+    /// <summary>Real maps at a new game (the replay fed with the game's picks): the ids follow the rules, ascending in pass
+    /// order; a map traced to the end hands them to its streams (<see cref="H5.Adventure.State.AdvState.WorldIds"/>).</summary>
     [SkippableTheory]
     [InlineData("A2M1")]
     [InlineData("A1M2")]
-    public void RealMapsReplayUpToTheirFirstGap(string id)
+    [InlineData("A2M7")]
+    [InlineData("A2M11")]
+    public void RealMapsReplayTheirIds(string id)
     {
         Require.That(f.HasMap(id), $"map {id}");
-        var m = f.Map(id);
-        var t = WorldIds.Compute(m);
+        var g = f.NewGame(id);
+        var m = g.Map;
+        var t = g.WorldIdTrace!;
         int floor = WorldIds.FloorCount(m.TilesX, m.TilesY);
-        int statics = m.Objects.Count(o => o.Kind == ObjectKind.Static && !ReferenceEquals(o.Shared, SharedDef.Empty));
-        var firstOther = m.Objects.First(o => o.Kind != ObjectKind.Static);
-        Assert.Equal(1 + 92 + floor * (m.HasUnderground ? 2 : 1) + 4 * statics, t.ObjectId[firstOther.Index]);
-        Assert.True(t.GapObject > firstOther.Index);
-        Assert.NotNull(t.Gap);
-        // every traced id is distinct and ascending in list order
-        var known = t.ObjectId.Where(x => x > 0).ToList();
+        var statics = m.Objects.Where(o => o.Kind == ObjectKind.Static && !ReferenceEquals(o.Shared, SharedDef.Empty)).ToList();
+        int pass3 = 1 + 92 + floor * (m.HasUnderground ? 2 : 1) + 4 * statics.Count;
+        // the first registration of pass 3 follows the statics
+        if (t.Steps.FirstOrDefault(s => s.Object >= 0 && m.Objects[s.Object].Kind != ObjectKind.Static) is { What: not null } st) Assert.Equal(pass3, st.First);
+        // pass 1: the statics with passableTiles, from the first id after the floors
+        if (statics.FirstOrDefault(o => o.Shared.Passable.Count > 0) is { } p1) Assert.Equal(1 + 92 + floor * (m.HasUnderground ? 2 : 1), t.ObjectId[p1.Index]);
+        var known = t.Steps.Where(s => s.Object >= 0).Select(s => t.ObjectId[s.Object]).ToList();
         Assert.Equal(known.OrderBy(x => x), known);
         Assert.Equal(known.Count, known.Distinct().Count());
+        if (t.Gap == null) Assert.Equal(t.ObjectId, g.S.WorldIds);
+        else Assert.Null(g.S.WorldIds);
+    }
+
+    /// <summary>A2M1 (both data sets) is traced to its last object: every map object of a new game has its id.</summary>
+    [SkippableFact]
+    public void A2M1IsTracedToTheEnd()
+    {
+        Require.That(f.HasMap("A2M1"), "map A2M1");
+        var g = f.NewGame("A2M1");
+        Assert.Null(g.WorldIdTrace!.Gap);
+        Assert.NotNull(g.S.WorldIds);
     }
 }

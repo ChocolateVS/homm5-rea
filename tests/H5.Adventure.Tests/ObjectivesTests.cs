@@ -301,6 +301,9 @@ public class ObjectivesTests(Fixture f)
         var enemy = g0.S.Heroes.First(h => h.Alive && h.Owner == g0.S.Players.First(p => p.Team != g0.S.Players[0].Team).Index);
         var o = Custom(0, Engine.Adventure.KindDefeatHero, enemy.DefId);
         var (g, me, _) = Bare(o);
+        // HeroByName matches a display name too: another hero may carry the enemy's script name as its name (A2M13 seed 7:
+        // Isher is called "Razzak"); keep the test about the named hero.
+        foreach (var other in g.S.Heroes.Where(x => x.DefId != enemy.DefId && x.Name == enemy.DefId)) other.Name = other.DefId;
         g.ScriptRemoveHero(g.S.Heroes.First(x => x.DefId == enemy.DefId), "test");
         Assert.Equal(Engine.Adventure.ObjCompleted, o.State);
         // The only needed primary is done: the player's team wins (00afe310).

@@ -181,7 +181,7 @@ public sealed partial class Adventure
                     // on H(world seed, day counter (world vf 0xa8), warren +8) (008e7930; +8 = IAdvMapDailyUpdate −0x110),
                     // the warren's world id taken as its map object index.
                     var ws = S.Objects[idx];
-                    ws.ResourceKind = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, S.Day - 1, o.Index), 1, 5);
+                    ws.ResourceKind = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, S.Day - 1, WorldId(o.Index)), 1, 5);
                     part[ws.ResourceKind] = 1;
                     AddObject(part);
                     break;

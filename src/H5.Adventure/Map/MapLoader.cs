@@ -364,7 +364,7 @@ public sealed class MapLoader
         {
             Tag = tag, Kind = KindOf(tag), Name = e.Str("Name"),
             Pos = new Tile(TileCoord(pos, "x"), TileCoord(pos, "y"), Math.Clamp(e.Int("Floor"), 0, 1)),
-            RawX = (float)pos.Dbl("x"), RawY = (float)pos.Dbl("y"),
+            RawX = (float)pos.Dbl("x"), RawY = (float)pos.Dbl("y"), RawZ = (float)pos.Dbl("z"),
             Rot = (float)e.Dbl("Rot"),
             Owner = PlayerIndex(e.Str("PlayerID")),
         };
@@ -382,6 +382,8 @@ public sealed class MapLoader
         // and a non-zero count (00b08450), and a monster's stacks from the raw AdditionalStacks list (004effd0).
         o.ExeGuardCreatures = e.Items("armySlots").Take(7).Count(s => s.Str("Creature") is { Length: > 0 } c && c != "CREATURE_UNKNOWN" && s.Int("Count") != 0);
         o.ExeAdditionalStackItems = e.Items("AdditionalStacks").Count();
+        // A town's garrison (init 00cd79d0): one CCreature per instance slot with a creature and a count > 0, no cap of 7.
+        o.ExeTownGarrisonCreatures = e.Items("armySlots").Count(s => s.Str("Creature") is { Length: > 0 } c && c != "CREATURE_UNKNOWN" && s.Int("Count") > 0);
         if (e.Href("MessageFileRef") is { Length: > 0 } msg) o.MessageText = files.ReadText(msg)?.Trim();
         if (e.Element("ShipTile") is { } shipTile) o.ShipTile = (shipTile.Int("x"), shipTile.Int("y"));
         // "pointLights" (serializer 00a082d0, object +0x6c): Item { Pos, Color, Radius }.
@@ -593,6 +595,7 @@ public sealed class MapLoader
     {
         EnsureHeroDef(e, files, heroes);
         var hi = _db.LoadHeroInstance(e, files.MapXdbPath, heroes);
+        hi.ExeArmyCreatures = e.Items("armySlots").Take(7).Count(s => s.Str("Creature") is { Length: > 0 } c && c != "CREATURE_UNKNOWN" && s.Int("Count") > 0);
         // A placed hero only overrides the shared hero's editable data where the map
         // author changed it; empty sections fall back to the shared definition.
         // TODO(exe): confirm the exact OverrideMask bit meanings (observed: 1 = name).

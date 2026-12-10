@@ -32,7 +32,7 @@ public sealed class SharedCatalog(XdbLoader xdb)
     static List<(int, int)> Tiles(XElement r, string name) =>
         r.Items(name).Select(i => (i.Int("x"), i.Int("y"))).ToList();
 
-    static SharedDef Parse(XElement r, string path)
+    SharedDef Parse(XElement r, string path)
     {
         var d = new SharedDef
         {
@@ -68,6 +68,7 @@ public sealed class SharedCatalog(XdbLoader xdb)
                 d.TownType = r.Str("Type");
                 d.TownBuildingPaths = r.Element("buildings")?.Elements("Item")
                     .Select(i => XdbRef.Parse((string?)i.Attribute("href"), path).Path).Where(p => p.Length > 0).ToList() ?? new();
+                d.TownExteriorUpgrades = ExteriorUpgrades(r.Element("Exterior"), path);
                 break;
             case "AdvMapTentShared":
                 d.Color = r.Int("Color");
@@ -86,6 +87,23 @@ public sealed class SharedCatalog(XdbLoader xdb)
             case "AdvMapSphinxShared": d.Type = "BUILDING_SPHINX"; break;
         }
         return d;
+    }
+
+    /// <summary>
+    /// AdvMapTownShared Exterior (+0xf4, an SAdvMapTownExterior pointer: inline in eight stock towns, an href in
+    /// Orc_Stronghold): the number of its <c>upgrades</c> items (exterior +0x4c, 0x14 each), -1 without an exterior.
+    /// The town constructor (00cd5be0) makes a render object and a visual object per item (docs/rules/WORLD_IDS.md).
+    /// </summary>
+    int ExteriorUpgrades(XElement? ex, string path)
+    {
+        if (ex == null) return -1;
+        var root = ex.Element("AdvMapTownExterior");
+        if (root == null && (string?)ex.Attribute("href") is { Length: > 0 } href && !href.StartsWith("#", StringComparison.Ordinal))
+        {
+            var p = XdbRef.Parse(href, path).Path;
+            if (p.Length > 0 && xdb.FileSystem.Exists(p)) root = xdb.Load(p).Root;
+        }
+        return root == null ? -1 : root.Element("upgrades")?.Elements("Item").Count() ?? 0;
     }
 
     /// <summary>Tile type (TT_GRASS, TT_COBBLESTONE_ROAD…) of an (AdvMapTile) descriptor.</summary>

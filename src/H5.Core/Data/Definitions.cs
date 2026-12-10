@@ -276,6 +276,9 @@ public sealed class HeroInstance
     public int Experience;
     public int Level;
     public List<ArmySlot> Army = new();
+    /// <summary>World ids (docs/rules/WORLD_IDS.md): the CCreatures one army pass 009aa440 makes — raw armySlots k &lt; 7 with
+    /// a creature and a count &gt; 0 (-1: not read from a map).</summary>
+    public int ExeArmyCreatures = -1;
     public List<string> Artifacts = new();
     public List<string> FavoriteEnemies = new();
     public int Attack, Defence, SpellPower, Knowledge;

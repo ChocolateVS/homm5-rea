@@ -21,7 +21,7 @@ public sealed partial class Adventure
         for (int i = 0; i < w.Length; i++)
             if (w[i] != 0) cand.Add(i is >= 0 and <= 6 ? i : 0);
         if (cand.Count == 0) cand.Add(6);
-        return cand[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, o.Index), 0, cand.Count - 1)];
+        return cand[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(o.Index)), 0, cand.Count - 1)];
     }
 
     /// <summary>

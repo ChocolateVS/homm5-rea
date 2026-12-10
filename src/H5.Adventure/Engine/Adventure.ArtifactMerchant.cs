@@ -48,7 +48,7 @@ public sealed partial class Adventure
             // 00ced0a7..00ced0cb: slot i's seed H(world seed, day counter / 28 + 1, i, the caller's id) (008e7a40); the
             // caller passes its world id +8 (map merchant 00a32b10 / 00a32af0: object +8; town 00cd4a40 / 00ccf770:
             // town +8), taken as the map object index (as the town's for the Trade Guild).
-            int seed = ExeHashRandom.Hash(S.WorldSeed, (S.Day - 1) / 28 + 1, i, market);
+            int seed = ExeHashRandom.Hash(S.WorldSeed, (S.Day - 1) / 28 + 1, i, WorldId(market));
             var art = GenerateArtifact(c, c, firstPassOnly: c == 2, exclude: drawn, seed);
             if (old != null && i < old.Length && old[i] is { } was) ReleaseArtifact(was);
             stock[i] = art;

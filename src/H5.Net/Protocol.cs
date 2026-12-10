@@ -17,8 +17,9 @@ public static class ProtocolInfo
     /// 6: players carry the allies their shared reveals skip (<c>PlayerState.FogDeniedAllies</c>, CPlayer +0x66c).
     /// 7: towns carry when they joined their owner's town list (<c>TownState.Joined</c>, <c>AdvState.TownJoins</c>).
     /// 8: battle results name each side's destroyed war machines (<c>ArmyOutcome.LostMachines</c>, finish 004dc920).
-    /// 9: heroes carry their spell book page (<c>HeroState.SpellBookmark</c> / <c>SpellBookFirst</c>, CSetHeroPageCmd).</summary>
-    public const int Version = 9;
+    /// 9: heroes carry their spell book page (<c>HeroState.SpellBookmark</c> / <c>SpellBookFirst</c>, CSetHeroPageCmd).
+    /// 10: the state carries the map objects' exe world ids (<c>AdvState.WorldIds</c>, docs/rules/WORLD_IDS.md).</summary>
+    public const int Version = 10;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

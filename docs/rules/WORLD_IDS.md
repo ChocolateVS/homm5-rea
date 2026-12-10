@@ -6,11 +6,17 @@ world id, `object +8`. This file is the trace of how those ids are given at a ne
 same code serves MMH 5.5, which patches no part of it). The model is `src/H5.Adventure/Engine/WorldIds.cs` (one rule
 per construction, each with its exe address); tests `tests/H5.Adventure.Tests/WorldIdsTests.cs`.
 
-**Status: not wired.** The prefix up to the map objects is traced exactly (map-independent part + floors), and most
-map-object classes are traced, but towns, map heroes, seer huts, dwellings, abandoned mines, random artifacts and
-ships still have untraced counts, and every real map has one of them early in its object list (A2M1 stops at its
-object #98, A1M2 at #66, A2M7 / A2M11 at their first object). An id after such an object is unknown, so the
-per-object streams keep the map index (`o.Index`) for now.
+**Status: wired for the maps traced to the end** (worldid3, 2026-12-11). Every map-object class is now traced; the
+replay `WorldIds.Compute(map, facts)` takes the game's random picks (random towns, dwellings, monsters, artifacts)
+from the set-up and stops only at a construction whose count is still open: a stock abandoned mine (its guard variant
+is a tracker draw), a seer hut with an award, a ship (the water test), a hero with an empty army whose generated
+stack count depends on its draw, a HERO_CLASS_NONE placeholder hero. A new game of a map traced to the end hands
+each object its id before the object's own set-up (`Adventure.SetupObjects`, `AdvState.WorldIds`), and every
+per-object hashed stream keys on it (`Adventure.WorldId`); other maps (and older saves) keep the map index.
+Coverage at a new game (all players, seed 7): MMH 5.5 52 maps traced to the end (every multiplayer map, A2M7 and
+A2M11 included); stock 3.1 17 (A2M1, A2M7, A1M4, A1M9, A1S1, A2M2, A2M4, A2M5, A2M8, A2M10, A2M12, A2M13, …), the
+others stop at their first abandoned mine (A1M2 #66, A2M11 #1065), a town or prison hero with an empty army, a seer
+hut with an award or a ship.
 
 ## The registry
 
@@ -81,45 +87,73 @@ Layers (ids, in order):
 
 | class (0041d360 dispatch) | ids | status |
 |---|---|---|
-| Static 00a80000 (passes 1–2) | 4 | TRACED (own id not given: which statics are in pass 1 is not identified, only the total matters for pass 3) |
+| Static 00a80000 (passes 1–2) | 4; pass 1 = the statics whose shared has passableTiles (shared +0x78, reader 009ff010: blockedTiles +0x54, holeTiles +0x60, activeTiles +0x6c, passableTiles +0x78), pass 2 the others | TRACED (the reader's base = the shared's base: UNVERIFIED, low risk) |
 | HillFort, Sphinx, Cartographer, Shipyard, Shrine, Tent, Sign; Treasure (a TREASURE_RANDOM picks one treasure first, 0041b350) | 5 | TRACED |
 | Building: Sanctuary, teleports (SUBTERRA_GATE, MONOLITH_*, WHIRLPOOL), Tavern, Black Market, Spell Shop, every other type (witch hut, tree of knowledge …) | 5 | TRACED (market / shop stock is not made at load: 009ce1e0) |
 | Building: creature banks (CRYPT, CYCLOPS_STOCKPILE, NAGA_BANK, PYRAMID, DRAGON_UTOPIA, DEMOLISH, UNKEMPT, DWARVEN_TREASURE, BLOOD_TEMPLE, TREANT_THICKET, GARGOYLE_STONEVAULT, SUNKEN_TEMPLE, NAGA_TEMPLE) 009cc7e0 | 6 (second CTrigger 009cca54; guards not made at load) | TRACED |
 | Building: LIGHTHOUSE, DEN_OF_THIEVES 00bca960 | 11 | TRACED |
-| Building: SHIP_GALEON 008e3130 | 11 on water, 0 on land ("Remove ship on land") | GAP in the model (tile test 00c0f400 not modelled) |
+| Building: SHIP_GALEON 008e3130 | 11 on water, 0 on land ("Remove ship on land") | GAP: 00c0f400(floor vf 0x5c object vf 8 + 0x14, trunc x, trunc y clamped to W−2 / H−2): water when the 2×2 block of the byte grid +0x28 is all 0; else not water when 00c0f340 finds a type-0xb entry with a non-zero byte there, else water when byte [row(+0x48 table, 8-byte rows) +4][2x+1] > 0x8c — which map data the grid and the table are is not identified |
 | Mine 00b09000, Garrison 00ca4ae0, Dwarven Warren 00457be0 | 11 + one CCreature per filled slot among the first 7 raw `armySlots` (init 00b08a60 / 00ca4980 / 004578b0 → 00b08450 → 004bd4d0) | TRACED (no CArmy object; CGhostEnchanted only in ghost mode) |
 | Monster 004effd0 (random: 0041ca20 picks the creature first) | 5 + min(7, creature + raw AdditionalStacks items, empty items included) CCreatures (004f0656) + a render pair (004ef190) when the first stack is a live creature | TRACED |
 | Artifact, ARTF_RANDOM_SPECIFIC | 5 + CArtifact (init 004ec660) + CArtifactCastingSource for WAND_OF_X (00ca7ce0) | TRACED |
-| Artifact, random (0041bc30) | a pick CArtifact first (dropped, its id dies), then the object | GAP (the pick can be WAND_OF_X, ARTF_CLASS_MAJOR, which adds an id) |
+| Artifact, random (0041bc30) | the generator's pick (009cf1e0: Type 0..2 one class, 3 any; seed 008e7a40(world seed, trunc x, trunc y, trunc z of the position, FISTP chop)) is a CArtifact of its own (009cf5ba, never set up: no casting source; released by vf 0x14, its id dies), then the object 004ece90 (5) and its init's CArtifact (+1, +1 for WAND_OF_X — stock ARTF_CLASS_MAJOR, MMH ARTF_CLASS_MINOR, CanBeGeneratedToSell); no candidate = nothing. Own id = the second. Generator counts: the pick +1, the release −1, the init +1 (009cf5f0: every artifact made through the generator counts, a placed hero's included, in pass order) | TRACED; ours picks on that seed (`Adventure.SetupObject`) |
 | Stand 008b28d0 | 4 + 3 × (StandShared States + 1) (008b2550, 008b23e0) | TRACED |
-| Prison 00455ea0 | 5; + a hero (009aaed0) when RandomHero is 0 and a PrisonedHero is set | hero part GAP (see heroes) |
-| Seer hut 004f2b50 | 5 + 2 CCommonObjective when the award is not AWARD_NONE | GAP (init 004f22e0: 12 unresolved vcalls) |
-| Dwelling 009a6a00 (random 0041b9f0) | 11; guards (DwellingShared "guards") when world +0x58's low byte is set (009a71f0) | GAP (+0x58 is 0 from the world constructor; no other writer before the passes excluded; random dwellings not modelled) |
-| Abandoned mine 008b5d60 | 11 + the creatures of one guard variant picked by a tracker draw (008b59d0) | GAP (depends on the tracker stream) |
-| Town 00cd6bc0 (random 0041b5e0) | Flagged + per Exterior `upgrades` entry (render pair + visual) + CArmyPlacement + CTrigger + CHeroesFilter; init 00cd79d0: a hero if any, garrison creatures, else (neutral) one default creature | GAP (Exterior upgrades not parsed; the default record 00413550 not traced) |
-| Hero 0041cf10 | CHero, CRandomGenerator, CKillsCounter, (CKillsCounter + CAvenger with Avenger skill), CArmyPlacement, war machines (catapult, ballista, tent, cart), a CArtifact per artifact, 2 × the army's CCreatures (009aa440 twice), a generated army if empty (00b57de0), then the map object 008e2640 (base 4 + render pair 008df730) | GAP (wand charge objects: where hero set-up vf 0x2c / 0x30 runs at a new game is not found; generated army draws) |
+| Prison 00455ea0 | 5; + when RandomHero is 0 and a PrisonedHero is set: the CHero chain with two army passes (009aaed0), then hero set-up vf 0x2c = 00b56f40 (00456185): a casting source per WAND_OF_X + 4 CTriggers (hero +0x210's 4 slots), + a creature for perks 0x73 / 0xb5 (Skills.xdb index; day-dependent: GAP), then the generated army when the army is empty (009a96d0 → vf 0x1f0(1)) | TRACED (perk creature, generated counts that depend on the draw: GAP) |
+| Seer hut 004f2b50 | 5; with an award: + 2 CCommonObjective, then IInit 004f22e0: per CCommonObjective, per live player set 1..8, a new CObjective (00afba60 → 00afb270 → 00afb530 → 00c61460 → 00c60eb0) | TRACED without an award; with one GAP (the CObjective's parts: condition factory, conditions by SObjective +0x54 / +0x58 / +0x100 ≥ 0, award effect, composite if +0x52, comments if +0x5c list, CTrigger, itself — field mapping open, as the map objectives) |
+| Dwelling 009a6a00 (random 0041b9f0) | 11: world +0x58 is 0 during the passes (written only by the world constructors, the game start 00997f60 and the new week 00993bf0 / 009949d0, all needing the moons made after the passes), so init 009a7700 → 009a71f0(0, 1) makes no guards; FIRE_LAKE / REFUGEE_CAMP / ELEMENTAL_CONFLUX: vf 0x110 (no ids) and one raw tracker draw. Random: one dwelling or none (RandomType 1/2/3 → list index 0/1/2, 4..7 and 8 → index 3; race by RndSource, else a world-seed hash) | TRACED |
+| Abandoned mine 008b5d60 | 11 + (W = Σ max(weight, 0) > 0: r = T() % W unsigned, the first variant with r < the running sum; its filled slots k < 7, 00b08450) | TRACED; MMH 5.5's shared has no variants (no draw); stock: GAP while the tracker stream is not replayed |
+| Town 00cd6bc0 (random 0041b5e0: one or none) | Flagged + (Type ≠ 0 with an Exterior) 3 per Exterior `upgrades` item (stock / MMH: 10, RandomTown 1) + CArmyPlacement + CTrigger + CHeroesFilter; init 00cd79d0: with a live owner the garrison hero (009aae90: the CHero chain with ONE army pass, then set-up vf 0x30: wands + 4 CTriggers), one CCreature per garrison slot with a creature and count > 0 (no cap), the generated army when the hero's army is empty, and when no garrison creature was made in a neutral town one CCreature of TownTypesInfo NeutralCreature (00413550 = table 00f912a0 + 8 + type·0x10c, +0xa0; count 2 × growth — now also in our towns). Tracker draws at the init: mage guild, runes, warcries | TRACED |
+| Hero 0041cf10 | nothing when the owner is PLAYER_NONE (the world's list has no player 0) or not in the game (vf 0x6c == 4); else CHero, CRandomGenerator, CKillsCounter, (CKillsCounter + CAvenger with HERO_SKILL_AVENGER), CArmyPlacement, war machines (catapult, then ballista, tent, cart by flag), a CArtifact per artifact, 2 × the army's CCreatures (009aa440 twice), then the map object 008e2640 (base 4 + render pair 008df730); own id = the map object's. No set-up and no generated army on this path (0041cf10 / 0041ce20 / 0041c4b0 / 009aaed0 call neither) | TRACED (HERO_CLASS_NONE placeholders 0041cc60: GAP; "unused slot = vf 0x6c 4" UNVERIFIED) |
 | other types | none | — |
 | Ghost mode only | a companion object per map object (00c64020), CGhostEnchanted per monster / mine / warren | N/A outside ghost mode |
 
-Unresolved indirect calls that are assumed (not proved) to make no ids: the name registration 00451f10 vf 8,
-vcalls 0xd8 / 0xac inside the render helpers, 00cd5be0's parameter vcalls, the town constructor's 00cd1650, the
-tail call 00c64020 → floor list vf 0xc.
+Indirect calls once assumed to make no ids, now checked one level against the 190 vtable slots that reach 00450480
+(worldid3): 0041aad0's floor vf 0xc = 009990d0, world vf 0x40 → groups vf 0, world vf 0x140 → names vf 0x18, world
+vf 0x54 = 00995420; 00451f10(0) is the object's own CTrigger; the render helpers' 0x8c / 0xd8 / 0xac / 0x110 (no
+CAdvMap* class has a reacher there); 00cd5be0's parameter calls (NDb objects); 00cd1650 (a struct copy); 00c64020's
+tail (ghost mode only). Not followed below that level. Still open: the 9 indirect calls of 00451c90 (dwelling init).
 
 ### After the passes, before the first commit (ids of later objects; not modelled)
-Regions (map +0xb0, per region CAdvMapRegion + 3 CTriggers, 00999040 → 009972e0); CTileGameInfoMap (00bcc6e0;
-per-floor calls GAP); a ship per hero on water (0041ad00, list identity UNVERIFIED); reserve heroes 0041c600 (hero
-rule + CHeroArmyRestoreResurrector); ghost mode 00bc8910; start heroes 0041bf80 (GAP); the moons 0041bdd0 → world
-vf 0x30 → CMoonsSystem 005093d0 (sub-objects unchecked); objectives 0041ae60 (per objective a temporary conditions
-factory, which dies, + CObjective with branch-dependent sub-objects: GAP); player vf 0x194 (00501150 per floor);
-world vf 0x190 (CPlayersStatsAccumulator, CMissionResultsLogger); world vf 0x10c (CPuzzleMap); world vf 0
-00997f60 (game start: scripts, new day: GAP). Then commit 1 (0041f58a) frees what died (at least the conditions
-factory and every random artifact's pick), and later ids reuse them.
+In order (worldid3): regions (map +0xb0: CAdvMapRegion + 3 CTriggers each, 00999040 → 009972e0); CTileGameInfoMap
+(1; its per-floor fills make none, one level); a ship per hero on water (0041ad00: world vf 0x88 = +0x5c, the CHero
+list in creation order; a hero whose tile game info +8 == 2 gets CAdvMapShip 008e3320 = 11, if a ship shared exists);
+reserve heroes 0041c600 (per map player 1..8, per entry of its list +0x34: the CHero chain (009aaed0, or 009aae90 —
+which one: UNVERIFIED), set-up vf 0x30 (wands + 4), CHeroArmyRestoreResurrector (1), the generated army); ghost mode
+00bc8910 (none outside it); the hero pool fill world vf 0x74 vf 4 = 00ce8220 (map AvailableHeroes +0x2f4, or
+HEROES_ANY: every hero not yet in the pool gets a new CHero via 009aafa0 → 009aa5f0 — CHero, CRandomGenerator,
+CKillsCounter, (Avenger 2), CArmyPlacement, war machines; no artifacts, army or set-up); start heroes 0041bf80 (no
+CHero: pass 1 one raw tracker draw per player seeds pool vf 0x34 = 00ce7f50, Range(draw, 0, n − 1) among the race's
+pool heroes; then the generated army, the map object 008e36c0 (4 + 2), a ship (11) on water; town-less players one
+more draw % n); the moons (CMoonsSystem 1, world-seed hash); objectives 0041ae60 (one per player i = 1..min(8, N),
+N = SObjective records (0x134) at map +0x120: the conditions factory (1, dies), then CObjective: +1 each for
+rec[0x15] / [0x16] / [0x40] ≥ 0 (when the condition object is set), award effect 1, composite 1 if byte +0x52, comments
+1 if the list rec[0x17..0x18] is not empty, CTrigger 1, the objective 1 — GAP: which XML list map +0x120 is and the
+field names); player vf 0x194 (2 fog objects per floor per player, all 8); world vf 0x190 (2); the puzzle map (1, + one
+tracker draw % |grails| with a Grail; guard UNVERIFIED); world vf 0 = 00997f60, the game start (sets +0x58, new day
+0098f7a0, player vf 0x214, the start trigger = map scripts: GAP). Then commit 1 (0041f58a) frees what died (the
+conditions factories, every random artifact's pick, the cleared generated-army creatures) and later ids reuse them.
+Hero ids (hero income stream) therefore stay GAP: the start heroes are pool heroes made after the regions.
 
-### Tracker draws on the way (vf 0x20 = 0050bcf0; not ids, but they set the tracker stream)
-The world seed (00997bee, the first draw: `ExeHashRandom.WorldSeed`); one per used player slot with a random race
-(00c9fc00, % list size); one per player for a random start town (00c9f9dc); random monsters (0041ca20: two),
-random treasures (0041b350), random towns (0041b5e0), abandoned mine guards (008b59d0), some dwellings (009a71f0
-for FIRE_LAKE / REFUGEE_CAMP / ELEMENTAL_CONFLUX).
+### Tracker draws on the way (vf 0x20 = 0050bcf0 on tracker +0x64; not ids, but they set the tracker stream)
+Every reduction is an unsigned DIV of the raw draw (MS LCG twice, (s2 << 6) ^ (s1 >> 7)). In order:
+1. the world seed, raw (00997bee: `ExeHashRandom.WorldSeed`);
+2. per used player slot with a random race, % n (00c9fc00);
+3. per player with a random start town, % n (00c9f9dc);
+4. in pass-3 list order (reached as world vf 0x94 / 0x98, object +0x10, or 0041d360's floor record [0] — all the tracker):
+   a random monster (0041ca20: a raw draw as a fraction when the lower group exists, then % n), then the monster's
+   stack sizes (004ee750, inside 004effd0); a random treasure % |TREASURE_ANY| (0041b3b7); a random town % n at the
+   first usage threshold with candidates (0041b8e2 — our `DrawTownSpecialization`); a town's init (00cd79d0): the mage
+   guild L1..5 (school A, school B, the rest, one more for +0x1f4), runes L1..5, warcries L2, L3 (no draw when a list
+   is empty); an abandoned mine % W (008b5930); a FIRE_LAKE / REFUGEE_CAMP / ELEMENTAL_CONFLUX dwelling one raw draw
+   (009a71f0: index ROUND(n · u · 2⁻³²) over shared +0xfc); a generated army one raw draw per roll (00b513e0, hero
+   +0x10 = the tracker, not the hero's CRandomGenerator nor ours);
+5. after the passes: the reserve heroes' generated armies, the start-hero seeds and their armies, the town-less
+   position draws, the Grail pick; then the game start's scripts (GAP).
+Not on the tracker: random artifacts (008e7a40 position hash), random dwellings' race (world-seed hash), hero set-up
+and the moons (world-seed hash). Ours: these setup draws use the game RNG (`S.Rng`, another generator) in our own
+order (players, then random towns and dwellings, towns, then the objects), so the tracker stream is not reproduced
+— the abandoned mine and generated-army counts that depend on it stay GAP (porting them needs the whole sequence
+above in exe order, including the magic system's candidate lists, which are not traced).
 
 ## What one save file of the original game would verify
 A save made by the original game (stock 3.1 or MMH 5.5) **on day 1, before any move**, of a known map (a stock

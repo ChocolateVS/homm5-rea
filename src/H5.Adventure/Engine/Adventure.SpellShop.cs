@@ -73,7 +73,7 @@ public sealed partial class Adventure
                 if (level.Count == 0) { stock.Add(null); continue; }
                 int min = level.Min(kv => kv.Value);
                 var pool = level.Where(kv => kv.Value == min).Select(kv => kv.Key).OrderBy(id => id, StringComparer.Ordinal).ToList();
-                var pick = pool[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, shop, S.Day - 1, stock.Count), 0, pool.Count - 1)];
+                var pick = pool[ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(shop), S.Day - 1, stock.Count), 0, pool.Count - 1)];
                 count.Remove(pick);
                 stock.Add(pick);
             }

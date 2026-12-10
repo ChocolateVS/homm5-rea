@@ -265,7 +265,7 @@ public class TownBuildRulesTests(Fixture f)
         Assert.Equal((-1, 0), (t.TradeGuildResource, t.TradeGuildAmount));
         t.Built["TB_SPECIAL_4"] = 1;
         g.RollTradeGuild(t);
-        int want = ExeHashRandom.Range(ExeHashRandom.Hash(g.S.WorldSeed, t.Object, g.Db.MoonWeekIndex(g.S.MoonWeek)), 0, 5);
+        int want = ExeHashRandom.Range(ExeHashRandom.Hash(g.S.WorldSeed, g.WorldId(t.Object), g.Db.MoonWeekIndex(g.S.MoonWeek)), 0, 5);
         Assert.Equal(want, t.TradeGuildResource);
         Assert.Equal(want <= Purse.Ore ? 2 : 1, t.TradeGuildAmount);
         t.Specialization = "GameMechanics/TownSpecialization/Dungeon/Random/Balvalak.xdb";
@@ -304,7 +304,7 @@ public class TownBuildRulesTests(Fixture f)
         Assert.All(inc.R, v => Assert.Equal(0, v));
         t.Built["TB_SPECIAL_2"] = 1;
         g.MysticPond(t, inc);
-        int r = ExeHashRandom.Range(ExeHashRandom.Hash(g.S.WorldSeed, t.Object, g.Db.MoonWeekIndex(g.S.MoonWeek)), 0, 5);
+        int r = ExeHashRandom.Range(ExeHashRandom.Hash(g.S.WorldSeed, g.WorldId(t.Object), g.Db.MoonWeekIndex(g.S.MoonWeek)), 0, 5);
         Assert.Equal(r <= Purse.Ore ? 10 : 5, inc[r]);
         Assert.Equal(inc[r], inc.R.Sum());
     }

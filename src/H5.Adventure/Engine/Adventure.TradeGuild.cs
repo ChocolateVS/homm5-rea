@@ -16,7 +16,7 @@ public sealed partial class Adventure
     public void RollTradeGuild(TownState t)
     {
         if (!HasTradeGuild(t)) { t.TradeGuildResource = -1; t.TradeGuildAmount = 0; return; }
-        int r = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, t.Object, Db.MoonWeekIndex(S.MoonWeek)), 0, 5);
+        int r = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(t.Object), Db.MoonWeekIndex(S.MoonWeek)), 0, 5);
         t.TradeGuildResource = r;
         t.TradeGuildAmount = r is Purse.Wood or Purse.Ore ? 2 : 1;
     }
@@ -80,7 +80,7 @@ public sealed partial class Adventure
     public void MysticPond(TownState t, Purse inc)
     {
         if (t.Type != H5.Combat.Towns.Sylvan || t.Level("TB_SPECIAL_2") < 1) return;
-        int r = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, t.Object, Db.MoonWeekIndex(S.MoonWeek)), 0, 5);
+        int r = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, WorldId(t.Object), Db.MoonWeekIndex(S.MoonWeek)), 0, 5);
         inc[r] += r is Purse.Wood or Purse.Ore ? 10 : 5;
     }
 }

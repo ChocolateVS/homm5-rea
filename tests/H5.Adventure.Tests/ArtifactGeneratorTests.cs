@@ -89,7 +89,7 @@ public class ArtifactGeneratorTests(Fixture f)
         g2.StockArtifactMerchants();
         var first = g2.MerchantStock(wagon.Index).ToArray();
         var pool = g2.ArtifactPools()[0].Where(a => !g.Db.ArtifactsNotForSale.Contains(a)).ToList();
-        int pick = Engine.ExeHashRandom.Range(Engine.ExeHashRandom.Hash(g.S.WorldSeed, (g.S.Day - 1) / 28 + 1, 0, wagon.Index), 0, pool.Count - 1);
+        int pick = Engine.ExeHashRandom.Range(Engine.ExeHashRandom.Hash(g.S.WorldSeed, (g.S.Day - 1) / 28 + 1, 0, g.WorldId(wagon.Index)), 0, pool.Count - 1);
         Assert.Equal(pool[pick], first[0]);
         g.S.ArtifactMarkets.Clear();
         g.S.ArtifactsGenerated.Clear();

@@ -163,7 +163,7 @@ public sealed class MapObject
     public string Tag = "";
     public Tile Pos;
     /// <summary>The record's Pos x / y as stored (floats; <see cref="Pos"/> is rounded).</summary>
-    public float RawX, RawY;
+    public float RawX, RawY, RawZ;
     public float Rot;
     /// <summary>Script name (the "Name" field), empty if none.</summary>
     public string Name = "";
@@ -198,7 +198,7 @@ public sealed class MapObject
     public List<(bool Custom, int Amount2)> AdditionalStackRolls = new();
     /// <summary>World ids (WORLD_IDS.md): filled slots among the first 7 raw armySlots items (00b08450), and the raw
     /// AdditionalStacks item count, empty items included (004effd0 counts them).</summary>
-    public int ExeGuardCreatures, ExeAdditionalStackItems;
+    public int ExeGuardCreatures, ExeAdditionalStackItems, ExeTownGarrisonCreatures;
 
     // Artifact / shrine / scroll
     public string? ArtifactId;
@@ -438,6 +438,8 @@ public sealed class SharedDef
     // Town
     public string? TownType;
     public List<string> TownBuildingPaths = new();
+    /// <summary>Items of the shared's Exterior <c>upgrades</c> list (-1: no exterior); world ids only (WORLD_IDS.md).</summary>
+    public int TownExteriorUpgrades = -1;
     // Tent / border guard colour
     public int Color;
     // Abandoned mine guard variants (chance, stacks)

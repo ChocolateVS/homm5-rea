@@ -131,6 +131,9 @@ public sealed partial class AdventureDb
     public Dictionary<string, Resources> SiloIncome { get; } = new();
     /// <summary>Town type → native war machine sold at normal price by its Blacksmith (TownTypesInfo).</summary>
     public Dictionary<string, string> NativeWarMachine { get; } = new();
+    /// <summary>Town type → the default garrison creature of a neutral town (TownTypesInfo values/NeutralCreature; read by
+    /// 00413880 into the record +4, i.e. 00413550() +0xa0, used by the town init 00cd79d0).</summary>
+    public Dictionary<string, string> TownNeutralCreature { get; } = new();
 
     AdventureDb(GameDatabase core) => Core = core;
 
@@ -390,6 +393,7 @@ public sealed partial class AdventureDb
             if (v == null) continue;
             SiloIncome[item.Str("ID")] = Resources.Parse(v.Element("ResourceSiloIncome"));
             NativeWarMachine[item.Str("ID")] = v.Str("NativeWarMachine");
+            if (v.Str("NeutralCreature") is { Length: > 0 } nc && nc != "CREATURE_UNKNOWN") TownNeutralCreature[item.Str("ID")] = nc;
         }
     }
 
