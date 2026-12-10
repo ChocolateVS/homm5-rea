@@ -1489,6 +1489,28 @@ public partial class AdvWorld : Node3D
         return _plotCache[key] = result;
     }
 
+    // As the StandardMaterial3D it replaces (unshaded, additive, both sides, no depth write, no repeat), times the fog of
+    // war: model surfaces are scaled by w in the exe's vertex shaders (table 00f715b0), so a route drawn through the
+    // unexplored black does not glow there.
+    static Shader? _selfLitDecalShader;
+    static Shader SelfLitDecalShader => _selfLitDecalShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+            #include "res://src/Render/H5Lit.gdshaderinc"
+            uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_disable;
+            uniform bool has_tex = false;
+            varying float war;
+            void vertex() { war = h5_warfog_at((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz); }
+            void fragment() {
+                vec4 t = has_tex ? texture(tex, UV) : vec4(1.0);
+                ALBEDO = h5_war_mul(t.rgb, war);
+                ALPHA = t.a;
+            }
+            """,
+    };
+
     /// <summary>
     /// Path markers and hero selection symbols are L_SELFILLUM / AM_OVERLAY decals whose DXT3
     /// textures are fully opaque bright shapes on black (alpha 255 everywhere): drawn additively,
@@ -1500,13 +1522,10 @@ public partial class AdvWorld : Node3D
         for (int i = 0; i < mesh.GetSurfaceCount(); i++)
         {
             var tex = r.Model.Materials.ElementAtOrDefault(i)?.DiffuseTexture is { } d ? Game.Instance.LoadTexture(d) : null;
-            mesh.SurfaceSetMaterial(i, new StandardMaterial3D
-            {
-                AlbedoTexture = tex, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BlendMode = BaseMaterial3D.BlendModeEnum.Add,
-                DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled,
-                CullMode = BaseMaterial3D.CullModeEnum.Disabled, TextureRepeat = false, RenderPriority = 10,
-            });
+            var mat = new ShaderMaterial { Shader = SelfLitDecalShader, RenderPriority = 10 };
+            mat.SetShaderParameter("tex", tex);
+            mat.SetShaderParameter("has_tex", tex != null);
+            mesh.SurfaceSetMaterial(i, mat);
         }
         return mesh;
     }
@@ -1525,7 +1544,7 @@ public partial class AdvWorld : Node3D
     // 1000 ms (elapsed * 0.001, DAT_00e155ac). Changes during a fade wait for it to end. Switching
     // floor (another explored array) snaps: A = B = new grid.
     ImageTexture? _fogA, _fogB;
-    byte[]? _fogGridA;
+    byte[]? _fogGridA, _fogGridB;
     int _fogW, _fogH, _fogFloor = -1;
     bool[]? _fogBits;
     bool _fogFading;
@@ -1558,6 +1577,7 @@ public partial class AdvWorld : Node3D
         _fogFloor = Floor;
         _fogBits = ExploredBits(Floor);
         _fogGridA = WarFogGrid.Build(_fogBits, Map.TilesX, Map.TilesY, out _fogW, out _fogH);
+        _fogGridB = _fogGridA;
         var img = Image.CreateFromData(_fogW, _fogH, false, Image.Format.R8, _fogGridA);
         if (_fogA == null || _fogA.GetWidth() != _fogW || _fogA.GetHeight() != _fogH)
         {
@@ -1572,7 +1592,7 @@ public partial class AdvWorld : Node3D
     void PublishWarFog()
     {
         if (RevealAll || SuppressWarFog || _fogA == null) { Render.H5Lighting.DisableWarFog(); return; }
-        Render.H5Lighting.SetWarFog(_fogA, _fogB!, _fogT, _fogW, _fogH);
+        Render.H5Lighting.SetWarFog(_fogA, _fogB!, _fogT, _fogW, _fogH, _fogGridA!, _fogGridB!);
     }
 
     /// <summary>Re-publishes the fog of war (after the light was applied, a floor switch or a closed view).</summary>
@@ -1614,6 +1634,7 @@ public partial class AdvWorld : Node3D
                 var grid = WarFogGrid.Build(bits, Map.TilesX, Map.TilesY, out _, out _);
                 _fogB!.Update(Image.CreateFromData(_fogW, _fogH, false, Image.Format.R8, _fogGridA!));
                 _fogA!.Update(Image.CreateFromData(_fogW, _fogH, false, Image.Format.R8, grid));
+                _fogGridB = _fogGridA;
                 _fogGridA = grid;
                 _fogT = 0;
                 _fogFading = true;

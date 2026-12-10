@@ -32,6 +32,9 @@ public sealed class ParticleInstanceDef
     public string ParticlePath = "";
     public string? BakeUid;
     public Vector2 WrapSize;
+    /// <summary>Particle PerParticleFog (record +0x64 → animator +0x4d, H5_Game.exe 00b766d0 / 00b7b1e0 / 00b10030): the
+    /// fog of war is sampled at every particle instead of once at the instance's position.</summary>
+    public bool PerParticleFog;
     public Vector3 Position;
     public Quaternion Rotation = Quaternion.Identity;
     /// <summary>Multiplies particle sizes (engine size factor) and, by the data's evidence, positions.</summary>
@@ -266,6 +269,7 @@ public sealed class EffectLoader(XdbLoader xdb)
         {
             def.BakeUid = NullIfEmpty(particle.Element("uid")?.Value?.Trim());
             def.WrapSize = V2(particle.Element("WrapSize"));
+            def.PerParticleFog = Bo(particle.Element("PerParticleFog"));
         }
         return def;
     }

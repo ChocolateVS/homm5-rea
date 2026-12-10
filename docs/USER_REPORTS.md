@@ -10,6 +10,18 @@ from the description. Move an item to "Done" with the commit when fixed.
 
 ## Done
 
+30. **Fog of war leaks** ("the fog doesnt hide things that make their own light … I can tilt the camera and I can
+    see the outline of stuff"): the exe darkens particles on the CPU — every particle colour, alpha included, is
+    sampled with the fog-of-war value at the effect's position (per particle with PerParticleFog) and a quad left
+    without colour is not drawn (00bf4e80, the transparent renderer's query 00cf9a80) — and an effect's models are
+    model surfaces scaled by the same value in the vertex shader. Ours drew every effect at full brightness: the
+    possession-marker glows and flags, artifact and object effects shone in the unexplored black, and from a tilted
+    camera the glows outlined the black scenery standing in front of them. Now particles, effect models, the hero
+    selection symbol and the route marks fade with the fog like everything else (Vulkan and the browser's WebGL 2
+    renderer). The exe does not hide or cull objects in the fog (only the cursor / highlight skip them, 004fbfe0):
+    black scenery against explored ground, the sky or a sunbeam is the original's look — commit "render: fog of war on particles, effect models and marks".
+    Open: nothing known. Ledger: docs/rules/ADVENTURE_RENDER.md "Fog of war".
+
 29. **Kingdom overview, hire screen creature page, map start** (coordinator's list after report 28): the kingdom
    overview's per-hero Inventory / Skills sent show_hero_artifacts / show_hero_abilities with no handler, and the
    Towns / Heroes buttons never got their states. Now as the exe (005b4350 / 005b8510 / 005b2230): each hero view

@@ -116,6 +116,15 @@ float h5_warfog_at(vec3 world_pos) {
 	return h5_warfog_grid(h5_warfog_a, c) * h5_warfog.x + h5_warfog_grid(h5_warfog_b, c) * (1.0 - h5_warfog.x);
 }
 
+// A linear-space colour darkened by the fog of war as the exe does it, in gamma space (vertex colour × w on the
+// gamma texel): for the unlit materials outside H5Lit (effect models, overlays, selection and route marks).
+vec3 h5_war_mul(vec3 linear_rgb, float war) {
+	if (war >= 1.0) return linear_rgb;
+	vec3 l = clamp(linear_rgb, 0.0, 1.0);
+	vec3 g = mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l));
+	return h5_srgb_to_linear(g * war);
+}
+
 // Vertex colour times w; fog factor 1 + max(f, 0) - w (clamped by the hardware).
 vec3 h5_finish(vec3 tex, vec3 vc, float fog, float war) {
 	vec3 c = clamp(h5_light_scale * tex * vc * war, 0.0, 1.0);

@@ -195,7 +195,13 @@ internal partial class ParticleInstanceNode : MeshInstance3D, EffectPlayer.IEffe
 
         _quads.Clear();
         float intensity = owner.Fade; // L_LIT instances would also scale by scene lighting
-        ParticleSystem.BuildQuads(_bake, _def, cycles, world, right, up, fwd, camLocal, intensity, _quads, _stopFrame, _def.Textures.Length);
+        // Fog of war (H5_Game.exe 00bf4e80): every particle colour — alpha too — is sampled with fog × intensity, the fog
+        // value asked once at the instance matrix's translation (+0x70/+0x80/+0x90), or per particle with PerParticleFog;
+        // a quad whose colour falls to (colour & 0xF8F8F8F8) == 0 is not drawn, so nothing glows in the unexplored black.
+        Func<SN.Vector3, float>? fogAt = null;
+        if (_def.PerParticleFog) fogAt = p => Render.H5Lighting.WarFogAt(new Vector3(p.X, p.Y, p.Z));
+        else intensity *= Render.H5Lighting.WarFogAt(new Vector3(world.M41, world.M42, world.M43));
+        ParticleSystem.BuildQuads(_bake, _def, cycles, world, right, up, fwd, camLocal, intensity, _quads, _stopFrame, _def.Textures.Length, fogAt);
         // Quads on empty texture slots draw nothing; drop them first so an all-empty frame never
         // opens a surface (ImmediateMesh logs "No vertices were added" for empty surfaces).
         _quads.RemoveAll(q => _atlas.Slots[q.TextureSlot] == null);
@@ -347,7 +353,10 @@ internal partial class ModelInstanceNode : Node3D, EffectPlayer.IEffectInstance
         for (int s = 0; s < _opacityBuf.Length; s++)
             switch (_mesh.GetSurfaceOverrideMaterial(s))
             {
-                case ShaderMaterial sm: sm.SetShaderParameter("opacity", _opacityBuf[s]); break;
+                case ShaderMaterial sm:
+                    if (_opacityBuf[s] < 0.999f && EffectMaterials.Fading(sm.Shader) is { } fading) sm.Shader = fading;
+                    sm.SetShaderParameter("opacity", _opacityBuf[s]);
+                    break;
                 case BaseMaterial3D bm:
                     bm.Transparency = _opacityBuf[s] < 0.999f ? BaseMaterial3D.TransparencyEnum.Alpha : bm.Transparency;
                     bm.AlbedoColor = new Color(bm.AlbedoColor, _opacityBuf[s]);

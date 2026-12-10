@@ -95,10 +95,15 @@ public static class ParticleSystem
     /// (source space) to output space; camera vectors are in output space.
     /// <paramref name="intensity"/> is lighting × fade (1 for unlit, unfaded instances).
     /// <paramref name="stopFrame"/> ≥ 0 stops new particles in the newest cycle (effect stopping).
+    /// <paramref name="fogAt"/>: the fog-of-war value (0..1) at an output-space position, for a Particle with
+    /// PerParticleFog (H5_Game.exe 00bf4e80: effect +0x35 clear → the renderer's query, vtable slot +8, gets every
+    /// live particle's position and each colour is sampled with its own value × intensity). Without PerParticleFog
+    /// the exe asks once, at the instance matrix's translation: the caller folds that into <paramref name="intensity"/>.
     /// </summary>
     public static void BuildQuads(ParticleBake bake, ParticleInstanceDef inst, IReadOnlyList<ParticleCycle> cycles,
         Matrix4x4 world, Vector3 camRight, Vector3 camUp, Vector3 camForward, Vector3 wrapCenter,
-        float intensity, List<ParticleQuad> output, float stopFrame = -1f, int textureSlotCount = 16)
+        float intensity, List<ParticleQuad> output, float stopFrame = -1f, int textureSlotCount = 16,
+        Func<Vector3, float>? fogAt = null)
     {
         float periodFrames = bake.Fps * inst.Timing.EndCycle;
         float half = inst.Scale * 0.5f;
@@ -125,7 +130,7 @@ public static class ParticleSystem
                 }
                 var pos = Vector3.Transform(local, world);
 
-                uint color = ParticleSampler.Color(p, frame, intensity);
+                uint color = ParticleSampler.Color(p, frame, fogAt != null ? fogAt(pos) * intensity : intensity);
                 if ((color & 0xf8f8f8f8) == 0) continue;
                 short slot = ParticleSampler.Texture(p, frame);
                 if ((uint)slot >= (uint)textureSlotCount) continue;

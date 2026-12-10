@@ -167,21 +167,37 @@ public static class H5Lighting
     /// <paramref name="b"/> the previous one, crossfaded by <paramref name="t"/> (A weight); sizes are
     /// nextPow2 + 1 texels per side.
     /// </summary>
-    public static void SetWarFog(Texture2D a, Texture2D b, float t, int gridW, int gridH)
+    public static void SetWarFog(Texture2D a, Texture2D b, float t, int gridW, int gridH, byte[] gridA, byte[] gridB)
     {
         Register();
+        _warA = gridA; _warB = gridB; _warT = t; _warW = gridW; _warH = gridH;
         RenderingServer.GlobalShaderParameterSet("h5_warfog_a", a);
         RenderingServer.GlobalShaderParameterSet("h5_warfog_b", b);
         RenderingServer.GlobalShaderParameterSet("h5_warfog", new Vector4(t, 1, gridW - 2, gridH - 2));
     }
 
-    /// <summary>Updates only the crossfade weight of the current grids.</summary>
-    public static void SetWarFogFade(float t, int gridW, int gridH) =>
-        RenderingServer.GlobalShaderParameterSet("h5_warfog", new Vector4(t, 1, gridW - 2, gridH - 2));
+    // The same grids on the CPU, for what the exe darkens there instead of in a vertex shader (particles).
+    static byte[]? _warA, _warB;
+    static float _warT;
+    static int _warW, _warH;
+
+    /// <summary>
+    /// Fog-of-war brightness (0..1; 1 without fog of war) at a world position, as the shaders' h5_warfog_at: the exe's
+    /// per-point query of the transparent renderer (FUN_00cf9a80, vtable slot 0087e370: value = A·t + B·(1 − t) from
+    /// the sampler FUN_00cf9420; an empty answer — no fog of war — counts as 1 in the particle effect 00bf4e80).
+    /// </summary>
+    public static float WarFogAt(Vector3 world)
+    {
+        if (_warA == null || _warB == null) return 1f;
+        float cx = world.X * 0.5f, cy = -world.Z * 0.5f;   // 2 world units per tile; map +y is world -Z
+        return H5.Adventure.Map.WarFogGrid.Sample(_warA, _warW, _warH, cx, cy) * _warT
+             + H5.Adventure.Map.WarFogGrid.Sample(_warB, _warW, _warH, cx, cy) * (1f - _warT);
+    }
 
     public static void DisableWarFog()
     {
         Register();
+        _warA = _warB = null;
         RenderingServer.GlobalShaderParameterSet("h5_warfog", Vector4.Zero);
     }
 

@@ -40,6 +40,24 @@ public static class WarFogGrid
             }
     }
 
+    /// <summary>
+    /// The grid's value (0..1) at corner coordinates (<paramref name="cx"/>, <paramref name="cy"/>) = world (x, y) × 0.5
+    /// (FUN_00cf9220): bilinear between the four texels around it, the texel index masked with W − 2 as in the exe's
+    /// sampler (FUN_00cf9420 / FUN_00cf8b40; its 14-bit fixed point is not reproduced). The renderer's CPU-side
+    /// users: the transparent renderer's per-point query (FUN_00cf9a80, vtable slot 0087e370) that the particle
+    /// effects scale their colours with (FUN_00bf4e80).
+    /// </summary>
+    public static float Sample(byte[] grid, int gridW, int gridH, float cx, float cy)
+    {
+        float fx = MathF.Floor(cx), fy = MathF.Floor(cy);
+        int x = (int)fx & (gridW - 2), y = (int)fy & (gridH - 2);
+        float tx = cx - fx, ty = cy - fy;
+        int i = y * gridW + x;
+        float top = grid[i] + (grid[i + 1] - grid[i]) * tx;
+        float bottom = grid[i + gridW] + (grid[i + gridW + 1] - grid[i + gridW]) * tx;
+        return (top + (bottom - top) * ty) / 255f;
+    }
+
     /// <summary>Smallest power of two ≥ n (the exe's bit smear of n − 1, plus one).</summary>
     public static int NextPow2(int n)
     {

@@ -57,6 +57,45 @@ public class EffectTests
         Assert.InRange((int)(mid & 0xff), 126, 128);
     }
 
+    /// <summary>
+    /// Fog of war on particles (H5_Game.exe 00bf4e80): the colour, alpha included, is sampled with fog × intensity —
+    /// per particle with PerParticleFog — and a quad whose colour has no bit of 0xF8F8F8F8 left is not emitted.
+    /// </summary>
+    [Fact]
+    public void ParticlesAreScaledByTheFogOfWarAndDroppedInTheUnexplored()
+    {
+        static BakedParticle At(float x) => new()
+        {
+            BirthFrame = 0, DeathFrame = 100,
+            Position = new[] { new PosKey(0, new Vector3(x, 0, 0)) },
+            Rotation = new[] { new FloatKey(0, 0f) },
+            Size = new[] { new Vec2Key(0, new Vector2(1, 1)) },
+            Color = new[] { new ColorKey(0, 0xffc08040u) },
+            Texture = new[] { new IndexKey(0, 0) },
+        };
+        var bake = new ParticleBake { Length = 10, Fps = 10, Particles = new[] { At(0), At(10), At(20) } };
+        var inst = new ParticleInstanceDef();
+        var cycles = new[] { new ParticleCycle(5f, true, 0) };
+        List<ParticleQuad> Build(float intensity, Func<Vector3, float>? fogAt)
+        {
+            var quads = new List<ParticleQuad>();
+            ParticleSystem.BuildQuads(bake, inst, cycles, Matrix4x4.CreateTranslation(100, 0, 0), Vector3.UnitX, Vector3.UnitY,
+                Vector3.UnitZ, Vector3.Zero, intensity, quads, fogAt: fogAt);
+            return quads;
+        }
+
+        Assert.All(Build(1f, null), q => Assert.Equal(0xffc08040u, q.Color));
+        // One value for the whole instance (folded into the intensity by the caller): black drops every quad.
+        Assert.Empty(Build(0f, null));
+        Assert.All(Build(0.5f, null), q => Assert.Equal(ParticleSampler.ScaleColor(0xffc08040u, 0.5f), q.Color));
+        // Per particle, asked at the particle's output-space position: explored at x < 105, half at 110, unexplored beyond.
+        var seen = new List<float>();
+        var per = Build(1f, p => { seen.Add(p.X); return p.X < 105 ? 1f : p.X < 115 ? 0.5f : 0f; });
+        Assert.Equal(new[] { 100f, 110f, 120f }, seen);
+        Assert.Equal(new[] { 0xffc08040u, ParticleSampler.ScaleColor(0xffc08040u, 0.5f) }, per.Select(q => q.Color));
+        Assert.True((ParticleSampler.ScaleColor(0xffc08040u, 0.5f) >> 24) < 0x90);   // alpha fades with it
+    }
+
     [Fact]
     public void SamplersInterpolateLinearlyBetweenKeys()
     {
