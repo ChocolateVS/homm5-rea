@@ -1364,18 +1364,7 @@ public partial class AdvWorld : Node3D
         if (string.IsNullOrEmpty(charHref)) { GD.PushWarning($"[H5] hero {h.DefId}: no HeroCharacterAdventure"); return null; }
         var charPath = XdbRef.Parse(charHref, def.SourcePath).Path;
         if (TryLoad(charPath)?.Root is not { } character) { GD.PushWarning($"[H5] hero {h.DefId}: missing {charPath}"); return null; }
-        string? Href(XElement? e, string file)
-        {
-            var v = (string?)e?.Attribute("href");
-            return string.IsNullOrEmpty(v) ? null : XdbRef.Parse(v, file).Path;
-        }
-        var model = Href(character.Element("Model"), charPath);
-        var colour = _session.S.Players.Find(p => p.Index == h.Owner)?.Colour ?? "";
-        var variants = character.Element("ColourModels")?.Elements("Item").ToList();
-        int ci = AdvColors.ColourModelIndex(colour);
-        if (variants is { Count: > 0 } && ci < variants.Count && Href(variants[ci], charPath) is { } coloured && Game.Instance.Fs.Exists(coloured))
-            model = coloured;
-        var set = Href(character.Element("AdvMapAnimSet"), charPath) ?? Href(character.Element("ArenaAnimSet"), charPath);
+        var (model, set) = HeroVisual(character, charPath, _session.S.Players.Find(p => p.Index == h.Owner)?.Colour ?? "");
         if (model == null) return null;
         try
         {
@@ -1392,6 +1381,26 @@ public partial class AdvWorld : Node3D
             GD.PushWarning($"[H5] hero model {model}: {e.Message}");
             return null;
         }
+    }
+
+    /// <summary>
+    /// A hero's adventure visual (HeroCharacterAdventure): the Character's ColourModels item for the owner's colour when
+    /// it names an existing model, else its Model; AdvMapAnimSet, else ArenaAnimSet. The hero screen's stand (006c72e0)
+    /// shows the same adventure visual.
+    /// </summary>
+    internal static (string? Model, string? Set) HeroVisual(XElement character, string charPath, string colour)
+    {
+        string? Href(XElement? e)
+        {
+            var v = (string?)e?.Attribute("href");
+            return string.IsNullOrEmpty(v) ? null : XdbRef.Parse(v, charPath).Path;
+        }
+        var model = Href(character.Element("Model"));
+        var variants = character.Element("ColourModels")?.Elements("Item").ToList();
+        int ci = AdvColors.ColourModelIndex(colour);
+        if (variants is { Count: > 0 } && ci < variants.Count && Href(variants[ci]) is { } coloured && Game.Instance.Fs.Exists(coloured))
+            model = coloured;
+        return (model, Href(character.Element("AdvMapAnimSet")) ?? Href(character.Element("ArenaAnimSet")));
     }
 
     readonly Dictionary<int, float> _heroMoveSpeed = new();

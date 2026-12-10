@@ -226,7 +226,13 @@ public partial class HeroScreen : Control
             if (string.IsNullOrEmpty(href)) return;
             try
             {
-                var c = CharacterBuilder.Build(XdbRef.Parse(href, def.SourcePath).Path, adventureMap: true);
+                // 006c72e0 shows the adventure visual: the owner's ColourModels variant, as AdvWorld.BuildHero.
+                var charPath = XdbRef.Parse(href, def.SourcePath).Path;
+                if (!Game.Instance.Fs.Exists(charPath) || Game.Instance.Xdb.Load(charPath).Root is not { } character) return;
+                var colour = _adv.Session.S.Players.FirstOrDefault(p => p.Index == _hero.Owner)?.Colour ?? "";
+                var (model, set) = AdvWorld.HeroVisual(character, charPath, colour);
+                if (model == null) return;
+                var c = CharacterBuilder.BuildFromModel(model, set, System.IO.Path.GetFileNameWithoutExtension(charPath));
                 if (scene.Locators.TryGetValue("ph_hero", out var at)) c.Transform = at;
                 scene.AddChild(c);
             }
