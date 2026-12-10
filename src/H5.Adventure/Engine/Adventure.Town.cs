@@ -36,7 +36,7 @@ public sealed partial class Adventure
             siege: t.Level("TB_FORT") > 0);
     }
 
-    void CaptureTown(HeroState h, TownState t)
+    void CaptureTown(HeroState h, TownState t, bool afterBattle = false)
     {
         var prev = t.Owner;
         if (prev != h.Owner) RumourCaptured(O(t.Object), h.Owner);
@@ -46,8 +46,9 @@ public sealed partial class Adventure
         t.OwnedSinceDay = S.Day;
         h.InTown = t.Object;
         Emit(new ObjectCaptured(t.Object, h.Owner));
-        // Conquering a town is worth 500 experience (p.298).
-        GainExperience(h, 500);
+        // Conquering a town is worth 500 experience (p.298). After a battle it is the battle experience's second +500
+        // (exe 00af34e4, BattleExperience); the unguarded capture's award is not traced (kept from the manual).
+        if (!afterBattle) GainExperience(h, 500);
         // CAdvMapFlagged::SetOwner (00cd1010 / 00cd5400 → 004530e0 → 00451f90): the new owner's 12 around the town.
         if (PlayerByIndex(h.Owner) is { } np) RevealCaptured(np, t.Pos);
         if (prev != h.Owner) ObjEventTownCaptured(prev, h.Owner);   // checker slot 12

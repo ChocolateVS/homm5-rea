@@ -17,6 +17,8 @@ public sealed partial class Adventure
         public int Attack, Defence, Morale, Luck;
         /// <summary>Applied to the side's hero only ("defending heroes").</summary>
         public int HeroSpellPower, HeroKnowledge;
+        /// <summary>The Infernal Loom penalty included in <see cref="Luck"/> (SideBonus.InfernalLoom).</summary>
+        public int InfernalLoom;
     }
 
     /// <summary>
@@ -95,7 +97,7 @@ public sealed partial class Adventure
             case Towns.Sylvan when t.Level("TB_SPECIAL_2") >= 2:      // Sparkling Fountain
                 d.Luck += (int)V("Sylvian_SparklingFountainDefenderLuckBonus", 2); break;
             case Towns.Inferno when t.Level("TB_SPECIAL_1") > 0:     // Infernal Loom
-                a.Luck -= (int)V("Inferno_InfernalLoomEnemyLuckPenalty", 2); break;
+                a.InfernalLoom = (int)V("Inferno_InfernalLoomEnemyLuckPenalty", 2); a.Luck -= a.InfernalLoom; break;
             case Towns.Necropolis when t.Level("TB_SPECIAL_2") > 0:  // Unholy Temple
                 a.Morale -= (int)V("Necropolis_UnholyTempleEnemyMoralePenalty", 2); break;
         }
@@ -150,6 +152,6 @@ public sealed partial class Adventure
 
     static void AddSide(SideBonus s, TownCombatBonus b)
     {
-        s.Attack += b.Attack; s.Defence += b.Defence; s.Morale += b.Morale; s.Luck += b.Luck;
+        s.Attack += b.Attack; s.Defence += b.Defence; s.Morale += b.Morale; s.Luck += b.Luck; s.InfernalLoom += b.InfernalLoom;
     }
 }

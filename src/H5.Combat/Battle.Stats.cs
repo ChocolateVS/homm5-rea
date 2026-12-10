@@ -415,8 +415,14 @@ public sealed partial class Battle
     {
         if (u.IsObject) return 0;
         var h = HeroOf(u);
+        // A stack made in the battle takes the combat hero's vf 0x1b4 (00bbff00) as its luck base: the hero's luck (vf 8)
+        // minus clamp(Inferno_InfernalLoomEnemyLuckPenalty, −5, 5) (RPGStats +0x134) when the hero has
+        // SPELL_TOWN_INFERNAL_LOOM (vf 0x28(0x99)), then the week for the HERO's race (vf 0x254 → 0045a0e0 → 00bcdcf0);
+        // no other side bonus, and no hero leaves 0 (as the morale twin 00bbffc0).
+        int b = u.Summoned ? (h.Present ? MoonWeek.MoraleLuck(h.Luck - Math.Clamp(Side(u).InfernalLoom, -5, 5), h.Town, S.Week) : 0)
+            : (h.Present ? h.Luck : 0) + Side(u).Luck;
         // Week of the month on the base luck (exe 004ba970 → 00bcdcf0); Balance also drops the effects (00a6abf0).
-        int l = MoonWeek.MoraleLuck((h.Present ? h.Luck : 0) + Side(u).Luck, u.Town, S.Week);
+        int l = MoonWeek.MoraleLuck(b, u.Town, S.Week);
         l += MicroArtifacts.Bonus(u, MicroEffect.Luck);   // exe 004ba970: MAE_LUCK after the week adjustment
         if (MoonWeek.IsBalance(S.Week)) return l;
         var eh = Enemy(u.Side);

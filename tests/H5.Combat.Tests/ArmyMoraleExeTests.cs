@@ -110,4 +110,26 @@ public class ArmyMoraleExeTests(GameDataFixture f)
         imp.Summoned = true;                                       // no hero: base 0, then the getter's week
         Assert.Equal(1, b.MoraleOf(imp));
     }
+
+    [Fact]
+    public void SummonedStacksTakeTheHerosLuckLessTheInfernalLoomOnly()
+    {
+        // 00bbff00 (combat hero vf 0x1b4): hero luck (vf 8) − clamp(Inferno_InfernalLoomEnemyLuckPenalty, −5, 5) when the hero
+        // has SPELL_TOWN_INFERNAL_LOOM, then the week; no other side bonus (a deployed stack keeps the whole side luck).
+        var (b, s) = Setup(true, Foot, Fire);
+        var foot = s.Units.First(u => u.Side == 0 && u.CreatureId == Foot);
+        var fire = s.Units.First(u => u.Side == 0 && u.CreatureId == Fire);
+        fire.Summoned = true;
+        s.Heroes[0].Luck = 3;
+        s.SideBonuses[0].Luck = -2 + 1;                            // the loom's −2 and +1 of a specialisation
+        s.SideBonuses[0].InfernalLoom = 2;
+        Assert.Equal(2, b.LuckOf(foot));
+        Assert.Equal(1, b.LuckOf(fire));
+        s.SideBonuses[0].InfernalLoom = 9;                         // the penalty is clamped to 5
+        Assert.Equal(-2, b.LuckOf(fire));
+        var imp = s.Units.First(u => u.Side == 1);
+        imp.Summoned = true;                                       // no hero: base 0
+        s.SideBonuses[1].Luck = 1;
+        Assert.Equal(0, b.LuckOf(imp));
+    }
 }

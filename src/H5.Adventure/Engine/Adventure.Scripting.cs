@@ -256,7 +256,7 @@ public sealed partial class Adventure
     /// </summary>
     bool VirtualHeroIsListed(int owner) => PlayerByIndex(owner) is { } p && PlayerHeroList(owner).Count < MaxHeroesFor(p);
 
-    /// <summary>The attacker took a virtual town: the capture's experience (as <see cref="CaptureTown"/>) and the event the script host answers with the record's CaptureTrigger.</summary>
+    /// <summary>The attacker took a virtual town: the event the script host answers with the record's CaptureTrigger (its +500 is the battle experience's town bonus, exe 00af34e4).</summary>
     void CaptureVirtualTown(HeroState h, TownState t, string record, HeroState? garrisonHero)
     {
         int prev = t.Owner;
@@ -264,7 +264,6 @@ public sealed partial class Adventure
         t.Owner = h.Owner;
         Emit(new VirtualTownCaptured(record, prev, h.Owner, h.Id,
             garrisonHero != null && VirtualHeroIsListed(garrisonHero.Owner) ? garrisonHero.DefId : ""));
-        GainExperience(h, 500);
     }
 
     public void ScriptReveal(int player, Tile center, int radius) => Reveal(ScriptPlayer(player, create: true), center, radius);

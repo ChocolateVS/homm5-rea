@@ -18,8 +18,10 @@ public static class ProtocolInfo
     /// 7: towns carry when they joined their owner's town list (<c>TownState.Joined</c>, <c>AdvState.TownJoins</c>).
     /// 8: battle results name each side's destroyed war machines (<c>ArmyOutcome.LostMachines</c>, finish 004dc920).
     /// 9: heroes carry their spell book page (<c>HeroState.SpellBookmark</c> / <c>SpellBookFirst</c>, CSetHeroPageCmd).
-    /// 10: the state carries the map objects' exe world ids (<c>AdvState.WorldIds</c>, docs/rules/WORLD_IDS.md).</summary>
-    public const int Version = 10;
+    /// 10: the state carries the map objects' exe world ids (<c>AdvState.WorldIds</c>, docs/rules/WORLD_IDS.md).
+    /// 11: battle side bonuses carry the Infernal Loom's luck share (<c>SideBonus.InfernalLoom</c>, summoned stacks' luck
+    /// 00bbff00); the damage roll takes the exe's float range (<c>Rng.RangeX87</c>).</summary>
+    public const int Version = 11;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

@@ -40,6 +40,21 @@ public class AuditBattleExpTests(Fixture f)
         Assert.Equal(1799, g.BattleExperience(h, 1000, opponentHeroLost: true, 1));
     }
 
+    // exe 00af34d9..00af34e4: a second +500 when the opponent army holds a town (side vf 0x14 = +0x38, set only by
+    // 004db470 from the town battle loader 00855d70) — before Talented Warrior and the week, like the hero's +500.
+    [Fact]
+    public void BeatingATownsArmyAddsTheSecondFiveHundred()
+    {
+        var g = f.NewGame();
+        var h = g.S.Heroes.First(x => x.Owner == g.Current.Index);
+        h.Skills.RemoveAll(s => s.SkillId == "HERO_SKILL_LEARNING");
+        h.Artifacts.Clear();
+        h.Specialization = "";
+        g.S.MoonWeek = "WEEK_OF_FOLLY";
+        Assert.Equal((1001 + 1000) / 2, g.BattleExperience(h, 1001, opponentHeroLost: true, 1, opponentTown: true));
+        Assert.Equal((1001 + 500) / 2, g.BattleExperience(h, 1001, opponentHeroLost: false, 1, opponentTown: true));
+    }
+
     // exe FUN_00bbf610: the hero's cast subtracts from the CHero's own mana field — the combat hero is the adventure
     // hero, so a battle starts with the hero's current spell points and the spent points stay spent. The engine
     // refilled the hero for every battle and never took the spent mana off.

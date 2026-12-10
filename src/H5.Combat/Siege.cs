@@ -453,16 +453,24 @@ public sealed partial class Battle
         }
     }
 
-    void MoatSpell(Unit u, MoatSpellDef sp)
+    internal void MoatSpell(Unit u, MoatSpellDef sp)
     {
         if (!u.Alive || sp.Spell is "SPELL_NONE" or "" || !RollPercent(sp.Chance)) return;
         switch (sp.Spell)
         {
+            // The town record's MoatSpells (FUN_00c515c0 → FUN_00c513e0 → FUN_00bbe760). Both creature-ability spells are
+            // MAGIC_SCHOOL_SPECIAL (FUN_00a34610), not in FUN_00a34130's list and not in FUN_004e5e60's, so 00bbe760 makes no
+            // resistance / immunity test for them, and FUN_00a349f0 gives no ReceiveCurseRP in the effect add 00bbe150.
             case "SPELL_ABILITY_ENTANGLING_ROOTS":
-                AddEffect(u, new Effect { Id = H5.Combat.Fx.MoatRoots, Remaining = Math.Max(1, sp.SpellPower), SourceSide = 1 });
+                // Duration 004e57d0 (ECX = spell, EDX = power) case 0xac: round(turn · power) — the entry's power in turns.
+                AddEffect(u, new Effect { Id = H5.Combat.Fx.MoatRoots, Remaining = Math.Max(0, sp.SpellPower), SourceSide = 1 });
                 break;
             case "SPELL_ABILITY_POISONOUS_ATTACK":
-                AddEffect(u, new Effect { Id = H5.Combat.Fx.Poison, Value = sp.SpellPower, Actions = 3, SourceSide = 1 });
+                // 00c513e0: the mastery argument is AssasinPoisonCounter (RPGStats +0x320), at least 1, the duration
+                // 0x7ffffffe (004e57d0 case 0xb4); 00bbe150 puts it on with vf 0x25c (FUN_00a73d40 → 00a73ab0: replaces any
+                // poison, no "stronger one stays" rule — that is the creature caller's, 00a61720). Damage per tick = power.
+                AddEffect(u, new Effect { Id = H5.Combat.Fx.Poison, Value = sp.SpellPower, Value2 = sp.SpellPower,
+                    Actions = Math.Max(1, (int)Stats.Get("combat/Creatures/Dungeon/AssasinPoisonCounter", 3)), SourceSide = 1, Dispellable = true });
                 break;
             case "SPELL_EFFECT_MASTER_OF_LIGHTNING":
                 MasterOfLightningAtb(u);   // exe FUN_004e5c20

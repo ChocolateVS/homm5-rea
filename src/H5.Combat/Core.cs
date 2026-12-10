@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using System.Text.Json.Serialization;
 
 namespace H5.Combat;
@@ -65,6 +66,18 @@ public sealed class Rng
 
     /// <summary>Uniform real in [min, max].</summary>
     public double RangeD(double min, double max) => min + (max - min) * NextDouble();
+
+    /// <summary>
+    /// The battle RNG's float range (exe vf 8 = 008c04e0) under the game's control word: r is the draw as a signed int
+    /// (FILD; + 2^32 as a chopped FADD when negative), min + chop(chop(chop(max − min) · r) · 2^-32), the sum chopped.
+    /// The 32 bits come from our own stream (bit-exact sequences cannot match the exe's LCG anyway).
+    /// </summary>
+    public float RangeX87(float min, float max)
+    {
+        int r = (int)(uint)(NextU64() >> 32);
+        double u = r >= 0 ? r : X87.Chop(r + 4294967296.0);
+        return X87.Add(X87.Mul(X87.Mul(X87.Sub(max, min), u), 2.3283064365386963E-10), min);
+    }
 
     public bool Chance(double p) => p > 0 && (p >= 1 || NextDouble() < p);
 }

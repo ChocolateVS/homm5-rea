@@ -526,7 +526,7 @@ public sealed partial class Battle
         float fmin = (float)min, fmax = (float)max;
         if (fmin == fmax) return X87.Mul(count, fmin);
         float sum = 0;
-        for (int i = 0, n = Math.Min(count, 3); i < n; i++) sum = X87.Add(sum, (float)S.Rng.RangeD(fmin, fmax));
+        for (int i = 0, n = Math.Min(count, 3); i < n; i++) sum = X87.Add(sum, S.Rng.RangeX87(fmin, fmax));
         return count > 3 ? X87.Mul(X87.Mul(count, sum), 0.33333334f) : sum;
     }
 
@@ -543,6 +543,10 @@ public sealed partial class Battle
     /// </summary>
     public int ComputeDamage(Unit a, Unit t, Hit hit, bool ranged, double luckMult = 1)
     {
+        // exe 00a5c790 (00a5c79e..00a5c7ff): an attacker with ABILITY_CRUSHING_BLOW (0x7b) striking a war machine (target
+        // vf 0x84 ≠ 0) skips the whole pipeline: FILD count (vf 0x1d8) · CrushigBlowCoef (RPGStats +0x508), FISTP under chop.
+        if (t.IsWarMachine && HasAbilityNow(a, Ab.CrushingBlow))
+            return (int)X87.Mul(a.Count, (float)Stats.Get("combat/Creatures/Stronghold/CrushigBlowCoef", 10));
         var ah = HeroOf(a); var th = HeroOf(t);
         bool melee = !ranged;
         bool isShooter = a.MaxShots > 0 && !a.IsWarMachine;

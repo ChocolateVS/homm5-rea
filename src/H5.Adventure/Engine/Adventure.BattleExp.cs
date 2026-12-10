@@ -22,14 +22,16 @@ public sealed partial class Adventure
 
     /// <summary>
     /// Experience of a winning hero (exe FUN_00af3430): killed creatures' experience, +500 when the enemy hero is
-    /// lost (not fled / surrendered, 004d99b0), × (level·0.02 + 1) for HERO_SPEC_TALENTED_WARRIOR (FILD level, FMUL /
+    /// lost (not fled / surrendered, 004d99b0), +500 more when the opponent army holds a town (00af34d9..00af34e4: side
+    /// vf 0x14 = +0x38, set only by 004db470 from the town battle loader 00855d70 → 008556a0), × (level·0.02 + 1) for HERO_SPEC_TALENTED_WARRIOR (FILD level, FMUL /
     /// FADD the doubles 00e79ac8 / 00e12e00, FIMUL exp — each step chopped to 24 bits by the x87 control word — then chop),
     /// × the neutral-army coefficient (chop), the hero modifier (vcall 0x19c), then Week of Folly / 2 and Week of
     /// Honor × 2 (FUN_00bcdc60) on the final amount.
     /// </summary>
-    public long BattleExperience(HeroState h, long exp, bool opponentHeroLost, double neutralCoef)
+    public long BattleExperience(HeroState h, long exp, bool opponentHeroLost, double neutralCoef, bool opponentTown = false)
     {
         if (opponentHeroLost) exp += 500;
+        if (opponentTown) exp += 500;
         if (h.Specialization == "HERO_SPEC_TALENTED_WARRIOR") exp = (long)X87.Mul(X87.Add(X87.Mul(h.Level, 0.02), 1f), exp);
         if (neutralCoef != 1) exp = (long)X87.Mul(exp, (float)neutralCoef);   // 00af358e: FILD exp, FMUL float, chop
         exp = ExperienceModifiers(h, exp);

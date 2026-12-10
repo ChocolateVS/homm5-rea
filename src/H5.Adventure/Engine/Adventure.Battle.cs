@@ -704,7 +704,9 @@ public sealed partial class Adventure
         }
         // exe FUN_00af3430: +500 for a defeated hero, Talented Warrior, neutral coefficient, Enlightenment & co, week.
         // +500 only when the defending hero is lost, not when he fled or surrendered (exe 004d99b0 via 00af3430).
-        expAtt = BattleExperience(att, expAtt, opponentHeroLost: defHero != null && !defRetreated, neutralCoef);
+        // The town's +500 is the battle's second bonus (00af34e4: the defending army holds the town), not a capture award.
+        bool townBattle = pb.VirtualTown != null || pb.DefenderObject >= 0 && O(pb.DefenderObject).Kind == ObjectKind.Town;
+        expAtt = BattleExperience(att, expAtt, opponentHeroLost: defHero != null && !defRetreated, neutralCoef, opponentTown: townBattle);
         var (combatResult, savedArmies) = SavedCombatRecord(c, pb, att, defHero, attackerBefore);
 
         // The army of a hero that fled is emptied by RetreatHero (0045a590), a surrendered hero keeps its survivors.
@@ -752,7 +754,7 @@ public sealed partial class Adventure
                         break;
                     case ObjectKind.Town when S.Town(o.Index) is { } t:
                         t.Garrison = State.Army.Empty();
-                        CaptureTown(att, t);
+                        CaptureTown(att, t, afterBattle: true);
                         break;
                     case ObjectKind.Building:
                         LootBank(att, o, os);

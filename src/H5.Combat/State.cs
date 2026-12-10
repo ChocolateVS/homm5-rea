@@ -373,6 +373,14 @@ public sealed class BattleState
 public sealed class SideBonus
 {
     public int Attack, Defence, Morale, Luck;
+    /// <summary>
+    /// The Infernal Loom's luck penalty when this side assaults an Inferno town with the building (the exe puts
+    /// SPELL_TOWN_INFERNAL_LOOM 0x99 on the combat hero; 00bbff00 subtracts clamp(Inferno_InfernalLoomEnemyLuckPenalty,
+    /// −5, 5), RPGStats +0x134). Already part of <see cref="Luck"/>; kept apart for the stacks summoned in the battle.
+    /// (Not written when 0, so other battles' state and hashes are unchanged.)
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int InfernalLoom;
 }
 
 /// <summary>Adventure facts behind the combat AI's flee decision (exe FUN_00c972d0), see <see cref="BattleState.AiRetreat"/>.</summary>
