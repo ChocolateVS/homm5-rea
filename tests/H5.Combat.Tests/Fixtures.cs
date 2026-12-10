@@ -16,6 +16,13 @@ public sealed class GameDataFixture : IDisposable
         var fs = PakFileSystem.OpenInstall(GameInstall.Locate());
         return (fs, GameDatabase.Load(fs));
     });
+    // The database as loaded, before any test saw it (SharedDatabaseTests).
+    static readonly Lazy<(ulong All, Dictionary<string, ulong> Parts)> Loaded = new(() =>
+        (DatabaseFingerprint.Of(Shared.Value.Db), DatabaseFingerprint.Parts(Shared.Value.Db)));
+
+    public GameDataFixture() { _ = Loaded.Value; }
+    public static ulong LoadedFingerprint => Loaded.Value.All;
+    public static IReadOnlyDictionary<string, ulong> LoadedParts => Loaded.Value.Parts;
 
     public PakFileSystem Fs => Shared.Value.Fs;
     public GameDatabase Db => Shared.Value.Db;

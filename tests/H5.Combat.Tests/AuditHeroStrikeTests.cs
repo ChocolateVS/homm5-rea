@@ -75,27 +75,24 @@ public class AuditHeroStrikeTests(GameDataFixture f)
     [Fact]
     public void RingOfLifeAddsTwoHealthPerRing()
     {
+        // The preset hero belongs to the database every test class shares: the rings go on a copy of it.
+        var preset = f.Db.DuelPresets[0].Hero;
         BattleState Make(int rings)
         {
-            var hero = f.Db.DuelPresets[0].Hero;
-            var s = BattleSetup.Create(f.Db,
+            var hero = new HeroInstance
+            {
+                Shared = preset.Shared, Level = preset.Level, Attack = preset.Attack, Defence = preset.Defence,
+                SpellPower = preset.SpellPower, Knowledge = preset.Knowledge, Skills = preset.Skills.ToList(), Perks = preset.Perks.ToList(),
+                Artifacts = preset.Artifacts.Where(a => a != "RING_OF_LIFE").Concat(Enumerable.Repeat("RING_OF_LIFE", rings)).ToList(),
+            };
+            return BattleSetup.Create(f.Db,
                 new ArmySetup { Hero = hero, Army = new() { new ArmySlot("CREATURE_IMP", 10) } },
                 new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot("CREATURE_IMP", 10) } },
                 7, skipTactics: true, arena: "Grass_Big_01");
-            return s;
         }
-        var hi = f.Db.DuelPresets[0].Hero;
-        var saved = hi.Artifacts.ToList();
-        try
-        {
-            hi.Artifacts.RemoveAll(a => a == "RING_OF_LIFE");
-            int plain = Make(0).Units.First(u => u.Side == 0).BaseHealth;
-            hi.Artifacts.Add("RING_OF_LIFE");
-            Assert.Equal(plain + 2, Make(1).Units.First(u => u.Side == 0).BaseHealth);
-            hi.Artifacts.Add("RING_OF_LIFE");
-            Assert.Equal(plain + 4, Make(2).Units.First(u => u.Side == 0).BaseHealth);
-        }
-        finally { hi.Artifacts.Clear(); hi.Artifacts.AddRange(saved); }
+        int plain = Make(0).Units.First(u => u.Side == 0).BaseHealth;
+        Assert.Equal(plain + 2, Make(1).Units.First(u => u.Side == 0).BaseHealth);
+        Assert.Equal(plain + 4, Make(2).Units.First(u => u.Side == 0).BaseHealth);
     }
 
     // exe 00978670 / FUN_00977260: when the enemy hero's armed Counterspell negates a spell, a caster with Dark Renewal
