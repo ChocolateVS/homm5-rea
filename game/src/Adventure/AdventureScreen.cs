@@ -802,6 +802,7 @@ public partial class AdventureScreen : Control
         _turnTimer?.Update(Session.IsHumanTurn);
         AiFrameStats.Frame();
         if (StepComputerTurns()) return;
+        if (Autoplay && _modal > 0) DevAutoDismiss(delta); else _dismissWait = 0;
         if (_playing || _modal > 0) return;
         if (Session.TryDequeue(out var ev, out var player))
         {
@@ -1535,7 +1536,7 @@ public partial class AdventureScreen : Control
                 // get an announcement of kind 5 (00c20bb0 → 00a7d560) when the loser's vf 0x78 (+0x60c) is clear:
                 // icon RPGRoot DEFEAT_OTHER_PLAYERS_MESSAGE_ICON, tooltip DEFEAT_OTHER_PLAYERS_MESSAGE_TOOLTIP, and
                 // 00667fd0 sets kind 5's text to WinLooseMessages player_defeated with PlayerName (004fdb60(loser, 1)).
-                if (pe.Player == Session.Human.Index) { if (!IsCampaignMission) await MissionEnd(false); }
+                if (pe.Player == Session.Human.Index) { if (!IsCampaignMission) await MissionEnd(false, "eliminated (objective failed / no town or hero)"); }
                 else if (Session.Human.Alive && !Session.S.Finished)
                     Announcements.Post((UiGameRoot.RelatedText("WinLooseMessages", "player_defeated") ?? "").Replace("<value=PlayerName>", TeamPlayerName(pe.Player)),
                         AdvTexts.Rpg("DEFEAT_OTHER_PLAYERS_MESSAGE_TOOLTIP"), AdvTexts.RpgIcon("DEFEAT_OTHER_PLAYERS_MESSAGE_ICON"), AnnouncementBoxes.DefeatKind);
@@ -1553,7 +1554,7 @@ public partial class AdventureScreen : Control
                 bool won = ge.WinnerTeam == Session.Human.Team;
                 if (won) RecordHallOfFame();
                 // A campaign mission's end is shown (and continued) by ScriptUiBridge.
-                if (!IsCampaignMission) await MissionEnd(won);
+                if (!IsCampaignMission) await MissionEnd(won, ge.Reason);
                 break;
             case BattleRequested:
                 // The battle starts once playback is idle (see _Process).
@@ -1569,13 +1570,16 @@ public partial class AdventureScreen : Control
     /// (009958bc / 00995948) — the map player's VictoryMessageRef / DefeatMessageRef, an empty one replaced at the game's
     /// start (00c9fa80) by RPGRoot DEFAULT_VICTORY_MESSAGE / DEFAULT_DEFEAT_MESSAGE.
     /// </summary>
-    Task MissionEnd(bool won)
+    Task MissionEnd(bool won, string why = "")
     {
         if (Autoplay)
         {
             // Test runs end with the game: the results window would take the player back to the menu.
             Autoplay = false;
-            GD.Print($"[H5] adventure autoplay: mission {(won ? "won" : "lost")} on day {Session.S.Day}, hash {Session.S.ComputeHash()}");
+            GD.Print($"[H5] adventure autoplay: mission {(won ? "won" : "lost")} on day {Session.S.Day} ({why}), hash {Session.S.ComputeHash()}");
+            var hs = Session.S;
+            GD.Print("[H5] autoplay: end state: heroes " + string.Join(", ", hs.Heroes.Where(h => h.Owner == Session.Human.Index).Select(h => $"{h.Name} alive {h.Alive} at {h.Pos}"))
+                + "; objectives " + string.Join(", ", (hs.Objectives ?? new()).Where(o => o.Player == Session.Human.Index).Select(o => $"{o.Name} state {o.State}")));
             AutoplayFinished?.Invoke();
         }
         return MissionEndWindow(won);
@@ -1995,6 +1999,9 @@ public partial class AdventureScreen : Control
         if (Autoplay && !AutoplayRealCombat)
         {
             Save.SaveManager.SaveBeforeCombat(this);
+            string ObjArmy(int o) => Session.S.Objects.TryGetValue(o, out var os) ? $"{(o < Session.Map.Objects.Count ? Session.Map.Objects[o].Kind : default)} [{string.Join(" ", os.Army.Concat(os.Guards).Where(a => a is { Count: > 0 }).Select(a => $"{a!.Creature}x{a.Count}"))}]" : "?";
+            string Army(int hero) => Session.S.Heroes.FirstOrDefault(h => h.Id == hero) is { } bh ? $"{bh.Name} [{string.Join(" ", bh.Army.Where(a => a is { Count: > 0 }).Select(a => $"{a!.Creature}x{a.Count}"))}]" : "-";
+            GD.Print($"[H5] autoplay: battle day {Session.S.Day}: {Army(pb.AttackerHero)} vs {(pb.DefenderHero >= 0 ? Army(pb.DefenderHero) : $"object {pb.DefenderObject} {ObjArmy(pb.DefenderObject)}")} at {pb.Where}");
             Session.QuickCombat();
             return;
         }
@@ -2076,6 +2083,55 @@ public partial class AdventureScreen : Control
 
     /// <summary>Dev (Dev.AutoplayWatch): the open dialog count, for the stall report.</summary>
     internal int DevModalInfo => _modal;
+
+    double _dismissWait;
+    string _dismissMissing = "";
+
+    /// <summary>
+    /// Dev (autoplay): a box over the map (a script's MessageBox / question / talk box, a dialog scene, a map dialog) is
+    /// answered as a player would after a second on screen: a click on the top box's OK (or Skip) button, sent as mouse
+    /// input. A box with no such button is logged once.
+    /// </summary>
+    void DevAutoDismiss(double delta)
+    {
+        if ((_dismissWait += delta) < 1.0) return;
+        _dismissWait = 0;
+        var view = GetViewport().GetVisibleRect();
+        for (int i = _dialogLayer.GetChildCount() - 1; i >= 0; i--)
+        {
+            if (_dialogLayer.GetChild(i) is not Control top || !top.IsVisibleInTree()) continue;
+            UiNode? best = null;
+            int rank = int.MaxValue;
+            void Walk(Node n)
+            {
+                foreach (var c in n.GetChildren())
+                {
+                    if (c is UiNode { IsButton: true } u && u.Window.Enabled && u.IsVisibleInTree() && view.HasPoint(u.GetGlobalRect().GetCenter()))
+                    {
+                        string name = u.Window.Name ?? "";
+                        int r = name.Equals("ButtonOk", StringComparison.OrdinalIgnoreCase) ? 0
+                            : System.Text.RegularExpressions.Regex.IsMatch(name, "^(ok|okbtn|buttonok|ok_btn)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? 1
+                            : name.Contains("skip", StringComparison.OrdinalIgnoreCase) ? 2 : int.MaxValue;
+                        if (r < rank) { rank = r; best = u; }
+                    }
+                    Walk(c);
+                }
+            }
+            Walk(top);
+            if (best == null)
+            {
+                if (_dismissMissing != top.Name) GD.Print($"[H5] autoplay: box {top.Name} has no OK / Skip button");
+                _dismissMissing = top.Name;
+                return;
+            }
+            var at = best.GetGlobalRect().GetCenter();
+            GD.Print($"[H5] autoplay: dismiss {top.Name} with {best.Window.Name} \"{best.PlainText}\"");
+            DevArgs.SendMouse("move", at, quiet: true);
+            DevArgs.SendMouse("press", at, quiet: true);
+            DevArgs.SendMouse("release", at, quiet: true);
+            return;
+        }
+    }
 
     void AutoplayStep()
     {

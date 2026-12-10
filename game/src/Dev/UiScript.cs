@@ -23,7 +23,8 @@ namespace H5Reborn.Dev;
 /// <item>`ended [T]`: until the network game (battle or adventure map) has ended.</item>
 /// <item>`row REGEX [T]` / `dblrow REGEX [T]`: clicks / double-clicks the first list row whose cells match.</item>
 /// <item>`cell N|random`: clicks a cell of the duel presets grid.</item>
-/// <item>`clicktext REGEX [T]`: clicks a visible text that matches; `at X,Y`: clicks game pixel X,Y.</item>
+/// <item>`clicktext REGEX [T]`: clicks a visible text that matches; `at X,Y`: clicks game pixel X,Y; `drag X1,Y1 X2,Y2` /
+/// `shiftdrag X1,Y1 X2,Y2`: presses at the first point, moves to the second and releases there (with Shift held).</item>
 /// <item>`edit REGEX TEXT`: clicks the edit line whose node path matches, clears it and types TEXT; `key NAME` presses a key.</item>
 /// <item>`log REGEX [T]`: until a printed log line (since the script started) matches.</item>
 /// <item>`lognew REGEX [T]`: the same for lines printed after this step starts.</item>
@@ -146,6 +147,21 @@ public partial class UiScript : Node
             {
                 var xy = rest.Split(',');
                 ClickAt(new Vector2(float.Parse(xy[0]), float.Parse(xy[1])));
+                return "";
+            }
+            case "drag":
+            case "shiftdrag":
+            {
+                // drag X1,Y1 X2,Y2: press at the first point, move there in steps, release at the second (shiftdrag:
+                // with Shift held, as for splitting a stack)
+                var pts = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split(',')).Select(a => new Vector2(float.Parse(a[0]), float.Parse(a[1]))).ToArray();
+                if (cmd == "shiftdrag") Input.ParseInputEvent(new InputEventKey { Keycode = Key.Shift, PhysicalKeycode = Key.Shift, Pressed = true });
+                DevArgs.SendMouse("move", pts[0]);
+                DevArgs.SendMouse("press", pts[0]);
+                await Wait(0.2);
+                for (int i = 1; i <= 8; i++) { DevArgs.SendMouse("move", pts[0].Lerp(pts[1], i / 8f), quiet: true); await Wait(0.05); }
+                DevArgs.SendMouse("release", pts[1]);
+                if (cmd == "shiftdrag") Input.ParseInputEvent(new InputEventKey { Keycode = Key.Shift, PhysicalKeycode = Key.Shift, Pressed = false });
                 return "";
             }
             case "myturn":

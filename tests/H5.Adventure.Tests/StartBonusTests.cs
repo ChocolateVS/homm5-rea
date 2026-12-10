@@ -129,4 +129,16 @@ public class StartBonusTests(Fixture f)
         }
         finally { (mp.DefaultBonus, mp.HeroInTown, mp.MainHeroUid) = saved; }
     }
+
+    /// <summary>
+    /// QA sweep 3 (mercury 18–21 between Cup of Thunder starts): the custom game seeds each new game at random
+    /// (AdvNetHooks.OpenHotSeatGame) and the random bonus can be RESOURCE, +3..6 mercury for Stronghold (004fd860). The
+    /// same seed gives the same purse.
+    /// </summary>
+    [Fact]
+    public void RandomBonusIsTheSameForTheSameSeed()
+    {
+        for (ulong seed = 1; seed <= 12; seed++)
+            Assert.Equal(Start(0, seed).P.Purse.R.ToArray(), Start(0, seed).P.Purse.R.ToArray());
+    }
 }
