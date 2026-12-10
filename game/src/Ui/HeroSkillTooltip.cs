@@ -78,10 +78,10 @@ public static class HeroSkillTooltip
     static Control Build(string id, int level, HeroState hero, Control source, Vector2 mouse)
     {
         var screen = new UiScreen(Window) { MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100 };
-        // The gathering has no size of its own: its arrange (00ac0690) grows it to the widest shown child — the SkillList
-        // (three entries: 3·100 + 13 + 13 + 2·2 = 330, the same with or without the size below). The size below is a
-        // minimum from the Name row (margins 13/13, size 230) for narrower lists (not verified against the exe).
-        screen.Root.Placement = screen.Root.Placement.MergedWith(new UiPlacement { Size = (new Int2(230 + 26, 0), true) });
+        // The gathering has no size of its own (data Size 0, margins 0 / 0 / 12 / 12): its arrange (00ac0690) takes the
+        // widest shown child by the child's data Placement Size (the generic size getter 00a4dda0 reads +0xa4 / +0xa8,
+        // not a laid-out rect) — Name's 230, or the SkillList's own arranged width (three entries: 3·100 + 13 + 13 +
+        // 2·2 = 330). With fewer than three entries the window is therefore 230 wide; nothing adds Name's margins.
         bool perk = Game.Instance.Db.Skills.TryGetValue(id, out var def) && def.IsPerk;
         screen.Find("Name")?.SetValue("name", Adventure.AdvDialogs.SkillName(id, level));
         screen.Find("Description")?.SetValue("description", Text(id, "DescriptionFileRef", level));

@@ -110,6 +110,10 @@ public partial class InputTestDriver : Node
                 var gh = _adv.Session.S.Hero(_adv.SelectedHeroId) ?? _adv.MyHeroes().First();
                 _adv.Session.Game.ScriptGiveArtifact(gh, arg);
                 break;
+            // `perk:SKILL_ID` (tooltip screenshots): the selected hero knows that perk.
+            case "perk":
+                (_adv.Session.S.Hero(_adv.SelectedHeroId) ?? _adv.MyHeroes().First()).Perks.Add(arg);
+                break;
             case "meet": _adv.MeetTest(); break;
             // `meet-own`: as meet, but another hero is first made the player's and moved onto the selected hero's tile.
             case "meet-own":
