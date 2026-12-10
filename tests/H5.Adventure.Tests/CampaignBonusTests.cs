@@ -81,4 +81,41 @@ public class CampaignBonusTests(Fixture f)
         if (mine != null) Assert.Same(mine, g.CampaignBonusHero(p, mine.DefId));
         Assert.Same(main, g.CampaignBonusHero(p, ""));
     }
+
+    /// <summary>00606cc0: with no hero selected the main hero (vf 0xc) comes first, else the first hero of the list
+    /// who holds no garrison.</summary>
+    [Fact]
+    public void SelectionCheckTakesTheMainHeroThenTheFirstFreeHero()
+    {
+        var g = f.NewGame("A2C1M1");
+        int p = g.S.Players.First(x => g.Map.Players[x.Index].MainHeroUid != null).Index;
+        var main = g.MainHeroOf(p)!;
+        Assert.Same(main, g.SelectionCandidate(p));
+        main.Garrisoned = true;
+        var next = g.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner == p && !h.Garrisoned);
+        Assert.Same(next, g.SelectionCandidate(p));
+        main.Garrisoned = false;
+        main.Alive = false;
+        Assert.NotSame(main, g.SelectionCandidate(p));
+    }
+
+    /// <summary>
+    /// The player's town list (vf 0xc4, +0x98): his starting towns in map order, then each town in the order it joined
+    /// him (00cd5400 → vf 0xd0 erase on the old owner, vf 0xcc = 004feea0 append on the new), not in map order.
+    /// </summary>
+    [SkippableFact]
+    public void TownListKeepsTheOrderTownsJoinedThePlayer()
+    {
+        var g = f.NewGame();
+        int p = g.S.Players.First(x => g.S.Towns.Any(t => t.Owner == x.Index)).Index;
+        var start = g.TownsOf(p).ToList();
+        var others = g.S.Towns.Where(t => t.Owner != p).ToList();
+        Require.That(others.Count >= 2, "the map needs two towns the player does not own");
+        g.ScriptCaptureTown(null, others[1], p);
+        g.ScriptCaptureTown(null, others[0], p);
+        Assert.Equal(start.Concat(new[] { others[1], others[0] }), g.TownsOf(p));
+        var copy = g.S.Clone();
+        Assert.Equal(g.S.ComputeHash(), copy.ComputeHash());
+        Assert.Equal(new[] { others[1].Joined, others[0].Joined }, new[] { 1, 2 });
+    }
 }

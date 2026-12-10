@@ -339,13 +339,12 @@ public partial class AdventureScreen : Control
     /// the town's index in the player's town list, 00613940): the selection is checked (00607d30 → 00606cc0: with no
     /// hero selected — or one who holds a garrison, 00603910 / 00b4c270 — the first hero of the player's list who holds none is taken), the town becomes the selected
     /// town (006044d0) and the camera goes to the selected hero, or to the town when no hero is selected (00595360:
-    /// the object's floor, vf 0xac, then its position, vf 0xa0). GAP: 00606cc0 first tries the interface's remembered
-    /// hero (slot +0x14) and the player's vf 0xc hero; only the list walk is built.
+    /// the object's floor, vf 0xac, then its position, vf 0xa0). The candidates are Adventure.SelectionCandidate's.
     /// </summary>
     public void TownExited(TownState town)
     {
-        // 00603910: no selected hero, or one that holds a town's garrison (00b4c270) → cleared, then the list walk.
-        if (Selected is not { Alive: true, Garrisoned: false }) TownHandsOverHero(MyHeroes().FirstOrDefault());
+        // 00603910: no selected hero, or one that holds a town's garrison (00b4c270) → cleared, then 00606cc0's candidates.
+        if (Selected is not { Alive: true, Garrisoned: false }) TownHandsOverHero(Session.Game.SelectionCandidate(Session.Human.Index));
         var at = Selected is { Alive: true } h ? h.Pos : town.Pos;
         if (at.Floor != World.Floor) World.SetFloor(at.Floor);
         World.Camera.CenterOn(at);

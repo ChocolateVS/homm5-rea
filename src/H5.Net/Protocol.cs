@@ -14,8 +14,9 @@ public static class ProtocolInfo
     /// <summary>4: adventure views sync as hashed segments (<c>ViewSegments</c>, view format 2) instead of JSON-tree patches.
     /// 5: stacks carry an identity (<c>Stack.Id</c>), battle results are written back per stack (<c>ArmyOutcome</c>),
     /// tactics arrangements are part of hero/town state.
-    /// 6: players carry the allies their shared reveals skip (<c>PlayerState.FogDeniedAllies</c>, CPlayer +0x66c).</summary>
-    public const int Version = 6;
+    /// 6: players carry the allies their shared reveals skip (<c>PlayerState.FogDeniedAllies</c>, CPlayer +0x66c).
+    /// 7: towns carry when they joined their owner's town list (<c>TownState.Joined</c>, <c>AdvState.TownJoins</c>).</summary>
+    public const int Version = 7;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

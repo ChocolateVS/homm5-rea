@@ -41,6 +41,7 @@ public sealed partial class Adventure
         var prev = t.Owner;
         if (prev != h.Owner) RumourCaptured(O(t.Object), h.Owner);
         LogTownOwner(prev, h.Owner);
+        if (prev != h.Owner) JoinTownList(t);
         t.Owner = h.Owner;
         t.OwnedSinceDay = S.Day;
         h.InTown = t.Object;

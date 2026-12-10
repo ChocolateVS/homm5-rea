@@ -508,6 +508,14 @@ public sealed class TownState
     public int Owner = -1;
     /// <summary>Day the current owner took the town (exe town economy +0x24, read by FUN_00451d70); −1 = since the start.</summary>
     public int OwnedSinceDay = -1;
+    /// <summary>
+    /// When the town joined its owner's town list (player +0x98, vf 0xc4): the owner change 00cd5400 removes it from the
+    /// old owner's list (vf 0xd0 = 004fdea0, an order-keeping erase) and appends it to the new one's (vf 0xcc = 004feea0),
+    /// so a player's list is his starting towns in map order, then the others in the order they joined him. 0 = since
+    /// the start; else <see cref="AdvState.TownJoins"/> at the change (absent from a save while 0).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Joined;
     public Tile Pos;
     /// <summary>Built level per building type (TB_*), 0 = not built.</summary>
     public Dictionary<string, int> Built = new();
@@ -865,6 +873,9 @@ public sealed class AdvState
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<TownState>? UnplacedTowns;
+    /// <summary>The towns that have changed owner so far (<see cref="TownState.Joined"/>); absent from a save while 0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int TownJoins;
     /// <summary>The map objects' states by object index (a copy-on-write copy in the AI's simulations, <see cref="ObjStateMap"/>).</summary>
     public ObjStateMap Objects = new();
     /// <summary>

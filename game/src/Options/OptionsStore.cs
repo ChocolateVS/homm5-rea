@@ -52,6 +52,7 @@ public static class OptionsStore
         ["spellbook_animation"] = "0",
         ["town_enable_flyby"] = "1",
         ["tutorial_show"] = "1",
+        ["ui_open_chat_in_game"] = "1",
         ["ui_use_hwcursor"] = "0",
         ["play_sounds"] = "1",
     };
@@ -97,6 +98,21 @@ public static class OptionsStore
     }
 
     public static void Set(string var, float value) => Set(var, value.ToString("0.###", CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Sets a profile variable a screen changes by itself (not through the options screen) and writes the profile's
+    /// options file without applying anything, e.g. ui_open_chat_in_game (0074a960).
+    /// </summary>
+    public static void Store(string var, string value)
+    {
+        EnsureLoaded();
+        if (_values.TryGetValue(var, out var old) && old == value) return;
+        _values[var] = value;
+        var cfg = new ConfigFile();
+        foreach (var (k, v) in _values.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)) cfg.SetValue("vars", k, v);
+        DirAccess.MakeDirRecursiveAbsolute(Profiles.ProfileManager.CurrentDir);
+        cfg.Save(FilePath);
+    }
 
     /// <summary>Writes the profile's options and applies them (window, audio).</summary>
     public static void Save()

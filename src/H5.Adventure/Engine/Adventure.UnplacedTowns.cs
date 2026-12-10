@@ -32,12 +32,20 @@ public sealed partial class Adventure
 {
     readonly Dictionary<int, MapObject> _unplacedObjects = new();
 
-    /// <summary>The player's town list (player vf 0xc4): his towns on the map, then his unplaced ones.</summary>
+    /// <summary>
+    /// The player's town list (player vf 0xc4, +0x98): his starting towns in map order, then the towns that joined him
+    /// (00cd5400 → vf 0xcc = 004feea0 appends) in the order they did (<see cref="TownState.Joined"/>) — map and unplaced
+    /// towns alike.
+    /// </summary>
     public IEnumerable<TownState> TownsOf(int player)
     {
-        foreach (var t in S.Towns) if (t.Owner == player) yield return t;
-        if (S.UnplacedTowns != null) foreach (var t in S.UnplacedTowns) if (t.Owner == player) yield return t;
+        var mine = S.Towns.Where(t => t.Owner == player);
+        if (S.UnplacedTowns != null) mine = mine.Concat(S.UnplacedTowns.Where(t => t.Owner == player));
+        return S.TownJoins == 0 ? mine : mine.OrderBy(t => t.Joined);   // OrderBy is stable: map order among equals
     }
+
+    /// <summary>The town joins a new owner's list at its end (00cd5400: vf 0xd0 on the old owner, vf 0xcc on the new).</summary>
+    void JoinTownList(TownState t) => t.Joined = ++S.TownJoins;
 
     /// <summary>
     /// The map object of a town. An unplaced town has none on the map: it gets a stand-in built from the town itself
@@ -64,6 +72,8 @@ public sealed partial class Adventure
         var list = S.UnplacedTowns ??= new();
         t.Object = Math.Min(-1, list.Count == 0 ? -1 : list.Min(x => x.Object)) - 1;
         t.Record = pb.VirtualTownRecord;
+        // The town joined its owner's list when the battle built it (00cd79d0 → vf 0xcc), unless the capture re-joined it.
+        if (t.Joined == 0) JoinTownList(t);
         if (pb.VirtualTownPos is { } pos) t.Pos = pos;
         list.Add(t);
     }

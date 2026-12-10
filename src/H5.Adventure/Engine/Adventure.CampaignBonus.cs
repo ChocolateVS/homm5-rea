@@ -32,6 +32,20 @@ public sealed partial class Adventure
     }
 
     /// <summary>
+    /// The hero the adventure interface's selection check 00606cc0 takes when no hero is selected (after 00603910 has
+    /// cleared one that is gone or holds a garrison): the remembered hero (record slot +0x14 — 00606b50 empties it
+    /// whenever it empties the selection, so it is empty here), then the player's main hero (vf 0xc = 004fcc40, alive,
+    /// owner vf 0 = the player, a live map object 004e9280 via world vf 0x100), then the first hero of the player's
+    /// list (vf 0xc0) that 00b4c270 does not hold in a garrison. A garrisoned main hero is passed over (taken as having
+    /// no map object of its own).
+    /// </summary>
+    public HeroState? SelectionCandidate(int player)
+    {
+        if (MainHeroOf(player) is { Alive: true, Garrisoned: false } main && main.Owner == player) return main;
+        return S.Heroes.Find(h => h.Alive && h.Owner == player && !h.Garrisoned);
+    }
+
+    /// <summary>
     /// The player's main town (CPlayer +0x1d4 via interface vf 4 = 00b5ace0). The setter 004fd770 keeps a valid
     /// main town and takes only a town of this player; 004fdea0 clears it when the town is lost. Callers not
     /// traced: the map player's MainTown when owned, else the player's first town.

@@ -42,7 +42,8 @@ public partial class MapChat : Control
     readonly int _prefixShift;
     Channel _channel;
     Channel? _once;
-    bool _maximized = true, _active, _hasPrefix, _settingText;
+    const string OpenVar = "ui_open_chat_in_game";
+    bool _maximized = Options.OptionsStore.GetBool(OpenVar, true), _active, _hasPrefix, _settingText;
     float _blinkLeft;
     int _layoutPasses;
 
@@ -139,10 +140,15 @@ public partial class MapChat : Control
         Refresh();
     }
 
-    /// <summary>0074a960: the toggle state; maximising ends the blink.</summary>
+    /// <summary>
+    /// 0074a960: the toggle state (+0x3c); maximising ends the blink. The state is also written to the console variable
+    /// ui_open_chat_in_game (registered by 0074e200 with 1.0 and level 2, the level of the variables the profile's
+    /// user_a2.cfg keeps — the chat durations are level 0), and the window starts from it (0074c0e0 / 0074b520).
+    /// </summary>
     void Maximize(bool on, bool refresh = true)
     {
         _maximized = on;
+        Options.OptionsStore.Store(OpenVar, on ? "1" : "0");
         _blinkLeft = 0;
         if (_blink != null) _blink.Visible = false;
         if (refresh) Refresh();

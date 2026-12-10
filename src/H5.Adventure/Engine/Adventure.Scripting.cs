@@ -191,6 +191,7 @@ public sealed partial class Adventure
         if (t.Owner != player && PlayerByIndex(player) != null) RumourCaptured(O(t.Object), player);
         LogTownOwner(t.Owner, player);
         int prev = t.Owner;
+        if (prev != player) JoinTownList(t);
         t.Owner = player;
         t.OwnedSinceDay = S.Day;
         S.Obj(t.Object).Owner = player;
@@ -259,6 +260,7 @@ public sealed partial class Adventure
     void CaptureVirtualTown(HeroState h, TownState t, string record, HeroState? garrisonHero)
     {
         int prev = t.Owner;
+        if (prev != h.Owner) JoinTownList(t);
         t.Owner = h.Owner;
         Emit(new VirtualTownCaptured(record, prev, h.Owner, h.Id,
             garrisonHero != null && VirtualHeroIsListed(garrisonHero.Owner) ? garrisonHero.DefId : ""));

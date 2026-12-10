@@ -637,7 +637,9 @@ public partial class CombatHud : Control
             casterKey = h.HeroId is { Length: > 0 } hid ? "hero:" + hid : null;
             known = h.Spells;
             (mana, maxMana) = (h.Mana, h.MaxMana);
-            warcries = h.Spells.Count > 0 && h.Spells.All(s => Game.Instance.Db.Spell(s)?.School == "MAGIC_SCHOOL_WARCRIES");
+            // 00688f90: the orc book (0067b950) for a hero whose IHero vf 0x258 (00b4c0f0, hero +0xa4: the class) is 8,
+            // HERO_CLASS_BARBARIAN; the standard book (00683280) otherwise.
+            warcries = h.Class == "HERO_CLASS_BARBARIAN";
         }
         else if (b.State.Unit(la.Actor) is { } u)
         {

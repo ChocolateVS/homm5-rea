@@ -24,10 +24,6 @@ public partial class SpellBook3D : Control
     public const string OrcDesc = "UI/OrcsSpellBook/OrcsSpellBook.(SpellBookDesc).xdb";
     const string Texts = "UI/SpellBook/SpellBookTexts.(WindowRelatedTexts).xdb";
 
-    // Bookmark order in PartSpellSchools (by bookmark art: fire, sun, purple, green, helmet).
-    static readonly string[] SchoolOrder =
-        { "MAGIC_SCHOOL_DESTRUCTIVE", "MAGIC_SCHOOL_LIGHT", "MAGIC_SCHOOL_DARK", "MAGIC_SCHOOL_SUMMONING", "MAGIC_SCHOOL_RUNIC" };
-
     public event Action<SpellOption>? Chosen;
     /// <summary>An ability entry (school SPECIAL, FUN_00a34610) was picked.</summary>
     public event Action<AbilityOption>? AbilityChosen;
@@ -80,7 +76,9 @@ public partial class SpellBook3D : Control
     /// <summary>
     /// The book state a hero keeps between openings (006867c0 restores the bookmark +0x19c and the per-bookmark first-spell
     /// indices +0x190 from the hero, vfunc 0x238; on close 00683040 stores them back through a command, 0067fc80, when
-    /// +0x244 is set; every caller sets it). Ours keeps it for the session, keyed by the caster.
+    /// +0x244 is set; every caller sets it). The command (vtable 00e0d82c, execute 00426a20) sets it through IHero
+    /// vf 0x120 = 00b5aa40 (bookmark, interface +0xa0) and vf 0x124 = 00b5ad40 (indices, +0xa4), so it is world state.
+    /// Ours keeps it for the session, keyed by the caster (GAP: not saved, not sent to the other side).
     /// </summary>
     static readonly Dictionary<string, (int Bookmark, int First)> SavedState = new();
     readonly string? _casterKey;
@@ -144,11 +142,10 @@ public partial class SpellBook3D : Control
         }
         else
         {
-            // GAP: the value a hero holds before its first opening is not traced: the adventure tab on the map, else the
-            // first school bookmark holding a spell.
-            // A hero with no school spell (only ability entries) gets the Combat tab, which lists them (00684830).
-            int first = Array.FindIndex(SchoolOrder, sc => _all.Any(e => SchoolOf(e) == sc));
-            _bookmark = adventure ? 1 : first < 0 && _all.Count > 0 ? 0 : 2 + Math.Max(0, first);
+            // A hero who has not closed the book yet holds bookmark 0 (the hero constructor 00b58950 writes +0xbc = 0, the
+            // field IHero vf 0x238 = 00b4d480 reads at interface +0xa0) and no first-spell indices (+0xc0, an empty
+            // vector): the adventure flag forces the Adventure tab (1), otherwise the Combat tab (0) on its first spell.
+            _bookmark = adventure ? 1 : 0;
         }
     }
 
