@@ -433,7 +433,7 @@ public sealed partial class Adventure
             // Exploration.
             case "BUILDING_REDWOORD_OBSERVATORY":
                 // Case 0x20: radius 30 around the observatory's own position (object vcall 0xa4 → 0098f4e0), then [2].
-                Reveal(p, o.Pos, 30);
+                RevealShared(p, o.Pos, 30); // 00b04bf9: 0098f4e0 mode 1, the allies too
                 Emit(new ObjectVisited(h.Id, o.Index, "msg:2"));
                 break;
             case "BUILDING_HUT_OF_MAGI":
@@ -653,7 +653,9 @@ public sealed partial class Adventure
         var group = o.Props.GetValueOrDefault("GroupID", "0");
         var eyes = Map.Objects.Where(e => e.Shared.Type == "BUILDING_EYE_OF_MAGI" && !S.Obj(e.Index).Removed
             && e.Props.GetValueOrDefault("GroupID", "0") == group).OrderBy(e => e.Index).ToList();
-        foreach (var eye in eyes) Reveal(p, eye.Pos, 10);
+        // 00b034c3: 0098f4e0 mode 1 for an AI (player vf 0x18c = 004fb8a0: not human, or the debug flag 00fd5c9c), mode 2
+        // (the allies only) for a human, whose own fog opens at each tour stop (00c5fb50, mode 0); the same circles.
+        foreach (var eye in eyes) RevealShared(p, eye.Pos, 10);
         if (p.Human && eyes.Count > 0)
             Emit(new ObjectVisited(h.Id, o.Index, "magi_tour:" + string.Join(";", eyes.Select(e => $"{e.Pos.X},{e.Pos.Y},{e.Pos.Floor}"))));
     }

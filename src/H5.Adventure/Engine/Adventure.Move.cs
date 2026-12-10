@@ -797,17 +797,23 @@ public sealed partial class Adventure
 
     // ------------------------------------------------------------------ vision
 
-    /// <summary>Hero look range: 12 tiles (DefaultStats BaseHeroLookRange), +4 with Scouting (HeroSkills).</summary>
-    public int LookRange(HeroState h)
-    {
-        var adv = Db.Stats.Root.Element("adventure");
-        int r = H5.Core.Data.XmlHelpers.Int(adv, "BaseHeroLookRange", 12);
-        if (h.HasPerk("HERO_SKILL_SCOUTING"))
-            r += H5.Core.Data.XmlHelpers.Int(adv?.Element("HeroSkills"), "Scouting_VisibilityIncrease", 4);
-        return r;
-    }
+    /// <summary>
+    /// The hero's sight, CHero vf 0x230 = 00b4bfd0 (<see cref="ReckonRadius"/>): a fixed 12 (not DefaultStats
+    /// BaseHeroLookRange), Scouting → 12 + Scouting_VisibilityIncrease, + DisguiseAndReckon_VisibilityIncrease, + 4 with a
+    /// Crown of Many Eyes; never below 0.
+    /// </summary>
+    public int LookRange(HeroState h) => ReckonRadius(h);
 
-    void RevealAround(HeroState h) => Reveal(PlayerByIndex(h.Owner), h.Pos, LookRange(h));
+    /// <summary>
+    /// Every hero reveal goes through 0098f4e0 mode 1 (r = hero vf 0x230, immediate, main layer): the placement 008e36c0
+    /// (hire, deploy, summon), the position set CAdvMapHero vf 0x10 = 008e2e80 (each step of the walker 008dc9b0, teleports,
+    /// boarding), the reveal command 00427100 and the Scouting / Disguise and Reckon learn (00b54770) — so the owner's
+    /// allies see it too (<see cref="RevealShared"/>). Only the map start's hero loop (004fc9d0) is own fog only.
+    /// </summary>
+    void RevealAround(HeroState h)
+    {
+        if (PlayerByIndex(h.Owner) is { } p) RevealShared(p, h.Pos, LookRange(h));
+    }
 
     /// <summary>
     /// The IAdvMapFlagged objects (object vf 4 ≠ 0; the floor registry +0x60 that 00997160 fills with them, read by floor

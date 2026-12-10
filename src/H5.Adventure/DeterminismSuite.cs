@@ -66,7 +66,7 @@ public static class DeterminismSuite
                 ["duel-5v6-s11-greedy"] = "7f1368507ed668f7",
                 ["mapheroes-1v2-s5-original"] = "31b158637d6768f0",
                 ["mapheroes-6v10-s7-original"] = "4c76bc9792780c1a",
-                ["adv-A2M1-7d-s1"] = "9914688384b3df1e",
+                ["adv-A2M1-7d-s1"] = "afef6dd0a24c8f95",
             },
         };
 

@@ -103,4 +103,57 @@ public class FlaggedSightTests(Fixture f)
         }
         Assert.True(checkedObjects > 0);
     }
+
+    [Fact]
+    public void A_heros_reveals_open_his_allies_fog_too_and_a_scouting_learn_reveals_at_once()
+    {
+        var g = f.NewGame("A2M1");
+        Assert.True(g.S.Players.Count >= 3);
+        var (p, ally, foe) = (g.S.Players[0], g.S.Players[1], g.S.Players[2]);
+        ally.Team = p.Team;
+        foe.Team = p.Team + 100;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index && !x.Garrisoned);
+        // Teleport (CAdvMapHero vf 0x10 = 008e2e80 → 0098f4e0 mode 1, r = hero vf 0x230).
+        foreach (var x in g.S.Players) Unexplore(x);
+        g.ScriptTeleportHero(h, h.Pos);
+        var disc = Disc(g, h.Pos, g.LookRange(h)).ToList();
+        Assert.All(disc, t => Assert.True(Seen(g, p, t)));
+        Assert.All(disc, t => Assert.True(Seen(g, ally, t)));
+        Assert.All(disc, t => Assert.False(Seen(g, foe, t)));
+        // A denied ally is skipped.
+        foreach (var x in g.S.Players) Unexplore(x);
+        g.ScriptAllowFogForAlly(p.Index, ally.Index, allow: false);
+        g.ScriptTeleportHero(h, h.Pos);
+        Assert.True(Seen(g, p, h.Pos));
+        Assert.False(Seen(g, ally, h.Pos));
+        g.ScriptAllowFogForAlly(p.Index, ally.Index, allow: true);
+        // Learning Scouting (00b54770 case 0x14) opens the wider circle at once, for the allies too.
+        h.Perks.Remove("HERO_SKILL_SCOUTING");
+        int before = g.LookRange(h);
+        foreach (var x in g.S.Players) Unexplore(x);
+        g.ScriptLearnPerk(h, "HERO_SKILL_SCOUTING");
+        int after = g.LookRange(h);
+        Assert.True(after > before);
+        Assert.All(Disc(g, h.Pos, after), t => Assert.True(Seen(g, ally, t)));
+    }
+
+    [Fact]
+    public void The_heros_sight_is_vf_0x230_twelve_plus_scouting_reckon_and_one_crown()
+    {
+        var g = f.NewGame("A2M1");
+        var h = g.S.Heroes.First(x => x.Alive);
+        h.Perks.Clear();
+        h.Artifacts.Clear();
+        Assert.Equal(12, g.LookRange(h));
+        var skills = g.Db.Stats.Root.Element("adventure")?.Element("HeroSkills");
+        int sc = H5.Core.Data.XmlHelpers.Int(skills, "Scouting_VisibilityIncrease", 0);
+        int dr = H5.Core.Data.XmlHelpers.Int(skills, "DisguiseAndReckon_VisibilityIncrease", 0);
+        h.Perks.Add("HERO_SKILL_DISGUISE_AND_RECKON");
+        Assert.Equal(12 + dr, g.LookRange(h));
+        h.Perks.Add("HERO_SKILL_SCOUTING");
+        Assert.Equal(12 + sc + dr, g.LookRange(h));
+        h.Artifacts.Add("CROWN_OF_MANY_EYES");
+        h.Artifacts.Add("CROWN_OF_MANY_EYES");
+        Assert.Equal(12 + sc + dr + 4, g.LookRange(h));
+    }
 }

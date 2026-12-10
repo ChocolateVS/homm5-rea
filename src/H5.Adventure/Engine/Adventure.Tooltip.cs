@@ -11,8 +11,9 @@ public sealed partial class Adventure
 {
     /// <summary>
     /// CHero vcall 0x230 (00b4bfd0): 12; Scouting (skill 0x14) → 12 + HeroSkills Scouting_VisibilityIncrease
-    /// (stats +0x118); Disguise and Reckon (0x70) adds DisguiseAndReckon_VisibilityIncrease (+0x11c); each Crown of
-    /// Many Eyes (artifact 12) +4; never below 0. The monster tooltip measures its reach with it (004fcf90).
+    /// (stats +0x118); Disguise and Reckon (0x70) adds DisguiseAndReckon_VisibilityIncrease (+0x11c); a Crown of Many
+    /// Eyes (artifact 12; 00ca6680 counts them, any count) +4; never below 0. The monster tooltip measures its reach with
+    /// it (004fcf90), and it is the hero's sight (<see cref="LookRange"/>).
     /// </summary>
     public int ReckonRadius(HeroState h)
     {
@@ -20,7 +21,7 @@ public sealed partial class Adventure
         int r = 12;
         if (h.HasPerk("HERO_SKILL_SCOUTING")) r = skills.Int("Scouting_VisibilityIncrease", 0) + 12;
         if (h.HasPerk("HERO_SKILL_DISGUISE_AND_RECKON")) r += skills.Int("DisguiseAndReckon_VisibilityIncrease", 0);
-        r += 4 * h.Artifacts.Count(a => a == "CROWN_OF_MANY_EYES");
+        if (h.Artifacts.Contains("CROWN_OF_MANY_EYES")) r += 4;
         return Math.Max(0, r);
     }
 

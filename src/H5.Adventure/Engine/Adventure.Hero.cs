@@ -390,6 +390,8 @@ public sealed partial class Adventure
         if (id == "HERO_SKILL_DEFEND_US_ALL") DefendUsAllOnLearn(h);
         if (id == "HERO_SKILL_FOREST_GUARD_EMBLEM") ForestGuardEmblemOnLearn(h);
         if (id == "HERO_SKILL_BODYBUILDING") BodybuildingOnLearn(h);
+        // 00b54770 cases 0x14 / 0x70: a hero on the map (world vf 0x100) reveals its new sight at once (0098f4e0 mode 1).
+        if (id is "HERO_SKILL_SCOUTING" or "HERO_SKILL_DISGUISE_AND_RECKON" && OnMap(h)) RevealAround(h);
         PerkSpellsOnLearn(h, id);
         if (id is not ("HERO_SKILL_STUDENT_AWARD" or "HERO_SKILL_ACADEMY_AWARD" or "HERO_SKILL_DARK_REVELATION"
             or "HERO_SKILL_CASTER_CERTIFICATE")) return;
