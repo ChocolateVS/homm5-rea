@@ -41,7 +41,7 @@ public sealed class ArenaDefinition
     public ArenaLight Light = new();
     public string? ObstaclesGroup, Music, AmbientSoundSet, CamerasSet;
     /// <summary>
-    /// The scene's MeleeAttackPoints (the record combat vf 0x24 = 00af7ea0 returns: Use at +4, AttackerPoint at +8,
+    /// The scene's MeleeAttackPoints (the record combat vf 0x24 = 00af7e20 returns, embedded at combat +0x154: Use at +4, AttackerPoint at +8,
     /// DefenderPoint at +0x10), in the engine's bordered cell grid; null when Use is false. Stock and MMH55: only
     /// Boat_Arena and Boss_c6m3_Siege set it.
     /// </summary>

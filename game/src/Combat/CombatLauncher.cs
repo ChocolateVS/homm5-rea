@@ -99,6 +99,7 @@ public static class CombatLauncher
         if (arg == "--combat-extended-camera") { Options.OptionsStore.Set(CombatCamera.ExtendedVar, "1"); return true; }
         if (arg.StartsWith("--move-frames="))
         {
+            CinematicCameras.Trace = true;
             // --move-frames=N:PREFIX : frames from the start of the Nth move (count/interval below).
             var parts = arg["--move-frames=".Length..].Split(':', 2);
             MoveFrames = (int.Parse(parts[0]), parts[1], MoveFrames?.Count ?? 8, MoveFrames?.Interval ?? 0.1);

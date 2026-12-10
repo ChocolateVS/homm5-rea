@@ -694,6 +694,7 @@ public partial class CombatScreen : Control
             }
             await FinishAttack();
             _cine.EventEnded();
+            _fight = null;
         }
         finally
         {
@@ -764,6 +765,7 @@ public partial class CombatScreen : Control
             case TurnStarted t:
                 await FinishAttack();
                 _cine.EventEnded();
+                _fight = null;
                 Hud.OnTurnStarted(t.Actor);
                 if (OffenderHero(t.Actor) && CombatLogText.Offender(this, t.Actor, null) is { } offStart) Hud.Log.AddLine(offStart);
                 _lastAbility = _pendingPurge = null;
@@ -805,6 +807,9 @@ public partial class CombatScreen : Control
 
             case Moved m when View(m.UnitId) is { } mv:
                 await FinishAttack();
+                // The walk up to a melee target is part of the fight event (exe 00a65260 → 00a66050): the event, and
+                // with it a track camera, opens before the walk.
+                if (ApproachedAttack(m) is { } approach) BeginFight(approach, mv, m);
                 await AnimateMove(mv, m.Path, m.Flying);
                 break;
 
@@ -1004,7 +1009,8 @@ public partial class CombatScreen : Control
             return;
         }
         if (CombatLauncher.MoveFrames is { } mfl) GD.Print($"[H5] move {_moveCount + 1}: {(flying ? "fly" : "walk")} {string.Join(" ", path)}");
-        if (CombatLauncher.MoveFrames is { } mf && ++_moveCount == mf.N)
+        // N = 0: the first approach walk whose fight event took a track camera.
+        if (CombatLauncher.MoveFrames is { } mf && (mf.N == 0 ? _cine.Playing && _fight != null && !_approachFrames && (_approachFrames = true) : ++_moveCount == mf.N))
             for (int i = 0; i < mf.Count; i++)
             {
                 int frame = i;
@@ -1021,13 +1027,7 @@ public partial class CombatScreen : Control
         // the path at constant speed, and keep facing along the last segment at the end. Flyers
         // fly the straight line to the destination at their normal height (their idle and move
         // clips are already airborne); there is no take-off arc.
-        var points = new List<Vector3> { v.Position };
-        var cells = flying ? new[] { path[^1] } : path;
-        foreach (var c in cells)
-        {
-            var p = Arena.Grid.StackCenter(new Vector2I(c.X, c.Y), v.Size);
-            if (p.DistanceTo(points[^1]) > 0.01f) points.Add(p);
-        }
+        var points = MovePoints(v, path, flying);
         var lengths = new float[points.Count];
         for (int i = 1; i < points.Count; i++) lengths[i] = lengths[i - 1] + points[i - 1].DistanceTo(points[i]);
         float total = lengths[^1];
@@ -1058,15 +1058,22 @@ public partial class CombatScreen : Control
     }
 
     /// <summary>A battlefield participant for the track-camera filters (CinematicCameras).</summary>
-    CinematicCameras.Participant? Participant(Node3D? node)
+    CinematicCameras.Participant? Participant(Node3D? node, Cell? movesTo = null)
     {
         if (node == null) return null;
         var pos = CombatCamera.ToEngine(node.GlobalPosition);
         if (node is UnitView u)
         {
             var visual = Game.Instance.Db.Creatures.GetValueOrDefault(u.CreatureId)?.VisualPath;
+            // A stack about to walk is matched where the walk ends: the exe's unit position is set to the last path
+            // point at once (00a733a0 → 00a6d610), before the event is made.
+            var cell = movesTo ?? u.Cell;
+            if (movesTo is { } to && u.GetParent() is Node3D parent)
+                pos = CombatCamera.ToEngine(parent.ToGlobal(Arena.Grid.StackCenter(new Vector2I(to.X, to.Y), u.Size)));
             return new CinematicCameras.Participant(u.IsWarMachine ? CinematicCameras.CharTypeKind.Machine : CinematicCameras.CharTypeKind.Creature,
-                visual, u.Size, new Vector2I(u.Cell.X + ArenaGrid.MarginX, u.Cell.Y + ArenaGrid.MarginY), pos, u.Rotation.Y);
+                visual, u.Size, new Vector2I(cell.X + ArenaGrid.MarginX, cell.Y + ArenaGrid.MarginY), pos, u.Rotation.Y,
+                // The camera's base is the unit's position (vf 0xa0): for a walker the walk's end from the start on.
+                movesTo != null ? () => (pos, u.Rotation.Y) : () => (CombatCamera.ToEngine(u.GlobalPosition), u.Rotation.Y));
         }
         // A hero's SPECIFIC-visual filters name its CombatVisual (AdvMapHeroShared.CombatVisual).
         string? heroVisual = null;
@@ -1075,10 +1082,82 @@ public partial class CombatScreen : Control
         return new CinematicCameras.Participant(CinematicCameras.CharTypeKind.Hero, heroVisual, 1, new Vector2I(-1, -1), pos, node.Rotation.Y);
     }
 
+    bool _approachFrames;
+    /// <summary>The fight event that is open: (attacker, target) of its first strike.</summary>
+    (int Attacker, int Target)? _fight;
+
+    /// <summary>
+    /// The melee attack a move is the approach walk of: the mover's next strike in the queued events, when nothing but
+    /// side effects of the walk lies between.
+    /// </summary>
+    AttackStarted? ApproachedAttack(Moved m)
+    {
+        foreach (var e in _queue)
+            switch (e)
+            {
+                case AttackStarted a: return a.Attacker == m.UnitId && a.Kind == AttackKind.Melee ? a : null;
+                case Moved or Teleported or TurnStarted or PhaseChanged or SpellCast: return null;
+            }
+        return null;
+    }
+
+    /// <summary>
+    /// Opens the fight event of a creature's attack (exe 00a65260) and its track camera. With an approach walk the
+    /// strike's start is known only when the walk and the turn to face are over; their expected length is given first.
+    /// Only a creature's fight stores the strike moments: a war machine's shots (00b3bb50 / 00b3bd40) have begin and end.
+    /// </summary>
+    void BeginFight(AttackStarted a, UnitView? walker, Moved? walk)
+    {
+        _fight = (a.Attacker, a.Target);
+        var target = View(a.Target);
+        Node3D? attackerNode = Actor.IsHero(a.Attacker) ? _heroes.GetValueOrDefault(Actor.HeroSide(a.Attacker)) : View(a.Attacker);
+        if (Participant(attackerNode, walk?.Path.Count > 0 ? walk.Path[^1] : null) is not { } actor) return;
+        bool creature = attackerNode is UnitView { IsWarMachine: false };
+        if (!_cine.Begin(a.Kind == AttackKind.Ranged ? CinematicCameras.Action.Ranged : CinematicCameras.Action.Melee, actor, Participant(target), null,
+                fight: creature)) return;
+        if (walker != null && walk != null && target != null)
+            _cine.Mark(CinematicCameras.Moment.AttackStart, ApproachSeconds(walker, walk, target), predicted: true);
+    }
+
+    /// <summary>The time <see cref="AnimateMove"/> and the turn to face the target take for an approach walk.</summary>
+    double ApproachSeconds(UnitView v, Moved m, UnitView target)
+    {
+        if (m.Path.Count == 0) return 0;
+        var dest = Arena.Grid.StackCenter(new Vector2I(m.Path[^1].X, m.Path[^1].Y), v.Size);
+        static float Yaw(Vector3 a, Vector3 b) => Mathf.Atan2(b.X - a.X, b.Z - a.Z);
+        double Turn(float from, float to) => Math.Abs(UnitView.YawDelta(from, to)) < 0.01f ? 0 : Math.Max(0.016f, v.TurnSeconds(UnitView.YawDelta(from, to)));
+        if (v.Has("moveStart") && v.Has("moveEnd"))
+            return Math.Max(0.2f, v.Length("moveStart")) + Math.Max(0.2f, v.Length("moveEnd")) + Turn(Yaw(v.Position, dest), Yaw(dest, target.Position));
+        var points = MovePoints(v, m.Path, m.Flying);
+        float total = 0;
+        for (int i = 1; i < points.Count; i++) total += points[i - 1].DistanceTo(points[i]);
+        if (total <= 0.01f) return Turn(v.Rotation.Y, Yaw(dest, target.Position));
+        return Turn(v.Rotation.Y, Yaw(points[0], points[1])) + total / v.LocomotionSpeed + Turn(Yaw(points[^2], points[^1]), Yaw(dest, target.Position));
+    }
+
+    /// <summary>The points a move goes through: the stack's place and the path's cells (a flyer: the destination only).</summary>
+    List<Vector3> MovePoints(UnitView v, IReadOnlyList<Cell> path, bool flying)
+    {
+        var points = new List<Vector3> { v.Position };
+        var cells = flying ? new[] { path[^1] } : path;
+        foreach (var c in cells)
+        {
+            var p = Arena.Grid.StackCenter(new Vector2I(c.X, c.Y), v.Size);
+            if (p.DistanceTo(points[^1]) > 0.01f) points.Add(p);
+        }
+        return points;
+    }
+
     async Task AnimateAttack(AttackStarted a)
     {
         var target = View(a.Target);
         Node3D? attackerNode = Actor.IsHero(a.Attacker) ? _heroes.GetValueOrDefault(Actor.HeroSide(a.Attacker)) : View(a.Attacker);
+        // A fight event may switch to a track camera. The event opens before the stacks turn to face (its EVENT_BEGIN is
+        // the fight routine's entry time, 00a652d8) unless the approach walk opened it already; a second strike and the
+        // retaliation belong to the same event.
+        bool retaliation = a.Kind == AttackKind.Retaliation && _fight == (a.Target, a.Attacker);
+        bool strike = retaliation || a.Kind is AttackKind.Melee or AttackKind.Ranged;
+        if (a.Kind is AttackKind.Melee or AttackKind.Ranged && _fight != (a.Attacker, a.Target)) BeginFight(a, null, null);
         if (attackerNode is UnitView av && target != null)
         {
             // Both sides turn with the in-place turn routine (exe 008b88b0) rather than snapping;
@@ -1086,9 +1165,9 @@ public partial class CombatScreen : Control
             if (a.Kind != AttackKind.Ranged) _ = target.TurnTo(target.YawTowards(av.GlobalPosition), playMoveClip: false);
             await av.TurnTo(av.YawTowards(target.GlobalPosition));
         }
-        // A fight event may switch to a track camera (retaliations belong to the same fight).
-        if (a.Kind is AttackKind.Melee or AttackKind.Ranged && Participant(attackerNode) is { } actor)
-            _cine.Begin(a.Kind == AttackKind.Ranged ? CinematicCameras.Action.Ranged : CinematicCameras.Action.Melee, actor, Participant(target), null);
+        // The strike core (exe 00a673c0) stores the strike's start in the fight event: ATTACK_START, RETALIATE_START for
+        // the retaliation; once per strike.
+        if (strike) _cine.Mark(retaliation ? CinematicCameras.Moment.RetaliateStart : CinematicCameras.Moment.AttackStart);
         string kind = a.Kind switch
         {
             AttackKind.Ranged => "rangeattack",
@@ -1108,6 +1187,11 @@ public partial class CombatScreen : Control
                 kind = "attack01";
             u.PlayAction(kind);
             float action = u.ActionTime(kind), length = u.Length(kind);
+            // The strike's hit moment (00a66b60): a melee blow lands at the clip's first "action" key (008b8060; half
+            // the clip without one), a shot when its first missile arrives.
+            bool shoots = a.Kind == AttackKind.Ranged && target != null && CreatureModels.ShotFor(u.CreatureId) != null;
+            var hitMoment = retaliation ? CinematicCameras.Moment.RetaliateHit : CinematicCameras.Moment.AttackHit;
+            if (strike && !shoots) _cine.Mark(hitMoment, action);
             await Delay(Math.Max(0.15f, action));
             if (CombatLauncher.AttackScreenshot is { } shot && ++_attackCount == shot.N)
             {
@@ -1124,6 +1208,7 @@ public partial class CombatScreen : Control
                 MaybeCapture(ref _shotCount, CombatLauncher.ShotScreenshot, Math.Max(0.05, (p?.FlightTime ?? 0) * 0.5));
                 double deadline = Now + Math.Min(3.0, (p?.FlightTime ?? 0) + 0.2);
                 while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (strike) _cine.Mark(hitMoment);
             }
         }
         else if (_siege?.ShooterFor(a.Attacker) is { } archer && target != null)
@@ -1913,8 +1998,11 @@ public partial class CombatScreen : Control
             // (00540ef0: kinds 2 and 10 → cursor 0x31), no action yet — and, once the screen holds it (+0x38c, state
             // 0x100 by 005446c0), the destination: the cast test FUN_00982010 on that stack with the cursor cell, kind 7
             // (CURSOR_CAST), action position = the stack's, destination (+0x48) = the cursor cell, cell list +0x60 = the
-            // cursor cell and the stack's own cells (00a77ee0, vf 0xc4 → 00a744f0). 00540a80 drops the whole cast when
-            // the picked stack has died. GAP: the click that stores +0x38c was not located (only its readers).
+            // cursor cell and the stack's own cells (00a77ee0, vf 0xc4 → 00a744f0). The click (00545490, the screen's
+            // "win_left_button_up" handler) on kind 10 only stores the hovered stack (0054561c..00545632) — no sound, no
+            // command, the spell stays armed; a right click, the options menu, another book pick, Defend / Wait / auto
+            // combat and the end of the turn drop it with the armed spell (00542a30). 00540a80 (drop when the picked
+            // stack has died) has no caller in the image.
             if (sp.Targeting == Battle.SpellTargeting.UnitAndCell && _teleportUnit is int tu)
             {
                 if (s.Unit(tu) is not { Alive: true } moved) { CancelTargeting(); cursor = CombatCursor.Default; return null; }
@@ -1923,8 +2011,10 @@ public partial class CombatScreen : Control
                 var castT = new CastSpellCmd(la.Actor, sp.Spell, moved.Id, low) { Side = side, Wand = sp.Wand };
                 if (!s.InBounds(cell) || !s.InBounds(low) || low == moved.Pos || !CommandAccepted(b, castT)) { cursor = CombatCursor.CantCast; return null; }
                 cursor = CombatCursor.Cast;
-                hl.Add((cell, 1, CellMark.Affected));
-                hl.Add((moved.Pos, moved.Size, CellMark.Affected));
+                // The list +0x60 is drawn cell by cell with mark kind 7 (005498c0 → 0055c480: 0055b810(list, 7); the area
+                // list +0x54 gets kind 4).
+                hl.Add((cell, 1, CellMark.PassableTarget));
+                foreach (var own in moved.Cells()) hl.Add((own, 1, CellMark.PassableTarget));
                 return new PlannedAction(castT, SpellName(sp.Spell), moved.Id,
                     CombatPredictions.Spell(b, castT, CombatLogText.Escape(SpellName(sp.Spell)), CombatLogText.Escape(CombatLogText.UnitName(this, moved.Id))));
             }
@@ -1949,7 +2039,8 @@ public partial class CombatScreen : Control
                     }
                     if (occupant != null && sp.Targets.Contains(occupant.Id))
                     {
-                        cursor = CombatCursor.Cast;
+                        // Kind 4 (CURSOR_SHOOT) for spell 0x3c = SPELL_SNIPE_DEAD (00a34250, its one caller 0054872f), 7 otherwise.
+                        cursor = sp.Spell == "SPELL_SNIPE_DEAD" ? CombatCursor.Shoot : CombatCursor.Cast;
                         // No cell marks of its own: the target shows the aimable quad every valid target of the armed
                         // spell gets (list +0x37c, kind 5, one double quad for size 2 — 0055c480 / 0055bf10). The
                         // affected-cell list (kind 4, action +0x54) is filled only for area spells (00548270 →

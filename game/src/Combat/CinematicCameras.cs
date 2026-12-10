@@ -12,7 +12,10 @@ namespace H5Reborn.Combat;
 /// plays only if the anti-repeater lets it (007d9280: probability MaxCount / (count + MaxCount + 1),
 /// count increments per attempt). A random track (007d8520) then plays its segments: static
 /// (Camera) poses placed relative to the actor (007d99d0, eye at the camera position, rod 0), each
-/// starting at a key moment + offset, the track ending at EndMoment + EndOffset (007d8b30).
+/// starting at a key moment + offset, the track ending at EndMoment + EndOffset (007d8b30). The moments are the
+/// event's own list of {time, id} (CCombatEvent +0x1c): every event has EVENT_BEGIN and EVENT_END, only a creature
+/// fight (00a65260) also stores ATTACK_START / ATTACK_HIT per strike and RETALIATE_START / RETALIATE_HIT; its
+/// EVENT_BEGIN is before the approach walk. The playback tells them as they come (<see cref="Mark"/>).
 /// Animated (AnimSet) cameras (3 in the stock data) and the arrow-following camera are not
 /// reproduced (docs/rules/CAMERA.md).
 /// </summary>
@@ -22,10 +25,19 @@ public sealed class CinematicCameras
     enum CharType { NoMatter, Absent, Any, Specific, Hero, Machine, Building, Creature, Creature1x1, Creature2x2 }
     enum PosType { Absolute, Actor, Target }
     enum RotType { Absolute, Actor, ActorPoint, Target, TargetPoint }
-    enum Moment { EventBegin, EventEnd, AttackStart, AttackHit, RetaliateStart, RetaliateHit, SpellHit }
+    /// <summary>CAMERA_MOMENT_* (0093b3d0): ids 0..6.</summary>
+    public enum Moment { EventBegin, EventEnd, AttackStart, AttackHit, RetaliateStart, RetaliateHit, SpellHit }
 
-    /// <summary>A participant: Pos is the engine-space ground position, Facing the engine facing angle (radians, 0 = −Y).</summary>
-    public sealed record Participant(CharTypeKind Kind, string? VisualPath, int Size, Vector2I InternalCell, Vector3 Pos, float Facing);
+    /// <summary>
+    /// A participant: Pos is the engine-space ground position, Facing the engine facing angle (radians, 0 = −Y) — the
+    /// values the event is matched with. <paramref name="Live"/>: where it stands and faces now; a segment's camera is
+    /// placed from it when the segment starts (the actor may still be walking up when the event opens).
+    /// </summary>
+    public sealed record Participant(CharTypeKind Kind, string? VisualPath, int Size, Vector2I InternalCell, Vector3 Pos, float Facing,
+        Func<(Vector3 Pos, float Facing)>? Live = null)
+    {
+        public (Vector3 Pos, float Facing) Now => Live?.Invoke() ?? (Pos, Facing);
+    }
     public enum CharTypeKind { Hero, Machine, Building, Creature }
 
     sealed record Filter(CharType Type, HashSet<string> Visuals, bool ZoneUse, Rect2I Zone);
@@ -47,6 +59,8 @@ public sealed class CinematicCameras
 
     /// <summary>setvar camera_cinematic (stock profile: 1). Forced cameras play even when off.</summary>
     public static bool Enabled = true;
+    /// <summary>Dev (`--move-frames`): log the events' moments and the segments as they start.</summary>
+    public static bool Trace;
 
     Active? _active;
 
@@ -57,8 +71,14 @@ public sealed class CinematicCameras
         public Participant? Target;
         public Vector3 Point;
         public double Time;
-        public double? EndAt;
-        public int Segment = -1;
+        /// <summary>A creature fight: the event that gets the strike moments. Every other event has begin and end only.</summary>
+        public bool Fight;
+        /// <summary>The event's moments so far (seconds from its begin), in the order they were stored.</summary>
+        public List<(double T, Moment Id, bool Predicted)> Moments = new();
+        /// <summary>The playback reached the event's end: no further moment comes.</summary>
+        public bool Closed;
+        public (int Segment, int Occurrence)? Current;
+        public bool Shown;
     }
 
     public CinematicCameras(CombatCamera camera, string? arenaCamerasSet)
@@ -234,8 +254,11 @@ public sealed class CinematicCameras
 
     // ---- playback ------------------------------------------------------------------------------
 
-    /// <summary>Starts the track camera for an event, if one matches. Returns true when a cinematic began.</summary>
-    public bool Begin(Action action, Participant actor, Participant? target, string? spell, Vector3? point = null)
+    /// <summary>
+    /// Opens an event and starts its track camera, if one matches: the event's EVENT_BEGIN is now. <paramref name="fight"/>:
+    /// a creature fight, whose strike moments follow by <see cref="Mark"/>. Returns true when a track was taken.
+    /// </summary>
+    public bool Begin(Action action, Participant actor, Participant? target, string? spell, Vector3? point = null, bool fight = false)
     {
         End();
         var at = point ?? target?.Pos ?? actor.Pos;
@@ -243,46 +266,103 @@ public sealed class CinematicCameras
         if (d == null) return false;
         if (!d.Forced && (!Enabled || !AntiRepeatAllows(RepeatType(action, actor)))) return false;
         var track = d.Tracks[d.Tracks.Count == 1 ? 0 : _rng.Next(d.Tracks.Count)];
-        _active = new Active { Track = track, Actor = actor, Target = target, Point = at };
-        if (track.End != Moment.EventEnd) _active.EndAt = MomentTime(track.End) + track.EndOffset;
+        _active = new Active { Track = track, Actor = actor, Target = target, Point = at, Fight = fight };
+        _active.Moments.Add((0, Moment.EventBegin, false));
+        if (Trace) GD.Print($"[H5] cine begin {action} {System.IO.Path.GetFileName(d.Path)} fight={fight} segments={string.Join(",", track.Segments.Select(g => $"{g.Start}{g.Offset:+0.##;-0.##}"))} end={track.End}{track.EndOffset:+0.##;-0.##}");
         Process(0);
-        return true;
+        return _active != null;
     }
 
-    /// <summary>The event finished playing: tracks that end at EVENT_END end now (+ offset).</summary>
+    /// <summary>
+    /// Stores a moment of the open event (CCombatEvent vf 0x10 = 00c4e340, a plain push: a second strike stores
+    /// ATTACK_START again and gets its own segment entry), <paramref name="inSeconds"/> from now. The exe has every time
+    /// when the event is made; the playback knows the strike start only when the approach walk is over, so the walk's
+    /// expected length is stored <paramref name="predicted"/> first (a segment of ATTACK_START − 2 s starts during the
+    /// walk) and the real moment takes its place.
+    /// </summary>
+    public void Mark(Moment id, double inSeconds = 0, bool predicted = false)
+    {
+        var a = _active;
+        if (a == null || a.Closed) return;
+        // Only the fight event carries ids 2..5 (00a673c0); no writer of SPELL_HIT exists.
+        if (id is not (Moment.EventBegin or Moment.EventEnd) && !a.Fight) return;
+        var m = (a.Time + inSeconds, id, predicted);
+        int old = predicted ? -1 : a.Moments.FindIndex(x => x.Id == id && x.Predicted);
+        if (old >= 0) a.Moments[old] = m; else a.Moments.Add(m);
+        if (Trace) GD.Print($"[H5] cine t={a.Time:0.00} moment {id} at {m.Item1:0.00}{(predicted ? " (expected)" : old >= 0 ? " (was expected)" : "")}");
+        Process(0);
+    }
+
+    /// <summary>The event finished playing: its EVENT_END is now and no further moment comes.</summary>
     public void EventEnded()
     {
         if (_active == null) return;
-        if (_active.Track.End == Moment.EventEnd) _active.EndAt = _active.Time + _active.Track.EndOffset;
-        if (_active.EndAt is { } e && _active.Time >= e) End();
+        Mark(Moment.EventEnd);
+        if (_active == null) return;
+        _active.Moments.RemoveAll(m => m.Predicted);
+        _active.Closed = true;
+        Process(0);
     }
 
     public void End()
     {
         if (_active == null) return;
+        bool shown = _active.Shown;
+        if (Trace) GD.Print($"[H5] cine t={_active.Time:0.00} end (shown={shown})");
         _active = null;
+        if (!shown) return;
         _camera.EndCinematic();
         H5Reborn.Audio.AudioSystem.PlayNamed("WHOOSH_SOUND"); // back to the battle camera (0054a9e0 → 0053e980)
     }
 
     public bool Playing => _active != null;
 
-    /// <summary>Begin and attack start coincide in this client's event playback; later moments aren't used by the stock data.</summary>
-    static double MomentTime(Moment m) => 0;
+    /// <summary>
+    /// An offset in seconds as the director adds it to a moment's ms (007d9340 / 007d8b30: moment − ROUND(Offset ×
+    /// −999.99994 (00e44bd0) / speed)); speed = combat vf 0x8c (+0x180, the animation speed, 1.0 unless set by vf 0x90 =
+    /// 00af5140) — this client speeds its whole clock up instead, so it is 1 here.
+    /// </summary>
+    static double OffsetSeconds(float offset) => Math.Round((double)(offset * 999.99994f)) / 1000.0;
+
+    /// <summary>
+    /// 007d9340: one entry per segment that has a camera and per moment of the event whose id is the segment's
+    /// Start.KeyMoment, at the moment's time + offset; a segment whose moment the event does not carry is left out. Sorted
+    /// by time (0085a700 with the compare 007d8510).
+    /// </summary>
+    static List<(double T, int Segment, int Occurrence)> Entries(Active a)
+    {
+        var list = new List<(double T, int Segment, int Occurrence)>();
+        for (int i = 0; i < a.Track.Segments.Count; i++)
+        {
+            var seg = a.Track.Segments[i];
+            if (seg.Camera == null) continue;
+            int n = 0;
+            foreach (var m in a.Moments)
+                if (m.Id == seg.Start) list.Add((m.T + OffsetSeconds(seg.Offset), i, n++));
+        }
+        return list.OrderBy(e => e.T).ToList();
+    }
 
     public void Process(double delta)
     {
         var a = _active;
         if (a == null) return;
         a.Time += delta;
-        if (a.EndAt is { } end && a.Time >= end) { End(); return; }
-        // The current segment is the last whose start has passed (each lasts until the next starts).
-        int seg = -1;
-        for (int i = 0; i < a.Track.Segments.Count; i++)
-            if (a.Time >= MomentTime(a.Track.Segments[i].Start) + a.Track.Segments[i].Offset) seg = i;
-        if (seg < 0 || seg == a.Segment) return;
-        a.Segment = seg;
-        if (Pose(a, a.Track.Segments[seg]) is { } pose) _camera.SetCinematic(pose);
+        var entries = Entries(a);
+        // 007d8b30: entry i plays until entry i + 1's time, the last one until the first moment with the track's
+        // EndMoment id + EndOffset; when the event has no such moment the last entry gets no window.
+        int endMoment = a.Moments.FindIndex(m => m.Id == a.Track.End);
+        bool endComes = !a.Closed && (a.Fight || a.Track.End is Moment.EventBegin or Moment.EventEnd);
+        double? end = endMoment >= 0 ? a.Moments[endMoment].T + OffsetSeconds(a.Track.EndOffset)
+            : endComes ? null : entries.Count > 0 ? entries[^1].T : 0;
+        if (end is { } e && a.Time >= e && !(endMoment >= 0 && a.Moments[endMoment].Predicted)) { End(); return; }
+        int cur = -1;
+        for (int i = 0; i < entries.Count; i++)
+            if (a.Time >= entries[i].T) cur = i;
+        if (cur < 0 || a.Current == (entries[cur].Segment, entries[cur].Occurrence)) return;
+        a.Current = (entries[cur].Segment, entries[cur].Occurrence);
+        if (Trace) GD.Print($"[H5] cine t={a.Time:0.00} segment {entries[cur].Segment} ({a.Track.Segments[entries[cur].Segment].Start}, entry time {entries[cur].T:0.00})");
+        if (Pose(a, a.Track.Segments[entries[cur].Segment]) is { } pose) { _camera.SetCinematic(pose); a.Shown = true; }
     }
 
     /// <summary>007d99d0: camera position rotated by the RotType angle about Z, added to the PosType base.</summary>
@@ -291,10 +371,10 @@ public sealed class CinematicCameras
         if (s.Camera is not { } c) return null;
         float angle = s.Rot switch
         {
-            RotType.Actor => a.Actor.Facing,
-            RotType.ActorPoint => FacingTowards(a.Actor.Pos, a.Target?.Pos ?? a.Point),
-            RotType.Target => a.Target?.Facing ?? 0f,
-            RotType.TargetPoint => a.Target != null ? FacingTowards(a.Target.Pos, a.Actor.Pos) : 0f,
+            RotType.Actor => a.Actor.Now.Facing,
+            RotType.ActorPoint => FacingTowards(a.Actor.Now.Pos, a.Target?.Now.Pos ?? a.Point),
+            RotType.Target => a.Target?.Now.Facing ?? 0f,
+            RotType.TargetPoint => a.Target != null ? FacingTowards(a.Target.Now.Pos, a.Actor.Now.Pos) : 0f,
             _ => 0f,
         };
         var p = c.Pos;
@@ -302,8 +382,8 @@ public sealed class CinematicCameras
         var rotated = new Vector3(p.X * cs - p.Y * sn, p.X * sn + p.Y * cs, p.Z);
         var basePos = s.Pos switch
         {
-            PosType.Actor => a.Actor.Pos,
-            PosType.Target => a.Target?.Pos ?? a.Point,
+            PosType.Actor => a.Actor.Now.Pos,
+            PosType.Target => a.Target?.Now.Pos ?? a.Point,
             _ => Vector3.Zero,
         };
         return new CombatCamera.CinematicPose(basePos + rotated, Mathf.DegToRad(c.PitchDeg), Mathf.DegToRad(c.YawDeg) + angle, c.FovDeg);
