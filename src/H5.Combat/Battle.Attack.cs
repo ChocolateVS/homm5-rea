@@ -68,8 +68,10 @@ public sealed partial class Battle
     public bool CanShoot(Unit u)
     {
         if (u.MaxShots <= 0 || u.CreatureId is "WAR_MACHINE_FIRST_AID_TENT" or "WAR_MACHINE_AMMO_CART" or "WAR_MACHINE_CATAPULT") return false;
+        // A war machine (vf 0x1e0 = 00a75a60): the Ballista (record type 1) needs a shot left (shots < 1 → no), with or
+        // without an Ammo Cart beside it (beside one it spends none, 00a759b0).
+        if (u.IsWarMachine) return u.CreatureId != "WAR_MACHINE_BALLISTA" || u.Shots >= 1;
         if (u.Shots <= 0 && !HasAmmoCart(u.Side)) return false;
-        if (u.IsWarMachine) return true;
         // Shooters cannot shoot while an enemy stands next to them (p.180).
         return !S.Living.Any(o => Controller(o) != Controller(u) && !o.IsObject && !o.IsWarMachine && AreAdjacent(u, o)
                                   && !o.HasEffect(H5.Combat.Fx.Invisible));
@@ -263,9 +265,11 @@ public sealed partial class Battle
         // Expert Blind is still not answered).
         bool rangedRetaliation = HasAbilityNow(t, Ab.RangedRetaliate) && CanShoot(t) && !u.IsObject
                                  && CanRetaliate(t, u, ranged: true);
+        // The strike loop (00a65260 → 00a64e90 → 00a64830) never tests the shots left: a Ballista down to its last shot
+        // still fires every strike of the action (its count going below 0, 00a759b0); only the next action's
+        // CanShoot (vf 0x1e0) refuses.
         for (int i = 0; i < shots && u.Alive && t.Alive; i++)
         {
-            if (u.Shots <= 0 && !HasAmmoCart(u.Side)) break;
             SpendShots(u);
             var hit = new Hit { Kind = AttackKind.Ranged, WardingArrows = true };
             var r = Strike(u, t, hit, pattern: true);
@@ -299,8 +303,10 @@ public sealed partial class Battle
     /// </summary>
     void SpendShots(Unit u)
     {
+        if (u.IsWarMachine && u.CreatureId != "WAR_MACHINE_BALLISTA") return;
         if (HasAmmoCart(u.Side)) return;
         if (HeroOf(u) is { Present: true } h && h.Artifacts.Contains(TreebornQuiver)) return;
+        if (u.IsWarMachine) { u.Shots--; return; }   // 00a759b0: −1, no floor
         u.Shots = Math.Max(0, u.Shots - (HasAbilityNow(u, Ab.DoubleShot) ? 2 : 1));
     }
 

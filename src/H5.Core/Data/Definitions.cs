@@ -239,6 +239,9 @@ public sealed class ArmyOutcome
     public bool Saved { get; init; }
     public int Field { get; init; }
     public bool Wide { get; init; }
+    /// <summary>The side's war machines dead at the end (ids, WAR_MACHINE_*): the finish 004dc920 takes them from the
+    /// hero unless a perk keeps them (Adventure.LoseWarMachines).</summary>
+    public List<string> LostMachines { get; init; } = new();
 }
 
 /// <summary>A hero as defined by an AdvMapHeroShared descriptor (class, base stats, starting skills).</summary>

@@ -50,6 +50,27 @@ public class WarMachineAuditTests(GameDataFixture f)
         Assert.NotEqual(ballista.Id, b.State.Active);
     }
 
+    /// <summary>
+    /// The fight's strike loop (00a65260 → 00a64e90 → 00a64830) never tests the shots left, and the Ballista's own
+    /// spending (vf 0x214 = 00a759b0) is −1 without a floor: on its last shot a Triple Ballista still fires all three
+    /// strikes and ends at −2. Its CanShoot (vf 0x1e0 = 00a75a60: record type 1 and shots &lt; 1 → no) then refuses.
+    /// Ours stopped at 0 after the first strike.
+    /// </summary>
+    [Fact]
+    public void BallistaFiresEveryStrikeOnItsLastShotAndGoesBelowZero()
+    {
+        var (b, ballista, target) = BallistaBattle(Sk.Ballista, Sk.TripleBallista);
+        b.State.Units.RemoveAll(u => u.CreatureId == "WAR_MACHINE_AMMO_CART");   // beside a cart nothing is spent
+        b.State.Heroes[0].Artifacts.Remove(Battle.TreebornQuiver);   // nor under the Quiver
+        ballista.Shots = 1;
+        Assert.True(b.CanShoot(ballista));
+        var r = b.Apply(new ShootCmd(ballista.Id, target.Id) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(3, ShotsAt(r.Events, ballista.Id, target.Id));
+        Assert.Equal(-2, ballista.Shots);
+        Assert.False(b.CanShoot(ballista));
+    }
+
     // exe 00a63020 (00a635ba..00a635d8, 00a637c7): a Ballista's prediction is every shot's damage summed, kills from
     // that sum, shown as one plain attack (attacks_count 1, never "x N").
     [Fact]

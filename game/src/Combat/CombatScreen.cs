@@ -929,12 +929,18 @@ public partial class CombatScreen : Control
                 break;
 
             case AttackStarted a:
+                _rainbowPlayed = false;
                 await FinishAttack(retaliation: a.Kind == AttackKind.Retaliation && _fight == (a.Target, a.Attacker));
                 await AnimateAttack(a);
                 break;
 
             case Damaged d:
+                // A Storm Strike victim's damage is queued at its link's time (00a608d0: victim i at the chain's time i).
+                if (d.By == Ab.StormStrike && _stormTimes.TryDequeue(out var stormAt) && stormAt > Now) await Delay(stormAt - Now);
+                else if (d.Kind == AttackKind.Melee) PlayRainbowChain(d);
                 OnDamaged(d);
+                if (d.By == Ab.StormStrike && View(d.Target) is { } sv && d.CountLeft > 0)
+                    _strikePauseUntil = Math.Max(_strikePauseUntil, Now + (sv.Has("hit") ? sv.ActionTime("hit") : 0));   // the flush (008d7f40)
                 break;
 
             case Missed mi when View(mi.Target) is { } missed:
@@ -958,7 +964,8 @@ public partial class CombatScreen : Control
                 // the "death" clip's first action key, half the clip without one (00a6fa50 → 008b8e40 mode 2 → 008b8060)
                 // — through 00a61310 to the damage queue's flush (008d7f40, the latest of its entries); the strike ends
                 // at max(00a64120, flush) (00a64830 / 00a646b0), so a further strike, the walk back, the turn-backs and
-                // the event's end wait for it. 00a64120 adds its 1000 ms only for a living target.
+                // the event's end wait for it. 00a64120 adds its 1000 ms only for a living target. Likewise after a kill by
+                // Banish, Harm Touch or the Plague Tent (DeathHolds); not after a book spell's (0097d7b0 drops the result).
                 if (_lastBlow is { } lb && lb.Target == ud.UnitId && dead.Has("death"))
                 {
                     _strikePauseUntil = Math.Max(_strikePauseUntil, Now + dead.ReactionTime("death"));
@@ -1050,6 +1057,13 @@ public partial class CombatScreen : Control
 
             case AbilityTriggered at:
                 _lastAbility = at;
+                if (at.Ability == Ab.StormStrike)
+                {
+                    _stormTimes.Clear();
+                    var victims = QueuedStormVictims();
+                    foreach (var dt in PlayChain("STORMSTRIKE", victims, View(at.UnitId), null)) _stormTimes.Enqueue(Now + dt);
+                    MaybeCapture(ref _stormCount, CombatLauncher.StormScreenshot, 0.25);
+                }
                 if (at.Ability == "FIRST_AID") _tentHealer = at.UnitId;
                 else if (at.Ability == FavoredCritical) _favoredHit = true;
                 else if (at.Ability == "HERO_SKILL_CRITICAL_STRIKE") _criticalStrike = true;
@@ -1550,14 +1564,111 @@ public partial class CombatScreen : Control
         return fallback;
     }
 
-    /// <summary>The last blow of a fight (a strike, a shot or a retaliation; not a spell's or an ability's damage).</summary>
+    /// <summary>
+    /// The last damage whose death holds what follows: a strike, a shot or a retaliation, and the three cast routines of
+    /// 00984a00 that keep the damage wrapper's result — Banish (case 0x42: the cast ends at the latest of its victims,
+    /// 0098532d), Harm Touch (0xaa: the turn-backs start at it, 0098752a) and the Plague Tent (0xbd / 0x160, 00986f25).
+    /// The book's damage spells go through 0097d7b0, which drops that result (0097e42b / 0097e639): no hold.
+    /// </summary>
     (int Target, double At)? _lastBlow;
+    static bool DeathHolds(Damaged d) =>
+        d.Kind is AttackKind.Melee or AttackKind.Ranged or AttackKind.Retaliation || d.By is "BANISH" or Ab.HarmTouch or "PLAGUE_TENT"
+        || d.By == Ab.StormStrike;   // queued in the strike (00a608d0 → the damage queue): its flush is the strike's end
+
+    /// <summary>The playback times (Now-based seconds) of the queued Storm Strike victims' damage, in victim order.</summary>
+    readonly Queue<double> _stormTimes = new();
+    /// <summary>The strike whose Rainbow Breath chain has been played (one per strike).</summary>
+    bool _rainbowPlayed;
+
+    /// <summary>
+    /// A named shot of RPGRoot's Shots list (exe 00bcb670 by name): STORMSTRIKE (Shot/Creatures/Dwarf/StormStrike) and
+    /// RAINBOW_BREATH (Shot/Spells/ChainLightning) in both data sets.
+    /// </summary>
+    static string? NamedShot(string id)
+    {
+        const string root = "GameMechanics/RPGStats/RPGRoot.xdb";
+        var item = Game.Instance.Xdb.Load(root).Root?.Element("Shots")?.Elements("Item").FirstOrDefault(i => (string?)i.Element("ID") == id);
+        var path = H5.Core.Xdb.XdbRef.Parse((string?)item?.Element("Shot")?.Attribute("href"), root).Path;
+        return string.IsNullOrEmpty(path) || !Game.Instance.Fs.Exists(path) ? null : path;
+    }
+
+    /// <summary>
+    /// A lightning chain over <paramref name="chain"/> (exe 00a5c8c0), returning each link's time in seconds from now.
+    /// Link 0: with <paramref name="from"/> (Storm Strike, 009790c0 case 0xf7) the shot's line from the attacker's hit point
+    /// (unit vf 0x144 = 00a71ad0) and then the strike visual at the first victim (vf 0x148 = 00a71e40: the shot's
+    /// StrikeVisualEffect at the unit's hit point towards the other unit, returning time + StrikeDelay); without one
+    /// (Rainbow Breath, 00a66b60 @ 00a6709a) the strike visual alone. Link i + 1: time + DelayBetweenChains (+0x9c,
+    /// not divided by the animation speed), the line from victim i to victim i + 1, the strike visual there.
+    /// </summary>
+    List<double> PlayChain(string shotId, IReadOnlyList<UnitView> chain, UnitView? from, UnitView? facing)
+    {
+        var times = new List<double>();
+        var path = NamedShot(shotId);
+        var shot = path != null ? Effects.EffectAssets.Loader.LoadShot(path) : null;
+        if (shot == null) { foreach (var _ in chain) times.Add(0); return times; }
+        double strike = shot.StrikeDelayMs / 1000.0, t = 0;
+        void At(double delay, Action play) { if (delay > 0.001) GetTree().CreateTimer(delay).Timeout += play; else play(); }
+        for (int i = 0; i < chain.Count; i++)
+        {
+            var to = chain[i];
+            var src = i == 0 ? from : chain[i - 1];
+            if (i > 0) t += shot.DelayBetweenChainsMs / 1000.0;
+            if (src != null)
+            {
+                Vector3 a = src.HitPoint(to.GlobalPosition), b = to.HitPoint(src.GlobalPosition);
+                At(t, () => { if (IsInstanceValid(to)) Effects.ProjectilePlayer.Fire(path!, Arena.Units, a, b); });
+                t += Effects.ProjectilePlayer.LineDuration(shot, a.DistanceTo(b)) + strike;
+            }
+            else
+            {
+                var b = to.HitPoint((facing ?? to).GlobalPosition);
+                if (shot.StrikeVisualPath is { } sv) At(t, () => { if (IsInstanceValid(to)) Effects.SpellVisualPlayer.Play(sv, Arena.Units, b); });
+                t += strike;
+            }
+            times.Add(t);
+        }
+        return times;
+    }
+
+    /// <summary>The victims of a Storm Strike whose AbilityTriggered is being played: its queued Damaged events, in order.</summary>
+    List<UnitView> QueuedStormVictims()
+    {
+        var list = new List<UnitView>();
+        foreach (var e in _queue)
+        {
+            if (e is Damaged { By: Ab.StormStrike } sd) { if (View(sd.Target) is { } v) list.Add(v); }
+            else if (e is AttackStarted or TurnStarted or Moved or SpellCast or AbilityTriggered { Ability: Ab.StormStrike }) break;
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Rainbow Breath (exe 00a66b60 @ 00a6700b..00a670c3): every target of the strike is hit at the clip's hit time; the
+    /// RAINBOW_BREATH shot only draws the chain from the first target on — its times are appended past the target
+    /// list's end (00a5c8c0 after the n hit times of 00a6c1d0) and the first link's time is dropped, so nothing waits.
+    /// </summary>
+    void PlayRainbowChain(Damaged first)
+    {
+        if (_rainbowPlayed || first.Kind != AttackKind.Melee) return;
+        if (Session.Battle.State.Unit(first.Source) is not { } atk || !atk.Has(Ab.RainbowBreath)) return;
+        _rainbowPlayed = true;
+        var chain = new List<UnitView>();
+        if (View(first.Target) is { } t0) chain.Add(t0);
+        foreach (var e in _queue)
+        {
+            if (e is Damaged { Kind: AttackKind.Melee } md && md.Source == first.Source) { if (View(md.Target) is { } v && !chain.Contains(v)) chain.Add(v); }
+            else if (e is AttackStarted or TurnStarted or Moved or SpellCast) break;
+        }
+        if (chain.Count == 0) return;
+        PlayChain("RAINBOW_BREATH", chain, null, View(first.Source));
+        MaybeCapture(ref _stormCount, CombatLauncher.StormScreenshot, 0.25);
+    }
     /// <summary>The top creature's health last seen for each stack (SyncWithState and the Damaged events played since).</summary>
     readonly Dictionary<int, int> _topHealthSeen = new();
 
     void OnDamaged(Damaged d)
     {
-        _lastBlow = d.Kind is AttackKind.Melee or AttackKind.Ranged or AttackKind.Retaliation ? (d.Target, Now) : null;
+        _lastBlow = DeathHolds(d) ? (d.Target, Now) : null;
         if (View(d.Target) is not { } v) return;
         v.Count = d.CountLeft;
         if (d.CountLeft > 0) v.PlayAction("hit");
@@ -1629,7 +1740,7 @@ public partial class CombatScreen : Control
     (int Unit, int Luck)? _catapultShot;
 
     bool _doubleShotCaptured;
-    int _shotCount, _spellCount, _moveCount, _heroStrikeCount, _heroAfterCount, _deathCount;
+    int _shotCount, _spellCount, _moveCount, _heroStrikeCount, _heroAfterCount, _deathCount, _stormCount;
 
     /// <summary>The gating marks of the stacks gating in, by unit.</summary>
     readonly Dictionary<int, Effects.EffectPlayer> _gatingMarks = new();

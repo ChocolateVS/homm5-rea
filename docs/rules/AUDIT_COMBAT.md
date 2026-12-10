@@ -12,7 +12,7 @@ compared line by line · **N/A** unused by shipped data / test content.
 
 | Status | Count |
 |---|---|
-| FIXED | 421 |
+| FIXED | 423 |
 | MATCH | 211 |
 | GAP | 1 |
 | UNVERIFIED | 0 |
@@ -33,6 +33,8 @@ compared line by line · **N/A** unused by shipped data / test content.
 | Retaliation timing inside the strike loop | FIXED | 00a65260, 00a64e90, 00a646b0 | AuditStrikeTests |
 | Strikes per action (Double Attack, Berserking, Double Shot) | FIXED | 008a0f90 | AuditStrikeTests |
 | War machine shots per action | FIXED | 00a75bf0 | WarMachineAuditTests |
+| Ballista shots left: no test in the strike loop, no floor, CanShoot | FIXED | 00a75a60, 00a759b0, 00a65260, 00a64e90, 00a64830, 00a64980 | the strike loop never tests the shots left; the Ballista (record type 1) spends 1 per missile without a floor (none beside an Ammo Cart or under the Treeborn Quiver; the other machines spend nothing) and can shoot only with shots ≥ 1 (cart or not) — ours broke the loop at 0 and floored the count. WarMachineAuditTests.BallistaFiresEveryStrikeOnItsLastShotAndGoesBelowZero |
+| War machines lost in a battle | FIXED | 004dc920 (004dccb0..004dcd68), 004d9710, 00b3a4d0 | the finish's side write-back takes each DEAD war machine from the side's hero (hero vf 0x6c(type)) unless his skill keeps it (vf 0x174): Ballista by HERO_SKILL_WILDFIRE (0x82) or HERO_SKILL_BALLISTA (0x17), First Aid Tent by HERO_SKILL_FIRST_AID (0x16), Ammo Cart by HERO_SKILL_CATAPULT (0x18), any other type always; an unplayed fight's wipe (004d9710) kills the loser's machines too. Ours never lost one: `ArmyOutcome.LostMachines` (TacticsArrangement.Outcome), `Adventure.LoseWarMachines`, `InstantCombat` wipe (network protocol 8). InstantCombatTests.The_losers_war_machines_die_and_only_his_skills_keep_them |
 | Spell mana cost chain (00a34740: a version costs its base spell × 2, Avatar of Death level · AvatarOfDeath_ManaCostPerLevel, warcry ≤ 0 → 0; the adventure cast shares it) | FIXED | 00a34740, 00a33e20, 00a33f70, 009781e0 | AuditSpecTests, AuditSweep17Tests (combat_sweep_17.md) |
 | Spell summons: position FUN_00860f20 (the first column from the edge of the caster army with a free anchor, a random row) and the arrival ATB (battle RNG [0, 0.25), base ctor 00a73e70) | FIXED | 00860f20, 00b3fac0, 00c56820, 00a73e70 | AuditSweep18Tests (combat_sweep_18.md) |
 | Turn start tail FUN_00bbc8e0 (Dash count, Frenzy / Berserker / Preparation end, Defile release, damage over time FUN_00bbb900 in effect order with rage, gated arrival FUN_00bbb390), also on bad morale; bad-morale rage before the hook; a ready actor behind a not-ready head rebuilds the sequence (00af3320) | FIXED | 00bbcb40, 00bbc8e0, 00a72c80, 00bbb900, 00bbb650, 00bbb390, 004d90d0, 00af3320 | AuditSweep18Tests (combat_sweep_18.md) |

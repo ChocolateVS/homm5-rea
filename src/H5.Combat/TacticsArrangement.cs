@@ -114,7 +114,8 @@ public static class TacticsArrangement
             if (!left && u.Removed && u.InitialCount <= 0) continue;   // merged into another stack in tactics
             list.Add(new StackOutcome(u.ArmyStackId, u.CreatureId, left ? u.Count : 0) { PlaceX = saved ? u.TacticsX : -1, PlaceY = saved ? u.TacticsY : -1 });
         }
-        return new ArmyOutcome { Stacks = list, Saved = saved, Field = Field(s), Wide = Wide(s, side) };
+        var lost = s.Units.Where(u => u.Side == side && u.IsWarMachine && !u.Alive && !u.Summoned).Select(u => u.CreatureId).ToList();
+        return new ArmyOutcome { Stacks = list, Saved = saved, Field = Field(s), Wide = Wide(s, side), LostMachines = lost };
     }
 
     /// <summary>The side's surviving creatures per creature type (the adventure commands' survivor lists).</summary>

@@ -136,6 +136,32 @@ public class InstantCombatTests(Fixture f)
         Assert.False(att.Alive && att.Army.StackCount() > 0);
     }
 
+    /// <summary>
+    /// The wipe (004d9710) kills the loser's war machines too, and the finish's write-back (004dc920) takes a dead one
+    /// from the hero unless a skill keeps it: Ballista by Wildfire or Ballista, First Aid Tent by First Aid, Ammo Cart by
+    /// Catapult. The winner's machines live on. A fleeing loser keeps only what his skills keep.
+    /// </summary>
+    [Fact]
+    public void The_losers_war_machines_die_and_only_his_skills_keep_them()
+    {
+        var (g, att, def) = Heroes(10, 200);
+        foreach (var h in new[] { att, def })
+        {
+            h.Ballista = h.FirstAidTent = h.AmmoCart = true;
+            h.Perks.RemoveAll(p => p is "HERO_SKILL_WILDFIRE" or "HERO_SKILL_BALLISTA" or "HERO_SKILL_FIRST_AID" or "HERO_SKILL_CATAPULT");
+        }
+        att.Perks.Add("HERO_SKILL_FIRST_AID");
+        g.ScriptStartBattle(att, def.Id, -1, def.Pos, def.Army.Live().Select(s => s.Snapshot()).ToList(), false);
+        var cmd = InstantCombat.Resolve(g, 3, out var r);
+        Assert.Equal(1, r.Winner);
+        Assert.Equal(new[] { "WAR_MACHINE_AMMO_CART", "WAR_MACHINE_BALLISTA", "WAR_MACHINE_FIRST_AID_TENT" },
+            cmd.AttackerOutcome!.LostMachines.OrderBy(m => m, StringComparer.Ordinal));
+        Assert.Empty(cmd.DefenderOutcome!.LostMachines);
+        Assert.True(g.Apply(cmd).Ok);
+        Assert.Equal((false, true, false), (att.Ballista, att.FirstAidTent, att.AmmoCart));
+        Assert.Equal((true, true, true), (def.Ballista, def.FirstAidTent, def.AmmoCart));
+    }
+
     [Fact]
     public void Equal_armies_destroy_each_other()
     {

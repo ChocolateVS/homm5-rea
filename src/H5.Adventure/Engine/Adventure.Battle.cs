@@ -609,6 +609,31 @@ public sealed partial class Adventure
                 Emit(new TeamCombatResult(p.Index, hero.Id, with.Id, won));
     }
 
+    /// <summary>
+    /// The finish's write-back of a side (army vf 0x54 = 004dc920 @ 004dccb0..004dcd68, for a side with a hero): each of
+    /// its war machines that is dead (unit vf 0x7c → vf 0x5c) is taken from the hero (hero vf 0x6c(record type +0x1c))
+    /// unless kept by the hero's skill (vf 0x174): the Ballista (type 1) by HERO_SKILL_WILDFIRE (0x82) or
+    /// HERO_SKILL_BALLISTA (0x17), the First Aid Tent (3) by HERO_SKILL_FIRST_AID (0x16), the Ammo Cart (4) by
+    /// HERO_SKILL_CATAPULT (0x18); any other type (the Catapult, 2) is always taken. Was: no war machine was ever lost.
+    /// </summary>
+    static void LoseWarMachines(HeroState h, ArmyOutcome? outcome)
+    {
+        if (outcome == null) return;
+        foreach (var m in outcome.LostMachines)
+            switch (m)
+            {
+                case "WAR_MACHINE_BALLISTA":
+                    if (!h.Perks.Contains("HERO_SKILL_WILDFIRE") && !h.Perks.Contains("HERO_SKILL_BALLISTA")) h.Ballista = false;
+                    break;
+                case "WAR_MACHINE_FIRST_AID_TENT":
+                    if (!h.Perks.Contains("HERO_SKILL_FIRST_AID")) h.FirstAidTent = false;
+                    break;
+                case "WAR_MACHINE_AMMO_CART":
+                    if (!h.Perks.Contains("HERO_SKILL_CATAPULT")) h.AmmoCart = false;
+                    break;
+            }
+    }
+
     string? DoResolveBattle(ResolveBattleCmd c)
     {
         var pb = S.Battle!;
@@ -690,6 +715,8 @@ public sealed partial class Adventure
             SaveArrangement(defHero.Placements, SetArmy(defHero.Army, c.DefenderSurvivors, c.DefenderOutcome), c.DefenderOutcome, town: pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) != null);
             ClearBattleBonuses(defHero);
         }
+        LoseWarMachines(att, c.AttackerOutcome);
+        if (defHero != null) LoseWarMachines(defHero, c.DefenderOutcome);
         if (pb.DefenderCaravan >= 0) ResolveCaravanBattle(pb, attackerWon ? new List<ArmySlot>() : c.DefenderSurvivors);
 
         // Hero kill counters (hero vtable +0x60, read by the Avenger's Guild list check 009a8be0 and KILL_CREATURES

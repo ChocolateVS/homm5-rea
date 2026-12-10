@@ -36,9 +36,9 @@ public readonly record struct InstantCombatResult(long AttackerPower, long Defen
 /// Not kept: the AI debug log lines ("fight win (%.2f vs %.2f), %.1f%% lost%s", "fight lose", "fight draw",
 /// "attack and lose!", "receives fake combat auto damage").
 /// GAP-details: combat +0x170 (FUN_00af2380's first choice of a draw's winner) is not identified and taken as unset in
-/// a combat nobody played; the army's +100 flag (vf 0xbc: 004d99b0 / combat vf 0xb8, CanRetreat reason 7) likewise;
-/// the loser's war machines die with the wipe and the winner's survive (their count stays 1) — our battle result
-/// carries no war machine losses.
+/// a combat nobody played; the army's +100 flag (vf 0xbc: 004d99b0 / combat vf 0xb8, CanRetreat reason 7) likewise.
+/// The loser's war machines die with the wipe and the winner's survive; the finish (004dc920) takes the dead ones from
+/// the hero unless a skill keeps them (<c>ArmyOutcome.LostMachines</c>).
 /// </summary>
 public static class InstantCombat
 {
@@ -105,10 +105,12 @@ public static class InstantCombat
         var state = game.CreatePendingBattle(seed, simulated: true);
         _ = new Battle(game.Core, state);
         static bool Real(Unit u) => u.Kind == UnitKind.Creature && !u.Summoned && !u.IsClone;
+        // The wipe (army vf 0x124 = 004d9710) kills every living unit of the army's list +0x28 — its war machines too,
+        // which the finish (004dc920) then takes from the hero unless a perk keeps them.
         void Wipe(int side)
         {
             foreach (var u in state.Units)
-                if (u.Side == side && Real(u)) { u.Count = 0; u.TopHealth = 0; }
+                if (u.Side == side && (Real(u) || u.IsWarMachine && !u.Summoned)) { u.Count = 0; u.TopHealth = 0; }
         }
 
         double share = 1.0;

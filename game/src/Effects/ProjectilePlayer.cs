@@ -109,13 +109,14 @@ public partial class ProjectilePlayer : Node3D
         else
         {
             // Instant / line shots: strike after the line has been drawn plus StrikeDelay.
-            _duration = LineDuration(dist) + _shot.StrikeDelayMs / 1000f;
+            _duration = LineDuration(_shot, dist) + _shot.StrikeDelayMs / 1000f;
         }
     }
 
-    float LineDuration(float dist)
+    /// <summary>The time a line shot of this length takes (00a71ad0's return minus its start), in seconds.</summary>
+    public static float LineDuration(ShotDef shot, float dist)
     {
-        var l = _shot.Line;
+        var l = shot.Line;
         if (l.Effects.Count == 0 || l.SegmentLength <= 0f) return 0f;
         // 00a71ad0 returns the time after the last step: one StepDelay per segment drawn (SkipSegmentsNumber .. count − 1).
         return Math.Max(0, LineSegments(dist, l.SegmentLength) - Math.Max(0, l.SkipSegmentsNumber)) * l.StepDelayMs / 1000f;

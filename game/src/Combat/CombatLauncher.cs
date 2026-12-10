@@ -29,6 +29,8 @@ public static class CombatLauncher
     public static (int N, string Path)? SignScreenshot;
     /// <summary>`--death-screenshot=N:PATH`: capture the Nth death by a blow near the end of the time the strike is held for it.</summary>
     public static (int N, string Path)? DeathScreenshot;
+    /// <summary>--storm-screenshot=N:PATH: the N-th lightning chain (Storm Strike, Rainbow Breath), shortly after it starts.</summary>
+    public static (int N, string Path)? StormScreenshot;
     /// <summary>`--hero-strike-screenshot=N:PATH`: capture at the hit of the Nth hero strike.</summary>
     public static (int N, string Path)? HeroStrikeScreenshot;
     /// <summary>`--hero-after-screenshot=N:PATH`: capture 4 s after the Nth hero strike or spell cast starts (the hero back in its idle at its stand).</summary>
@@ -169,6 +171,7 @@ public static class CombatLauncher
         if (arg.StartsWith("--shot-screenshot=")) { ShotScreenshot = ParseShot(arg["--shot-screenshot=".Length..]); return true; }
         if (arg.StartsWith("--spell-screenshot=")) { SpellScreenshot = ParseShot(arg["--spell-screenshot=".Length..]); return true; }
         if (arg.StartsWith("--death-screenshot=")) { DeathScreenshot = ParseShot(arg["--death-screenshot=".Length..]); return true; }
+        if (arg.StartsWith("--storm-screenshot=")) { StormScreenshot = ParseShot(arg["--storm-screenshot=".Length..]); return true; }
         if (arg.StartsWith("--sign-screenshot="))
         {
             var v = arg["--sign-screenshot=".Length..];
