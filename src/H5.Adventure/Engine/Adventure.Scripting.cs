@@ -233,6 +233,7 @@ public sealed partial class Adventure
         var recordPos = record.Pos;
         record.Pos = attacker.Pos;
         var t = InitTown(record, type, owner, record.Specialization, record.Buildings, record.Guards);
+        t.Entrance = PackedEntrance(recordPos, record);
         HeroState? gh = null;
         if (record.GarrisonHero != null && owner >= 0)
         {
@@ -339,7 +340,7 @@ public sealed partial class Adventure
         var from = h.Pos;
         h.Pos = to;
         HolderStep(h);
-        if (h.InTown >= 0 && TownAt(to)?.Object != h.InTown) h.InTown = -1;
+        if (h.InTown != -1 && TownAt(to)?.Object != h.InTown) h.InTown = -1;
         RevealAround(h);
         Emit(new HeroMoved(h.Id, new[] { from, to }, h.MovePoints));
     }

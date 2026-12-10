@@ -282,7 +282,7 @@ public sealed partial class OriginalAdventureAI
                     yield return AiPhase.Within;
                 }
                 // A hero in an own town buys creatures (009c4710 step 6), at an own external dwelling too (004e6d30 case 5).
-                if (h.Alive && h.InTown >= 0 && g.S.Town(h.InTown) is { } shop && shop.Owner == me)
+                if (h.Alive && h.InTown != -1 && g.S.Town(h.InTown) is { } shop && shop.Owner == me)
                 {
                     InOwnTown(g, st, diff, h, shop);
                     if (h.Garrisoned) break;
@@ -331,8 +331,8 @@ public sealed partial class OriginalAdventureAI
     void RevisitTowns(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, int me)
     {
         foreach (bool garrison in new[] { false, true })
-            foreach (var h in g.S.Heroes.Where(x => x.Alive && x.Owner == me && x.InTown >= 0 && x.Garrisoned == garrison).ToList())
-                if (h.Alive && h.InTown >= 0 && h.Garrisoned == garrison && g.S.Town(h.InTown) is { } t && t.Owner == me)
+            foreach (var h in g.S.Heroes.Where(x => x.Alive && x.Owner == me && x.InTown != -1 && x.Garrisoned == garrison).ToList())
+                if (h.Alive && h.InTown != -1 && h.Garrisoned == garrison && g.S.Town(h.InTown) is { } t && t.Owner == me)
                     InOwnTown(g, st, diff, h, t);
     }
 
@@ -461,7 +461,7 @@ public sealed partial class OriginalAdventureAI
     public static void FinishHero(Engine.Adventure g, HeroState h, HeroRole role)
     {
         if (role is HeroRole.Collector or HeroRole.Supplier) return;
-        if (!h.AiEnabled || h.Garrisoned || h.InTown < 0 || g.S.Town(h.InTown) is not { } t || t.Owner != h.Owner || t.AiGarrisonBlocked) return;
+        if (!h.AiEnabled || h.Garrisoned || h.InTown == -1 || g.S.Town(h.InTown) is not { } t || t.Owner != h.Owner || t.AiGarrisonBlocked) return;
         Send(g, new GarrisonHeroCmd(t.Object, h.Id, true) { Player = h.Owner });
     }
 
@@ -504,7 +504,7 @@ public sealed partial class OriginalAdventureAI
         if (!h.Alive || diff.ConsiderGarrisoningHeroToImportantTown || t.AiGarrisonBlocked) return;
         if (RoleOf(h) is HeroRole.Supplier or HeroRole.Collector) return;
         if (g.Player(h.Owner) is not { Alive: true } p) return;
-        int free = g.S.Heroes.Count(x => x.Alive && x.Owner == p.Index && !(x.InTown >= 0 && x.Garrisoned));
+        int free = g.S.Heroes.Count(x => x.Alive && x.Owner == p.Index && !(x.InTown != -1 && x.Garrisoned));
         if (free < 2) return;
         int near = Threats(p.Index).H.Values.Count(ht => ht.Find(t.Object) is { } r && r.Path.Count > 0 && r.Path[^1].Cost / 2666 < 1);
         if (near > 0) return;

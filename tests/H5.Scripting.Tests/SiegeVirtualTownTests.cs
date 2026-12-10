@@ -97,7 +97,7 @@ public class SiegeVirtualTownTests
     }
 
     [SkippableFact]
-    public void ALostSiegeOfATownRecordLeavesNothingBehind()
+    public void ALostSiegeOfATownRecordLeavesNoMapTownAndKeepsItsGarrisonHero()
     {
         var (g, h) = Start();
         var godric = g.HeroByName("Godric")!;
@@ -110,8 +110,10 @@ public class SiegeVirtualTownTests
         Assert.True(h.L.GetGlobal("vt_called").IsNil);
         Assert.True(h.L.GetGlobal("vt_removed").IsNil);
         Assert.Equal(towns, g.S.Towns.Count);
-        Assert.Equal(heroes - 1, g.S.Heroes.Count(x => x.Alive));
-        Assert.DoesNotContain(g.S.Heroes, x => x.DefId == "Biara" && x.Alive && x.Garrisoned);
+        // Godric is lost; Biara stays in the record town's garrison, now an unplaced town of PLAYER_2 (UnplacedTownTests).
+        Assert.Equal(heroes, g.S.Heroes.Count(x => x.Alive));
+        Assert.False(godric.Alive);
+        Assert.Contains(g.S.Heroes, x => x.DefId == "Biara" && x.Alive && x.Garrisoned && x.InTown == -2);
     }
 
     [SkippableFact]

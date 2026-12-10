@@ -113,7 +113,7 @@ public sealed partial class Adventure
                 if (prm.Count < 2 || prm[1].Length == 0 || !Map.Regions.TryGetValue(prm[1], out var region)) return true;
                 // 00b422c0: the hero's map object's position (world vf 0x100 → vf 0xa4) — a visiting hero stands on its
                 // tile; a hero off the map (garrisoned) takes its town's (hero vf 0x54 → vf 0xc4).
-                var at = h.Garrisoned && h.InTown >= 0 && Map.Objects.ElementAtOrDefault(h.InTown) is { } town ? town.Pos : h.Pos;
+                var at = h.Garrisoned && h.InTown != -1 && Map.Objects.ElementAtOrDefault(h.InTown) is { } town ? town.Pos : h.Pos;
                 return region.Contains(at);
             }
             case "army":

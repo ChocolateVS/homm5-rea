@@ -435,9 +435,10 @@ public sealed partial class Adventure
         var p = Current;
         if (t == null || t.Owner != p.Index) return "not your town";
         if (t.Level("TB_TAVERN") <= 0) return "no tavern";
-        // GAP: a hero hired in a town that is on no floor (AdvState.UnplacedTowns). The exe seats him (004f4200) and puts
-        // him on the map at his town's position (008e3900); what the map does with him there is not traced.
-        if (t.Unplaced) return "the town is not on the map";
+        // A town on no floor (AdvState.UnplacedTowns) hires like any: 004f4200 seats the hero (town vf 0x14 = 00cd2680:
+        // the visiting slot +0x40 or the garrison slot +0x3c), and a visitor who is not on the map yet (world vf 0x100)
+        // is put there by 008e3900 → 008e36c0 at the town's entrance (town vf 0xc4, EntranceOf) on that cell's floor,
+        // with no test of the cell: C6M5's record towns put him at (1, 1018), outside the map (Reveal clips his sight).
         // The slot indexes the heroes this town's tavern shows (town hiring filter, exe FUN_00636a10).
         var offers = TownTavernOffers(p, t);
         if (c.TavernSlot < 0 || c.TavernSlot >= offers.Length || offers[c.TavernSlot] is not { } defId) return "no hero in that slot";

@@ -114,18 +114,21 @@ public sealed partial class Adventure
             .FirstOrDefault();
 
     /// <summary>
-    /// Town Portal's town (cast 00427280 → 008656e0 case 0x33 → 00865170 → FUN_00ccf6e0): the owner's town with the
-    /// smallest dx² + dy² + (DepthBetweenFloors (RPGStats +0x6c) × floor difference)² (FUN_00a33600), compared with a
-    /// strict &lt; (FUN_00a33560) so the earlier town wins a tie. The caster does not choose.
+    /// Town Portal's town (cast 00427280 → 008656e0 case 0x33 → 00865170 → FUN_00ccf6e0): over the owner's town list
+    /// (player vf 0xc4, <see cref="TownsOf"/>: map and unplaced towns, in the order they joined him), the town whose
+    /// entrance (town vf 0xc4, <see cref="EntranceOf"/>) has the smallest dx² + dy² + (DepthBetweenFloors (RPGStats
+    /// +0x6c) × floor difference)² to the hero (FUN_00a33600), compared with a strict &lt; (FUN_00a33560) so the earlier
+    /// town wins a tie. The caster does not choose.
     /// </summary>
     public TownState? PortalTown(HeroState h)
     {
         long depth = Math.Max(0, Db.Stats.Root.Element("adventure").Int("DepthBetweenFloors", 10));
         TownState? best = null;
         long bestD = 0;
-        foreach (var t in S.Towns.Where(t => t.Owner == h.Owner))
+        foreach (var t in TownsOf(h.Owner))
         {
-            long dx = t.Pos.X - h.Pos.X, dy = t.Pos.Y - h.Pos.Y, dz = depth * (t.Pos.Floor - h.Pos.Floor);
+            var e = EntranceOf(t);
+            long dx = e.X - h.Pos.X, dy = e.Y - h.Pos.Y, dz = depth * (e.Floor - h.Pos.Floor);
             long d = dx * dx + dy * dy + dz * dz;
             if (best == null || d < bestD) { best = t; bestD = d; }
         }

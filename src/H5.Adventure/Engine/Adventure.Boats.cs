@@ -77,7 +77,7 @@ public sealed partial class Adventure
             if (BoatAt(o.Pos) != null) continue;
             S.Boats.Add(new BoatState { Id = S.NextBoatId++, Pos = o.Pos, Model = ShipModelFromShared(o.SharedPath), MapObject = o.Index, Rot = o.Rot });
         }
-        foreach (var h in S.Heroes.Where(h => h.Alive && h.InTown < 0 && IsWaterTile(h.Pos)))
+        foreach (var h in S.Heroes.Where(h => h.Alive && h.InTown == -1 && IsWaterTile(h.Pos)))
         {
             var b = BoatAt(h.Pos);
             if (b == null)

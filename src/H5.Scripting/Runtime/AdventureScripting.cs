@@ -581,7 +581,7 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
         {
             if (!before.TryGetValue(h.Id, out var b)) continue;
             if (h.Level > b.Level) Fire(TriggerTypes.HeroLevelUp, h.DefId, null);
-            if (b.InTown >= 0 && h.InTown < 0)
+            if (b.InTown >= 0 && h.InTown == -1)   // a town on no floor has no name (no names-table entry)
             {
                 var town = Map.Objects[b.InTown];
                 if (town.Name.Length > 0) Fire(TriggerTypes.TownHeroDeploy, town.Name, ObjectTrigger(town.Index, "HeroDeployTrigger"), h.DefId);

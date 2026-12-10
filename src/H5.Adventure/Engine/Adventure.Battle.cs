@@ -780,7 +780,11 @@ public sealed partial class Adventure
         else
         {
             Emit(new BattleResolved(1, 0) { Result = combatResult, Armies = savedArmies });
-            if (defHero != null && !virtualHero)
+            // A record town's garrison hero who held it is a hero of its owner like any (009aae90 made him, his owner's
+            // list and the town's garrison slot +0x3c hold him), so he stays with the town once it is kept.
+            bool keepVirtualHero = virtualHero && pb.VirtualTown is { Owner: >= 0 } && pb.VirtualHeroDef == null
+                && defHero!.Alive && PlayerByIndex(defHero.Owner) is { Alive: true } && VirtualHeroIsListed(defHero.Owner);
+            if (defHero != null && (!virtualHero || keepVirtualHero))
             {
                 // +500 only when the attacking hero is lost, not when he fled or surrendered (exe 004d99b0 via 00af3430).
                 GainExperience(defHero, BattleExperience(defHero, ExpFor(attackerBefore, c.AttackerSurvivors), opponentHeroLost: !attRetreated, 1),
@@ -800,9 +804,12 @@ public sealed partial class Adventure
             }
             if (pb.VirtualTown is { } keptTown)
             {
-                // The record town stays its owner's. GAP: its garrison hero is dropped with the battle (ours keeps him in no list).
+                // The record town stays its owner's, with its garrison hero (who joined his owner when the town was built:
+                // VirtualHeroJoined). GAP: a record hero the database lacks (PendingBattle.VirtualHeroDef) or one his
+                // owner's full hero list did not take (004fea50) is dropped with the battle.
                 if (defHero == null) SaveArrangement(keptTown.Placements, SetArmy(keptTown.Garrison, c.DefenderSurvivors, c.DefenderOutcome), c.DefenderOutcome, town: true);
                 KeepVirtualTown(pb, keptTown);
+                if (keepVirtualHero && keptTown.Unplaced) KeepVirtualHero(defHero!, keptTown);
             }
             var winner = virtualHero ? null : defHero;
             if (attRetreated) RetreatHero(att, surrender, c.AttackerSurvivors, winner);

@@ -268,6 +268,22 @@ public static class TownLauncher
                     var ut = adv.Session.Game.DevUnplacedTown(adv.Session.Human.Index, parts[0], new H5.Adventure.Map.Tile(0, 0, 0));
                     adv.Hud.Refresh();
                     GD.Print($"[H5] --town-unplaced: {ut.Type} key {ut.Object}, towns {adv.MyTowns().Count}");
+                    if (parts.Contains("hire"))
+                    {
+                        // ",hire": a tavern and the gold for it, the town's entrance as a record town's (the first map
+                        // town of that type lends its shared: Pos 0,0 + its first active tile, 10-bit wrap), then the
+                        // tavern hire, and the new hero is selected.
+                        var S = adv.Session.S;
+                        if (adv.Session.Game.Map.Objects.FirstOrDefault(o => o.Kind == H5.Adventure.Map.ObjectKind.Town && o.TownType == ut.Type) is { } lend)
+                            ut.Entrance = H5.Adventure.Engine.Adventure.PackedEntrance(ut.Pos, lend);
+                        ut.Built["TB_TAVERN"] = 1;
+                        adv.Session.Human.Purse.R[H5.Adventure.State.Purse.Gold] += 5000;
+                        bool ok = adv.Session.Apply(new H5.Adventure.Engine.HireHeroCmd(ut.Object, 0)).Ok;
+                        var nh = S.Heroes.LastOrDefault(h => h.Alive && h.Owner == adv.Session.Human.Index);
+                        GD.Print($"[H5] --town-unplaced: hire {ok}, hero {nh?.DefId} at {nh?.Pos} in town {nh?.InTown}");
+                        adv.Hud.Refresh();
+                        if (nh != null) adv.SelectHeroAt(adv.MyHeroes().FindIndex(h => h.Id == nh.Id));
+                    }
                     if (!OpenTown)
                     {
                         if (parts.Contains("select")) adv.SelectTownAt(adv.MyTowns().Count - 1);

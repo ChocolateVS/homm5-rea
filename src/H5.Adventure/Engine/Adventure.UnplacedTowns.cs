@@ -23,10 +23,12 @@ namespace H5.Adventure.Engine;
 /// (00cd6460), and no more after it.</item>
 /// <item>Its position is the record's own (AdvMapTown Pos, floor from 0041f6f0's vf 0x28(record +0x54)); selecting it
 /// centres the camera there (00595360: the object's vf 0xac floor and vf 0xa0 position, no test that it is placed).</item>
+/// <item>A tavern hire there seats the hero like anywhere (004f4200); a visitor is put on the map by 008e3900 at the
+/// town's entrance (<see cref="TownState.Entrance"/>, town vf 0xc4 = 00ccf590), with no test of the cell: outside the
+/// map for C6M5's records.</item>
 /// </list>
-/// GAP (not traced, so not built): a hero entering the map from such a town (a tavern hire is placed by 008e3900 at the
-/// hero's vf 0xc4 position — his town's — with no floor object behind it), caravans and Town Portal to it, the
-/// computer player's use of it (its phases walk vf 0xc4 too), a garrison hero left in it after a lost siege.
+/// Town Portal's search walks the list too (00ccf6e0, <see cref="PortalTown"/>), to the town's entrance.
+/// GAP (not traced, so not built): what the map does with a hero outside its cells, caravans to such a town, the computer player's use of it (its phases walk vf 0xc4 too).
 /// </summary>
 public sealed partial class Adventure
 {
@@ -76,6 +78,22 @@ public sealed partial class Adventure
         if (t.Joined == 0) JoinTownList(t);
         if (pb.VirtualTownPos is { } pos) t.Pos = pos;
         list.Add(t);
+    }
+
+    /// <summary>
+    /// The garrison hero of a record town that held it after the battle: he stays in its garrison slot, a hero of the
+    /// town's owner (his name, pool and list entries were made by the town's init, 0041aa40 → 009aae90). He is in no
+    /// tavern pool any more, as a hero the map placed (map start).
+    /// </summary>
+    void KeepVirtualHero(HeroState h, TownState t)
+    {
+        h.InTown = t.Object;
+        h.Garrisoned = true;
+        h.Pos = EntranceOf(t);
+        S.Heroes.Add(h);
+        S.HeroPool.Remove(h.DefId);
+        foreach (var other in S.Players) for (int i = 0; i < other.Tavern.Length; i++) if (other.Tavern[i] == h.DefId) other.Tavern[i] = null;
+        EnsureStackIds();
     }
 
     /// <summary>

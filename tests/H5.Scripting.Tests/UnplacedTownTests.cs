@@ -95,6 +95,18 @@ public class UnplacedTownTests
         Assert.Equal(1, t.Owner);                                   // PLAYER_2
         Assert.Contains(t, w.G.TownsOf(1));
         Assert.Empty(w.G.S.UnnumberedStacks());
+        // Its garrison hero (Biara) held it: he stays in its garrison slot, a hero of PLAYER_2, off the map.
+        var biara = Assert.Single(w.G.S.Heroes, h => h.DefId == "Biara");
+        Assert.True(biara.Alive);
+        Assert.Equal(1, biara.Owner);
+        Assert.True(biara.Garrisoned);
+        Assert.Equal(t.Object, biara.InTown);
+        Assert.Contains(biara, w.G.PlayerHeroList(1));
+        Assert.DoesNotContain("Biara", w.G.S.HeroPool);
+        Assert.True(biara.Army.StackCount() > 0);
+        var json = w.G.S.Serialize();
+        var back = AdvStateCompat.Read(json, AdvStateCompat.Hash(System.Text.Encoding.UTF8.GetBytes(json)));
+        Assert.Equal(w.G.S.ComputeHash(), back.ComputeHash());
     }
 
     [SkippableFact]
@@ -116,8 +128,6 @@ public class UnplacedTownTests
         Assert.Equal(1, t.Level("TB_TAVERN"));
         Assert.True(g.OwnsTavernTown(me));                          // 004d9e20 walks the player's town list
         Assert.True(g.BuildPeriodRunning(t));
-        // ... a hero is not hired into it (GAP: his place on the map is not traced).
-        Assert.False(w.H.Apply(new HireHeroCmd(t.Object, 0) { Player = me }).Ok);
 
         // The new day reaches the towns of the floors only: no income, no growth, no build counter tick.
         t.Available[0] = 5;
@@ -132,6 +142,63 @@ public class UnplacedTownTests
         Assert.Equal(avail, t.Available);
         Assert.True(g.BuildPeriodRunning(t));
         Assert.True(t.BuiltToday);
+    }
+
+    /// <summary>
+    /// A tavern hire there (004f5310 → 004f4200): the first hero takes the visiting slot and, not being on the map yet,
+    /// is put there by 008e3900 at the town's entrance (town vf 0xc4 = 00ccf590: Pos 0,0 plus the Inferno entrance 1,−6
+    /// in the packed cell's 10-bit fields = 1,1018); the second takes the garrison slot and stays off the map.
+    /// </summary>
+    [SkippableFact]
+    public void AHeroHiredInAnUnplacedTownEntersTheMapAtItsWrappedEntrance()
+    {
+        var w = Start();
+        var g = w.G;
+        int me = g.HeroByName("Godric")!.Owner;
+        var p = g.Player(me)!;
+        var t = Siege(w, win: true);
+        Assert.Equal(new Tile(1, 1018, 0), t.Entrance);
+        Assert.Equal(new Tile(1, 1018, 0), g.EntranceOf(t));
+        for (int i = 0; i < 7; i++) p.Purse.R[i] = 100000;
+        Assert.True(w.H.Apply(new BuildCmd(t.Object, "TB_TAVERN") { Player = me }).Ok);
+        Assert.Equal(0, g.HireTownSlot(p, t));
+
+        var r = w.H.Apply(new HireHeroCmd(t.Object, 0) { Player = me });
+        Assert.True(r.Ok, r.Error);
+        var v = g.S.Heroes.Last(h => h.Alive && h.Owner == me);
+        Assert.Equal(new Tile(1, 1018, 0), v.Pos);
+        Assert.Equal(t.Object, v.InTown);
+        Assert.False(v.Garrisoned);
+        Assert.Same(t, g.S.Town(v.InTown));
+        Assert.Equal(1, g.HireTownSlot(p, t));                      // the visiting slot is taken
+
+        if (g.TownTavernOffers(p, t).Any(o => o != null))
+        {
+            int slot = Array.FindIndex(g.TownTavernOffers(p, t), o => o != null);
+            r = w.H.Apply(new HireHeroCmd(t.Object, slot) { Player = me });
+            Assert.True(r.Ok, r.Error);
+            var gh = g.S.Heroes.Last(h => h.Alive && h.Owner == me);
+            Assert.NotSame(v, gh);
+            Assert.True(gh.Garrisoned);
+            Assert.Equal(t.Object, gh.InTown);
+            Assert.Equal(-1, g.HireTownSlot(p, t));
+        }
+
+        var json = g.S.Serialize();
+        var back = AdvStateCompat.Read(json, AdvStateCompat.Hash(System.Text.Encoding.UTF8.GetBytes(json)));
+        Assert.Equal(t.Entrance, Assert.Single(back.UnplacedTowns!).Entrance);
+        Assert.Equal(g.S.ComputeHash(), back.ComputeHash());
+        Assert.Equal(g.S.ComputeHash(), H5.Adventure.AI.StateCopy.Of(g.S).ComputeHash());
+
+        // The turns go on with him outside the map (his sight is clipped to the floor, 004fc170).
+        int day = g.S.Day;
+        for (int guard = 0; guard < 64 && g.S.Day < day + 2; guard++)
+        {
+            if (g.S.Battle != null || !g.Current.Human) break;
+            if (!w.H.Apply(new EndTurnCmd { Player = g.Current.Index }).Ok) break;
+        }
+        Assert.True(g.S.Day >= day + 2, $"day {g.S.Day} after {day}");
+        Assert.True(v.Alive);
     }
 
     [SkippableFact]

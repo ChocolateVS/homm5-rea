@@ -174,7 +174,7 @@ public sealed partial class Adventure
     /// </summary>
     public bool CanSellArtifacts(HeroState h)
     {
-        if (h.InTown >= 0 && S.Town(h.InTown) is { } t) return t.Owner == h.Owner && t.Level("TB_MARKETPLACE") >= 1;
+        if (h.InTown != -1 && S.Town(h.InTown) is { } t) return t.Owner == h.Owner && t.Level("TB_MARKETPLACE") >= 1;
         return Map.Objects.Any(o => o.Shared.Type == "BUILDING_TRADING_POST" && !S.Obj(o.Index).Removed && HeroAt(h, o));
     }
 

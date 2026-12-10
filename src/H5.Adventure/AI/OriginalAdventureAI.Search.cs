@@ -304,7 +304,7 @@ public sealed partial class OriginalAdventureAI
     {
         foreach (var o in g.Map.Objects) if (o.Kind != ObjectKind.Hero) yield return o;
         foreach (var x in g.S.Heroes)
-            if (x.Alive && x.Id != h.Id && !x.Garrisoned && !(x.InTown >= 0 && x.Owner == h.Owner))
+            if (x.Alive && x.Id != h.Id && !x.Garrisoned && !(x.InTown != -1 && x.Owner == h.Owner))
                 yield return new MapObject { Index = -1000 - x.Id, Kind = ObjectKind.Hero, Pos = x.Pos, Name = x.DefId };
     }
 

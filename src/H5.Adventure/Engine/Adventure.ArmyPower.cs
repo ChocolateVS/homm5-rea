@@ -173,7 +173,7 @@ public sealed partial class Adventure
         var hc = new HashCode();
         hc.Add(g.S.MoonWeek); hc.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(st));
         hc.Add(h.DefId); hc.Add(h.Level); hc.Add(h.InTown);
-        hc.Add(h.InTown >= 0 && g.S.Town(h.InTown) is { } t ? t.Level("TB_TAVERN") : 0);
+        hc.Add(h.InTown != -1 && g.S.Town(h.InTown) is { } t ? t.Level("TB_TAVERN") : 0);
         hc.Add(h.NextBattleAttack); hc.Add(h.NextBattleDefence); hc.Add(h.NextBattleHitPoints);
         hc.Add(h.NextBattleInitiative); hc.Add(h.NextBattleSpeed);
         hc.Add(h.Attack); hc.Add(h.Defence); hc.Add(h.SpellPower); hc.Add(h.Knowledge);
@@ -217,7 +217,7 @@ public sealed partial class Adventure
         v = Ftol(X87.AddExact(v, X87.Mul(M(MicroEffect.Speed), (float)st.CreatureMaeMovement)));
         // 004e9dcb: −1 morale when the hero's vf 0x54 object (its town) has a tavern (vf 0x34(4)); the stack's base morale
         // (+0x28, set by 0045b7b0 → 0045b4d0) holds the same tavern's +1, so the two cancel.
-        bool inTavernTown = hero != null && hero.InTown >= 0 && g.S.Town(hero.InTown) is { } ht && ht.Level("TB_TAVERN") > 0;
+        bool inTavernTown = hero != null && hero.InTown != -1 && g.S.Town(hero.InTown) is { } ht && ht.Level("TB_TAVERN") > 0;
         int tavern = inTavernTown ? -1 : 0;
         // 004e9e1d: luck 004bb3c0 × good (+0x26c) / bad (+0x270), + 1.0, × v.
         int luck = StackLuck(c, s.Artifact, week);
@@ -259,7 +259,7 @@ public sealed partial class Adventure
         string heroRace = hero?.Town ?? Towns.Neutral;
         int m;
         if (hero != null)
-            m = HeroMoraleStat(hero) + (hero.InTown >= 0 && S.Town(hero.InTown) is { } ht && ht.Level("TB_TAVERN") > 0 ? 1 : 0);
+            m = HeroMoraleStat(hero) + (hero.InTown != -1 && S.Town(hero.InTown) is { } ht && ht.Level("TB_TAVERN") > 0 ? 1 : 0);
         else m = town != null && town.Level("TB_TAVERN") > 0 ? 1 : 0;
         int g = MoonWeek.Group(c.Town), hg = MoonWeek.Group(heroRace);
         if (heroRace != Towns.Neutral && c.Town == heroRace) m += 1;

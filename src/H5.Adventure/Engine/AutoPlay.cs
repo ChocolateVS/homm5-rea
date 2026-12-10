@@ -119,7 +119,7 @@ public sealed class SimpleAdventureBot
                 yield return true;
                 foreach (var w in Pending(battleSeedBase + (ulong)actions)) yield return w;
                 while (h.Alive && h.PendingLevelUps.Count > 0 && Send(g, new ChooseLevelUpCmd(h.Id, 0) { Player = me }).Ok) { }
-                if (h.InTown >= 0 && g.S.Town(h.InTown) is { } home && home.Owner == me) TakeGarrison(g, h, home);
+                if (h.InTown != -1 && g.S.Town(h.InTown) is { } home && home.Owner == me) TakeGarrison(g, h, home);
                 if (h.MovePoints < 100) break;
             }
         }

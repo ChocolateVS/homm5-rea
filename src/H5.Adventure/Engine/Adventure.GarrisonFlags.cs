@@ -52,7 +52,7 @@ public sealed partial class Adventure
         else if (pb.DefenderHero >= 0 && S.Hero(pb.DefenderHero) is { } dh)
         {
             if (!HeroAllowsQuickCombat(dh)) return false;
-            if (dh.InTown >= 0 && S.Town(dh.InTown) is { } ht && !TownAllowsQuickCombat(ht)) return false;
+            if (dh.InTown != -1 && S.Town(dh.InTown) is { } ht && !TownAllowsQuickCombat(ht)) return false;
             defender = dh.Owner;
         }
         else if (pb.DefenderObject >= 0)

@@ -20,8 +20,9 @@ public static class ProtocolInfo
     /// 9: heroes carry their spell book page (<c>HeroState.SpellBookmark</c> / <c>SpellBookFirst</c>, CSetHeroPageCmd).
     /// 10: the state carries the map objects' exe world ids (<c>AdvState.WorldIds</c>, docs/rules/WORLD_IDS.md).
     /// 11: battle side bonuses carry the Infernal Loom's luck share (<c>SideBonus.InfernalLoom</c>, summoned stacks' luck
-    /// 00bbff00); the damage roll takes the exe's float range (<c>Rng.RangeX87</c>).</summary>
-    public const int Version = 11;
+    /// 00bbff00); the damage roll takes the exe's float range (<c>Rng.RangeX87</c>).
+    /// 12: towns on no floor carry their entrance (<c>TownState.Entrance</c>, town vf 0xc4), where a tavern hire there is put.</summary>
+    public const int Version = 12;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

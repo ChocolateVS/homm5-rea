@@ -441,7 +441,7 @@ public sealed partial class Adventure
         if (newWeek)
         {
             h.VisitedWeek.Clear();
-            h.StablesThisWeek = h.InTown >= 0 && S.Town(h.InTown) is { } st && HasTownStables(st);
+            h.StablesThisWeek = h.InTown != -1 && S.Town(h.InTown) is { } st && HasTownStables(st);
         }
         h.VisitedDay.Clear();
         h.DrankFromWellToday = false;
@@ -458,7 +458,7 @@ public sealed partial class Adventure
         if (h.Mana < max) h.Mana = Math.Min(max, h.Mana + regen);
         // 00b50470: in a town (+0x17c) with a mage guild (building 6) or ability 0x27 (Stronghold TB_SPECIAL_1) the
         // mana is raised to the maximum.
-        if (h.InTown >= 0 && S.Town(h.InTown) is { } t
+        if (h.InTown != -1 && S.Town(h.InTown) is { } t
             && (t.Level("TB_MAGIC_GUILD") > 0 || (t.Type == H5.Combat.Towns.Stronghold && t.Level("TB_SPECIAL_1") > 0)))
             h.Mana = Math.Max(h.Mana, max);
     }

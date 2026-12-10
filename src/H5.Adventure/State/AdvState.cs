@@ -386,7 +386,7 @@ public sealed class HeroState
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PendingTeleport? PendingTeleport;
-    /// <summary>Town (map object index) the hero is currently visiting or garrisoned in, -1 if none.</summary>
+    /// <summary>Town the hero is currently visiting or garrisoned in (its <see cref="TownState.Object"/>: a map object index, or the key ≤ −2 of a town on no floor), -1 if none.</summary>
     public int InTown = -1;
     public bool Garrisoned;
     /// <summary>
@@ -573,6 +573,14 @@ public sealed class TownState
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Record;
+    /// <summary>
+    /// An unplaced town's entrance (town vf 0xc4 = 00ccf590: its position plus the first of its active tiles, vf 0xb8,
+    /// added into the packed cell's 10-bit x and y fields, so a negative offset from the record's Pos wraps to 1024 − n):
+    /// where a hero hired there is put on the map (008e3900). C6M5's Inferno records at 0,0 with the Inferno entrance
+    /// (1, −6): (1, 1018). Null for a town of the map (its object's active tiles give it) and for one saved before.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Tile? Entrance;
     /// <summary>A town that is on no floor (<see cref="AdvState.UnplacedTowns"/>): its <see cref="Object"/> is a key below −1, not a map object index.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool Unplaced => Object < -1;
 

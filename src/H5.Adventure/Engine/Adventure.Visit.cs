@@ -591,7 +591,7 @@ public sealed partial class Adventure
     void EnterSanctuary(HeroState h, int obj)
     {
         if (h.InSanctuary != null || SanctuaryHolds(obj) != null) return;
-        if (h.InTown >= 0 && h.Garrisoned) return; // 0042ba10: a hero already held (vf 0x218) is refused
+        if (h.InTown != -1 && h.Garrisoned) return; // 0042ba10: a hero already held (vf 0x218) is refused
         var spot = O(obj).FirstActiveTile;
         if (spot != h.Pos) { var from = h.Pos; h.Pos = spot; Emit(new HeroMoved(h.Id, new[] { from, spot }, h.MovePoints)); }
         h.InSanctuary = obj;

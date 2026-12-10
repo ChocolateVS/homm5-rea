@@ -122,7 +122,18 @@ public sealed partial class Adventure
 
     public TownState? TownAt(Tile t) => S.Towns.Find(tn => O(tn.Object).ActiveTiles.Contains(t) || tn.Pos == t);
 
-    public Tile EntranceOf(TownState t) => O(t.Object).ActiveTiles.FirstOrDefault(t.Pos);
+    public Tile EntranceOf(TownState t) => t.Unplaced && t.Entrance is { } e ? e : O(t.Object).ActiveTiles.FirstOrDefault(t.Pos);
+
+    /// <summary>
+    /// Town vf 0xc4 (00ccf590) of a town on no floor: <paramref name="pos"/> plus the first active-tile offset (signed
+    /// bytes, vf 0xb8) added into the 10-bit x and y fields of the packed cell (bits 0..9, 10..19; floor bits 20..23 kept).
+    /// </summary>
+    public static Tile PackedEntrance(Tile pos, MapObject o)
+    {
+        if (o.Shared.Active.Count == 0) return pos;
+        var d = Footprint.Place(new Tile(0, 0), o.Shared.Active[0], o.Rot);
+        return new Tile((pos.X + d.X) & 0x3ff, (pos.Y + d.Y) & 0x3ff, pos.Floor);
+    }
 
     /// <summary>The hero standing on <paramref name="t"/> (not garrisoned, not held by a sanctuary: 00cea350 skips a hero
     /// whose holder answers vf 0xc false, and the cell then resolves to the sanctuary itself).</summary>
@@ -132,7 +143,7 @@ public sealed partial class Adventure
         for (int i = 0; i < hs.Count; i++)
         {
             var h = hs[i];
-            if (h.Alive && h.Id != exceptId && h.Pos == t && !(h.InTown >= 0 && h.Garrisoned) && h.InSanctuary == null) return h;
+            if (h.Alive && h.Id != exceptId && h.Pos == t && !(h.InTown != -1 && h.Garrisoned) && h.InSanctuary == null) return h;
         }
         return null;
     }
@@ -204,7 +215,7 @@ public sealed partial class Adventure
     }
 
     /// <summary>The heroes standing on the map (a town's garrison hero is not met there, as in <see cref="HeroAt"/>).</summary>
-    static bool OnMap(HeroState h) => h.Alive && !(h.InTown >= 0 && h.Garrisoned);
+    static bool OnMap(HeroState h) => h.Alive && !(h.InTown != -1 && h.Garrisoned);
 
     /// <summary>
     /// H5_Game.exe 00ceab70(tile, world, mover, the mover's player): the first floor object not owned by the mover's player
@@ -323,7 +334,7 @@ public sealed partial class Adventure
             Emit(new ObjectVisited(h.Id, held, "garrison:leave"));
             return;
         }
-        if (h.InBoat || (h.InTown >= 0 && h.Garrisoned)) return;
+        if (h.InBoat || (h.InTown != -1 && h.Garrisoned)) return;
         if (GarrisonCellAt(h.Pos) is { } g && GarrisonGuard(h.Pos, h.Owner) == null) EnterGarrison(h, g);
     }
 
@@ -671,7 +682,7 @@ public sealed partial class Adventure
             HolderStep(h);
             SyncBoat(h);
             walked.Add(next);
-            if (h.InTown >= 0 && TownAt(next)?.Object != h.InTown) h.InTown = -1;
+            if (h.InTown != -1 && TownAt(next)?.Object != h.InTown) h.InTown = -1;
             RevealAround(h);
 
             if (!isTarget && ScriptHooks != null && ScriptHooks.StopMovementAt(h, path[i - 1], next))
@@ -735,7 +746,7 @@ public sealed partial class Adventure
     /// route's last node is walked (<see cref="WalkLastNode"/>).
     /// </summary>
     bool StopsShortOf(HeroState h, HeroState other) =>
-        Allied(h.Owner, other.Owner) || (!other.InBoat && other.InTown < 0 && other.InGarrison == null);
+        Allied(h.Owner, other.Owner) || (!other.InBoat && other.InTown == -1 && other.InGarrison == null);
 
     /// <summary>
     /// A stop count of 0 (008dffd0 cuts the route by 1 + 0): the walker 008dc9b0 takes the route's last node like every
@@ -750,7 +761,7 @@ public sealed partial class Adventure
         h.Pos = next;
         HolderStep(h);
         walked.Add(next);
-        if (h.InTown >= 0 && TownAt(next)?.Object != h.InTown) h.InTown = -1;
+        if (h.InTown != -1 && TownAt(next)?.Object != h.InTown) h.InTown = -1;
         RevealAround(h);
     }
 

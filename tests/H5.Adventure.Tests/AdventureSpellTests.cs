@@ -143,16 +143,25 @@ public class AdventureSpellTests(Fixture f)
     [Fact]
     public void TownPortalPicksTheSmallestSquaredDistanceWithFloorDepth()
     {
+        // 00ccf6e0: the owner's town list (player vf 0xc4), each town's entrance (town vf 0xc4) against the hero's cell.
         var (g, h) = Setup(f, Engine.Adventure.SpellTownPortal);
         foreach (var t in g.S.Towns) t.Owner = h.Owner;
         int depth = g.Db.Stats.Root.Element("adventure")!.Int("DepthBetweenFloors", 10);
         long D(TownState t)
         {
-            long dx = t.Pos.X - h.Pos.X, dy = t.Pos.Y - h.Pos.Y, dz = (long)depth * (t.Pos.Floor - h.Pos.Floor);
+            var e = g.EntranceOf(t);
+            long dx = e.X - h.Pos.X, dy = e.Y - h.Pos.Y, dz = (long)depth * (e.Floor - h.Pos.Floor);
             return dx * dx + dy * dy + dz * dz;
         }
-        long min = g.S.Towns.Min(D);
-        Assert.Same(g.S.Towns.First(t => D(t) == min), g.PortalTown(h));
+        var list = g.TownsOf(h.Owner).ToList();
+        long min = list.Min(D);
+        Assert.Same(list.First(t => D(t) == min), g.PortalTown(h));
+        // Standing at a town's entrance, that town is the one (its distance is 0), whatever its position.
+        foreach (var t in list)
+        {
+            h.Pos = g.EntranceOf(t);
+            Assert.Equal(0, D(g.PortalTown(h)!));
+        }
     }
 
     [Fact]

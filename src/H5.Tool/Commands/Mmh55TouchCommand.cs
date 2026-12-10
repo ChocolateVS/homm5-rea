@@ -45,7 +45,7 @@ sealed class Mmh55TouchCommand : ICommand
         Console.WriteLine($"{mref.Id}: startup errors {host.Errors.Count(e => !ScriptRunCommand.IsStockError(e))} (+{host.Errors.Count(ScriptRunCommand.IsStockError)} stock)");
         foreach (var e in host.Errors.Where(e => !ScriptRunCommand.IsStockError(e)).Distinct().Take(10)) Console.WriteLine("    " + e);
 
-        var hero = g.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner >= 0 && g.Player(h.Owner) is { Human: true } && h.InTown < 0)
+        var hero = g.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner >= 0 && g.Player(h.Owner) is { Human: true } && h.InTown == -1)
             ?? g.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner >= 0 && g.Player(h.Owner) is { Human: true });
         if (hero == null) { Console.WriteLine("no human hero on the map"); return 1; }
         var player = g.Player(hero.Owner)!;
