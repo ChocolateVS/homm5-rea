@@ -76,6 +76,9 @@ public static class ModelBuilder
     /// <summary>True when a surface's material has ProjectOnTerrain (<see cref="ProjectOnTerrainMeta"/>).</summary>
     public static bool IsProjectOnTerrain(Material? m) => m != null && m.HasMeta(ProjectOnTerrainMeta);
 
+    /// <summary>Meta on a built mesh: per surface the part's <see cref="H5.Assets.Model.MeshPart.LightmapPage"/> (−1 for skinned parts).</summary>
+    public const string LightmapPagesMeta = "h5_lightmap_pages";
+
     /// <summary>Builds the surfaces; with <paramref name="skinned"/> the bone indices/weights are included.</summary>
     public static ArrayMesh BuildMesh(ModelAsset model, bool skinned)
     {
@@ -88,6 +91,7 @@ public static class ModelBuilder
             if (model.Materials[i].ProjectOnTerrain) materials[i].SetMeta(ProjectOnTerrainMeta, true);
         }
 
+        var pages = new List<int>();
         foreach (var part in model.Mesh.Parts)
         {
             if (part.Positions.Length == 0 || part.Indices.Length == 0) continue;
@@ -133,7 +137,9 @@ public static class ModelBuilder
             mesh.SurfaceSetName(surface, part.Name);
             if (part.MaterialIndex >= 0 && part.MaterialIndex < materials.Count)
                 mesh.SurfaceSetMaterial(surface, materials[part.MaterialIndex]);
+            pages.Add(part.Skin == null ? part.LightmapPage : -1);
         }
+        mesh.SetMeta(LightmapPagesMeta, pages.ToArray());
         return mesh;
     }
 

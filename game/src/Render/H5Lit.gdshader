@@ -10,6 +10,7 @@ uniform float receive_shadow = 1.0;   // material ReceiveShadow
 uniform float self_illum = 0.0;       // L_SELFILLUM: texture shown as is
 uniform float opacity = 1.0;
 uniform bool use_fog = true;          // material AffectedByFog
+uniform bool static_lights = true;    // false: a lightmapped part, the static point lights skip it (FUN_00cfa830)
 // Surfaces drawn with the terrain (AdvTerrain.OnTerrain): each vertex keeps its height above the model's origin and
 // stands on the terrain under it, as the world-mapped CragTerrain surface it lies on (AdvTerrain.gdshader).
 uniform bool on_terrain = false;
@@ -34,7 +35,7 @@ void vertex() {
 		wp.y += lift;
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
 	}
-	h5_point_lights_add(wp, wn, lit_c, shadow_c);
+	if (static_lights) h5_point_lights_add(wp, wn, lit_c, shadow_c);
 	v_lit = lit_c;
 	v_shadow = shadow_c;
 	float depth = -(VIEW_MATRIX * vec4(wp, 1.0)).z;

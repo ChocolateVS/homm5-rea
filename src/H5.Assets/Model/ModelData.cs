@@ -17,6 +17,14 @@ public sealed class MeshPart
     public Vector2[] UV0 = Array.Empty<Vector2>();
     /// <summary>Optional extra UV set (lightmaps on map objects).</summary>
     public Vector2[]? UV1;
+    /// <summary>
+    /// The geometry part's chunk 12 (<see cref="H5.Assets.Geometry.GeometryPart.AttachBone"/>), -1 when absent. H5_Game.exe
+    /// reads it as the part's lightmap page: CMeshLoader's load (FUN_00aa8e20 → FUN_00aa8fa0) copies it to the geometry's
+    /// +0x68, and the lightmap apply (FUN_008ed810) gives a collected part page [that index] when it is within the pages of
+    /// the scene's bin/Lightmaps file. In the town lightmaps the indices run 0 … pages−1 (Fortress 0–1, Necropolis 0–3,
+    /// Inferno 0) and are −1 exactly on the parts without lightmap UVs (river_noLM).
+    /// </summary>
+    public int LightmapPage = -1;
     /// <summary>Optional tangents (xyz) with handedness in w.</summary>
     public Vector4[]? Tangents;
     public uint[]? Colors;

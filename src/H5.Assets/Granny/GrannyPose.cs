@@ -124,7 +124,7 @@ public static class GrannyPose
             var q = new MeshPart
             {
                 Name = p.Name, MaterialIndex = p.MaterialIndex, UV0 = p.UV0, UV1 = p.UV1, Colors = p.Colors,
-                Skin = p.Skin, Indices = p.Indices, Tangents = p.Tangents,
+                Skin = p.Skin, Indices = p.Indices, Tangents = p.Tangents, LightmapPage = p.LightmapPage,
                 Positions = new Vector3[p.Positions.Length], Normals = new Vector3[p.Normals.Length],
             };
             int rigid = p.Skin == null && rigidBone != null ? rigidBone(pi) : -1;

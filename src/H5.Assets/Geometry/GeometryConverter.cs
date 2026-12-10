@@ -59,6 +59,7 @@ public static class GeometryConverter
             UV0 = new Vector2[n],
             Tangents = new Vector4[n],
             Indices = new int[src.Triangles.Length],
+            LightmapPage = src.HasField12 ? src.AttachBone : -1,
         };
         bool hasUv1 = false;
         foreach (var v in src.Vertices) if (v.U1 != 0 || v.V1 != 0) { hasUv1 = true; break; }

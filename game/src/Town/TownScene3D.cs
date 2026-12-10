@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Xml.Linq;
 using Godot;
+using H5.Assets.Geometry;
 using H5.Assets.Model;
 using H5.Core.Xdb;
 using H5Reborn.Effects;
@@ -50,6 +51,7 @@ public partial class TownScene3D : Node3D
     {
         var xdb = Game.Instance.Xdb;
         var desc = xdb.Load(DescPath).Root!;
+        _lightmapPages = LightmapPageCount((string?)desc.Element("uid"));
         foreach (var item in desc.Element("objects")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {
             // Objects are either separate xdbs or inline ("#n:inline(ArenaEnvObject)") children of the item.
@@ -177,8 +179,62 @@ public partial class TownScene3D : Node3D
                 if (asset.Materials[i].DiffuseTexture is not { } t || !Game.Instance.Fs.Exists(t))
                     GD.Print($"[town] untextured material {i} in {modelPath}: {asset.Materials[i].DiffuseTexture ?? "<none>"}");
         var root = new Node3D { Name = name };
-        root.AddChild(new MeshInstance3D { Name = "Mesh", Mesh = ModelBuilder.BuildMesh(asset, skinned: false) });
+        var mi = new MeshInstance3D { Name = "Mesh", Mesh = ModelBuilder.BuildMesh(asset, skinned: false) };
+        SkipStaticLightsOnLightmapped(mi);
+        root.AddChild(mi);
         return root;
+    }
+
+    // ------------------------------------------------------------------ lightmaps
+
+    /// <summary>Pages of the scene's bin/Lightmaps file (0: none).</summary>
+    int _lightmapPages;
+    readonly Dictionary<Material, ShaderMaterial> _noStaticLights = new();
+
+    /// <summary>
+    /// The page count of bin/Lightmaps/&lt;the ArenaDesc's uid&gt; (every town has one: 1–4 pages of 1024² BGRA). From
+    /// H5_Game.exe: the ArenaDesc's fill (00a85f20) ends with an NVisit::CRenderCmdApplyLightmaps for "lightmaps"/uid
+    /// (ctor 00a87730, builder slot 0x30); NRender::CSetRender runs it (00b1bb90 → 00b162a0) and the scene loads the
+    /// pages (NGScene::CLightmapsLoader, FUN_008ed810) and gives each collected part page [its LightmapPage] when that is
+    /// below the page count. The count is the file's page vector (chunks 2/1/1/3/2), checked against the file size.
+    /// </summary>
+    static int LightmapPageCount(string? uid)
+    {
+        if (string.IsNullOrEmpty(uid) || !Game.Instance.Fs.TryReadAllBytes("bin/Lightmaps/" + uid, out var d)) return 0;
+        try
+        {
+            Chunk? Child(Chunk? parent, byte id) =>
+                parent is { } p ? NivalChunks.Find(NivalChunks.Read(d, p), id) : null;
+            var top = NivalChunks.Find(NivalChunks.Read(d, 0, d.Length), 2);
+            var pages = Child(Child(Child(Child(top, 1), 1), 3), 2);
+            int n = pages is { } c ? NivalChunks.ReadInt(d, c) : 0;
+            return n > 0 && (long)n * 1024 * 1024 * 4 <= d.Length ? n : 0;
+        }
+        catch (InvalidDataException) { return 0; }
+    }
+
+    /// <summary>
+    /// From H5_Game.exe: a part given a lightmap page (FUN_00a384d0 → FUN_00a38250: part +0x29 = lightmap set) skips the
+    /// scene's static point lights — the per-object light gather FUN_00cfa830 walks the static list (lighting state +0x74,
+    /// NGScene::CPointLight via FUN_00cf9130: the ArenaDesc lights) only while that byte is clear; the dynamic list (+0x68)
+    /// and the sun still light it. The pages go to the scene's CSimplePart / CNonePart parts (FUN_008ed510); ours: the
+    /// static (no AnimSet) models' unskinned parts. Not ported: the lightmap textures themselves (GAP).
+    /// </summary>
+    void SkipStaticLightsOnLightmapped(MeshInstance3D mi)
+    {
+        if (_lightmapPages <= 0 || mi.Mesh is not ArrayMesh mesh || !mesh.HasMeta(ModelBuilder.LightmapPagesMeta)) return;
+        var pages = mesh.GetMeta(ModelBuilder.LightmapPagesMeta).AsInt32Array();
+        for (int s = 0; s < pages.Length && s < mesh.GetSurfaceCount(); s++)
+        {
+            if (pages[s] < 0 || pages[s] >= _lightmapPages || mesh.SurfaceGetMaterial(s) is not { } m || !H5LitMaterials.IsH5Lit(m)) continue;
+            if (!_noStaticLights.TryGetValue(m, out var off))
+            {
+                off = (ShaderMaterial)m.Duplicate();
+                off.SetShaderParameter("static_lights", false);
+                _noStaticLights[m] = off;
+            }
+            mi.SetSurfaceOverrideMaterial(s, off);
+        }
     }
 
     /// <summary>Effects attach to a skeleton bone named by the locator when the model has one; else the model origin.</summary>
@@ -229,10 +285,13 @@ public partial class TownScene3D : Node3D
     /// The ArenaDesc's "lights" as H5Lit point lights. From H5_Game.exe: the town screen (0061c5b0 → 0066f720) shows its
     /// ArenaDesc in an NWorld::CUIScene, whose ctor (00ca96f0) adds the desc's object set with every flag (00a87030, flags −1;
     /// the main menu and the credits scene the same way); NWorld::CArenaTownObjectSet's fill (vtable 00e71bf0 slot 1 =
-    /// 00a85f20), with flag bit 1, hands each light whose Enabled byte is set to the scene builder (its slot 0x1c) as
-    /// colour = min(Intensity · Color, 1) per channel (FUN_00465610), Position and Radius — the arguments of the scene's
-    /// CPointLight maker (CGScene slot 0x3c = 00a8c470, nothing for Radius ≤ 0), lit by the same kernels as the map
-    /// objects' point lights. Combat (siege) scenes add their ArenaDesc with flags 8 (00854540 / 00855080): no lights.
+    /// 00a85f20), with flag bit 1, hands each light whose Enabled byte is set to the scene builder as colour =
+    /// min(Intensity · Color, 1) per channel (FUN_00465610), Position and Radius. The builder is NRender::CSetRender (its
+    /// NVisit::IRenderVisitor face, handed to the object by CH5SyncDst 00b1eb20): slot 0x1c = 00b17320 calls the game view's
+    /// slot 0x6c (NGScene::CGameView 00b72700: nothing for Radius ≤ 0), which jumps to CGScene slot 0x3c = 00a8c470 →
+    /// NGScene::CPointLight (ctor 008fee70), the scene's static lights — the same path as the map objects' pointLights
+    /// (CRenderCmdPointLight → 00b19750). They light only parts without a lightmap (<see cref="SkipStaticLightsOnLightmapped"/>).
+    /// Combat (siege) scenes add their ArenaDesc with flags 8 (00854540 / 00855080): no lights.
     /// </summary>
     static List<H5Lighting.PointLight> ScenePointLights(XElement desc)
     {

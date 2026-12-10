@@ -36,8 +36,13 @@ public sealed class GeometryPart
     public float Field10;
     /// <summary>Field 11: one byte, appears to be uninitialised padding in the exporter.</summary>
     public byte Field11;
-    /// <summary>Field 12: -1 for skinned parts, otherwise the bone the rigid part is attached to.</summary>
+    /// <summary>
+    /// Field 12: -1 for skinned parts, otherwise the bone the rigid part is attached to. H5_Game.exe also reads it as the
+    /// part's lightmap page (geometry +0x68, FUN_00aa8fa0 / FUN_008ed810; see <see cref="H5.Assets.Model.MeshPart.LightmapPage"/>).
+    /// </summary>
     public int AttachBone;
+    /// <summary>True when the part has a field 12.</summary>
+    public bool HasField12;
 
     public int PositionCount => Positions.Length / 3;
     public bool IsSkinned => Skin.Length > 0;
@@ -93,7 +98,7 @@ public sealed class GeometryFile
                 case 9: p.TriangleCount = NivalChunks.ReadInt(d, c); break;
                 case 10: p.Field10 = NivalChunks.ReadFloat(d, c); break;
                 case 11: p.Field11 = c.Length > 0 ? d[c.Offset] : (byte)0; break;
-                case 12: p.AttachBone = NivalChunks.ReadInt(d, c); break;
+                case 12: p.AttachBone = NivalChunks.ReadInt(d, c); p.HasField12 = true; break;
             }
         }
         Validate(p);
