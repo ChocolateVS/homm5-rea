@@ -77,10 +77,14 @@ public partial class TownScene3D : Node3D
             catch (Exception e) { GD.PushWarning($"[H5] scene object {objPath}: {e.Message}"); }
         }
 
-        foreach (var l in desc.Element("lights")?.Elements("Item") ?? Enumerable.Empty<XElement>())
-            AddPointLight(l);
         var ambient = desc.Element("AmbientLights")?.Elements("Item").FirstOrDefault();
-        if (xdb.Resolve(ambient, DescPath) is { } light) AddLighting(light);
+        var light = xdb.Resolve(ambient, DescPath);
+        if (light != null)
+        {
+            AddLighting(light);
+            // After Apply (which clears them), and only when this scene owns the shader globals.
+            H5Lighting.SetPointLights(ScenePointLights(desc), light);
+        }
         foreach (var fx in desc.Element("effects")?.Elements("Item") ?? Enumerable.Empty<XElement>())
             PlayEffect(fx, this);
 
@@ -221,21 +225,30 @@ public partial class TownScene3D : Node3D
 
     // ------------------------------------------------------------------ lights
 
-    void AddPointLight(XElement l)
+    /// <summary>
+    /// The ArenaDesc's "lights" as H5Lit point lights. From H5_Game.exe: the town screen (0061c5b0 → 0066f720) shows its
+    /// ArenaDesc in an NWorld::CUIScene, whose ctor (00ca96f0) adds the desc's object set with every flag (00a87030, flags −1;
+    /// the main menu and the credits scene the same way); NWorld::CArenaTownObjectSet's fill (vtable 00e71bf0 slot 1 =
+    /// 00a85f20), with flag bit 1, hands each light whose Enabled byte is set to the scene builder (its slot 0x1c) as
+    /// colour = min(Intensity · Color, 1) per channel (FUN_00465610), Position and Radius — the arguments of the scene's
+    /// CPointLight maker (CGScene slot 0x3c = 00a8c470, nothing for Radius ≤ 0), lit by the same kernels as the map
+    /// objects' point lights. Combat (siege) scenes add their ArenaDesc with flags 8 (00854540 / 00855080): no lights.
+    /// </summary>
+    static List<H5Lighting.PointLight> ScenePointLights(XElement desc)
     {
-        if ((string?)l.Element("Enabled") == "false") return;
         float F(XElement? e) => e == null ? 0 : float.Parse(e.Value, CultureInfo.InvariantCulture);
-        var p = l.Element("Position");
-        var c = l.Element("Color");
-        var light = new OmniLight3D
+        var list = new List<H5Lighting.PointLight>();
+        foreach (var l in desc.Element("lights")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {
-            Position = FramePoint(F(p?.Element("x")), F(p?.Element("y")), F(p?.Element("z"))),
-            LightColor = new Color(F(c?.Element("x")), F(c?.Element("y")), F(c?.Element("z"))),
-            LightEnergy = F(l.Element("Intensity")),
-            OmniRange = Math.Max(1, F(l.Element("Radius"))),
-            OmniAttenuation = 1,
-        };
-        AddChild(light);
+            if ((string?)l.Element("Enabled") != "true") continue;
+            float radius = F(l.Element("Radius")), k = F(l.Element("Intensity"));
+            if (radius <= 0) continue;
+            var p = l.Element("Position");
+            var c = l.Element("Color");
+            list.Add(new H5Lighting.PointLight(FramePoint(F(p?.Element("x")), F(p?.Element("y")), F(p?.Element("z"))), radius,
+                new Vector3(Math.Min(k * F(c?.Element("x")), 1), Math.Min(k * F(c?.Element("y")), 1), Math.Min(k * F(c?.Element("z")), 1))));
+        }
+        return list;
     }
 
     void AddLighting(XElement light)
