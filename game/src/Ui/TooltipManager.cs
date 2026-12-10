@@ -44,7 +44,29 @@ public partial class TooltipManager : CanvasLayer
         anyInTree.GetTree().Root.CallDeferred(Node.MethodName.AddChild, Instance);
     }
 
-    public override void _Ready() => ProcessMode = ProcessModeEnum.Always;
+    public override void _Ready()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+        // 008860e0 hit-tests the window under the cursor on every pass, so a window that opens (or goes) under a still
+        // cursor takes over at once. Godot's hovered control is only worked out again on a mouse event: after a UI node
+        // is added or removed, the next pass asks the viewport to redo it first (the creature info screen opened from the
+        // hero screen's jog dial kept the hidden dial button's tooltip).
+        GetTree().NodeAdded += OnTreeChanged;
+        GetTree().NodeRemoved += OnTreeChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        GetTree().NodeAdded -= OnTreeChanged;
+        GetTree().NodeRemoved -= OnTreeChanged;
+    }
+
+    bool _rehover;
+
+    void OnTreeChanged(Node n)
+    {
+        if (n is Control && n != this && !IsAncestorOf(n)) _rehover = true;
+    }
 
     public override void _Input(InputEvent ev)
     {
@@ -70,6 +92,7 @@ public partial class TooltipManager : CanvasLayer
 
     public override void _Process(double delta)
     {
+        if (_rehover && _mouse.X >= 0) { _rehover = false; GetViewport().UpdateMouseCursorState(); }
         if (_tip != null && !IsInstanceValid(_tip)) { _tip = null; _source = null; }
         if (_tip != null)
         {
