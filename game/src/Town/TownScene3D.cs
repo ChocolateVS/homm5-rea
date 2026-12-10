@@ -51,7 +51,7 @@ public partial class TownScene3D : Node3D
     {
         var xdb = Game.Instance.Xdb;
         var desc = xdb.Load(DescPath).Root!;
-        _lightmapPages = LightmapPageCount((string?)desc.Element("uid"));
+        LoadLightmaps((string?)desc.Element("uid"));
         foreach (var item in desc.Element("objects")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {
             // Objects are either separate xdbs or inline ("#n:inline(ArenaEnvObject)") children of the item.
@@ -180,60 +180,59 @@ public partial class TownScene3D : Node3D
                     GD.Print($"[town] untextured material {i} in {modelPath}: {asset.Materials[i].DiffuseTexture ?? "<none>"}");
         var root = new Node3D { Name = name };
         var mi = new MeshInstance3D { Name = "Mesh", Mesh = ModelBuilder.BuildMesh(asset, skinned: false) };
-        SkipStaticLightsOnLightmapped(mi);
+        ApplyLightmaps(mi);
         root.AddChild(mi);
         return root;
     }
 
     // ------------------------------------------------------------------ lightmaps
 
-    /// <summary>Pages of the scene's bin/Lightmaps file (0: none).</summary>
-    int _lightmapPages;
-    readonly Dictionary<Material, ShaderMaterial> _noStaticLights = new();
+    /// <summary>The scene's lightmap pages (bin/Lightmaps/&lt;uid&gt;; empty: none).</summary>
+    readonly List<Texture2D> _lightmaps = new();
+    readonly Dictionary<(Material, int), ShaderMaterial> _lightmapped = new();
 
     /// <summary>
-    /// The page count of bin/Lightmaps/&lt;the ArenaDesc's uid&gt; (every town has one: 1–4 pages of 1024² BGRA). From
-    /// H5_Game.exe: the ArenaDesc's fill (00a85f20) ends with an NVisit::CRenderCmdApplyLightmaps for "lightmaps"/uid
-    /// (ctor 00a87730, builder slot 0x30); NRender::CSetRender runs it (00b1bb90 → 00b162a0) and the scene loads the
-    /// pages (NGScene::CLightmapsLoader, FUN_008ed810) and gives each collected part page [its LightmapPage] when that is
-    /// below the page count. The count is the file's page vector (chunks 2/1/1/3/2), checked against the file size.
+    /// Loads bin/Lightmaps/&lt;the ArenaDesc's uid&gt; (every town has one: 1–4 pages of 1024² BGRA). From H5_Game.exe: the
+    /// ArenaDesc's fill (00a85f20) ends with an NVisit::CRenderCmdApplyLightmaps for "lightmaps"/uid (ctor 00a87730, builder
+    /// slot 0x30; issued for every ArenaDesc, but only the eight towns have a file); NRender::CSetRender runs it
+    /// (00b1bb90 → 00b162a0 → 00a8ceb0) and FUN_008ed810 makes one CLightmapTexture per page (see LightmapFile: one mip,
+    /// A8R8G8B8, rows as stored) and gives each collected part page [its LightmapPage] when that is below the page count.
     /// </summary>
-    static int LightmapPageCount(string? uid)
+    void LoadLightmaps(string? uid)
     {
-        if (string.IsNullOrEmpty(uid) || !Game.Instance.Fs.TryReadAllBytes("bin/Lightmaps/" + uid, out var d)) return 0;
-        try
+        if (string.IsNullOrEmpty(uid) || !Game.Instance.Fs.TryReadAllBytes("bin/Lightmaps/" + uid, out var d)) return;
+        LightmapFile f;
+        try { f = LightmapFile.Decode(d); }
+        catch (InvalidDataException e) { GD.PushWarning($"[H5] lightmaps {uid}: {e.Message}"); return; }
+        for (int i = 0; i < f.Pages.Count; i++)
         {
-            Chunk? Child(Chunk? parent, byte id) =>
-                parent is { } p ? NivalChunks.Find(NivalChunks.Read(d, p), id) : null;
-            var top = NivalChunks.Find(NivalChunks.Read(d, 0, d.Length), 2);
-            var pages = Child(Child(Child(Child(top, 1), 1), 3), 2);
-            int n = pages is { } c ? NivalChunks.ReadInt(d, c) : 0;
-            return n > 0 && (long)n * 1024 * 1024 * 4 <= d.Length ? n : 0;
+            var p = f.Pages[i];
+            _lightmaps.Add(ImageTexture.CreateFromImage(Image.CreateFromData(p.Width, p.Height, false, Image.Format.Rgba8, f.Rgba(i))));
         }
-        catch (InvalidDataException) { return 0; }
     }
 
     /// <summary>
-    /// From H5_Game.exe: a part given a lightmap page (FUN_00a384d0 → FUN_00a38250: part +0x29 = lightmap set) skips the
-    /// scene's static point lights — the per-object light gather FUN_00cfa830 walks the static list (lighting state +0x74,
-    /// NGScene::CPointLight via FUN_00cf9130: the ArenaDesc lights) only while that byte is clear; the dynamic list (+0x68)
-    /// and the sun still light it. The pages go to the scene's CSimplePart / CNonePart parts (FUN_008ed510); ours: the
-    /// static (no AnimSet) models' unskinned parts. Not ported: the lightmap textures themselves (GAP).
+    /// From H5_Game.exe: FUN_008ed810 collects the scene's NGScene::CSimplePart / CNonePart parts (FUN_008ed510; CGScene
+    /// slots 0x10 / 0x14, 00a8ff40 / 00a8fe40) and gives each part with 0 ≤ page &lt; page count its CLightmapTexture
+    /// (FUN_00a384d0 → part +0xb0; FUN_00a38250: +0x29 = has a lightmap). The parts are batched with their lightmap
+    /// (00a391e0); CGenericMaterial's draw (00899720) then uses pass 102 instead of 105, which binds it at stage 1
+    /// (sampler preset 3: linear; clamped) with vs 0x1e (oT1 = TEXCOORD1 / 65536 + 0.5) and ps_1_1 0x11: saturate(4 ·
+    /// texture · (shadowed vertex colour + lightmap)), see H5Lit.gdshaderinc h5_finish_lightmap. A part with a lightmap
+    /// also skips the scene's static point lights (FUN_00cfa830 checks +0x29). Ours: the unskinned parts of the town's
+    /// models (CSimplePart / CNonePart; the skinned ones are animated parts, which 008ed510 does not collect). A
+    /// self-illuminated material stays unlit (its light pass is multiplied by a zero albedo).
     /// </summary>
-    void SkipStaticLightsOnLightmapped(MeshInstance3D mi)
+    void ApplyLightmaps(MeshInstance3D mi)
     {
-        if (_lightmapPages <= 0 || mi.Mesh is not ArrayMesh mesh || !mesh.HasMeta(ModelBuilder.LightmapPagesMeta)) return;
+        if (_lightmaps.Count == 0 || mi.Mesh is not ArrayMesh mesh || !mesh.HasMeta(ModelBuilder.LightmapPagesMeta)) return;
         var pages = mesh.GetMeta(ModelBuilder.LightmapPagesMeta).AsInt32Array();
         for (int s = 0; s < pages.Length && s < mesh.GetSurfaceCount(); s++)
         {
-            if (pages[s] < 0 || pages[s] >= _lightmapPages || mesh.SurfaceGetMaterial(s) is not { } m || !H5LitMaterials.IsH5Lit(m)) continue;
-            if (!_noStaticLights.TryGetValue(m, out var off))
-            {
-                off = (ShaderMaterial)m.Duplicate();
-                off.SetShaderParameter("static_lights", false);
-                _noStaticLights[m] = off;
-            }
-            mi.SetSurfaceOverrideMaterial(s, off);
+            int page = pages[s];
+            if (page < 0 || page >= _lightmaps.Count || mesh.SurfaceGetMaterial(s) is not ShaderMaterial m || !H5LitMaterials.IsH5Lit(m)) continue;
+            if (!_lightmapped.TryGetValue((m, page), out var lit))
+                _lightmapped[(m, page)] = lit = H5LitMaterials.Lightmapped(m, _lightmaps[page]);
+            mi.SetSurfaceOverrideMaterial(s, lit);
         }
     }
 
@@ -290,7 +289,7 @@ public partial class TownScene3D : Node3D
     /// NVisit::IRenderVisitor face, handed to the object by CH5SyncDst 00b1eb20): slot 0x1c = 00b17320 calls the game view's
     /// slot 0x6c (NGScene::CGameView 00b72700: nothing for Radius ≤ 0), which jumps to CGScene slot 0x3c = 00a8c470 →
     /// NGScene::CPointLight (ctor 008fee70), the scene's static lights — the same path as the map objects' pointLights
-    /// (CRenderCmdPointLight → 00b19750). They light only parts without a lightmap (<see cref="SkipStaticLightsOnLightmapped"/>).
+    /// (CRenderCmdPointLight → 00b19750). They light only parts without a lightmap (<see cref="ApplyLightmaps"/>).
     /// Combat (siege) scenes add their ArenaDesc with flags 8 (00854540 / 00855080): no lights.
     /// </summary>
     static List<H5Lighting.PointLight> ScenePointLights(XElement desc)

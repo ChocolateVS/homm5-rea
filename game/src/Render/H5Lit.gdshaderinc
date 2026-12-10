@@ -134,3 +134,15 @@ vec3 h5_finish(vec3 tex, vec3 vc, float fog, float war) {
 	vec3 c = clamp(h5_light_scale * tex * vc * war, 0.0, 1.0);
 	return mix(h5_fog_color, c, clamp(fog + 1.0 - war, 0.0, 1.0));
 }
+
+#ifdef H5_LIGHTMAP
+// A lightmapped part (H5_Game.exe): CGenericMaterial 00899720 draws a part whose draw info carries a texture at +0x18
+// (the part's CLightmapTexture) with pass 102 instead of 105; 00896eb0 case 102 binds it at stage 1 and sets ps_1_1 0x11
+// (00f5fcf0): saturate(4 * texture * (v1 + lightmap * c2 + c1)), alpha = texture alpha. v1 = the shadowed vertex colour
+// (oD1, with the fog of war); c2 = the draw colour (c29, 1 here); c1 = -(render record +0x10..+0x18), 0 for the scene
+// pass (record ctor 00464eb0, filled by 008ec280, which leaves it). Distance fog after, as for every part.
+vec3 h5_finish_lightmap(vec3 tex, vec3 shadow_c, float fog, float war, vec3 lm) {
+	vec3 c = clamp(h5_light_scale * tex * (shadow_c * war + lm), 0.0, 1.0);
+	return mix(h5_fog_color, c, clamp(fog + 1.0 - war, 0.0, 1.0));
+}
+#endif

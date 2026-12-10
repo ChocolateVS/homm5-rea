@@ -10,12 +10,12 @@ public static class H5LitMaterials
 {
     public enum Blend { Opaque, AlphaTest, Alpha, Additive }
 
-    static readonly Dictionary<(Blend, bool), Shader> _shaders = new();
+    static readonly Dictionary<(Blend, bool, bool), Shader> _shaders = new();
     static string? _body;
 
-    static Shader Get(Blend blend, bool twoSided)
+    static Shader Get(Blend blend, bool twoSided, bool lightmap = false)
     {
-        if (_shaders.TryGetValue((blend, twoSided), out var s)) return s;
+        if (_shaders.TryGetValue((blend, twoSided, lightmap), out var s)) return s;
         _body ??= Godot.FileAccess.GetFileAsString("res://src/Render/H5Lit.gdshader");
         string mode = "specular_disabled, ambient_light_disabled, diffuse_lambert"
             + (twoSided ? ", cull_disabled" : ", cull_back")
@@ -26,9 +26,10 @@ public static class H5LitMaterials
                 _ => "",
             };
         var code = _body.Replace("render_mode specular_disabled, ambient_light_disabled, diffuse_lambert;",
-            $"render_mode {mode};" + (blend is Blend.Alpha or Blend.Additive ? "\n#define H5_BLEND" : ""));
+            $"render_mode {mode};" + (blend is Blend.Alpha or Blend.Additive ? "\n#define H5_BLEND" : "")
+            + (lightmap ? "\n#define H5_LIGHTMAP" : ""));
         s = new Shader { Code = code };
-        _shaders[(blend, twoSided)] = s;
+        _shaders[(blend, twoSided, lightmap)] = s;
         return s;
     }
 
@@ -50,6 +51,20 @@ public static class H5LitMaterials
         var tex = m.GetShaderParameter("tex").As<Texture2D>();
         var b = Create(tex, alpha ? Blend.Alpha : Blend.Opaque, twoSided: true, selfIllum: true, receiveShadow: false, affectedByFog: false);
         return b;
+    }
+
+    /// <summary>
+    /// A copy of an H5Lit material drawn with a baked lightmap page (UV2): the lightmapped variant of the same blend and
+    /// cull mode, without the scene's static point lights (a part with a lightmap skips them, FUN_00cfa830 / part +0x29).
+    /// </summary>
+    public static ShaderMaterial Lightmapped(ShaderMaterial m, Texture2D page)
+    {
+        var key = _shaders.First(kv => kv.Value == m.Shader).Key;
+        var l = (ShaderMaterial)m.Duplicate();
+        l.Shader = Get(key.Item1, key.Item2, lightmap: true);
+        l.SetShaderParameter("lightmap", page);
+        l.SetShaderParameter("static_lights", false);
+        return l;
     }
 
     public static bool IsH5Lit(Material? m) => m is ShaderMaterial sm && _shaders.ContainsValue(sm.Shader);

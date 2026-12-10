@@ -11,6 +11,13 @@ uniform float self_illum = 0.0;       // L_SELFILLUM: texture shown as is
 uniform float opacity = 1.0;
 uniform bool use_fog = true;          // material AffectedByFog
 uniform bool static_lights = true;    // false: a lightmapped part, the static point lights skip it (FUN_00cfa830)
+#ifdef H5_LIGHTMAP
+// A town part's baked lightmap page (H5LitMaterials.Lightmapped), linear, no mips, clamped (sampler preset 3, texture
+// without the wrap flag). Its coordinates: vs 0x1e (00f51c68) oT1 = TEXCOORD1 * c31.x + c31.y, c31 = (1/65536, 0.5) set
+// by pass 102 (00897810); TEXCOORD1 is the geometry's second short pair (UV2 here, already / 2048).
+uniform sampler2D lightmap : filter_linear, repeat_disable;
+varying vec4 v_lm;
+#endif
 // Surfaces drawn with the terrain (AdvTerrain.OnTerrain): each vertex keeps its height above the model's origin and
 // stands on the terrain under it, as the world-mapped CragTerrain surface it lies on (AdvTerrain.gdshader).
 uniform bool on_terrain = false;
@@ -45,6 +52,9 @@ void vertex() {
 
 void fragment() {
 	vec4 t = texture(tex, UV);
+#ifdef H5_LIGHTMAP
+	v_lm = texture(lightmap, UV2 / 32.0 + 0.5);
+#endif
 	if (alpha_scissor >= 0.0 && t.a < alpha_scissor) discard;
 	v_tex = t.rgb;
 	ALBEDO = vec3(1.0);
@@ -64,7 +74,12 @@ void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float s = receive_shadow > 0.5 ? ATTENUATION : 1.0;
 		vec3 vc = mix(v_shadow, v_lit, s);
+#ifdef H5_LIGHTMAP
+		// The shadowed vertex colour plus the lightmap; no shadow map (ps_1_1 0x11 does not sample one).
+		DIFFUSE_LIGHT += h5_srgb_to_linear(h5_finish_lightmap(v_tex, v_shadow, v_fog, v_war, v_lm.rgb));
+#else
 		DIFFUSE_LIGHT += h5_srgb_to_linear(h5_finish(v_tex, vc, v_fog, v_war));
+#endif
 	} else {
 		// Dynamic point lights add to the vertex colour in the original; approximate per pixel.
 		float ndl = max(dot(NORMAL, LIGHT), 0.0);
