@@ -369,7 +369,7 @@ public sealed partial class Adventure
     /// (004eb050), 0x16 towns, 0x17 the best town value (004eb480 with the day of the week). A player without heroes
     /// (7, 8, 0x11, 0x14, 0x15) or towns (0x17) is skipped.
     /// GAP-details: the estimates are the AI ports (OriginalAdventureAI) with their documented gaps; the income is the
-    /// expected income (no Dwarven Warren draw); the hero estimate uses the freelancer role.
+    /// expected income (no Dwarven Warren draw); the hero estimate doubles for a commander (HeroState.AiRole).
     /// </summary>
     int? RumourStat(int kind, PlayerState p)
     {
@@ -401,7 +401,7 @@ public sealed partial class Adventure
             case 0x14: return heroes.Sum(h => h.Artifacts.Count + h.Backpack.Count);
             case 0x15:
                 var ai = new AI.OriginalAdventureAI();
-                return heroes.Max(h => unchecked((int)ai.HeroEstimate(this, st, h, AI.HeroRole.Freelancer)));
+                return heroes.Max(h => unchecked((int)ai.HeroEstimate(this, st, h)));
             case 0x16: return S.Towns.Count(t => t.Owner == p.Index);
             case 0x17:
                 var towns = S.Towns.Where(t => t.Owner == p.Index).ToList();

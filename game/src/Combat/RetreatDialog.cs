@@ -81,6 +81,16 @@ public static class RetreatDialog
         int? cost = session.SurrenderCost(side);
         long gold = session.Gold(side);
         if (screen.DevRansom is { } dev) { cost = dev.Cost < 0 ? null : dev.Cost; gold = dev.Gold; }
+        Open(parent, cost, gold, ransom => screen.Submit(new SurrenderCmd { Side = side, PayRansom = ransom }));
+    }
+
+    /// <summary>
+    /// The box alone: <paramref name="cost"/> null = no surrender (ID_RETREAT_DESCRIPTION_FLEE), <paramref name="confirm"/>
+    /// gets false for Flee and true for Surrender. Also opened by the quick combat results (00580940 → 00571430) when
+    /// the combat AI retreated for the human.
+    /// </summary>
+    public static void Open(Control parent, int? cost, long gold, Action<bool> confirm)
+    {
         bool canSurrender = cost != null;
         bool hasGold = canSurrender && gold >= cost!.Value;
 
@@ -147,7 +157,7 @@ public static class RetreatDialog
         {
             if (closed || choice < 0) return;
             Close();
-            screen.Submit(new SurrenderCmd { Side = side, PayRansom = choice == 1 });
+            confirm(choice == 1);
         }
         bool Allowed(int c) => c == 0 || (canSurrender && hasGold);
         void Pick(int c)

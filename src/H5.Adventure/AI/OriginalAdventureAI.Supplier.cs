@@ -18,16 +18,16 @@ public sealed partial class OriginalAdventureAI
 
     static int RoleNumber(HeroRole r) => r switch { HeroRole.Commander => 1, HeroRole.Collector => 2, HeroRole.Supplier => 3, _ => 0 };
 
-    HeroRole RoleOf(HeroState h) => _role.GetValueOrDefault(h.Id, HeroRole.Freelancer);
+    static HeroRole RoleOf(HeroState h) => h.AiRole == 0 ? HeroRole.Freelancer : (HeroRole)h.AiRole;
 
     /// <summary>A hero's remembered role (hero vf 0x2bc).</summary>
-    public HeroRole Role(int hero) => _role.GetValueOrDefault(hero, HeroRole.Freelancer);
+    public static HeroRole Role(HeroState hero) => RoleOf(hero);
 
     /// <summary>Sets a hero's remembered role and partner (hero vf 0x2c4), as the role phase does.</summary>
-    public void SetRole(int hero, HeroRole role, int partner = -1)
+    public static void SetRole(HeroState hero, HeroRole role, int partner = -1)
     {
-        _role[hero] = role;
-        if (partner >= 0) _partner[hero] = partner; else _partner.Remove(hero);
+        hero.AiRole = (int)role;
+        hero.AiPartner = partner >= 0 ? partner : -1;
     }
 
     /// <summary>FUN_00c5ad90: who takes from whom between two own heroes (null = no exchange).</summary>
@@ -44,8 +44,8 @@ public sealed partial class OriginalAdventureAI
             3 => A() < B() ? (b, a) : (a, b),
             4 => A() < B() ? null : (a, b),
             5 => B() < A() ? null : (b, a),
-            6 => _partner.GetValueOrDefault(b.Id, -1) == a.Id ? (a, b) : null,
-            7 => _partner.GetValueOrDefault(a.Id, -1) == b.Id ? (b, a) : null,
+            6 => b.AiPartner == a.Id ? (a, b) : null,
+            7 => a.AiPartner == b.Id ? (b, a) : null,
             _ => null,
         };
     }
@@ -247,12 +247,10 @@ public sealed partial class OriginalAdventureAI
         if (!sup.Alive || !com.Alive || supRole is not (HeroRole.Collector or HeroRole.Supplier) || comRole != HeroRole.Commander) return false;
         var sim = Simulation(g);
         if (sim.S.Hero(sup.Id) is not { } s || sim.S.Hero(com.Id) is not { } c) return false;
-        bool hadS = _role.TryGetValue(sup.Id, out var oldS), hadC = _role.TryGetValue(com.Id, out var oldC);
-        bool hadP = _partner.TryGetValue(sup.Id, out int oldP);
-        _role[sup.Id] = HeroRole.Supplier;
-        _role[com.Id] = HeroRole.Commander;
-        _partner[sup.Id] = com.Id;
-        try
+        // On the copy's heroes only (the exe's copy, 00c5af30).
+        s.AiRole = (int)HeroRole.Supplier;
+        c.AiRole = (int)HeroRole.Commander;
+        s.AiPartner = com.Id;
         {
             double before = HeroEstimate(sim, st, c);
             if (TransferSides(sim, st, c, s) is { } ts)
@@ -263,12 +261,6 @@ public sealed partial class OriginalAdventureAI
             }
             double after = HeroEstimate(sim, st, c);
             return after / before > 1.1;
-        }
-        finally
-        {
-            if (hadS) _role[sup.Id] = oldS; else _role.Remove(sup.Id);
-            if (hadC) _role[com.Id] = oldC; else _role.Remove(com.Id);
-            if (hadP) _partner[sup.Id] = oldP; else _partner.Remove(sup.Id);
         }
     }
 
@@ -304,13 +296,14 @@ public sealed partial class OriginalAdventureAI
     void UpdateSupplierRole(Engine.Adventure g, AdventureAiStats st, HeroState h, HeroState other)
     {
         var r = RoleOf(h);
-        if (r is not (HeroRole.Collector or HeroRole.Supplier) || !_partner.TryGetValue(h.Id, out int pid)) return;
+        if (r is not (HeroRole.Collector or HeroRole.Supplier) || h.AiPartner < 0) return;
+        int pid = h.AiPartner;
         if (other.Id != pid)
         {
             bool test = g.S.Hero(pid) is { } p && SupplierTest(g, st, h, p, r, RoleOf(p));
-            if (r == HeroRole.Collector && test) { _role[h.Id] = HeroRole.Supplier; return; }
+            if (r == HeroRole.Collector && test) { h.AiRole = (int)HeroRole.Supplier; return; }
             if (r != HeroRole.Supplier || test) return;
         }
-        _role[h.Id] = HeroRole.Collector;
+        h.AiRole = (int)HeroRole.Collector;
     }
 }

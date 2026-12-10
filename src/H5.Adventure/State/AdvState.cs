@@ -280,6 +280,11 @@ public sealed class HeroState
     public int Level = 1;
     public long Experience;
     public int Attack, Defence, SpellPower, Knowledge;
+    /// <summary>The computer player's role of the hero (hero vf 0x2bc, +0x21c through its AI interface; set with the
+    /// partner by vf 0x2c4 = 00b5ada0): 0 none yet (a freelancer), else AI.HeroRole.</summary>
+    public int AiRole;
+    /// <summary>The role's partner hero id (hero vf 0x2c0, +0x220), −1 none.</summary>
+    public int AiPartner = -1;
     public List<SkillEntry> Skills = new();
     public List<string> Perks = new();
     public List<string> Spells = new();

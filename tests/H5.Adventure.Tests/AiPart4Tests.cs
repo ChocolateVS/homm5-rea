@@ -183,14 +183,14 @@ public class AiPart4Tests(Fixture f)
         var (g, com, sup) = TwoHeroes(f);
         var st = Stats(g);
         var ai = new OriginalAdventureAI();
-        ai.SetRole(com.Id, HeroRole.Commander, sup.Id);
-        ai.SetRole(sup.Id, HeroRole.Supplier, com.Id);
+        OriginalAdventureAI.SetRole(com, HeroRole.Commander, sup.Id);
+        OriginalAdventureAI.SetRole(sup, HeroRole.Supplier, com.Id);
         var sides = ai.TransferSides(g, st, com, sup);
         Assert.NotNull(sides);
         Assert.Equal(com.Id, sides!.Value.Taker.Id);
         Assert.Equal(sup.Id, sides.Value.Giver.Id);
-        ai.SetRole(com.Id, HeroRole.Collector, sup.Id);
-        ai.SetRole(sup.Id, HeroRole.Collector, com.Id);
+        OriginalAdventureAI.SetRole(com, HeroRole.Collector, sup.Id);
+        OriginalAdventureAI.SetRole(sup, HeroRole.Collector, com.Id);
         Assert.Null(ai.TransferSides(g, st, com, sup));
     }
 
@@ -202,8 +202,8 @@ public class AiPart4Tests(Fixture f)
         var (g, com, sup) = TwoHeroes(f);
         var st = Stats(g);
         var ai = new OriginalAdventureAI();
-        ai.SetRole(com.Id, HeroRole.Commander, sup.Id);
-        ai.SetRole(sup.Id, HeroRole.Supplier, com.Id);
+        OriginalAdventureAI.SetRole(com, HeroRole.Commander, sup.Id);
+        OriginalAdventureAI.SetRole(sup, HeroRole.Supplier, com.Id);
         string c = com.Army.Live().First().Creature;
         for (int i = 0; i < 7; i++) sup.Army[i] = null;
         sup.Army[0] = new Stack(c, 40);
@@ -212,7 +212,7 @@ public class AiPart4Tests(Fixture f)
         Assert.Equal(before + 39, com.Army.Live().Where(x => x.Creature == c).Sum(x => x.Count));
         Assert.Equal(1, sup.Army.Live().Sum(x => x.Count));
         // FUN_00c5ab30: having met its partner, the supplier is a collector again.
-        Assert.Equal(HeroRole.Collector, ai.Role(sup.Id));
+        Assert.Equal(HeroRole.Collector, OriginalAdventureAI.Role(sup));
     }
 
     [Fact]
@@ -252,15 +252,15 @@ public class AiPart4Tests(Fixture f)
         {
             // MMH55 sets ConsiderGarrisoningHeroToImportantTown on every row: this routine never garrisons.
             Assert.All(st.Difficulty, d => Assert.True(d.ConsiderGarrisoningHeroToImportantTown));
-            ai.SetRole(h.Id, HeroRole.Commander);
+            OriginalAdventureAI.SetRole(h, HeroRole.Commander);
             ai.GarrisonHeroInTown(g, st, st.Difficulty[1], h, t);
             Assert.False(h.Garrisoned);
             return;
         }
-        ai.SetRole(h.Id, HeroRole.Collector, other.Id);
+        OriginalAdventureAI.SetRole(h, HeroRole.Collector, other.Id);
         ai.GarrisonHeroInTown(g, st, st.Difficulty[1], h, t);
         Assert.False(h.Garrisoned);
-        ai.SetRole(h.Id, HeroRole.Commander);
+        OriginalAdventureAI.SetRole(h, HeroRole.Commander);
         Assert.False(st.Difficulty[1].ConsiderGarrisoningHeroToImportantTown);
         ai.GarrisonHeroInTown(g, st, st.Difficulty[1], h, t);
         Assert.True(h.Garrisoned);

@@ -25,6 +25,9 @@ public sealed partial class UpgradeCreaturesScreen : TownSubScreen
                 int r = row, slot = i;
                 if (Ui.Find($"armyholder{row}/creature{i}/button") is { } b) b.Clicked += _ => OpenChoice(r, slot);
             }
+        // Dev: H5_TOWN_UPGRADE_CHOICE=<garrison slot> opens that stack's choose-upgrade item (screenshots).
+        if (int.TryParse(System.Environment.GetEnvironmentVariable("H5_TOWN_UPGRADE_CHOICE"), out int dev))
+            Ready += () => Callable.From(() => OpenChoice(0, dev)).CallDeferred();
     }
 
     HeroState? RowHero(int row) => row == 1 ? Owner.VisitingHero() : null;
@@ -77,7 +80,7 @@ public sealed partial class UpgradeCreaturesScreen : TownSubScreen
         {
             _choose = null;
             Apply(new UpgradeCreatureCmd(hero?.Id ?? -1, Owner.Town.Object, slot, upgrade) { Player = Me.Index });
-        });
+        }, Ui.Find("UpgradeCreatures"));   // 0065fb60: the town's window dimmed through its BIG_BACKGROUND mask
     }
 
     public override void _GuiInput(InputEvent e)

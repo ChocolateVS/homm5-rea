@@ -66,9 +66,10 @@ public abstract class CombatSession
     /// the slain enemy creatures' Exp (fan manual p.298) plus 500 for defeating (not chasing off) the enemy
     /// hero; the adventure host overrides it with its own coefficients (neutral difficulty, moon weeks).
     /// </summary>
-    public virtual long WinnerExperience(int winner)
+    public virtual long WinnerExperience(int winner) => DefaultWinnerExperience(Battle.State, winner);
+
+    public static long DefaultWinnerExperience(BattleState s, int winner)
     {
-        var s = Battle.State;
         if (!s.Heroes[winner].Present) return -1;
         long exp = 0;
         foreach (var u in s.Units)

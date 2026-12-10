@@ -484,7 +484,7 @@ public partial class CombatHud : Control
         Screen.Find("LargeIcon/Count")?.SetValue("count", Actor.IsHero(actor) ? "" : CountOf(actor).ToString());
     }
 
-    static void SetTex(UiNode? node, Texture2D? tex)
+    internal static void SetTex(UiNode? node, Texture2D? tex)
     {
         if (node == null) return;
         var existing = node.GetNodeOrNull<TextureRect>("_tex");
@@ -745,109 +745,16 @@ public partial class CombatHud : Control
 
     // ---------------------------------------------------------------- results
 
-    const string ResultTexts = "UI/CombatResults/";
-
     /// <summary>The original combat results screen (UI/CombatResults) from the viewing side's perspective.</summary>
     public void ShowResults(int? winner, string reason)
     {
         _spellPanel?.QueueFree();
         _infoPanel?.QueueFree();
-        var s = _screen.Session.Battle.State;
-        int me = _screen.Session.ViewSide, enemy = 1 - me;
-        var res = new UiScreen("UI/CombatResults.(WindowScreen).xdb") { MouseFilter = MouseFilterEnum.Stop };
-        res.SetVisible("Replay", false);
-        res.SetVisible("ReplaySave", false);
-        bool won = winner == me;
-        var header = UiResources.StripMarkup(UiResources.Instance.Text(ResultTexts + (won ? "Victory.txt" : "Defeat.txt")) ?? (won ? "Victory!" : "Defeat!"));
-        res.Find("DescriptionHeader")?.SetValue("val", header);
-        var r = reason.ToLowerInvariant();
-        string outcome = won
-            ? (r.Contains("surrender") ? "EnemySurrender" : r.Contains("fled") || r.Contains("retreat") ? "EnemyFled" : "EnemyDefated")
-            : (r.Contains("surrender") ? "HeroSurrender" : r.Contains("fled") || r.Contains("retreat") ? "HeroFled" : "HeroDefeated");
-        // Exe FUN_005836a0: DescriptionText (DescriptionText_Format) gets the outcome text (type 1 defeated / 2 fled /
-        // 3 surrendered) as val and, when the enemy was destroyed but the winner kept no troops, no_army =
-        // WINNER_HAS_NO_ARMY; DescriptionExp (DescriptionExp_Format, hidden by the init 00581a70) is shown with HeroExp
-        // (own victory) or EnemyExp and the winner's experience only when the winning side has a hero. Both are then
-        // added as items of the HeaderCont scrollable container (slot 8 at 00583da3 / 00583dc4), which stacks them
-        // (008888e0) — they all sit at (0,0) in the xdb.
-        // The init (00581a70) also hides SpentResources and ResourceBlock (the sacrifice/spent block, not used here).
-        res.SetVisible("SpentResources", false);
-        res.SetVisible("ResourceBlock", false);
-        if (res.Find("HeaderCont") is UiScrollableContainer cont)
-        {
-            string Txt(string n) => UiResources.Instance.Text(ResultTexts + n + ".txt") ?? "";
-            bool destroyed = outcome is "EnemyDefated" or "HeroDefeated";
-            bool winnerNoArmy = destroyed && winner is int ws && !s.Units.Any(u => u.Side == ws && u.Alive && u.Kind == UnitKind.Creature);
-            if (res.Find("DescriptionText") is { } text)
-            {
-                text.SetValue("player_hint", "");
-                text.SetValue("val", Txt(outcome));
-                text.SetValue("no_army", winnerNoArmy ? Txt("WINNER_HAS_NO_ARMY") : "");
-                cont.AddItem(text);
-            }
-            if (res.Find("DescriptionExp") is { } expView)
-            {
-                long exp = winner is int wi ? _screen.Session.WinnerExperience(wi) : -1;
-                if (exp >= 0) expView.SetValue("val", (won ? Txt("HeroExp") : Txt("EnemyExp")).Replace("<value=exp>", exp.ToString()));
-                cont.AddItem(expView);
-                expView.Visible = expView.Window.Visible = exp >= 0;
-            }
-        }
-        var h = s.Heroes[me];
-        if (h.Present) SetTex(res.Find("Header/Icon"), UiResources.Instance.Texture(CombatIcons.Hero(h.HeroId, true)));
-        _lossOffsets.Clear();
-        FillLosses(res, "LostUnits", me);
-        FillLosses(res, "DestroyedUnits", enemy);
-        // Left/Right scroll a list by one icon (exe FUN_00585920 / FUN_00585940, refreshed by FUN_00580ee0).
-        void Scroll(UiNode? from, int step)
-        {
-            foreach (var (group, side) in new[] { ("LostUnits", me), ("DestroyedUnits", enemy) })
-                if (from != null && res.Find(group + "/UnitsButtons") is { } ub && ub.IsAncestorOf(from))
-                {
-                    _lossOffsets[group] = _lossOffsets.GetValueOrDefault(group) + step;
-                    FillLosses(res, group, side);
-                }
-        }
-        res.Bus.On("Left", (_, n) => Scroll(n, -1));
-        res.Bus.On("Right", (_, n) => Scroll(n, +1));
-        res.Bus.On("Close", _screen.ReturnToMenu);
-        _resultsPanel = res;
-        AddChild(res);
-    }
-
-    readonly Dictionary<string, int> _lossOffsets = new();
-
-    /// <summary>
-    /// One results list (exe icon list FUN_005814d0 / FUN_00580ee0): CreatureIcon_0..n-1 show entries offset..offset+n-1,
-    /// Left is enabled while offset &gt; 0, Right while offset &lt; entries − icons, and UnitsButtons is shown only when
-    /// either can scroll.
-    /// </summary>
-    void FillLosses(UiScreen res, string group, int side)
-    {
-        var s = _screen.Session.Battle.State;
-        var losses = s.Units.Where(u => u.Side == side && u.Kind == UnitKind.Creature && !u.Summoned)
-            .Select(u => (u.CreatureId, Lost: u.InitialCount - Math.Max(0, u.Count))).Where(x => x.Lost > 0).ToList();
-        int icons = 0;
-        while (res.Find($"{group}/Units/CreatureIcon_{icons}") != null) icons++;
-        int maxOffset = Math.Max(0, losses.Count - icons);
-        int offset = Math.Clamp(_lossOffsets.GetValueOrDefault(group), 0, maxOffset);
-        _lossOffsets[group] = offset;
-        for (int i = 0; i < icons; i++)
-        {
-            var slot = res.Find($"{group}/Units/CreatureIcon_{i}")!;
-            int k = offset + i;
-            if (k < losses.Count)
-            {
-                SetTex(slot, UiResources.Instance.Texture(CombatIcons.Creature(losses[k].CreatureId, false)));
-                res.Find($"{group}/Units/CreatureIcon_{i}/Number")?.SetValue("Number", losses[k].Lost.ToString());
-                slot.Visible = true;
-            }
-            else slot.Visible = false;
-        }
-        bool left = offset > 0, right = offset < maxOffset;
-        if (res.Find($"{group}/UnitsButtons/Left") is { } l) l.Enabled = left;
-        if (res.Find($"{group}/UnitsButtons/Right") is { } r) r.Enabled = right;
-        if (res.Find($"{group}/UnitsButtons") is { } ubs) ubs.Visible = left || right;
+        var view = new CombatResultsView();
+        view.Fill(_screen.Session.Battle.State, _screen.Session.ViewSide, winner, reason, winner is int wi ? _screen.Session.WinnerExperience(wi) : -1);
+        view.Screen.Bus.On("Close", _screen.ReturnToMenu);
+        _resultsPanel = view.Screen;
+        AddChild(view.Screen);
     }
 
     /// <summary>A centred dialog on the original parchment dialog texture.</summary>

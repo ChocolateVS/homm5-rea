@@ -127,8 +127,8 @@ public class AiTurnTests(Fixture f)
         vh.Army[0] = new Stack("CREATURE_ARCHANGEL", 10);
         var ai = new OriginalAdventureAI();
         // Freelancers both (rule 3: the hero with the higher attribute value takes): roles kept as they are.
-        ai.SetRole(gh.Id, HeroRole.Freelancer);
-        ai.SetRole(vh.Id, HeroRole.Freelancer);
+        OriginalAdventureAI.SetRole(gh, HeroRole.Freelancer);
+        OriginalAdventureAI.SetRole(vh, HeroRole.Freelancer);
         var st = AdventureAiStats.Load(g.Core);
         var diff = st.Difficulty[Math.Clamp(g.S.Difficulty, 0, 3)];
         ai.ArrangeTownHeroes(g, st, diff, me);

@@ -33,6 +33,12 @@ public enum AiPhase
     /// as a phase call.
     /// </summary>
     Within = -1,
+    /// <summary>
+    /// Ours, not a state: the phase call waits for a battle the game has to settle (<see cref="OriginalAdventureAI.LeaveBattle"/>:
+    /// a computer player's fight against a human, which the exe's 00432d30 opens on the human's combat screen or quick
+    /// combat results). The pump call ends at once; the next one goes on when the pending battle is gone.
+    /// </summary>
+    Battle = -2,
 }
 
 /// <summary>
@@ -116,11 +122,15 @@ public sealed class AdventureAiTurn
                 _phases = null;
                 return Done = true;
             }
-            _within = _phases.Current == AiPhase.Within;
+            WaitingBattle = _phases.Current == AiPhase.Battle;
+            _within = _phases.Current is AiPhase.Within or AiPhase.Battle;
             if (!_within) Phase = _phases.Current;
-            if (Stopwatch.GetTimestamp() >= until) return false;
+            if (WaitingBattle || Stopwatch.GetTimestamp() >= until) return false;
         }
     }
+
+    /// <summary>The turn waits for a pending battle to be settled by the game (<see cref="AiPhase.Battle"/>).</summary>
+    public bool WaitingBattle { get; private set; }
 
     /// <summary>The last phase call paused inside (<see cref="AiPhase.Within"/>).</summary>
     bool _within;

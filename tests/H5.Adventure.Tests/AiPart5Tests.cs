@@ -113,8 +113,8 @@ public class AiPart5Tests(Fixture f)
         var (g, com, sup) = TwoHeroes(f);
         var st = Stats(g);
         var ai = new OriginalAdventureAI();
-        ai.SetRole(com.Id, HeroRole.Commander, sup.Id);
-        ai.SetRole(sup.Id, HeroRole.Supplier, com.Id);
+        OriginalAdventureAI.SetRole(com, HeroRole.Commander, sup.Id);
+        OriginalAdventureAI.SetRole(sup, HeroRole.Supplier, com.Id);
         var walkers = Creatures(g, false);
         for (int i = 0; i < 7; i++) { com.Army[i] = null; sup.Army[i] = null; }
         for (int i = 0; i < 6; i++) com.Army[i] = new Stack(walkers[i], i == 2 ? 1 : 50);

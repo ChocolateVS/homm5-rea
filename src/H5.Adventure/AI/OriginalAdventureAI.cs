@@ -30,6 +30,14 @@ public sealed partial class OriginalAdventureAI
     /// <summary>Combat AI used to quick-combat the AI's battles.</summary>
     public IBattleAI BattleAI { get; init; } = new OriginalBattleAI();
 
+    /// <summary>
+    /// Set by a game that settles some of this player's battles itself (the single-player client: a fight with a human
+    /// side goes to the human's combat screen or quick combat results, exe 00432d30 / 008545b0). True for the pending
+    /// battle = the stepped turn (<see cref="BeginTurn"/>) waits with <see cref="AiPhase.Battle"/> until it is gone. Null
+    /// (tools, tests, the network host): every battle is resolved here.
+    /// </summary>
+    public Func<Engine.Adventure, bool>? LeaveBattle { get; set; }
+
     AdventureAiStats? _stats;
     readonly Dictionary<int, Tile> _lastTarget = new();
 
@@ -39,8 +47,15 @@ public sealed partial class OriginalAdventureAI
     /// </summary>
     public void PlayTurn(Engine.Adventure g, ulong battleSeedBase)
     {
-        var turn = BeginTurn(g, battleSeedBase);
-        while (!turn.Pump(double.PositiveInfinity)) { }
+        // Nothing settles a battle between the phases of a whole turn: every battle is resolved here.
+        var leave = LeaveBattle;
+        LeaveBattle = null;
+        try
+        {
+            var turn = BeginTurn(g, battleSeedBase);
+            while (!turn.Pump(double.PositiveInfinity)) { }
+        }
+        finally { LeaveBattle = leave; }
     }
 
     /// <summary>
@@ -193,13 +208,13 @@ public sealed partial class OriginalAdventureAI
         {
             var h = NextHero(g, me, c.Done, x =>
                     {
-                        if (!roles.ContainsKey(x.Id)) roles[x.Id] = _role.GetValueOrDefault(x.Id, HeroRole.Freelancer);
+                        if (!roles.ContainsKey(x.Id)) roles[x.Id] = RoleOf(x);
                         UpdateLinkTown(g, x, roles[x.Id]);
                         FinishHero(g, x, roles[x.Id]);
                     }) ?? HeroOutOfGarrison(g, me, c.Done);
             if (h == null) break;
             c.Done.Add(h.Id);
-            if (!roles.ContainsKey(h.Id)) roles[h.Id] = _role.GetValueOrDefault(h.Id, HeroRole.Freelancer);
+            if (!roles.ContainsKey(h.Id)) roles[h.Id] = RoleOf(h);
             while (h.Alive && !g.S.Finished)
             {
                 foreach (var p in ResolvePendingSteps(g, c.Seed + (ulong)c.Actions)) yield return p;
@@ -253,7 +268,7 @@ public sealed partial class OriginalAdventureAI
                 if (mate is { Alive: true } && h.Alive && Math.Max(Math.Abs(mate.Pos.X - h.Pos.X), Math.Abs(mate.Pos.Y - h.Pos.Y)) <= 1)
                 {
                     HeroesMeet(g, st, h, mate);
-                    foreach (var x in new[] { h, mate }) if (_role.TryGetValue(x.Id, out var nr)) roles[x.Id] = nr;
+                    foreach (var x in new[] { h, mate }) if (x.AiRole != 0) roles[x.Id] = (HeroRole)x.AiRole;
                     yield return AiPhase.Within;
                 }
                 // A visit of the map's Artifact Merchant (004e6d30 case 0x19): FUN_00bc45a0(world, hero, market, 0), then
@@ -487,7 +502,7 @@ public sealed partial class OriginalAdventureAI
     public void GarrisonHeroInTown(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
     {
         if (!h.Alive || diff.ConsiderGarrisoningHeroToImportantTown || t.AiGarrisonBlocked) return;
-        if (_role.GetValueOrDefault(h.Id, HeroRole.Freelancer) is HeroRole.Supplier or HeroRole.Collector) return;
+        if (RoleOf(h) is HeroRole.Supplier or HeroRole.Collector) return;
         if (g.Player(h.Owner) is not { Alive: true } p) return;
         int free = g.S.Heroes.Count(x => x.Alive && x.Owner == p.Index && !(x.InTown >= 0 && x.Garrisoned));
         if (free < 2) return;
@@ -500,9 +515,7 @@ public sealed partial class OriginalAdventureAI
     // ---------------------------------------------------------------- roles
 
     // Hero role (hero vf 0x2bc; exe 0 = our Freelancer) and partner (vf 0x2c0) kept from day to day, as the exe keeps
-    // them on the hero. GAP-detail: not saved with the game (a loaded game starts with every hero a freelancer).
-    readonly Dictionary<int, HeroRole> _role = new();
-    readonly Dictionary<int, int> _partner = new();
+    // them on the hero (00b5ada0 writes hero +0x21c / +0x220): HeroState.AiRole / AiPartner.
 
     /// <summary>
     /// Role assignment (exe phase 12, FUN_00869ad0 over FUN_00868a40):
@@ -522,7 +535,7 @@ public sealed partial class OriginalAdventureAI
     /// </summary>
     public Dictionary<int, HeroRole> AssignRoles(Engine.Adventure g, List<HeroState> heroes, AdventureAiStats st, AdventureDifficulty diff)
     {
-        var list = heroes.OrderBy(h => SpreadWeight(st, diff, _role.GetValueOrDefault(h.Id, HeroRole.Freelancer), h)).ToList();
+        var list = heroes.OrderBy(h => SpreadWeight(st, diff, RoleOf(h), h)).ToList();
         int k = Math.Max(1, Math.Min(Math.Min((heroes.Count + 1) / 3 + 1, list.Count), heroes.Count));
         var commanders = new List<HeroState>();
         for (int i = 0; i < k && list.Count > 0; i++) { commanders.Add(list[^1]); list.RemoveAt(list.Count - 1); }
@@ -536,23 +549,26 @@ public sealed partial class OriginalAdventureAI
             partners[c.Id] = partner.Id;
             // 00869ad0: the partner is a supplier when the supplier test (FUN_00c5af30) holds with the roles of the
             // previous assignment (the new roles are only applied after the pass), else a collector.
-            roles[partner.Id] = SupplierTest(g, st, partner, c, _role.GetValueOrDefault(partner.Id, HeroRole.Freelancer),
-                _role.GetValueOrDefault(c.Id, HeroRole.Freelancer)) ? HeroRole.Supplier : HeroRole.Collector;
+            roles[partner.Id] = SupplierTest(g, st, partner, c, RoleOf(partner),
+                RoleOf(c)) ? HeroRole.Supplier : HeroRole.Collector;
             partners[partner.Id] = c.Id;
             list.Remove(partner);
         }
         foreach (var h in list) roles[h.Id] = HeroRole.Freelancer;
-        foreach (var h in heroes) { _role.Remove(h.Id); _partner.Remove(h.Id); }
-        foreach (var (id, r) in roles) _role[id] = r;
-        foreach (var (id, p) in partners) _partner[id] = p;
+        foreach (var h in heroes)
+        {
+            h.AiRole = roles.TryGetValue(h.Id, out var r) ? (int)r : 0;
+            h.AiPartner = partners.TryGetValue(h.Id, out int p) ? p : -1;
+        }
         return roles;
     }
 
     HeroState? KeptPartner(HeroState c, List<HeroState> list)
     {
-        if (_role.GetValueOrDefault(c.Id, HeroRole.Freelancer) != HeroRole.Commander || !_partner.TryGetValue(c.Id, out int pid)) return null;
+        if (RoleOf(c) != HeroRole.Commander || c.AiPartner < 0) return null;
+        int pid = c.AiPartner;
         var p = list.FirstOrDefault(x => x.Id == pid);
-        return p != null && p.Owner == c.Owner && _role.GetValueOrDefault(p.Id) is HeroRole.Collector or HeroRole.Supplier ? p : null;
+        return p != null && p.Owner == c.Owner && (HeroRole)p.AiRole is HeroRole.Collector or HeroRole.Supplier ? p : null;
     }
 
     static HeroState? NearestHero(HeroState c, List<HeroState> list)
@@ -776,7 +792,7 @@ public sealed partial class OriginalAdventureAI
         {
             var offer = h.PendingLevelUps[0];
             var ids = offer.Skills.Select(x => x.SkillId).Concat(offer.Perks).ToList();
-            var role = _role.GetValueOrDefault(h.Id, HeroRole.Freelancer);
+            var role = RoleOf(h);
             var best = BestLevelUpOptions(ids.Select(id => SkillAiValue(g, h.Town, role, id)).ToList());
             if (best.Count == 0)
             {
@@ -826,7 +842,11 @@ public sealed partial class OriginalAdventureAI
 
     void ResolvePending(Engine.Adventure g, ulong seed)
     {
-        foreach (var _ in ResolvePendingSteps(g, seed)) { }
+        // Not stepped: nothing can wait here, so a battle the game would settle is resolved like the others.
+        var leave = LeaveBattle;
+        LeaveBattle = null;
+        try { foreach (var _ in ResolvePendingSteps(g, seed)) { } }
+        finally { LeaveBattle = leave; }
     }
 
     /// <summary>
@@ -837,7 +857,11 @@ public sealed partial class OriginalAdventureAI
     {
         for (int guard = 0; guard < 8 && (g.S.Battle != null || g.S.Choice != null); guard++)
         {
-            if (g.S.Battle != null)
+            if (g.S.Battle != null && LeaveBattle?.Invoke(g) == true)
+            {
+                while (g.S.Battle != null && !g.S.Finished) yield return AiPhase.Battle;
+            }
+            else if (g.S.Battle != null)
             {
                 ResolveBattleCmd? cmd = null;
                 foreach (var _ in QuickCombat.ResolveSteps(g, seed + (ulong)guard, BattleAI, x => cmd = x)) yield return AiPhase.Within;

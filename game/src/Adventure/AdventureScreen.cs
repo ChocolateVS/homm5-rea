@@ -51,6 +51,8 @@ public partial class AdventureScreen : Control
     public AdventureScreen(AdventureSession session)
     {
         Session = session;
+        // A computer player's fight against the human waits for this screen (combat screen or quick combat results).
+        if (!session.IsRemote) session.ScreenSettlesBattles = true;
         Name = "AdventureScreen";
         AnchorRight = 1;
         AnchorBottom = 1;
@@ -389,6 +391,8 @@ public partial class AdventureScreen : Control
     bool StepComputerTurns()
     {
         if (!Session.ComputerTurnsRunning) return false;
+        // A computer player's fight against the human is the screen's to settle (StartBattle from the idle path).
+        if (Session.AiWaitingBattle) return false;
         ulong t0 = Time.GetTicksUsec();
         bool running = Session.PumpComputerTurns(AiSliceMs > 0 ? AiSliceMs : double.PositiveInfinity, stopAfterTurn: AiSliceMs < 0);
         AiFrameStats.Pumped((Time.GetTicksUsec() - t0) / 1000.0);
@@ -771,7 +775,8 @@ public partial class AdventureScreen : Control
         }
         // Idle: drive whoever is to move.
         if (Session.S.Finished) return;
-        if (Session.S.Battle != null && Session.Game.Current.Human && !Session.IsRemote) { StartBattle(); return; }
+        if (Session.S.Battle != null && (Session.Game.Current.Human || Session.AiWaitingBattle) && !Session.IsRemote) { StartBattle(); return; }
+        if (Session.AiWaitingBattle) return;
         if (!Session.IsHumanTurn) { if (!Session.IsRemote) RunComputerTurns(); return; }
         // 00998520: a current human whose time left (0098e4e0) is 0 has the turn ended (CWorld slot 52).
         if (_turnTimer is { Expired: true } && Session.PendingEvents == 0) { EndTurn(); return; }
@@ -1864,18 +1869,70 @@ public partial class AdventureScreen : Control
             Callable.From(() => face.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true })).CallDeferred();
     }
 
+    /// <summary>
+    /// Dev (`--adventure-open=aiattack`): the first computer player's hero attacks the selected hero where he stands, as
+    /// in that player's turn — the human defends on the combat screen (side 1), or gets his quick combat results.
+    /// </summary>
+    public void DevAiAttack()
+    {
+        if (Selected is not { } mine || Session.S.Battle != null) return;
+        var foe = Session.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner >= 0 && h.Owner != mine.Owner && Session.Game.Player(h.Owner) is { Human: false });
+        if (foe == null) { GD.Print("[H5] ai attack: no computer hero"); return; }
+        GD.Print($"[H5] ai attack: hero {foe.Id} attacks hero {mine.Id}");
+        Session.Game.ScriptStartBattle(foe, mine.Id, -1, mine.Pos, mine.Army.Live().Select(s => s.Snapshot()).ToList(), false);
+    }
+
     // ---------------------------------------------------------------- battles
 
-    void StartBattle()
+    /// <summary>
+    /// The pending battle may be a quick combat (the fight commands' test 00c1ef30 with the local option
+    /// adventure_quick_combat, DAT_010d6a84): see <see cref="QuickCombatScreen"/>. A script's StartCombat gives the
+    /// fight's quick flag itself (its allowQuickCombat argument).
+    /// </summary>
+    bool QuickCombatWanted(PendingBattle pb)
+    {
+        if (GetNodeOrNull<Campaign.ScriptUiBridge>("ScriptUiBridge")?.Host?.World.PendingCombat is { AllowQuickCombat: false }) return false;
+        return Session.Game.QuickCombatAllowed(pb, Options.OptionsStore.GetBool("adventure_quick_combat"));
+    }
+
+    /// <summary>Dev (`--adventure-quick-press=Close|Replay|none|hold`, turns the quick combat option on): the message the quick
+    /// combat results get once the result is shown; none = the result stays up, hold = the combat never starts (in progress).</summary>
+    public static string? DevQuickPress;
+
+    void StartBattle(bool replay = false)
     {
         var pb = Session.S.Battle!;
-        // save_before_combat (005a5d90): saved before the battle's seed is drawn, so loading replays the same battle.
-        Save.SaveManager.SaveBeforeCombat(this);
         if (Autoplay && !AutoplayRealCombat)
         {
+            Save.SaveManager.SaveBeforeCombat(this);
             Session.QuickCombat();
             return;
         }
+        var sides = H5Reborn.AdvNet.HotSeatBattles.HumanSides(Session.S, pb);
+        // The retreat box reads the side's player's gold (00570cf0: resources entry 6).
+        long SideGold(int side) => Session.Game.BattleSideOwner(pb, side) is var o && o >= 0
+            ? Session.S.Players.FirstOrDefault(p => p.Index == o)?.Purse[H5.Adventure.State.Purse.Gold] ?? 0 : 0;
+        if (!replay && !(Autoplay && AutoplayRealCombat) && QuickCombatWanted(pb))
+        {
+            // 008545b0 → 005a5d90 case 0x35: the results screen in its quick mode instead of the combat screen (no
+            // save_before_combat: that is the combat screen's case 0x28). Replay runs the same fight without the flag.
+            var quick = new QuickCombatScreen(Session, sides[0], SideGold(sides[0]), () => StartBattle(replay: true), () =>
+            {
+                foreach (var h in Session.S.Heroes) World.SyncHero(h);
+                Hud.Refresh();
+            });
+            _dialogLayer.AddChild(quick);
+            GD.Print($"[H5] adventure quick combat: hero {pb.AttackerHero} vs {(pb.DefenderHero >= 0 ? $"hero {pb.DefenderHero}" : $"object {pb.DefenderObject}")} at {pb.Where}");
+            if (DevQuickPress is { } press && press is "Close" or "Replay")
+            {
+                var timer = new Godot.Timer { WaitTime = 0.2, Autostart = true };
+                timer.Timeout += () => { if (quick.State == 2) { timer.QueueFree(); GD.Print($"[H5] adventure quick combat: {press}"); quick.DevPress(press); } };
+                quick.AddChild(timer);
+            }
+            return;
+        }
+        // save_before_combat (005a5d90): saved before the battle's seed is drawn, so loading replays the same battle.
+        Save.SaveManager.SaveBeforeCombat(this);
         var state = Session.CreatePendingBattle(out var seed);
         _battleStartMs = Time.GetTicksMsec();
         // CCombatArenaScreen's ctor (FUN_0054c2f0, 0x0054ce2a) runs combat scripts only outside multiplayer and hotseat.
@@ -1883,10 +1940,7 @@ public partial class AdventureScreen : Control
         Func<H5.Combat.Battle, H5.Scripting.Runtime.CombatScripting?>? scripts =
             scriptHost != null && H5.Scripting.Runtime.CombatScripting.ScriptsAllowed(Session.IsRemote, Session.IsHotSeat)
                 ? battle => scriptHost.CreateCombatScripts(battle) : null;
-        // The retreat box reads the side's player's gold (00570cf0: resources entry 6).
-        long SideGold(int side) => Session.Game.BattleSideOwner(pb, side) is var o && o >= 0
-            ? Session.S.Players.FirstOrDefault(p => p.Index == o)?.Purse[H5.Adventure.State.Purse.Gold] ?? 0 : 0;
-        var combat = new AdventureCombatSession(state, seed, H5Reborn.AdvNet.HotSeatBattles.HumanSides(Session.S, pb), Session.S.Difficulty, scripts, SideGold, H5.Adventure.Engine.QuickCombat.RuneMoneyValues(Session.Game));
+        var combat = new AdventureCombatSession(state, seed, sides, Session.S.Difficulty, scripts, SideGold, H5.Adventure.Engine.QuickCombat.RuneMoneyValues(Session.Game));
         // Keep the adventure screen alive while the combat screen owns the scene.
         var tree = GetTree();
         var placeholder = new Node { Name = "AdventurePause" };

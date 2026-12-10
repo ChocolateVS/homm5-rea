@@ -18,9 +18,10 @@ public static class QuickCombat
 
     /// <summary>
     /// <see cref="Resolve"/> in steps (<see cref="BattleRunner.RunToEndSteps"/>): the same battle, spread over as many
-    /// calls as the caller wants; the command goes to <paramref name="done"/> at the end.
+    /// calls as the caller wants; the command goes to <paramref name="done"/> at the end (the finished battle first to
+    /// <paramref name="fought"/>: the quick combat results screen shows its losses).
     /// </summary>
-    public static IEnumerable<bool> ResolveSteps(Adventure game, ulong seed, IBattleAI? ai, Action<ResolveBattleCmd> done)
+    public static IEnumerable<bool> ResolveSteps(Adventure game, ulong seed, IBattleAI? ai, Action<ResolveBattleCmd> done, Action<Battle>? fought = null)
     {
         ai ??= new GreedyBattleAI { MaxCandidates = 12 };
         // The original combat AI picks its Difficulty* row from the game difficulty and whether the side is human.
@@ -30,6 +31,7 @@ public static class QuickCombat
         var scripts = game.BattleScripts?.Invoke(battle);
         if (scripts == null) battle.Begin();
         foreach (var step in BattleRunner.RunToEndSteps(battle, ai, ai, new List<BattleEvent>(), scripts: scripts)) yield return step;
+        fought?.Invoke(battle);
         List<ArmySlot> Survivors(int side) => TacticsArrangement.Survivors(state, side);
         int winner = state.Winner ?? 1;
         done(new ResolveBattleCmd(winner, Survivors(0), Survivors(1), AttackerFled: winner == 1 && state.EndReason is "fled" or "surrender")

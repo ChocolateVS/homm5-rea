@@ -41,12 +41,12 @@ public sealed partial class OriginalAdventureAI
         var hired = g.S.Heroes.LastOrDefault(h => h.Alive && h.Owner == me.Index && h.DefId == c.Id);
         if (hired != null)
         {
-            if (c.Forced) _role[hired.Id] = HeroRole.Commander;
+            if (c.Forced) hired.AiRole = (int)HeroRole.Commander;
             else if (UnhelpedCommander(g, me.Index) is { } cmd && cmd.Id != hired.Id)
             {
-                _role[hired.Id] = HeroRole.Collector;
-                _partner[hired.Id] = cmd.Id;
-                _partner[cmd.Id] = hired.Id;
+                hired.AiRole = (int)HeroRole.Collector;
+                hired.AiPartner = cmd.Id;
+                cmd.AiPartner = hired.Id;
             }
         }
         return true;
@@ -54,9 +54,9 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>FUN_00866e40: the first own commander that no collector / supplier has as its partner.</summary>
     HeroState? UnhelpedCommander(Engine.Adventure g, int me) =>
-        g.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner == me && _role.GetValueOrDefault(h.Id) == HeroRole.Commander &&
-            !g.S.Heroes.Any(x => x.Alive && x.Owner == me && _role.GetValueOrDefault(x.Id) is HeroRole.Collector or HeroRole.Supplier &&
-                                 _partner.GetValueOrDefault(x.Id, -1) == h.Id));
+        g.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner == me && (HeroRole)h.AiRole == HeroRole.Commander &&
+            !g.S.Heroes.Any(x => x.Alive && x.Owner == me && (HeroRole)x.AiRole is HeroRole.Collector or HeroRole.Supplier &&
+                                 x.AiPartner == h.Id));
 
     /// <summary>
     /// Hire score (FUN_0086aa50): over the limit only a hero the AI settings mark (forced, coefficient 10.0) counts;

@@ -132,7 +132,7 @@ public sealed partial class OriginalAdventureAI
         double armyF = ArmyValue(g, st, h.Army, h) + 1.0;
         long sum = mp + wm + sk + tal + art + sp + a;
         double f = (sum + 100000.0) * 1.0e-5;
-        if ((role ?? _role.GetValueOrDefault(h.Id, HeroRole.Freelancer)) == HeroRole.Commander) f += f;
+        if ((role ?? RoleOf(h)) == HeroRole.Commander) f += f;
         return (long)(st.ValueOfHero + f * armyF);
     }
 

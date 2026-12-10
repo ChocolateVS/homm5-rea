@@ -264,8 +264,22 @@ public sealed class AdventureSession
     public void RunComputerTurns(int maxTurns = 16)
     {
         StartComputerTurns(maxTurns);
-        while (PumpComputerTurns(double.PositiveInfinity)) { }
+        while (PumpComputerTurns(double.PositiveInfinity) && !AiWaitingBattle) { }
     }
+
+    /// <summary>
+    /// The screen settles the battles with a human side that a computer player starts (exe 00432d30: such a fight is
+    /// interactive for the human, or his quick combat — 008545b0): the computer turn waits for them
+    /// (<see cref="AiWaitingBattle"/>). Off (tools, a session without a screen): the computer player resolves them itself.
+    /// </summary>
+    public bool ScreenSettlesBattles
+    {
+        get => _bot.LeaveBattle != null;
+        set => _bot.LeaveBattle = value ? g => H5.Adventure.Engine.QuickCombat.HumanSides(g).Any(h => h) : null;
+    }
+
+    /// <summary>The running computer turn waits for the pending battle to be settled (<see cref="ScreenSettlesBattles"/>).</summary>
+    public bool AiWaitingBattle => _aiTurn is { WaitingBattle: true } && S.Battle != null;
 
     H5.Adventure.AI.AdventureAiTurn? _aiTurn;
     int _computerTurnsLeft;
@@ -312,6 +326,7 @@ public sealed class AdventureSession
                 _aiTurn = null;
                 if (stopAfterTurn) return ComputerTurnsRunning;
             }
+            else if (_aiTurn.WaitingBattle) return true;
             if (AiClock.ElapsedTicks >= until) return ComputerTurnsRunning;
         }
     }
@@ -348,6 +363,17 @@ public sealed class AdventureSession
 
     /// <summary>The battle ended with the loser fleeing or surrendering (engine EndReason "fled" / "surrender").</summary>
     public static bool Retreated(BattleState s) => s.EndReason is "fled" or "surrender";
+
+    /// <summary>
+    /// The pending battle as the exe's quick combat runs it (CQuickCombat 00c1fc40: the combat AI commands both sides,
+    /// a number of commands per call), in steps: true after each command. The finished battle goes to
+    /// <paramref name="fought"/>, then its result to <paramref name="done"/> (not applied: <see cref="ApplyBattleResult"/>).
+    /// </summary>
+    public IEnumerable<bool> QuickCombatSteps(Action<H5.Combat.Battle> fought, Action<ResolveBattleCmd> done) =>
+        H5.Adventure.Engine.QuickCombat.ResolveSteps(Game, Seed ^ ++_battleSeq,
+            new H5.Combat.AI.OriginalBattleAI { UseMagicForHuman = H5Reborn.Options.OptionsStore.GetBool("combat_ai_use_magic_for_human") }, done, fought);
+
+    public AdvResult ApplyBattleResult(ResolveBattleCmd cmd) => Apply(cmd);
 
     public AdvResult QuickCombat() => Apply(H5.Adventure.Engine.QuickCombat.Resolve(Game, Seed ^ ++_battleSeq,
         new H5.Combat.AI.OriginalBattleAI { UseMagicForHuman = H5Reborn.Options.OptionsStore.GetBool("combat_ai_use_magic_for_human") }));   // options screen, as CombatScreen

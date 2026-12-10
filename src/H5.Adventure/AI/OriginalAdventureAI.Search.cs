@@ -345,7 +345,7 @@ public sealed partial class OriginalAdventureAI
                         return g.S.Heroes.FirstOrDefault(x => x.Alive && x.Pos == o.Pos) is { } oh && SameTeam(g, oh.Owner, h.Owner);
                     return false;
                 }
-                int partner = _partner.GetValueOrDefault(h.Id, -1);
+                int partner = h.AiPartner;
                 if (o.Kind == ObjectKind.Hero)
                     return g.S.Heroes.FirstOrDefault(x => x.Alive && x.Pos == o.Pos) is { } oh && (oh.Id == partner || cost <= h.MovePoints);
                 if (o.Kind == ObjectKind.Town)
@@ -490,21 +490,10 @@ public sealed partial class OriginalAdventureAI
             InOwnTown(sim, st, diff, vh, vt);
         // A friendly hero of the same player: the AI's meeting message 004e6d30 case 0x28 runs the exchange FUN_00c5ad90
         // in the simulation too (only its log is skipped there); its role updates (FUN_00c5ab30) count for the after
-        // value and are rolled back with the simulation.
-        Dictionary<int, HeroRole>? keptRoles = null;
-        Dictionary<int, int>? keptPartners = null;
+        // value and are rolled back with the simulation (the roles are the copy's heroes').
         if (friend != null && friend.Owner == h.Owner && sim.S.Hero(h.Id) is { Alive: true } mh && sim.S.Hero(friend.Id) is { } mate)
-        {
-            keptRoles = new(_role);
-            keptPartners = new(_partner);
             HeroesMeet(sim, st, mh, mate);
-        }
         var after = PositionValue(sim, _stats!, diff, h.Owner, q);
-        if (keptRoles != null)
-        {
-            _role.Clear(); foreach (var kv in keptRoles) _role[kv.Key] = kv.Value;
-            _partner.Clear(); foreach (var kv in keptPartners!) _partner[kv.Key] = kv.Value;
-        }
         int s = after.State;
         if (sim.S.Hero(h.Id) == null && s >= -1) s = -1;
         return (s, after.Value - before.Value);

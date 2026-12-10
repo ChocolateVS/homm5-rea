@@ -38,9 +38,9 @@ public static class HotSeatHandOver
 
 /// <summary>
 /// Which battle sides humans command in a local (single-player or hot-seat) adventure battle.
-/// The attacker (side 0) is the human whose turn it is; in hot-seat the defender (side 1) is also
-/// played at this PC when it belongs to another human: a defending hero, or a town (with or
-/// without a garrison hero) owned by a human player.
+/// The attacker (side 0) is the human whose turn it is, or a computer player's hero that attacked a
+/// human in its own turn; the defender (side 1) is played at this PC when it belongs to a human: a
+/// defending hero, or a town (with or without a garrison hero) owned by a human player.
 /// </summary>
 public static class HotSeatBattles
 {
@@ -54,6 +54,8 @@ public static class HotSeatBattles
             defenderOwner = pb.DefenderCaravanOwner;
         else if (pb.DefenderObject >= 0)
             defenderOwner = s.Towns.FirstOrDefault(t => t.Object == pb.DefenderObject)?.Owner ?? -1;
-        return Human(defenderOwner) ? new[] { 0, 1 } : new[] { 0 };
+        // The attacker is a computer player's hero when the fight started in its turn (the human defends: side 1 only).
+        bool attacker = Human(s.Heroes.FirstOrDefault(h => h.Id == pb.AttackerHero)?.Owner ?? -1), defender = Human(defenderOwner);
+        return attacker && defender ? new[] { 0, 1 } : defender ? new[] { 1 } : new[] { 0 };
     }
 }

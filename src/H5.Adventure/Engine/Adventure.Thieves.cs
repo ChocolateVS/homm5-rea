@@ -196,9 +196,8 @@ public sealed partial class Adventure
             {
                 // 005046c0..005046f9: FUN_004eb050(hero, DL = 0), the AI's hero estimate, its 64-bit result compared
                 // as a double; a later hero wins only when strictly greater. The estimate doubles for a hero whose
-                // AI role (hero vf 0x2bc) is 1 (commander); the role lives in our AI object, not in the state, so
-                // every hero is taken as a freelancer here (as the rumour statistics do).
-                double hp = heroEstimator.HeroEstimate(this, AiStats, h, AI.HeroRole.Freelancer);
+                // AI role (hero vf 0x2bc, HeroState.AiRole) is 1 (commander).
+                double hp = heroEstimator.HeroEstimate(this, AiStats, h);
                 if (best == null || bestP < hp) { best = h; bestP = hp; }
                 double sum = 0;
                 foreach (var s in h.Army.Live())

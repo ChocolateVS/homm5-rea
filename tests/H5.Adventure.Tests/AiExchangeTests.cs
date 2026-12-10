@@ -84,8 +84,8 @@ public class AiExchangeTests(Fixture f)
         var (g, com, sup) = TwoHeroes(f);
         var st = AdventureAiStats.Load(g.Core);
         var ai = new OriginalAdventureAI();
-        ai.SetRole(com.Id, HeroRole.Commander, sup.Id);
-        ai.SetRole(sup.Id, HeroRole.Supplier, com.Id);
+        OriginalAdventureAI.SetRole(com, HeroRole.Commander, sup.Id);
+        OriginalAdventureAI.SetRole(sup, HeroRole.Supplier, com.Id);
         string w = Weapon(g, com);
         sup.Artifacts.Add(w);
         long supBefore = ai.HeroEstimate(g, st, sup);
