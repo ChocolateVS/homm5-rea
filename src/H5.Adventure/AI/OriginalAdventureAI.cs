@@ -850,8 +850,10 @@ public sealed partial class OriginalAdventureAI
     }
 
     /// <summary>
-    /// <see cref="ResolvePending"/> with pauses (<see cref="AiPhase.Within"/>) inside a quick combat: the battle runs
-    /// through <see cref="QuickCombat.ResolveSteps"/>, the same commands in the same order.
+    /// <see cref="ResolvePending"/> with pauses (<see cref="AiPhase.Within"/>) inside a quick combat. A fight without a
+    /// person on either side is not played (exe 00b3ab50, <see cref="InstantCombat"/>); one with a person that nothing
+    /// else settles (tools, tests, the network host) runs through <see cref="QuickCombat.ResolveSteps"/>, the same
+    /// commands in the same order.
     /// </summary>
     IEnumerable<AiPhase> ResolvePendingSteps(Engine.Adventure g, ulong seed)
     {
@@ -861,6 +863,8 @@ public sealed partial class OriginalAdventureAI
             {
                 while (g.S.Battle != null && !g.S.Finished) yield return AiPhase.Battle;
             }
+            else if (g.S.Battle != null && InstantCombat.Applies(g))
+                Send(g, InstantCombat.Resolve(g, seed + (ulong)guard));   // 00b3ab50: no battle is played
             else if (g.S.Battle != null)
             {
                 ResolveBattleCmd? cmd = null;

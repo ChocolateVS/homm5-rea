@@ -593,7 +593,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     void ForceEndAiTurn(Exception e)
     {
         _events.Add((new H5.Adventure.Engine.Message("ai_error", $"Computer player error: {e.Message}"), -1));
-        if (_g.S.Battle != null) Send(QuickCombat.Resolve(_g, NextSeed(), _battleAi));
+        if (_g.S.Battle != null) Send(InstantCombat.ResolveUnattended(_g, NextSeed(), _battleAi));
         if (!_g.S.Finished && !IsHuman(_g.Current.Index)) Send(new EndTurnCmd { Player = _g.Current.Index });
     }
 
@@ -673,7 +673,9 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         var pb = _g.S.Battle!;
         int atk = _g.S.Heroes.Find(h => h.Id == pb.AttackerHero)?.Owner ?? -1;
         int def = pb.DefenderCaravan >= 0 ? pb.DefenderCaravanOwner : OwnerOfTarget(pb.DefenderHero, pb.DefenderObject);
-        if ((!IsHuman(atk) && !IsHuman(def)) || QuickAllowed(pb))
+        // No person on either side: the fight is not played (exe 00b3ab50, InstantCombat).
+        if (!IsHuman(atk) && !IsHuman(def)) return (InstantCombat.Resolve(_g, NextSeed()), null);
+        if (QuickAllowed(pb))
             return (QuickCombat.Resolve(_g, NextSeed(), _battleAi), null);
 
         var now = _clock();
@@ -1104,7 +1106,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
                     // Make sure the turn passes even if the AI stopped early.
                     if (!g.S.Finished && g.S.CurrentPlayer == player && g.S.Day == day && !s.IsHuman(g.Current.Index))
                     {
-                        if (g.S.Battle != null) s.Send(QuickCombat.Resolve(g, s.NextSeed(), s._battleAi));
+                        if (g.S.Battle != null) s.Send(InstantCombat.ResolveUnattended(g, s.NextSeed(), s._battleAi));
                         s.Send(new EndTurnCmd { Player = g.Current.Index });
                     }
                 }

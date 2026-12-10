@@ -443,9 +443,9 @@ public sealed partial class OriginalAdventureAI
     /// hero's move points become current − cost (the day's maximum when the cost is larger); the hero visits the
     /// object; after = the position value again, state at most −1 when the hero died; result = (after state,
     /// after − before).
-    /// GAP-details: a battle the visit starts is decided by <see cref="AttackerWins"/> (won: the defenders are gone and
-    /// the hero keeps its army; lost: the hero is gone) instead of the exe's simulation-mode battle; a choice is
-    /// answered as the AI's turn answers it.
+    /// A battle the visit starts is the exe's simulation-mode battle: resolved at once by the armies' powers
+    /// (<see cref="InstantCombat"/>, 00b3ab50 with the simulation flag), losses, flight and all.
+    /// GAP-detail: a choice is answered as the AI's turn answers it.
     /// </summary>
     (int, long) SimulatedVisit(Engine.Adventure g, HeroState h, MapObject o, Tile tile, int cost, AdventureDifficulty diff, AdventureAiStats st)
     {
@@ -469,14 +469,10 @@ public sealed partial class OriginalAdventureAI
         if (friend == null) sim.Apply(new MoveHeroCmd(h.Id, tile) { Player = h.Owner });
         for (int guard = 0; guard < 4 && (sim.S.Battle != null || sim.S.Choice != null); guard++)
         {
-            if (sim.S.Battle is { } pb)
+            if (sim.S.Battle != null)
             {
-                var att = sim.S.Hero(pb.AttackerHero);
-                var dh = pb.DefenderHero >= 0 ? sim.S.Hero(pb.DefenderHero) : null;
-                bool win = att != null && AttackerWins(sim, st, diff, att.Army.Live(), att, pb.DefenderArmy, dh);
-                var survivors = win && att != null ? att.Army.ToSlots() : new List<H5.Core.Data.ArmySlot>();
-                if (!sim.Apply(new ResolveBattleCmd(win ? 0 : 1, survivors, win ? new List<H5.Core.Data.ArmySlot>() : pb.DefenderArmy.Select(x => new H5.Core.Data.ArmySlot(x.Creature, x.Count)).ToList())
-                    { Player = sim.Current.Index }).Ok) break;
+                // 00432d30 → 00b3ab50 with the simulation flag (world vf 0x138): the fight is never played, whoever is in it.
+                if (!sim.Apply(InstantCombat.Resolve(sim, 0)).Ok) break;
             }
             else if (sim.S.Choice is { } c)
                 if (!sim.Apply(new AnswerChoiceCmd(Accept: c.Kind != "join_paid" || sim.Current.Purse[Purse.Gold] >= c.Gold * 2) { Player = sim.Current.Index }).Ok) break;

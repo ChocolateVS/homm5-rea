@@ -391,7 +391,7 @@ public sealed partial class Adventure
     }
 
     AI.AdventureAiStats? _aiStats;
-    AI.AdventureAiStats AiStats => _aiStats ??= AI.AdventureAiStats.Load(Core);
+    internal AI.AdventureAiStats AiStats => _aiStats ??= AI.AdventureAiStats.Load(Core);
 
     /// <summary>
     /// Owner adjustment of a town's weekly growth (exe FUN_00cd27b0, town vtable slot 0x00e95828): for a town of a
