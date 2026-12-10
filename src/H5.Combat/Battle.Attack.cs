@@ -17,6 +17,7 @@ public sealed partial class Battle
         public bool IgnoreDefence;
         public double? TotalRoll;          // the stack's base roll fixed by the caller (Lightning Breath's shared roll)
         public bool NoLuck;                // strike without a luck roll (FUN_00a673c0 flag param_5: helper strikes)
+        public bool WardingArrows;         // a stack's own shot: Warding Arrows may proc on the target (FUN_00a5b000)
         public bool BattleDiveFinish;      // strike special 0x9b (SPELL_ABILITY_BATTLE_DIVE_FINISH)
         /// <summary>
         /// The exe's strike special (00a58de0 arg 4) for a traced <see cref="Multiplier"/>: the factor then enters the
@@ -232,7 +233,7 @@ public sealed partial class Battle
         var hit = new Hit { Kind = AttackKind.Retaliation };   // Battle Frenzy: ComputeDamage multiplies FrenzyStacks times
         // exe FUN_00a646b0: a retaliator with ABILITY_MANEURE (0x6e) that can shoot (vf 0x1e0) answers with the ranged flag.
         bool shot = HasAbilityNow(t, Ab.Maneure) && CanShoot(t);
-        if (shot && !HasAmmoCart(t.Side)) t.Shots--;
+        if (shot) SpendShots(t);
         Strike(t, attacker, hit, pattern: true, rangedRetaliation: shot);
         if (t.Alive) StrikeHelpers(t, attacker, retaliation: true);   // Pack Hunter after a retaliation (exe FUN_00a646b0)
         if (HasAbilityNow(t, Ab.BattleFrenzy))
@@ -249,9 +250,10 @@ public sealed partial class Battle
         RemoveEffect(u, H5.Combat.Fx.Invisible);
         RuneOfMagicControlSteal(u, t);   // exe FUN_00a65260 @ 00a65646, before the strike loop
         HowlOnAttack(u, t);              // exe FUN_00a65260 @ 00a65653, right after it
-        // Strikes per action (vtable slot 0x1c0): Double Shot for creatures, perks/ring for the Ballista.
-        int shots = u.IsWarMachine ? WarMachineShotsPerAction(u) : HasAbilityNow(u, Ab.DoubleShot) ? 2 : 1;
-        int targetHpBefore = t.TotalHealth;
+        // Strikes per action (vtable slot 0x1c0): perks/ring for the Ballista (00a75bf0); a creature's shot (008a0f90) is
+        // struck twice only with ability 8 ABILITY_DOUBLE_SHOT, which no shipped creature has. The Hunters' double shot
+        // (0x2c ABILITY_ELVES_DOUBLE_SHOT) is ONE strike with two missiles: see Strike.
+        int shots = u.IsWarMachine ? WarMachineShotsPerAction(u) : HasAbilityNow(u, "ABILITY_DOUBLE_SHOT") ? 2 : 1;
         // Ranged Retaliation (succubi, p.179). exe FUN_00a5fee0: a shot is answered only by a creature with
         // RANGED_RETALIATE that can shoot, and then every other retaliation rule applies (Hypnotize, Gating, Expert
         // Blind, No Enemy Retaliation, invisible attacker, Swift Attack vs Slow, sleep/stun/freeze) — only the
@@ -262,18 +264,9 @@ public sealed partial class Battle
         for (int i = 0; i < shots && u.Alive && t.Alive; i++)
         {
             if (u.Shots <= 0 && !HasAmmoCart(u.Side)) break;
-            if (!HasAmmoCart(u.Side) || u.IsWarMachine) u.Shots = Math.Max(0, u.Shots - 1);
-            var hit = new Hit { Kind = AttackKind.Ranged };
+            if (u.IsWarMachine) u.Shots = Math.Max(0, u.Shots - 1); else SpendShots(u);
+            var hit = new Hit { Kind = AttackKind.Ranged, WardingArrows = true };
             var r = Strike(u, t, hit, pattern: true);
-            // Warding Arrows: -0.2 ATB on shot (p.181).
-            // exe FUN_00a5b000: every shot, ATB = max(0, ATB − clamp(WardingArrowsATBAffect, 0, 1)).
-            if (t.Alive && HasAbilityNow(u, Ab.WardingArrows)
-                && ProcRoll(u, t, Stats.Get("combat/Creatures/Sylvan/WardingArrows_ProcFactor", 1), targetHpBefore))
-            {
-                Emit(new AbilityTriggered(u.Id, Ab.WardingArrows, t.Id));
-                SetAtb(t.Id, Math.Max(0, GetAtb(t.Id) - Math.Clamp(Stats.Get("combat/Creatures/Sylvan/WardingArrowsATBAffect", 0.2), 0, 1)));
-                RageEvent(t, "ReceiveBashRP");   // 00a5b0d1..00a5b0e2
-            }
             if (u.IsWarMachine && u.Alive && t.Alive) SpecBallistaShot(u, t);
             if (u.IsWarMachine && u.Alive && t.Alive && HeroOf(u).HasPerk("HERO_SKILL_IMBUE_BALLISTA")) ImbuedCast(HeroOf(u), t);
             if (u.IsWarMachine && u.Alive)
@@ -285,11 +278,21 @@ public sealed partial class Battle
         if (rangedRetaliation && t.Alive && u.Alive && t.RetaliationsLeft > 0 && CanShoot(t))
         {
             if (t.RetaliationsLeft != int.MaxValue) t.RetaliationsLeft--;
-            if (!HasAmmoCart(t.Side)) t.Shots--;
+            SpendShots(t);
             Strike(t, u, new Hit { Kind = AttackKind.Retaliation }, pattern: true, rangedRetaliation: true);
         }
         // No Powerful Blow follow-up after a shot: the exe tests SPELL_EFFECT_POWERFULL_BLOW (0x131) only in the melee
         // attack routine FUN_00a65260 (00a65630, follow-up 00a65ad3); the ranged routine FUN_00a63020 has no such test.
+    }
+
+    /// <summary>
+    /// A creature's shot spends one shot per missile (exe 00a64980: unit vf 0x214 = 008a0ab0 once per missile record,
+    /// not below 0, nothing with an ammo cart) — two for the Hunters' double shot (0x2c forces two records).
+    /// </summary>
+    void SpendShots(Unit u)
+    {
+        if (HasAmmoCart(u.Side)) return;
+        u.Shots = Math.Max(0, u.Shots - (HasAbilityNow(u, Ab.DoubleShot) ? 2 : 1));
     }
 
     // ------------------------------------------------------------------ strike resolution
@@ -304,7 +307,7 @@ public sealed partial class Battle
         int targetHpBefore = t.TotalHealth;
 
         // Luck: rolled once per attack before the target loop, while the damage roll is
-        // repeated for every target (exe 00a673c0; Elves' Double Shot re-rolls per shot).
+        // repeated for every target (exe 00a673c0; the Hunters' second arrow rolls its own, see the loop).
         double luckMult = hit.NoLuck ? 1 : RollLuck(a, t);
 
         var targets = pattern ? StrikeTargets(a, t, hit, ranged, extraAdjacentAll) : new List<(Unit U, double Factor)> { (t, 1) };
@@ -324,6 +327,12 @@ public sealed partial class Battle
         if (pattern && HasAbilityNow(a, Ab.LightningBreath) && hit.Kind != AttackKind.Retaliation && targets.Count > 0)
             sharedRoll = X87.Div((float)BaseDamageRoll(a, t, hit, ranged), targets.Count);   // 00a67b6c: FILD n, FDIVR roll, chopped
 
+        // The Hunters' double shot (exe 00a673c0 @ 00a67665): a shot by a stack with ability 0x2c ELVES_DOUBLE_SHOT puts
+        // its target into the strike's target list once more (00a68e50, share 1.0) — one strike, one ATTACK_START, the
+        // target struck twice, each time at its own missile's arrival. Not a Chain Shot (that branch returned earlier).
+        bool doubleShot = ranged && chainRolls == null && HasAbilityNow(a, Ab.DoubleShot);
+        if (doubleShot) targets.Add((t, 1));
+
         int primaryDamage = 0, primaryKilled = 0;
         bool stunned = false;
         BeginMoment();   // the strike's targets are hit at one time (deaths share it: Unit.DiedOrder)
@@ -331,6 +340,11 @@ public sealed partial class Battle
         for (int ti = 0; ti < targets.Count; ti++)
         {
             var (target, factor) = targets[ti];
+            // Every target after the first gets a luck roll of its own when the striker has 0x2c (00a6782e..00a67870:
+            // ability test only, skipped for the no-luck strike type) — before the test for a dead target, so the
+            // second arrow rolls (and shows) its luck even when the first one killed.
+            if (ti != 0 && !hit.NoLuck && HasAbilityNow(a, Ab.DoubleShot))
+                luckMult = RollLuck(a, t);
             if (!target.Alive) continue;
             bool primary = target.Id == t.Id;
             if (IncorporealMiss(a, target, ranged))
@@ -383,6 +397,16 @@ public sealed partial class Battle
             if (primary) { primaryDamage = dmg; primaryKilled = killed; }
             AfterHitOnTarget(a, target, hit, ranged, dmg, basis, killed, primary, hpBefore, targetHpBefore, ref stunned);
             if (primary) OnHitExtras(a, target, !ranged, hit.Kind == AttackKind.Retaliation, dmg);
+            // Warding Arrows: -0.2 ATB on shot (p.181).
+            // exe FUN_00a5b000, in the target loop after the on-hit effects (00a608d0): every arrow that lands,
+            // ATB = max(0, ATB − clamp(WardingArrowsATBAffect, 0, 1)).
+            if (hit.WardingArrows && primary && target.Alive && HasAbilityNow(a, Ab.WardingArrows)
+                && ProcRoll(a, target, Stats.Get("combat/Creatures/Sylvan/WardingArrows_ProcFactor", 1), targetHpBefore))
+            {
+                Emit(new AbilityTriggered(a.Id, Ab.WardingArrows, target.Id));
+                SetAtb(target.Id, Math.Max(0, GetAtb(target.Id) - Math.Clamp(Stats.Get("combat/Creatures/Sylvan/WardingArrowsATBAffect", 0.2), 0, 1)));
+                RageEvent(target, "ReceiveBashRP");   // 00a5b0d1..00a5b0e2
+            }
             if (!a.Alive) break;
         }
         } finally { EndMoment(); }

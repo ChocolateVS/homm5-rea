@@ -71,6 +71,9 @@ public sealed partial class Battle
             lo = PredictedTargetDamage(a, target, lo, damageShots, axe); hi = PredictedTargetDamage(a, target, hi, damageShots, axe);
             int klo = KillsFor(lo, target), khi = KillsFor(hi, target);
             if (vorpal) { klo = Math.Min(target.Count, klo + 1); khi = Math.Min(target.Count, khi + 1); }
+            // A phantom image (target effect 0x28 SPELL_PHANTOM) is shown as wholly killed, whatever the damage
+            // (00a636ac..00a636bf: both kill counts become the stack's count, vf 0x1d8; any other target's are capped by it).
+            if (target.IsClone) klo = khi = target.Count;
             dMin += lo; dMax += hi; kMin += klo; kMax += khi;
             if (primary) primaryKMin = klo;
         }

@@ -396,6 +396,20 @@ void fragment() {
         return Length(kind) * 0.55f;
     }
 
+    /// <summary>
+    /// Real-time moments of every "action" key of a clip, in order (exe 008b8060 fills the vector the shooting routine
+    /// 00a6fef0 takes its launch times from: missile i leaves at the clip's i-th key, at the clip's start without one).
+    /// </summary>
+    public List<float> ActionTimes(string kind)
+    {
+        var times = new List<float>();
+        if (Character is { } c && c.Events.TryGetValue(kind, out var evs))
+            foreach (var (name, time) in evs)
+                if (name.Contains("action", StringComparison.OrdinalIgnoreCase) || name.Contains("hit", StringComparison.OrdinalIgnoreCase))
+                    times.Add(time / c.SpeedFactor(kind));
+        return times;
+    }
+
     /// <summary>Ground speed of the move clip in world units per second (0 when unknown).</summary>
     public float MoveSpeed => Character is { } c && c.GroundSpeeds.TryGetValue("move", out var s) ? s : 0f;
 

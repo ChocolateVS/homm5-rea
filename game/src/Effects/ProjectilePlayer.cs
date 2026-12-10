@@ -9,16 +9,21 @@ namespace H5Reborn.Effects;
 /// Plays an original (Shot): a flying missile (model and/or trail effect) or a chain of
 /// line-segment effects, then the strike visual, calling <c>onHit</c> at impact.
 ///
-/// Missile flight: duration = distance / Speed (Speed is world units per millisecond in
-/// the data, e.g. arrows 0.03), with a parabolic arc whose apex is Height × distance
-/// (arrows 0.03, axes 0.1, catapult 0.2, Scatter Shot 0.3). This reading is inferred from
-/// the data ranges; the exe routine wasn't located (see docs/formats/effects.md).
+/// Missile flight (exe 00a71810): the trajectory 00b3f840 is 21 points (20 segments) from the muzzle to the hit
+/// point, point i at s = i / 20: the straight line plus (1 − (2s − 1)²) × Height × distance of height (SShot +0x68
+/// Height, +0x64 Speed in world units per millisecond); the flight lasts ROUND(length of that polyline / (Speed ×
+/// animation speed)) ms (008b8a70 → 00a44140 / 00a440d0: the sum of the segments' lengths). The missile is moved
+/// along the polyline at constant speed (the path animation itself, 008ad190, is not traced). A siege shot across
+/// the wall takes another arc (00a6b710), which is not ported.
 /// </summary>
 public partial class ProjectilePlayer : Node3D
 {
     ShotDef _shot = null!;
     Vector3 _from, _to;
     float _duration, _apex, _t;
+    Vector3[]? _path;
+    float[]? _pathLength;
+    const int PathSegments = 20;
     Action? _onHit;
     Node3D? _missile;
     EffectPlayer? _trail;
@@ -72,8 +77,16 @@ public partial class ProjectilePlayer : Node3D
 
         if (missile && m.Speed > 0f)
         {
-            _duration = dist / (m.Speed * 1000f);
             _apex = m.Height * dist;
+            _path = new Vector3[PathSegments + 1];
+            _pathLength = new float[PathSegments + 1];
+            for (int i = 0; i <= PathSegments; i++)
+            {
+                float s = i * (1f / PathSegments), k = i * 2 * (1f / PathSegments) - 1f;
+                _path[i] = _from.Lerp(_to, s) + Vector3.Up * ((1f - k * k) * _apex);
+                if (i > 0) _pathLength[i] = _pathLength[i - 1] + _path[i - 1].DistanceTo(_path[i]);
+            }
+            _duration = MathF.Round(_pathLength[PathSegments] / m.Speed, MidpointRounding.ToEven) / 1000f;
             if (m.ModelPath != null && Game.Instance.Fs.Exists(m.ModelPath))
             {
                 _missile = ModelBuilder.Build(new ModelLoader(Game.Instance.Xdb).Load(m.ModelPath));
@@ -137,11 +150,14 @@ public partial class ProjectilePlayer : Node3D
 
     void UpdateFlight(float t)
     {
-        if (_missile == null || _duration <= 0f) return;
-        float s = Math.Clamp(t / _duration, 0f, 1f);
-        var pos = _from.Lerp(_to, s) + Vector3.Up * (4f * _apex * s * (1f - s));
-        // Face along the velocity (derivative of the arc).
-        var vel = (_to - _from) + Vector3.Up * (4f * _apex * (1f - 2f * s));
+        if (_missile == null || _duration <= 0f || _path == null || _pathLength == null) return;
+        float along = Math.Clamp(t / _duration, 0f, 1f) * _pathLength[PathSegments];
+        int seg = 1;
+        while (seg < PathSegments && _pathLength[seg] < along) seg++;
+        float span = _pathLength[seg] - _pathLength[seg - 1];
+        var pos = span > 1e-6f ? _path[seg - 1].Lerp(_path[seg], (along - _pathLength[seg - 1]) / span) : _path[seg];
+        // Face along the segment.
+        var vel = _path[seg] - _path[seg - 1];
         _missile.GlobalPosition = pos;
         if (vel.LengthSquared() > 1e-6f)
             _missile.LookAt(pos + vel, Mathf.Abs(vel.Normalized().Dot(Vector3.Up)) > 0.99f ? Vector3.Forward : Vector3.Up);
@@ -156,7 +172,7 @@ public partial class ProjectilePlayer : Node3D
         if (_trail != null && IsInstanceValid(_trail)) { _trail.TimeScale = 0f; _trail.Seek(time); }
     }
 
-    /// <summary>Total flight time in seconds (distance / speed).</summary>
+    /// <summary>Total flight time in seconds (trajectory length / speed).</summary>
     public float FlightTime => _duration;
 
     public override void _Process(double delta)

@@ -523,6 +523,24 @@ public partial class CombatScreen : Control
     void AimDevMouse()
     {
         if (CombatLauncher.HoverTarget is not { } kind || MySideToAct() is null || CombatLauncher.AutoplayTurns > 0) return;
+        if (kind == "wall")
+        {
+            // "wall": the mouse on the upper part of each standing siege building's collision hull; logs what is picked there.
+            CombatLauncher.HoverTarget = null;
+            if (_siege == null) return;
+            foreach (var (building, wallHull, pos) in _siege.PickHulls())
+            {
+                var vs = wallHull.Parts.SelectMany(q => q.Vertices).ToList();
+                if (vs.Count == 0 || building.Blocked.Count == 0) continue;
+                float top = vs.Max(v => v.Z);
+                var hi = vs.Where(v => v.Z > top - 0.3f).ToList();
+                var m = Arena.Camera.UnprojectPosition(pos + new Vector3(hi.Average(v => v.X), top * 0.9f, -hi.Average(v => v.Y)));
+                if (building.Type == "WALL" || CombatLauncher.FakeMouse == null) CombatLauncher.FakeMouse = m;
+                GD.Print($"[H5] hover-wall {building.Type} {building.Id} cells {string.Join(" ", building.Blocked)} hull top {top:0.00}: pick cell {PickCell(m)}, terrain cell {Arena.CellAtScreen(m, bordered: true)}");
+            }
+            _lastHover = null;
+            return;
+        }
         var la = Session.Battle.GetLegalActions();
         if (la == null) return;
         int? id;
@@ -711,7 +729,7 @@ public partial class CombatScreen : Control
                 try { await Play(e); }
                 catch (Exception ex) { GD.PushError($"[H5] playback {e.GetType().Name}: {ex}"); }
             }
-            await FinishAttack();
+            await EndFight();
             _cine.EventEnded();
             _fight = null;
         }
@@ -781,6 +799,58 @@ public partial class CombatScreen : Control
 
     (int Hero, int Damage, int Dead)? _tremors;
 
+    /// <summary>
+    /// The second missile of a double shot (exe 00a673c0: ONE strike whose target is in the target list twice, entry i
+    /// struck at missile i's arrival): what follows the first blow — the second arrow's luck and blow — waits for it.
+    /// </summary>
+    (int Attacker, int Target, Func<bool> Landed, double Deadline, bool FirstBlow)? _secondShot;
+
+    async Task HoldForSecondShot(BattleEvent e)
+    {
+        if (_secondShot is not { } ss) return;
+        bool blow = e is Damaged { By: null } d && d.Source == ss.Attacker && d.Target == ss.Target
+                    || e is Missed mi && mi.Attacker == ss.Attacker && mi.Target == ss.Target;
+        bool wait = ss.FirstBlow ? blow || e is LuckProc lp && lp.UnitId == ss.Attacker : false;
+        if (!wait && e is not (TurnStarted or AttackStarted or Moved))
+        {
+            if (blow) _secondShot = ss with { FirstBlow = true };
+            return;
+        }
+        _secondShot = null;
+        while (!ss.Landed() && Now < ss.Deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    bool _fightRanged;
+
+    /// <summary>
+    /// The fight routine's tail (exe 00a65260, 00a658c0..00a65a09): after the last strike (and the walk back) the
+    /// attacker, when alive, turns back to its side's angle (unit vf 0x110 = 00a6c010 with no target → side vf 0x3c),
+    /// and so does a living target of a melee fight; the event ends with the longer turn (00a44030: 333 ms per 180°).
+    /// </summary>
+    async Task EndFight()
+    {
+        await FinishAttack();
+        if (_secondShot is { } ss)
+        {
+            _secondShot = null;
+            while (!ss.Landed() && Now < ss.Deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        if (_fight is not { } fight) return;
+        var turns = new List<Task>();
+        if (View(fight.Attacker) is { Dead: false, Visible: true } av) turns.Add(TurnHome(av, true));
+        if (!_fightRanged && View(fight.Target) is { Dead: false, Visible: true } tv) turns.Add(TurnHome(tv, false));
+        foreach (var t in turns) await t;
+    }
+
+    /// <summary>Turns a stack to its side's angle (exe 00a6c010 with a null target) and lets it idle.</summary>
+    async Task TurnHome(UnitView v, bool playMoveClip)
+    {
+        float yaw = ArenaGrid.FacingYaw(v.Side);
+        if (Math.Abs(UnitView.YawDelta(v.Rotation.Y, yaw)) < 0.01f) return;
+        await v.TurnTo(yaw, playMoveClip);
+        if (IsInstanceValid(v) && !v.Dead) v.Idle();
+    }
+
     async Task Play(BattleEvent e)
     {
         var s = Session.Battle.State;
@@ -790,6 +860,7 @@ public partial class CombatScreen : Control
             _tremors = null;
         }
         CombatLogText.SetViewSide(Session.ViewSide);
+        await HoldForSecondShot(e);
         FlushCastLine(e);
         // A dive's landing shows with the finishing strike (AnimateAttack); with no strike, at the next other event.
         if (_diveLanding is int landing && e is not (EffectAdded or EffectRemoved or Teleported or AttackStarted or AtbChanged)
@@ -798,7 +869,7 @@ public partial class CombatScreen : Control
         switch (e)
         {
             case TurnStarted t:
-                await FinishAttack();
+                await EndFight();
                 _cine.EventEnded();
                 _fight = null;
                 Hud.OnTurnStarted(t.Actor);
@@ -844,8 +915,12 @@ public partial class CombatScreen : Control
                 await FinishAttack();
                 // The walk up to a melee target is part of the fight event (exe 00a65260 → 00a66050): the event, and
                 // with it a track camera, opens before the walk.
-                if (ApproachedAttack(m) is { } approach) BeginFight(approach, mv, m);
+                var approach = ApproachedAttack(m);
+                if (approach != null) BeginFight(approach, mv, m);
                 await AnimateMove(mv, m.Path, m.Flying);
+                // The walk routine (exe 00a66050 @ 00a661f2) ends with the mover's turn (vf 0x110) to the target it was
+                // given — the fight's, turned to by AnimateAttack — or, without one, back to its side's angle.
+                if (approach == null && !mv.Dead) await TurnHome(mv, true);
                 break;
 
             case Teleported tp when View(tp.UnitId) is { } tv:
@@ -1144,6 +1219,7 @@ public partial class CombatScreen : Control
     void BeginFight(AttackStarted a, UnitView? walker, Moved? walk)
     {
         _fight = (a.Attacker, a.Target);
+        _fightRanged = a.Kind == AttackKind.Ranged;
         var target = View(a.Target);
         Node3D? attackerNode = Actor.IsHero(a.Attacker) ? _heroes.GetValueOrDefault(Actor.HeroSide(a.Attacker)) : View(a.Attacker);
         if (Participant(attackerNode, walk?.Path.Count > 0 ? walk.Path[^1] : null) is not { } actor) return;
@@ -1222,6 +1298,10 @@ public partial class CombatScreen : Control
                 kind = "attack01";
             u.PlayAction(kind);
             float action = u.ActionTime(kind), length = u.Length(kind);
+            // A double shot (exe 00a64980: ability 0x2c ELVES_DOUBLE_SHOT forces two missile records; 00a6fef0: record
+            // i is launched at the "rangeattack" clip's i-th action key, at the clip's start when it has no such key).
+            bool twoMissiles = a.Kind == AttackKind.Ranged && Session.Battle.State.Unit(a.Attacker) is { } shooter
+                               && shooter.Has(H5.Combat.Ab.DoubleShot) && !shooter.Has(H5.Combat.Ab.ChainShot);
             // The strike's hit moment (00a66b60): a melee blow lands at the clip's first "action" key (008b8060; half
             // the clip without one), a shot when its first missile arrives.
             bool shoots = a.Kind == AttackKind.Ranged && target != null && CreatureModels.ShotFor(u.CreatureId) != null;
@@ -1240,13 +1320,35 @@ public partial class CombatScreen : Control
             if (a.Kind == AttackKind.Ranged && target != null && CreatureModels.ShotFor(u.CreatureId) is { } shotXdb)
             {
                 var arrived = false;
-                var p = Effects.ProjectilePlayer.Fire(shotXdb, Arena, u, (target.GlobalPosition + target.SignAnchor()) * 0.5f, () => arrived = true);
-                MaybeCapture(ref _shotCount, CombatLauncher.ShotScreenshot, Math.Max(0.05, (p?.FlightTime ?? 0) * 0.5));
+                var aim = (target.GlobalPosition + target.SignAnchor()) * 0.5f;
+                var p = Effects.ProjectilePlayer.Fire(shotXdb, Arena, u, aim, () => arrived = true);
+                double flight = p?.FlightTime ?? 0, lastArrival = flight;
+                if (twoMissiles)
+                {
+                    var keys = u.ActionTimes(kind);
+                    // The second record's launch, counted from now (the first key): its own key, else the clip's start.
+                    double second = Math.Max(0, (keys.Count > 1 ? keys[1] : 0) - Math.Max(0.15f, action));
+                    bool landed2 = false;
+                    void Fire2() { if (IsInstanceValid(u) && IsInstanceValid(target)) Effects.ProjectilePlayer.Fire(shotXdb, Arena, u, aim, () => landed2 = true); else landed2 = true; }
+                    if (second > 0.01) GetTree().CreateTimer(second).Timeout += Fire2; else Fire2();
+                    lastArrival = Math.Max(flight, second + flight);
+                    _secondShot = (a.Attacker, a.Target, () => landed2, Now + Math.Min(4.0, second + flight + 0.2), false);
+                    if (CombatLauncher.MoveFrames != null || CombatLauncher.ShotScreenshot != null)
+                        GD.Print($"[H5] double shot: keys [{string.Join(", ", keys.Select(k => k.ToString("0.###")))}] second missile in {second:0.###} s, flight {flight:0.###} s");
+                }
+                // Dev: `--shot-screenshot=0:PATH` captures the first double shot while both missiles fly.
+                if (CombatLauncher.ShotScreenshot is { N: 0 })
+                {
+                    int first = -1;
+                    if (twoMissiles && !_doubleShotCaptured && (_doubleShotCaptured = true))
+                        MaybeCapture(ref first, CombatLauncher.ShotScreenshot, Math.Max(0.05, (lastArrival - flight + Math.Max(flight, lastArrival - flight)) * 0.5));
+                }
+                else MaybeCapture(ref _shotCount, CombatLauncher.ShotScreenshot, Math.Max(0.05, flight * 0.5));
                 // The exe has the fight's EVENT_END when the event is made (00a65bb8: max(the last arrival, the shooter's
                 // clip end) + its turn back); the playback knows it from the launch of the last shot on: the missile's
                 // flight or the rest of the clip, whichever is longer. A track ending before it (EVENT_END − 2.7 s) needs it.
                 if (strike && !_queue.Any(q => q is AttackStarted { Kind: AttackKind.Ranged } nx && nx.Attacker == a.Attacker && nx.Target == a.Target))
-                    _cine.Mark(CinematicCameras.Moment.EventEnd, Math.Max(p?.FlightTime ?? 0, Math.Max(0, length - action)), predicted: true);
+                    _cine.Mark(CinematicCameras.Moment.EventEnd, Math.Max(lastArrival, Math.Max(0, length - action)), predicted: true);
                 double deadline = Now + Math.Min(3.0, (p?.FlightTime ?? 0) + 0.2);
                 while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 if (strike) _cine.Mark(hitMoment);
@@ -1493,6 +1595,7 @@ public partial class CombatScreen : Control
     /// <summary>The catapult shot in flight: the catapult and the shot's luck (1 good, −1 bad), for its log entry.</summary>
     (int Unit, int Luck)? _catapultShot;
 
+    bool _doubleShotCaptured;
     int _shotCount, _spellCount, _moveCount, _heroStrikeCount, _heroAfterCount;
 
     /// <summary>The gating marks of the stacks gating in, by unit.</summary>
@@ -1753,8 +1856,12 @@ public partial class CombatScreen : Control
     /// alive, and a hidden stack only for its own side — selects that object: the cell becomes its own cell or the one
     /// of its cells strictly nearer (Manhattan) to the ground cell. Without a hull hit the ground cell's occupants
     /// decide (FUN_00b3db60), as <see cref="Resolve"/> does. Null: no point, or a cell off the bordered field.
-    /// Not traced: the exe's own cell (vf 0x40) and cell order (vf 0xc4) of a large stack — the high corner (the exe's
-    /// anchor) first, then x outer, y inner; the buildings' hulls (FUN_00bfc930) are not tested.
+    /// A large stack's own cell is its stored cell, the high corner (vf 0x40 = FUN_00a6a040), and its cells come in the
+    /// order of vf 0xc4 (FUN_00a6d870 → FUN_00a744f0). A siege building's hull (FUN_00bfc930: its model's AIGeometry at its
+    /// position, angle 0) is tested like a stack's — FUN_00a6e140 accepts every ICombatVisualBase that is not dead
+    /// (vf 0x5c), is present at the combat's time (vf 0x50), is not of type 7 and not hidden (vf 0x4c: 1 never, 2 only
+    /// for its own side, vf 0x18) — so a standing wall or tower takes the pick from what is behind it and gives one of
+    /// its own cells (which the exe's vf 0x40 / 0xc4 are for a building is not traced: the blocked cells, nearest first).
     /// </summary>
     public (Vector2I Cell, Vector2 Point)? Pick(Vector2 screen)
     {
@@ -1776,8 +1883,11 @@ public partial class CombatScreen : Control
             if (u.HasEffect(H5.Combat.Fx.Invisible) && b.Controller(u) != viewer) continue;
             if (view.Hull.Enter(o, d, Exe(view.Position), view.Rotation.Y) is not { } t || t >= best) continue;
             best = t;
-            var list = new List<Cell> { new(u.Pos.X + u.Size - 1, u.Pos.Y + u.Size - 1) };
-            for (int x = 0; x < u.Size; x++) for (int y = 0; y < u.Size; y++) list.Add(new Cell(u.Pos.X + x, u.Pos.Y + y));
+            // Own cell (unit vf 0x40 = 00a6a040: the stored cell, the high corner) first, then the footprint in the order
+            // of vf 0xc4 = 00a6d870 → 00a744f0: (x − dx, y − dy) from that corner, dx outer, dy inner.
+            int hx = u.Pos.X + u.Size - 1, hy = u.Pos.Y + u.Size - 1;
+            var list = new List<Cell> { new(hx, hy) };
+            for (int dx = 0; dx < u.Size; dx++) for (int dy = 0; dy < u.Size; dy++) list.Add(new Cell(hx - dx, hy - dy));
             cells = list.ToArray();
         }
         foreach (var (side, node) in _heroes)
@@ -1788,6 +1898,13 @@ public partial class CombatScreen : Control
             var (ca, cb) = BattleSetup.HeroCells(b.State, side);
             cells = new[] { ca, cb };
         }
+        if (_siege != null)
+            foreach (var (building, hull, pos) in _siege.PickHulls())
+            {
+                if (building.Blocked.Count == 0 || hull.Enter(o, d, Exe(pos), 0) is not { } t || t >= best) continue;
+                best = t;
+                cells = building.Blocked.OrderBy(c => Math.Abs(cell.X - c.X) + Math.Abs(cell.Y - c.Y)).ToArray();
+            }
         if (cells != null)
         {
             var near = cells[0];

@@ -93,4 +93,40 @@ public class UiPredictionTests(GameDataFixture f)
         Assert.Equal(one.MaxDamage * 2, two.MaxDamage);
         Assert.Equal(Battle.KillsFor(two.MinDamage, t), two.MinKills);
     }
+
+    /// <summary>
+    /// exe 00a673c0 (00a67665): the Hunters' double shot is ONE strike whose target is in the target list twice — one
+    /// attack start, two blows, and a shot spent per missile (00a64980 → vf 0x214 = 008a0ab0), also the last one alone.
+    /// </summary>
+    [Fact]
+    public void HuntersDoubleShotIsOneStrikeWithTwoBlows()
+    {
+        foreach (int ammo in new[] { 12, 1 })
+        {
+            var b = f.Duel("CREATURE_WOOD_ELF", 10, "CREATURE_PEASANT", 500, posA: new Cell(0, 4), posB: new Cell(8, 4));
+            var (a, t) = (b.State.Units[0], b.State.Units[1]);
+            b.Begin();
+            b.State.Active = a.Id;
+            a.Shots = ammo;
+            var r = b.Apply(new ShootCmd(a.Id, t.Id) { Side = 0 });
+            Assert.True(r.Ok, r.Error);
+            Assert.Single(r.Events.OfType<AttackStarted>(), e => e.Attacker == a.Id);
+            Assert.Equal(2, r.Events.OfType<Damaged>().Count(e => e.Target == t.Id && e.Source == a.Id && e.By == null));
+            Assert.Equal(Math.Max(0, ammo - 2), a.Shots);
+        }
+    }
+
+    /// <summary>exe 00a63020 (00a636ac..00a636bf): a phantom image (effect 0x28) is predicted as killed to the last creature.</summary>
+    [Fact]
+    public void PhantomTargetIsPredictedAsWhollyKilled()
+    {
+        var b = f.Duel("CREATURE_PEASANT", 1, "CREATURE_FOOTMAN", 30, posA: new Cell(4, 4), posB: new Cell(5, 4));
+        var (a, t) = (b.State.Units[0], b.State.Units[1]);
+        Assert.True(b.PredictAttack(a.Id, t.Id, null, ranged: false)!.MaxKills < t.Count);
+        t.IsClone = true;
+        var p = b.PredictAttack(a.Id, t.Id, null, ranged: false)!;
+        Assert.Equal(t.Count, p.MinKills);
+        Assert.Equal(t.Count, p.MaxKills);
+        Assert.Equal("COMBAT_NO_RETALIATE", p.RetaliateKey);
+    }
 }

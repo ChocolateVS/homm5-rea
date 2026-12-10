@@ -28,6 +28,19 @@ public partial class SiegeView : Node3D
     readonly ModelLoader _loader = new(Game.Instance.Xdb);
     readonly Dictionary<string, ArrayMesh?> _meshes = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<int, MeshInstance3D> _buildingNodes = new();
+    readonly Dictionary<int, H5.Assets.Geometry.AiGeometry> _buildingHulls = new();
+
+    /// <summary>
+    /// The standing buildings' collision hulls for the hover pick (exe 00bfc930: the shown model's AIGeometry at the
+    /// building's position, angle 0), each with its world position.
+    /// </summary>
+    public IEnumerable<(SiegeBuilding Building, H5.Assets.Geometry.AiGeometry Hull, Vector3 Position)> PickHulls()
+    {
+        if (_state.Siege is not { } siege || _concealed) yield break;
+        foreach (var b in siege.Buildings)
+            if (!b.Destroyed && _buildingHulls.TryGetValue(b.Id, out var hull) && _buildingNodes.TryGetValue(b.Id, out var node) && IsInstanceValid(node))
+                yield return (b, hull, node.GlobalPosition);
+    }
     readonly Dictionary<int, int> _shownRuin = new();
     readonly Dictionary<int, Character> _shooters = new();   // tower unit id → archer on the tower
     Vector3 _offset;
@@ -145,11 +158,14 @@ public partial class SiegeView : Node3D
         int previous = _shownRuin.GetValueOrDefault(b.Id, 0);
         _shownRuin[b.Id] = stage;
         if (_buildingNodes.TryGetValue(b.Id, out var old)) { old.QueueFree(); _buildingNodes.Remove(b.Id); }
+        _buildingHulls.Remove(b.Id);
         if (stage < models.Count && models[stage] is { } path && Mesh(path) is { } mesh)
         {
             var node = new MeshInstance3D { Name = $"{b.Type}_{b.Id}", Mesh = mesh, Position = _offset };
             AddChild(node);
             _buildingNodes[b.Id] = node;
+            try { if (_loader.LoadAiGeometry(path) is { } hull) _buildingHulls[b.Id] = hull; }
+            catch (Exception e) when (e is InvalidDataException or IOException or System.Xml.XmlException) { GD.PushWarning($"[H5] collision mesh of {path}: {e.Message}"); }
             node.Visible = !_concealed;
         }
         if (effects && stage > previous)

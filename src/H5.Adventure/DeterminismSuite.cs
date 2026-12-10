@@ -51,9 +51,9 @@ public static class DeterminismSuite
                 ["duel-9v12-s99-original"] = "76eb1ef258959425",
                 ["duel-4v7-s3-original"] = "9174d8c67743332e",
                 ["duel-1v2-s5-greedy"] = "65fe4fa97e9b2474",
-                ["duel-5v6-s11-greedy"] = "8aa02a0fa96c22f1",
+                ["duel-5v6-s11-greedy"] = "4b3dc1a6c4fd61a0",
                 ["mapheroes-1v2-s5-original"] = "b4574cdb8d692d92",
-                ["mapheroes-6v10-s7-original"] = "98cde0f008c82f28",
+                ["mapheroes-6v10-s7-original"] = "f2a562771b38deca",
                 ["adv-A2M1-7d-s1"] = "2f3466c6df777795",
             },
             ["mmh55"] = new Dictionary<string, string>
