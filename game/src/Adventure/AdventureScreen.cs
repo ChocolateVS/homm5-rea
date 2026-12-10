@@ -611,7 +611,10 @@ public partial class AdventureScreen : Control
             .Where(sp => Game.Instance.Db.Spell(sp)?.School == "MAGIC_SCHOOL_ADVENTURE" && h.Mana >= g.AdventureSpellCost(h, sp))
             .Select(sp => new H5.Combat.SpellOption { Spell = sp, ManaCost = g.AdventureSpellCost(h, sp) }).ToList();
         var book = new Combat.SpellBook3D(spells, options, h.Mana, g.MaxMana(h), warcries: h.Class == "HERO_CLASS_BARBARIAN", adventure: true,
-            casterKey: h.DefId is { Length: > 0 } id ? "hero:" + id : null);
+            heroPage: (h.SpellBookmark, h.SpellBookFirst ?? new List<int>()));
+        // 00683040: closing sends the page to the hero (CSetHeroPageCmd); the map, town and hero screens all keep it.
+        int heroId = h.Id;
+        book.PageSaved += (bm, first) => Session.Apply(new H5.Adventure.Engine.SetHeroPageCmd(heroId, bm, first));
         book.Chosen += opt =>
         {
             if (opt.Spell == H5.Adventure.Engine.Adventure.SpellDimensionDoor) { _pendingSpell = (h.Id, opt.Spell); return; }
@@ -1962,6 +1965,21 @@ public partial class AdventureScreen : Control
         if (foe == null) { GD.Print("[H5] ai attack: no computer hero"); return; }
         GD.Print($"[H5] ai attack: hero {foe.Id} attacks hero {mine.Id}");
         Session.Game.ScriptStartBattle(foe, mine.Id, -1, mine.Pos, mine.Army.Live().Select(s => s.Snapshot()).ToList(), false);
+    }
+
+    /// <summary>
+    /// Dev (`--adventure-open=capture`): the first two towns in map order that the human does not own become his, the
+    /// later one first, as a script's SetObjectOwner takes them (ScriptCaptureTown): the town list (vf 0xc4: starting
+    /// towns in map order, then the joined ones in the order they joined) then shows them out of map order.
+    /// </summary>
+    public void DevCaptureTown()
+    {
+        var g = Session.Game;
+        var me = Session.Human;
+        var towns = Session.S.Towns.Where(t => t.Object >= 0 && t.Owner != me.Index).OrderBy(t => t.Object).Take(2).Reverse().ToList();
+        var events = g.RunScriptAction(() => { foreach (var t in towns) g.ScriptCaptureTown(null, t, me.Index); });
+        GD.Print($"[H5] dev capture towns {string.Join(", ", towns.Select(t => t.Object))}; list: {string.Join(", ", g.TownsOf(me.Index).Select(t => $"{t.Object} {t.Type}"))}");
+        Session.EnqueueScripted(events.Select(e => (e, me.Index)));
     }
 
     /// <summary>

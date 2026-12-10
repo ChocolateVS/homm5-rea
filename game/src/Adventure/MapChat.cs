@@ -28,6 +28,10 @@ public partial class MapChat : Control
     sealed class Item
     {
         public UiNode Node = null!;
+        /// <summary>The line's PlayerBtn (0074bc00: made for a line with a sender), null for none.</summary>
+        public UiNode? Button;
+        /// <summary>The sender's destination (the kind-4 entry 0074b150 finds by the line's sender), null when there is none.</summary>
+        public Channel? Sender;
         public float Age;
     }
 
@@ -35,6 +39,7 @@ public partial class MapChat : Control
     readonly Action<string> _send;
     readonly Channel _all, _team, _race;
     readonly List<Channel> _known = new();
+    readonly Dictionary<string, Channel> _players = new();
     readonly List<Item> _items = new();
     readonly UiNode? _output, _activator, _toggle, _input, _plain, _prefixed, _prefixView, _blink;
     readonly UiEditLine? _edit;
@@ -45,6 +50,7 @@ public partial class MapChat : Control
     const string OpenVar = "ui_open_chat_in_game";
     bool _maximized = Options.OptionsStore.GetBool(OpenVar, true), _active, _hasPrefix, _settingText;
     float _blinkLeft;
+    int _buttons;
     int _layoutPasses;
 
     public bool InputActive => _active;
@@ -69,8 +75,11 @@ public partial class MapChat : Control
         _race = new Channel(T("CommandRace") + " ", T("InputRace"));
         _known.AddRange(new[] { _all, _team, _race });
         foreach (var name in players)
-            _known.Add(new Channel(T("CommandPlayerPrefix") + name + " ",
-                $"{T("InputPlayerPrefix")} {Esc(name)}{T("InputPlayerPostfix")}"));
+        {
+            var c = new Channel(T("CommandPlayerPrefix") + name + " ", $"{T("InputPlayerPrefix")} {Esc(name)}{T("InputPlayerPostfix")}");
+            _known.Add(c);
+            _players.TryAdd(name, c);
+        }
         _channel = _all;
 
         _output = _ui.Find("ChatOutputPanel");
@@ -110,6 +119,7 @@ public partial class MapChat : Control
         keys.On("chat_to_all", () => To(_all));
         keys.On("chat_to_team", () => To(_team));
         keys.On("chat_to_race", () => To(_race));
+        _ui.Bus.On("chat_player_selected", (_, source) => PlayerSelected(source));
         Refresh();
     }
 
@@ -225,6 +235,22 @@ public partial class MapChat : Control
         _ui.QueueRelayout();
     }
 
+    /// <summary>
+    /// chat_player_selected (the PlayerBtn's reaction, Player.(UISRunReaction).xdb; dispatched by 0074b8f0 to 0074b540):
+    /// the line whose button was clicked (matched by the button's name, PlayerBtn%d) is looked up and 0074b150 takes
+    /// its sender's player destination (kind 4 with the sender's id) as the one-off destination (+0xec, as a typed
+    /// "/name ") and opens the edit line (+0x3d, as chat_input_activate). A sender with no such entry (the local player)
+    /// changes nothing.
+    /// </summary>
+    void PlayerSelected(UiNode? source)
+    {
+        if (source == null || _items.Find(i => i.Button == source) is not { Sender: { } to }) return;
+        GD.Print($"[H5] chat player selected: {source.Name} -> {to.Command.Trim()}");
+        _once = to;
+        _active = true;
+        Refresh();
+    }
+
     /// <summary>A received line (0074b5d0 takes it from the session, 0074bc00 makes its item and plays the sound;
     /// minimised, the toggle blinks for chat_in_game_blink_duration).</summary>
     public void Push(string from, string text)
@@ -233,7 +259,13 @@ public partial class MapChat : Control
         var node = _ui.Instantiate(template, _output.Window, Int2.Zero);
         node.SetValue("from", Esc(from));
         node.SetValue("text", Esc(text));
-        _items.Add(new Item { Node = node });
+        var item = new Item { Node = node, Sender = _players.GetValueOrDefault(from) };
+        // 0074bc00: a line with a sender gets a clone of the panel's PlayerBtn at the item's position (vf 0xc), named
+        // PlayerBtn%d with the chat's line counter, shown with the line (0074a2b0: item +0x1c). Its size is the
+        // template's (16 × 16): the geometry the exe gives it afterwards (vf 0xfc) is not traced.
+        if (item.Sender != null && _output.Window.Find("PlayerBtn") is { } btn)
+            item.Button = _ui.Instantiate(btn, _output.Window, Int2.Zero, $"PlayerBtn{++_buttons}");
+        _items.Add(item);
         while (_items.Count > MaxItems) Drop(0);
         _layoutPasses = 3;
         if (!_maximized)
@@ -246,6 +278,7 @@ public partial class MapChat : Control
 
     void Drop(int index)
     {
+        if (_items[index].Button is { } b) _ui.RemoveInstance(b);
         _ui.RemoveInstance(_items[index].Node);
         _items.RemoveAt(index);
     }
@@ -261,6 +294,7 @@ public partial class MapChat : Control
             float alpha = it.Age <= NonFadeSeconds ? 1 : Math.Clamp(1 - (it.Age - NonFadeSeconds) / FadeSeconds, 0, 1);
             it.Node.Modulate = new Color(1, 1, 1, alpha);
             it.Node.Visible = alpha > HiddenAlpha;
+            if (it.Button != null) it.Button.Visible = it.Button.Window.Visible = it.Node.Visible;
         }
         if (_layoutPasses > 0 && _output != null)
         {
@@ -274,6 +308,7 @@ public partial class MapChat : Control
                 y -= w.Rect.H;
                 if (y < 0) { for (int k = i; k >= 0; k--) Drop(k); break; }
                 w.Placement = w.Placement.MergedWith(new UiPlacement { Position = (new Int2(0, y), true) });
+                if (_items[i].Button is { } b) b.Window.Placement = b.Window.Placement.MergedWith(new UiPlacement { Position = (new Int2(0, y), true) });
             }
             _ui.QueueRelayout();
         }

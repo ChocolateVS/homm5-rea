@@ -152,7 +152,9 @@ public sealed partial class Adventure
         if (cmd.Player != Current.Index) return AdvResult.Reject("not your turn");
         HeroQuestEventsBegin();
         string? err;
-        if (S.Battle != null && cmd is not ResolveBattleCmd) err = "a battle must be resolved first";
+        // The book page (CSetHeroPageCmd) is posted by the combat book during the battle and changes nothing in play.
+        if (cmd is SetHeroPageCmd page) err = DoSetHeroPage(page);
+        else if (S.Battle != null && cmd is not ResolveBattleCmd) err = "a battle must be resolved first";
         // A script's StartCombat (005d3b90) posts its combat command while a visit's box may still be open (A2C1M2: a
         // sanctuary's box at the arrival, then the region trigger's StartCombat 2.5 s later); the box is only a dialog
         // entry and does not hold the command, so the combat is fought first and the box answered after it.

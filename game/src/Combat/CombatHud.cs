@@ -627,14 +627,16 @@ public partial class CombatHud : Control
         IReadOnlyCollection<string> known;
         int mana, maxMana;
         bool warcries;
-        string? casterKey = null;
+        H5.Adventure.State.HeroState? advHero = null;
         IReadOnlyList<string>? wands = null;
         if (la.IsHero)
         {
             var h = b.State.Heroes[Actor.HeroSide(la.Actor)];
             wands = h.Wands.Select(w => w.Spell).ToList();
-            // The book state is kept per hero (SpellBook3D.SavedState).
-            casterKey = h.HeroId is { Length: > 0 } hid ? "hero:" + hid : null;
+            // The book state is the world hero's (00683040: ICombatHero vf 0 → CSetHeroPageCmd); a battle without an
+            // adventure map behind it (duels, network battles: GAP) has none to keep it.
+            if (CombatScreen.AdventureHost is { } host && h.HeroId is { Length: > 0 } hid)
+                advHero = host.Session.S.Heroes.Find(x => x.DefId == hid && x.Alive);
             known = h.Spells;
             (mana, maxMana) = (h.Mana, h.MaxMana);
             // 00688f90: the orc book (0067b950) for a hero whose IHero vf 0x258 (00b4c0f0, hero +0xa4: the class) is 8,
@@ -650,7 +652,14 @@ public partial class CombatHud : Control
         else return;
         var abilities = la.Abilities.Where(a => AbilityBook.IsBookAbility(a.Ability) && AbilityBook.EntryFor(a.Ability) != null).ToList();
         if (known.Count == 0 && abilities.Count == 0 && (wands?.Count ?? 0) == 0) { Log.AddLine("<body>No spells can be cast now."); return; }
-        var book = new SpellBook3D(known, la.Spells, mana, maxMana, warcries, casterKey: casterKey, heroCaster: la.IsHero, abilities: abilities, wandSpells: wands);
+        var book = new SpellBook3D(known, la.Spells, mana, maxMana, warcries,
+            heroPage: advHero != null ? (advHero.SpellBookmark, advHero.SpellBookFirst ?? new List<int>()) : null,
+            heroCaster: la.IsHero, abilities: abilities, wandSpells: wands);
+        if (advHero != null && CombatScreen.AdventureHost is { } adv)
+        {
+            int heroId = advHero.Id;
+            book.PageSaved += (bm, first) => adv.Session.Apply(new H5.Adventure.Engine.SetHeroPageCmd(heroId, bm, first));
+        }
         book.Chosen += _screen.ChooseSpell;
         // Imbue Arrow: the book itself asks for the spell (SpellBook3D.ImbueChoice) and reports the chosen option.
         book.AbilityChosen += _screen.ChooseAbility;

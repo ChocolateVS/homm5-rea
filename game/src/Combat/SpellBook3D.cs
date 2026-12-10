@@ -77,17 +77,20 @@ public partial class SpellBook3D : Control
     /// The book state a hero keeps between openings (006867c0 restores the bookmark +0x19c and the per-bookmark first-spell
     /// indices +0x190 from the hero, vfunc 0x238; on close 00683040 stores them back through a command, 0067fc80, when
     /// +0x244 is set; every caller sets it). The command (vtable 00e0d82c, execute 00426a20) sets it through IHero
-    /// vf 0x120 = 00b5aa40 (bookmark, interface +0xa0) and vf 0x124 = 00b5ad40 (indices, +0xa4), so it is world state.
-    /// Ours keeps it for the session, keyed by the caster (GAP: not saved, not sent to the other side).
+    /// vf 0x120 = 00b5aa40 (bookmark, interface +0xa0) and vf 0x124 = 00b5ad40 (indices, +0xa4), so it is world state:
+    /// the caller passes the hero's HeroState.SpellBookmark / SpellBookFirst in and sends <see cref="PageSaved"/> back as
+    /// SetHeroPageCmd.
     /// </summary>
-    static readonly Dictionary<string, (int Bookmark, int First)> SavedState = new();
-    readonly string? _casterKey;
+    public event Action<int, int[]>? PageSaved;
+    /// <summary>+0x190: the first-spell index of each bookmark (an empty hero vector reads as zeros).</summary>
+    readonly int[] _first = new int[H5.Adventure.Engine.Adventure.BookBookmarks];
+    readonly bool _keepPage;
     /// <summary>+0x246: the reversed level order, toggled by clicking the current bookmark again (00685f60).</summary>
     bool _reverse;
 
-    public SpellBook3D(IReadOnlyCollection<string> knownSpells, IReadOnlyList<SpellOption> castable, int mana, int maxMana, bool warcries, bool adventure = false, string? casterKey = null, bool heroCaster = true, IReadOnlyList<AbilityOption>? abilities = null, IReadOnlyList<string>? wandSpells = null)
+    public SpellBook3D(IReadOnlyCollection<string> knownSpells, IReadOnlyList<SpellOption> castable, int mana, int maxMana, bool warcries, bool adventure = false, (int Bookmark, IReadOnlyList<int> First)? heroPage = null, bool heroCaster = true, IReadOnlyList<AbilityOption>? abilities = null, IReadOnlyList<string>? wandSpells = null)
     {
-        _casterKey = casterKey;
+        _keepPage = heroPage != null;
         Name = "SpellBook3D";
         AnchorRight = 1;
         AnchorBottom = 1;
@@ -132,20 +135,18 @@ public partial class SpellBook3D : Control
             // is 0 (Combat tab) and every first-spell index 0.
             _bookmark = 0;
         }
-        else if (casterKey != null && SavedState.TryGetValue(casterKey, out var saved))
-        {
-            // 006867c0: the hero's saved bookmark; the adventure flag forces the Adventure tab (1), otherwise a saved
-            // Adventure tab becomes the Combat tab (0).
-            _bookmark = adventure ? 1 : saved.Bookmark == 1 ? 0 : saved.Bookmark;
-            _page = _bookmark == saved.Bookmark ? saved.First / 6 : 0;
-            if (_page * 6 >= SchoolSpells().Count) _page = 0;
-        }
         else
         {
-            // A hero who has not closed the book yet holds bookmark 0 (the hero constructor 00b58950 writes +0xbc = 0, the
-            // field IHero vf 0x238 = 00b4d480 reads at interface +0xa0) and no first-spell indices (+0xc0, an empty
-            // vector): the adventure flag forces the Adventure tab (1), otherwise the Combat tab (0) on its first spell.
-            _bookmark = adventure ? 1 : 0;
+            // 006867c0: the hero's bookmark and first-spell indices (IHero vf 0x238 = 00b4d480). A hero who has not closed
+            // the book yet holds bookmark 0 (the hero constructor 00b58950 writes +0xbc = 0) and an empty vector (+0xc0),
+            // read here as zeros. The adventure flag forces the Adventure tab (1), otherwise a saved Adventure tab becomes
+            // the Combat tab (0); the shown spread is that bookmark's first-spell index.
+            var saved = heroPage ?? (0, Array.Empty<int>());
+            for (int i = 0; i < _first.Length && i < saved.First.Count; i++) _first[i] = saved.First[i];
+            _bookmark = adventure ? 1 : saved.Bookmark == 1 ? 0 : saved.Bookmark;
+            if (_bookmark < 0 || _bookmark >= _first.Length) _bookmark = 0;
+            _page = Math.Max(0, _first[_bookmark]) / 6;
+            if (_page * 6 >= SchoolSpells().Count) _page = 0;
         }
     }
 
@@ -339,19 +340,36 @@ public partial class SpellBook3D : Control
                 if (mi.GetActiveMaterial(i) is StandardMaterial3D sm) mi.SetSurfaceOverrideMaterial(i, BookLit.From(_light, sm));
         if (_book.Has(IdleKind)) _book.Play(IdleKind, loop: true);
 
-        // Top-down camera framing the book (model Z-up → Godot Y-up; page top is model +Y = Godot −Z).
-        var (min, max) = Bounds(Enumerable.Range(0, _asset.Mesh.Parts.Count));
-        var center = (min + max) / 2;
-        _cam = new Camera3D { Fov = 40, Near = 0.5f, Far = 200f, KeepAspect = Camera3D.KeepAspectEnum.Width };
+        // Top-down camera (model Z-up → Godot Y-up; page top is model +Y = Godot −Z).
+        _cam = new Camera3D { Fov = 40, Near = 0.5f, Far = 200f, KeepAspect = _orcs ? Camera3D.KeepAspectEnum.Width : Camera3D.KeepAspectEnum.Height };
         _vp.AddChild(_cam);
-        float width = (max.X - min.X) * 1.06f;
-        float dist = width / 2 / (Mathf.Tan(Mathf.DegToRad(_cam.Fov) / 2));
-        _cam.LookAtFromPosition(center + new Vector3(0, dist, 0), center, new Vector3(0, 0, -1));
         if (_orcs) FrameScroll();
+        else FrameBook();
 
         BuildSlots();
         RefreshPage();
         if (Game.Instance.Fs.Exists("Sounds/_(Sound)/Interface/spellbook.xdb")) Audio.SoundLibrary.Play("Sounds/_(Sound)/Interface/spellbook.xdb", this);
+    }
+
+    /// <summary>
+    /// Where the book's six spell slots lie on screen. The book constructor 006867c0 (when the tutorial screen
+    /// N_SPELLBOOK_SCREEN_ID is known, 0066f260) lays six MB_CastSpell windows over them at fixed rectangles of a 1024 × 768
+    /// screen scaled by the screen size (constants 00e30f74..00e30fbc, ×width/1024 00e12f00, ×height/768 00e30fc0): left
+    /// column (317, 99)–(409, 180), (307, 222)–(403, 310), (295, 358)–(397, 453); right column (620, 100)–(711, 180),
+    /// (626, 222)–(722, 309), (632, 358)–(734, 453) — the book as the exe draws it at 4:3, wider towards the bottom.
+    /// The camera itself is not traced: ours is the perspective camera that puts the resting page's slots (the left
+    /// page's posed parts 10 / 11 / 12, the right page mirrored) on those 24 edges with an rms error of 0.3 px — vertical
+    /// Fov 31°, looking down 62° from the horizontal from 19.65 units, at (−0.036, 1.4, 2.107) in the model's frame
+    /// (each rectangle then covers its slot's texture x 163..349 of 512, y 65..217 of 256: icon and caption). Other
+    /// aspects keep the vertical framing (inferred).
+    /// </summary>
+    void FrameBook()
+    {
+        const float Fov = 30.97f, Pitch = 62.05f, Dist = 19.65f;
+        _cam.Fov = Fov;
+        var target = new Vector3(-0.036f, 1.4f, 2.107f);
+        float a = Mathf.DegToRad(Pitch);
+        _cam.LookAtFromPosition(target + new Vector3(0, Mathf.Sin(a), Mathf.Cos(a)) * Dist, target, Vector3.Up);
     }
 
     /// <summary>
@@ -743,6 +761,9 @@ public partial class SpellBook3D : Control
         _reverse = false;
         int from = _bookmark;
         var old = Spread(_page);
+        // +0x190[from] keeps where that bookmark was; the picked one starts at its first spell (00685f60).
+        _first[from] = _page * 6;
+        _first[bm] = 0;
         _bookmark = bm;
         _ = Turn(bm > from ? +1 : -1, toPage: 0, oldSpread: old);
     }
@@ -843,8 +864,12 @@ public partial class SpellBook3D : Control
 
     public void Close()
     {
-        // 00683040 (+0x244 set): the bookmark and its first-spell index go back to the hero.
-        if (_casterKey != null && !_orcs) SavedState[_casterKey] = (_bookmark, _page * 6);
+        // 00683040 (+0x244 set): the bookmark and the first-spell indices go back to the hero (CSetHeroPageCmd).
+        if (_keepPage && !_orcs)
+        {
+            _first[_bookmark] = _page * 6;
+            PageSaved?.Invoke(_bookmark, (int[])_first.Clone());
+        }
         Closed?.Invoke();
         QueueFree();
     }

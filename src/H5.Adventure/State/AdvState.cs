@@ -309,6 +309,14 @@ public sealed class HeroState
     public List<string> DisabledSpells = new();
     /// <summary>Talisman of Adventure level (hero +0x230; vf 0x300 / setter 0x304 = FUN_00b4ce30), Walker's Hut.</summary>
     public int TalismanLevel;
+    /// <summary>The spell book's bookmark the hero keeps between openings (hero +0xbc, interface +0xa0: 0 from the
+    /// constructor 00b58950, read by IHero vf 0x238 = 00b4d480, set by vf 0x120 = 00b5aa40 through CSetHeroPageCmd).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int SpellBookmark;
+    /// <summary>The book's first-spell index per bookmark (hero +0xc0, interface +0xa4; empty from the constructor, set by
+    /// vf 0x124 = 00b5ad40). Null: empty.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? SpellBookFirst;
     public List<string> Artifacts = new();
     /// <summary>
     /// The backpack (hero +0x200, the bag container FUN_00ca8360 / 00ca83f0 / 00ca84f0): two rows of at least

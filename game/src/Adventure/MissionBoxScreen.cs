@@ -75,7 +75,10 @@ public sealed partial class MissionBoxScreen : Control
         _right = _ui.Find("ScrollContaner2") as UiScrollableContainer;
     }
 
-    void SaveKingdomPos() { if (_area != null) _kingdomPos[_heroes ? 1 : 0] = _area.ScrollPosition; }
+    /// <summary>005ba510: the slider value (vf 0x10) is kept as an int (FISTP under the exe's round-toward-zero mode).
+    /// 005baa00 puts it back after focusing the kept view (vf 0x1c, index clamped to the list) on the page the global
+    /// DAT_00fd8a2c names.</summary>
+    void SaveKingdomPos() { if (_area != null) _kingdomPos[_heroes ? 1 : 0] = MathF.Truncate(_area.ScrollPosition); }
 
     PlayerState Me => _adv.Session.Human;
 
