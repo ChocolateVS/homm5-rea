@@ -19,6 +19,17 @@ public static class ExeHashRandom
         return unchecked((int)((b << 16 | a) + (uint)(4 * args.Length)));
     }
 
+    /// <summary>The world's seed (world +0x50, read by vf 0x124 = 00402080) from the game seed: the world constructor 009978d0 takes it
+    /// (00997be9..00997bf1) as the first draw of its CRMVersionTracker (vf 0x20 = 0050bcf0 on tracker +0x64: the MS LCG twice,
+    /// (s2 &lt;&lt; 6) ^ (s1 &gt;&gt; 7) with an arithmetic shift, no range), which the game start seeded with the game seed just before
+    /// (vf 0x28 = 0050e150: 00826e70, 007e4420).</summary>
+    public static int WorldSeed(int gameSeed)
+    {
+        int s1 = unchecked(gameSeed * 0x343fd + 0x269ec3);
+        int s2 = unchecked(s1 * 0x343fd + 0x269ec3);
+        return unchecked((s2 << 6) ^ (s1 >> 7));
+    }
+
     /// <summary>008e7840: a value in [lo, hi] from a copy of the seed (lo when hi &lt; lo + 1).</summary>
     public static int Range(int seed, int lo, int hi) => Next(ref seed, lo, hi);
 

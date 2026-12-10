@@ -16,7 +16,7 @@ public sealed partial class Adventure
     /// <summary>Creates the initial state for a map and returns the engine plus the opening events.</summary>
     public static (Adventure Game, List<AdvEvent> Opening) NewGame(AdventureDb db, AdvMap map, GameSetup setup)
     {
-        var s = new AdvState { MapId = map.Id, Rng = new Rng(setup.Seed), WorldSeed = unchecked((int)setup.Seed), Difficulty = Math.Clamp(setup.Difficulty, 0, 3), Campaign = setup.Campaign, Networked = setup.Networked };
+        var s = new AdvState { MapId = map.Id, Rng = new Rng(setup.Seed), WorldSeed = ExeHashRandom.WorldSeed(unchecked((int)setup.Seed)), Difficulty = Math.Clamp(setup.Difficulty, 0, 3), Campaign = setup.Campaign, Networked = setup.Networked };
         var g = new Adventure(db, map, s);
         g._ev = new List<AdvEvent>();
         g.GhostMode = setup.GhostMode;

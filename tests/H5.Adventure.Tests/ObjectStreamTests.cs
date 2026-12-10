@@ -12,6 +12,22 @@ namespace H5.Adventure.Tests;
 [Collection("adv")]
 public class ObjectStreamTests(Fixture f)
 {
+    /// <summary>The world seed is the version tracker's first draw from the game seed (0050bcf0 at 00997bee): the MS LCG twice,
+    /// (s2 &lt;&lt; 6) ^ (s1 &gt;&gt; 7) with an arithmetic shift.</summary>
+    [Theory]
+    [InlineData(0, -1981557827)]
+    [InlineData(1, 150860549)]
+    [InlineData(123456789, -1460364713)]   // the tracker's own default seed 0x75bcd15 (0050dfe0)
+    [InlineData(-1, 181000949)]
+    public void WorldSeedIsTheTrackersFirstDraw(int gameSeed, int worldSeed) => Assert.Equal(worldSeed, ExeHashRandom.WorldSeed(gameSeed));
+
+    [Fact]
+    public void ANewGameTakesItsWorldSeedFromTheGameSeed()
+    {
+        var g = f.NewGame("A2M1", seed: 7);
+        Assert.Equal(ExeHashRandom.WorldSeed(7), g.S.WorldSeed);
+    }
+
     [Fact]
     public void WitchHutAndTreeDrawFromTheirOwnSeed()
     {
