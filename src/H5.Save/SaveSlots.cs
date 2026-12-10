@@ -25,11 +25,26 @@ public sealed class DirectorySaveStorage(string directory) : ISaveStorage
     public void Write(string fileName, byte[] data)
     {
         System.IO.Directory.CreateDirectory(Directory);
-        // Write-then-rename so a crash never leaves a half-written save over a good one.
+        // Write-then-rename so a crash never leaves a half-written save over a good one. The temporary file is this
+        // call's own: two writers of one name (a host's server thread and its main thread, two games on one profile)
+        // do not write into each other's, and the save is always one of them, whole.
         var path = Path.Combine(Directory, fileName);
-        var tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, data);
-        File.Move(tmp, path, overwrite: true);
+        var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllBytes(tmp, data);
+            // Windows refuses the rename while another writer's rename or a reader holds the target: that passes at once.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Move(tmp, path, overwrite: true); break; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 200) { Thread.Sleep(5); }
+            }
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     public void Delete(string fileName) => File.Delete(Path.Combine(Directory, fileName));
