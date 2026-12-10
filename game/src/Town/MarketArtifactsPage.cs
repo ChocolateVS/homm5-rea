@@ -60,9 +60,6 @@ public sealed class MarketArtifactsPage
     readonly UiScreen _jog;
     readonly List<Page> _pages = new();
     Page? _active;
-    (Page Page, int Window)? _pressed;
-    Vector2 _pressPos;
-    TextureRect? _dragIcon;
 
     AdventureEngine G => _session.Game;
     bool Sacrifice => _altar >= 0;
@@ -114,7 +111,7 @@ public sealed class MarketArtifactsPage
         ui.Bus.On("activate_hero2_artifacts", () => Activate(_pages.ElementAtOrDefault(1)));
         ui.Bus.On("activate_market", () => { if (!Sacrifice) Activate(null); });
         ui.Bus.On("slot_click", (_, src) => { if (Locate(src) is var (p, w)) Select(p, w); });
-        ui.Bus.On("slot_dbl_click", (_, src) => { if (Locate(src) is var (p, w)) { Select(p, w); AskSell(); } });
+        ui.Bus.On("slot_dbl_click", (_, src) => { if (Locate(src) is var (p, w)) { _dnd?.Cancel(); Select(p, w); AskSell(); } });
         ui.Bus.On("inv_left_self", (_, src) => ScrollBag(PageOf(src), -1));
         ui.Bus.On("inv_right_self", (_, src) => ScrollBag(PageOf(src), +1));
 
@@ -342,14 +339,14 @@ public sealed class MarketArtifactsPage
             UiNode? selected = null;
             foreach (var (node, win) in p.Slots)
             {
-                var art = _dragIcon != null && _pressed is var (dp, dw) && dp == p && dw == win ? null : ArtifactIn(p, win);
+                var art = _dnd is { Dragging: true, Source: { } held } && held.Page == p && held.Window == win ? null : ArtifactIn(p, win);
                 TownUi.SetPicture(node.FindChild("Pic", false, false) as Control ?? node, art != null ? HeroScreen.ArtifactIcon(art) : null);
                 if (art != null && SlotCode(p, win) == p.Selected) selected = node;
             }
             // 00622fa0 places the artifact_selection frame (UI/AcademyCreatureArtifacts/Selection64x64) on the selected
             // window; drawn here as an overlay of that window (the layout would move the frame back to its own place).
             if (p.Window.FindChild("artifact_selection", true, false) is UiNode frame) frame.Visible = false;
-            foreach (var (node, _) in p.Slots) SetSelectionFrame(node, node == selected && _dragIcon == null);
+            foreach (var (node, _) in p.Slots) SetSelectionFrame(node, node == selected && _dnd is not { Dragging: true });
             // 006240b0: the arrows are enabled while a scroll is possible.
             bool left = p.Scroll[0] > 0 || p.Scroll[1] > 0;
             bool right = Enumerable.Range(0, 2).Any(r => p.Scroll[r] < Math.Max(0, (r < h.Bag.Count ? h.Bag[r].Count : 0) - 5));
@@ -444,40 +441,34 @@ public sealed class MarketArtifactsPage
 
     void OnSlotInput(Page p, int win, InputEvent e)
     {
-        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
-        {
-            if (mb.Pressed && !mb.DoubleClick)
-            {
-                _pressed = ArtifactIn(p, win) != null ? (p, win) : null;
-                _pressPos = mb.GlobalPosition;
-            }
-            else if (!mb.Pressed && _pressed is var (fp, fw))
-            {
-                bool dragging = _dragIcon != null;
-                _pressed = null;
-                _dragIcon?.QueueFree();
-                _dragIcon = null;
-                if (dragging && fp.Slots.LastOrDefault(t => t.Node.IsVisibleInTree() && t.Node.GetGlobalRect().HasPoint(mb.GlobalPosition)) is { Node: not null } to)
-                    Drop(fp, fw, to.Window);
-                Refresh();
-            }
-        }
-        else if (e is InputEventMouseMotion mm && _pressed is var (pp, pw))
-        {
-            if (_dragIcon == null && (mm.GlobalPosition - _pressPos).Length() > 6 && ArtifactIn(pp, pw) is { } art
-                && pp.Slots.Find(s => s.Window == pw).Node is { } from)
-            {
-                _dragIcon = new TextureRect
-                {
-                    Texture = HeroScreen.ArtifactIcon(art), Size = from.Size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100,
-                };
-                _host.AddChild(_dragIcon);
-                Refresh();
-            }
-            if (_dragIcon != null) _dragIcon.GlobalPosition = mm.GlobalPosition - _dragIcon.Size / 2;
-        }
+        // The screen's generic dragger (CDragNDropHelper, made by 0062c870 → 0066c870): see DragNDrop.
+        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: false }) Dnd.Press(new Held(p, win));
     }
+
+    sealed record Held(Page Page, int Window);
+
+    DragNDrop<Held> Dnd => _dnd ??= new DragNDrop<Held>(_host,
+        h => ArtifactIn(h.Page, h.Window) != null,
+        h =>
+        {
+            var from = h.Page.Slots.Find(s => s.Window == h.Window).Node;
+            var win = from != null ? DragNDrop<Held>.FindWindow(from, "InvDragIcon") : null;
+            if (win != null && ArtifactIn(h.Page, h.Window) is { } art)
+            {
+                var pic = win.FindChild("Pic", true, false) as Control;
+                TownUi.SetPicture(pic, HeroScreen.ArtifactIcon(art));
+                if (pic != null) pic.Visible = true;
+            }
+            Refresh();
+            return win;
+        },
+        (h, at) =>
+        {
+            if (h.Page.Slots.LastOrDefault(t => t.Node.IsVisibleInTree() && t.Node.GetGlobalRect().HasPoint(at)) is { Node: not null } to)
+                Drop(h.Page, h.Window, to.Window);
+        },
+        _ => Refresh());
+    DragNDrop<Held>? _dnd;
 
     /// <summary>00623da0: the same window re-selects; else 006be3f0 decides and CSwapMoveArtifactCmd moves (swap onto the doll).</summary>
     void Drop(Page p, int fromWin, int toWin)
