@@ -51,6 +51,8 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
   `game` (H5.Combat.Tests) classes share ONE read-only GameDatabase and must not change it. A test that changes an engine
   static goes in a `DisableParallelization` collection (`game-exclusive`); a long one of those also in tests/shards.txt.
   No `Thread.Sleep` / long `Task.Delay` waits in tests.
+- A test never returns early or swallows an exception on missing data: use `Require.*` with `[SkippableFact]` /
+  `[SkippableTheory]` (tests/Shared/Require.cs) so the skip is visible; TestHygieneTests enforces it.
 - Debug builds are JIT-optimized like the exported game (Directory.Build.props); `-p:H5Unoptimized=true` to step through code.
 
 ## Machine
