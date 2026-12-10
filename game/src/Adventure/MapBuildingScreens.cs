@@ -571,9 +571,18 @@ public sealed partial class SphinxScreen : MapBuildingScreen
 public sealed partial class GarrisonScreen : MapBuildingScreen
 {
     (int Row, int Slot)? _picked;
+    /// <summary>
+    /// The building's stacks the hero may not take (constructor 006d38b0: when the holder's vf 0x24 fails for the
+    /// hero — a garrison whose army is not collectable — every stack it holds as the screen opens goes on the list at
+    /// screen +0x1f0). A listed stack never leaves its slot, so the slots stand for the stack objects.
+    /// </summary>
+    readonly HashSet<int> _held = new();
 
     public GarrisonScreen(AdventureScreen adv, int heroId, int building) : base(adv, "UI/Garrison.(WindowScreen).xdb", heroId, building)
     {
+        if (!adv.Session.Game.GarrisonArmyCollectable(building, Hero))
+            for (int i = 0; i < H5.Adventure.State.Army.Slots; i++)
+                if (Row(1)[i] is { Count: > 0 }) _held.Add(i);
         Ui.Bus.On("confirm", Close);
         for (int row = 0; row < 2; row++)
             for (int i = 0; i < H5.Adventure.State.Army.Slots; i++)
@@ -591,12 +600,15 @@ public sealed partial class GarrisonScreen : MapBuildingScreen
     {
         if (_picked is not { } from)
         {
-            if (Row(row)[slot] is { Count: > 0 }) _picked = (row, slot);
+            // 006d36b0 (the drag filter's slot 2): a listed stack is not picked up.
+            if (Row(row)[slot] is { Count: > 0 } && !(row == 1 && _held.Contains(slot))) _picked = (row, slot);
             Refresh();
             return;
         }
         _picked = null;
         if (from == (row, slot)) { Refresh(); return; }
+        // 006d36f0 (slot 1): onto a listed stack only its own creature is dropped (CCreature +0x1c of both).
+        if (row == 1 && _held.Contains(slot) && Row(row)[slot] is { Count: > 0 } held && Row(from.Row)[from.Slot]?.Creature != held.Creature) { Refresh(); return; }
         // The garrison screen's drop (00652b70): Shift opens the split window (00587bd0), the same creature merges
         // (0061f970), anything else moves / exchanges (0061f8b0).
         var a = SideOf(from.Row, from.Slot);

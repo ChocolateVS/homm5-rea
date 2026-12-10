@@ -84,4 +84,88 @@ public class TeleportRulesTests(Fixture f)
         Assert.Contains(Visit(g, h, os[0]), e => e is ObjectVisited { What: "msg:2" });
         Assert.Equal(os[0].ActiveTiles.First(), h.Pos);
     }
+    /// <summary>A monster moved onto the exit's cell (00c24a70: the teleport is held back, the hero meets the monster).</summary>
+    sealed class MovedMonster(MapObject m) : IDisposable
+    {
+        public readonly MapObject Monster = m;
+        readonly (Tile Pos, string Mood, string Courage) _old = (m.Pos, m.Mood, m.Courage);
+        public void Dispose() => (Monster.Pos, Monster.Mood, Monster.Courage) = _old;   // the fixture's map is shared
+    }
+
+    static MovedMonster MonsterOnExit(Engine.Adventure g, MapObject exit, int count)
+    {
+        var moved = new MovedMonster(g.Map.Objects.First(x => x.Kind == ObjectKind.Monster && !g.S.Obj(x.Index).Removed));
+        var m = moved.Monster;
+        m.Pos = exit.ActiveTiles.First();
+        m.Mood = "MONSTER_MOOD_HOSTILE"; m.Courage = "MONSTER_COURAGE_ALWAYS_FIGHT";
+        var os = g.S.Obj(m.Index);
+        os.Guards = new List<Stack> { new(os.Guards[0].Creature, count) };
+        // No other stack guards the exit's cell (00ceacb0 counts the zones over it).
+        foreach (var x in g.Map.Objects)
+            if (x.Kind == ObjectKind.Monster && x != m && x.Pos.Floor == m.Pos.Floor && Math.Max(Math.Abs(x.Pos.X - m.Pos.X), Math.Abs(x.Pos.Y - m.Pos.Y)) <= 1)
+                g.S.Obj(x.Index).Removed = true;
+        return moved;
+    }
+
+    [Fact]
+    public void AMonsterOnTheExitIsMetFirstAndTheHeldTeleportRunsAfterTheWonBattle()
+    {
+        var (g, h, os) = Setup(f, "BUILDING_MONOLITH_TWO_WAY", "BUILDING_MONOLITH_TWO_WAY");
+        using var moved = MonsterOnExit(g, os[1], 100000);
+        var m = moved.Monster;
+        Visit(g, h, os[0]);
+        // 008d9da0: held on the hero, who stays at the entrance and fights (movable vf 0x74).
+        Assert.Equal(os[0].ActiveTiles.First(), h.Pos);
+        Assert.NotNull(h.PendingTeleport);
+        Assert.NotNull(g.S.Battle);
+        Assert.Equal(m.Index, g.S.Battle!.DefenderObject);
+        var r = g.Apply(new ResolveBattleCmd(0, h.Army.Live().Select(st => new H5.Core.Data.ArmySlot(st.Creature, st.Count)).ToList(), new()) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        // 00af3670 → 008d9df0: the winner is placed on the exit.
+        Assert.Null(h.PendingTeleport);
+        Assert.Equal(os[1].ActiveTiles.First(), h.Pos);
+        Assert.True(g.S.Obj(m.Index).Removed);
+    }
+
+    [Fact]
+    public void TheHeldTeleportRunsWhenTheMonstersJoinAndStaysWhenTheyAreLetGo()
+    {
+        var (g, h, os) = Setup(f, "BUILDING_MONOLITH_TWO_WAY", "BUILDING_MONOLITH_TWO_WAY");
+        using var moved = MonsterOnExit(g, os[1], 1);
+        var m = moved.Monster;
+        var held = new PendingTeleport { From = os[0].ActiveTiles.First(), To = os[1].ActiveTiles.First() };
+        var stacks = g.S.Obj(m.Index).Guards.Select(s => new Stack(s.Creature, s.Count)).ToList();
+        h.Pos = held.From;
+
+        // Leave them (CMonsterFleeCmd 0042ad40) neither runs nor drops it.
+        h.PendingTeleport = held;
+        g.S.Choice = new PendingChoice { Kind = "monster_flee", Hero = h.Id, Object = m.Index, Creatures = stacks };
+        Assert.True(g.Apply(new AnswerChoiceCmd(Accept: false) { Player = h.Owner }).Ok);
+        Assert.Same(held, h.PendingTeleport);
+        Assert.Equal(held.From, h.Pos);
+
+        // A second teleport is not stored over a held one (008d9da0 tests the flag); the join runs the held one (0042c0f0).
+        g.S.Obj(m.Index).Removed = false;
+        g.S.Choice = new PendingChoice { Kind = "join_free", Hero = h.Id, Object = m.Index, Creatures = stacks };
+        Assert.True(g.Apply(new AnswerChoiceCmd(Accept: true) { Player = h.Owner }).Ok);
+        Assert.Null(h.PendingTeleport);
+        Assert.Equal(held.To, h.Pos);
+    }
+    [Fact]
+    public void WithTwoGuardZonesOverTheExitTheTeleportIsNotHeldBack()
+    {
+        var (g, h, os) = Setup(f, "BUILDING_MONOLITH_TWO_WAY", "BUILDING_MONOLITH_TWO_WAY");
+        using var moved = MonsterOnExit(g, os[1], 100000);
+        // 00ceacb0: an enemy hero next to the exit is a second zone over its cell.
+        var enemy = g.S.Heroes.First(x => x.Alive && x.Owner >= 0 && g.S.Players.First(p => p.Index == x.Owner).Team != g.S.Players.First(p => p.Index == h.Owner).Team);
+        enemy.InTown = -1; enemy.Garrisoned = false;
+        var cell = os[1].ActiveTiles.First();
+        var fl = g.Map.Floor(cell.Floor)!;
+        enemy.Pos = new[] { (0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1) }.Select(d => cell.Offset(d.Item1, d.Item2))
+            .First(t => fl.InBounds(t.X, t.Y) && !fl.IsBlocked(t.X, t.Y) && !g.ObjectsAtTile(t).Any());
+        Visit(g, h, os[0]);
+        Assert.Null(h.PendingTeleport);
+        Assert.NotNull(g.S.Battle);
+        Assert.Equal(os[0].ActiveTiles.First(), h.Pos);
+    }
 }

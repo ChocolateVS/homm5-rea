@@ -25,6 +25,7 @@ public static partial class StateCopy
         [typeof(global::H5.Adventure.State.PendingBattle)] = static o => C_H5_Adventure_State_PendingBattle((global::H5.Adventure.State.PendingBattle)o),
         [typeof(global::H5.Adventure.State.PendingChoice)] = static o => C_H5_Adventure_State_PendingChoice((global::H5.Adventure.State.PendingChoice)o),
         [typeof(global::H5.Adventure.State.PendingRiddle)] = static o => C_H5_Adventure_State_PendingRiddle((global::H5.Adventure.State.PendingRiddle)o),
+        [typeof(global::H5.Adventure.State.PendingTeleport)] = static o => C_H5_Adventure_State_PendingTeleport((global::H5.Adventure.State.PendingTeleport)o),
         [typeof(global::H5.Adventure.State.PlainRumour)] = static o => C_H5_Adventure_State_PlainRumour((global::H5.Adventure.State.PlainRumour)o),
         [typeof(global::H5.Adventure.State.PlayerState)] = static o => C_H5_Adventure_State_PlayerState((global::H5.Adventure.State.PlayerState)o),
         [typeof(global::H5.Adventure.State.Purse)] = static o => C_H5_Adventure_State_Purse((global::H5.Adventure.State.Purse)o),
@@ -211,6 +212,7 @@ public static partial class StateCopy
         F_H5_Adventure_State_HeroState_Army(d) = F_H5_Adventure_State_HeroState_Army(s) is { } vArmy ? (vArmy.GetType() == typeof(global::H5.Adventure.State.Stack[]) ? (global::H5.Adventure.State.Stack[])CopyArray<global::H5.Adventure.State.Stack>(vArmy) : (global::H5.Adventure.State.Stack[])Copy(vArmy)) : null;
         F_H5_Adventure_State_HeroState_Placements(d) = F_H5_Adventure_State_HeroState_Placements(s) is { } vPlacements ? (vPlacements.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>) ? (global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>)CopyList<global::H5.Core.Data.ArmyPlacement>(vPlacements) : (global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>)Copy(vPlacements)) : null;
         F_H5_Adventure_State_HeroState_WalkPath(d) = F_H5_Adventure_State_HeroState_WalkPath(s) is { } vWalkPath ? (vWalkPath.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Adventure.Map.Tile>) ? (global::System.Collections.Generic.List<global::H5.Adventure.Map.Tile>)CopyList<global::H5.Adventure.Map.Tile>(vWalkPath) : (global::System.Collections.Generic.List<global::H5.Adventure.Map.Tile>)Copy(vWalkPath)) : null;
+        F_H5_Adventure_State_HeroState_PendingTeleport(d) = F_H5_Adventure_State_HeroState_PendingTeleport(s) is { } vPendingTeleport ? C_H5_Adventure_State_PendingTeleport(vPendingTeleport) : null;
         F_H5_Adventure_State_HeroState_VisitedOnce(d) = F_H5_Adventure_State_HeroState_VisitedOnce(s) is { } vVisitedOnce ? (vVisitedOnce.GetType() == typeof(global::System.Collections.Generic.HashSet<int>) ? (global::System.Collections.Generic.HashSet<int>)CopySet<int>(vVisitedOnce) : (global::System.Collections.Generic.HashSet<int>)Copy(vVisitedOnce)) : null;
         F_H5_Adventure_State_HeroState_VisitedWeek(d) = F_H5_Adventure_State_HeroState_VisitedWeek(s) is { } vVisitedWeek ? (vVisitedWeek.GetType() == typeof(global::System.Collections.Generic.HashSet<int>) ? (global::System.Collections.Generic.HashSet<int>)CopySet<int>(vVisitedWeek) : (global::System.Collections.Generic.HashSet<int>)Copy(vVisitedWeek)) : null;
         F_H5_Adventure_State_HeroState_VisitedDay(d) = F_H5_Adventure_State_HeroState_VisitedDay(s) is { } vVisitedDay ? (vVisitedDay.GetType() == typeof(global::System.Collections.Generic.HashSet<int>) ? (global::System.Collections.Generic.HashSet<int>)CopySet<int>(vVisitedDay) : (global::System.Collections.Generic.HashSet<int>)Copy(vVisitedDay)) : null;
@@ -239,6 +241,7 @@ public static partial class StateCopy
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Army")] static extern ref global::H5.Adventure.State.Stack[] F_H5_Adventure_State_HeroState_Army(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Placements")] static extern ref global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement> F_H5_Adventure_State_HeroState_Placements(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "WalkPath")] static extern ref global::System.Collections.Generic.List<global::H5.Adventure.Map.Tile> F_H5_Adventure_State_HeroState_WalkPath(global::H5.Adventure.State.HeroState o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "PendingTeleport")] static extern ref global::H5.Adventure.State.PendingTeleport F_H5_Adventure_State_HeroState_PendingTeleport(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VisitedOnce")] static extern ref global::System.Collections.Generic.HashSet<int> F_H5_Adventure_State_HeroState_VisitedOnce(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VisitedWeek")] static extern ref global::System.Collections.Generic.HashSet<int> F_H5_Adventure_State_HeroState_VisitedWeek(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VisitedDay")] static extern ref global::System.Collections.Generic.HashSet<int> F_H5_Adventure_State_HeroState_VisitedDay(global::H5.Adventure.State.HeroState o);
@@ -345,6 +348,12 @@ public static partial class StateCopy
         return d;
     }
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Answers")] static extern ref string[] F_H5_Adventure_State_PendingRiddle_Answers(global::H5.Adventure.State.PendingRiddle o);
+
+    static global::H5.Adventure.State.PendingTeleport C_H5_Adventure_State_PendingTeleport(global::H5.Adventure.State.PendingTeleport s)
+    {
+        var d = (global::H5.Adventure.State.PendingTeleport)Memberwise(s);
+        return d;
+    }
 
     static global::H5.Adventure.State.PlainRumour C_H5_Adventure_State_PlainRumour(global::H5.Adventure.State.PlainRumour s)
     {

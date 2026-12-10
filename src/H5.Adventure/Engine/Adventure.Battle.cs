@@ -741,6 +741,7 @@ public sealed partial class Adventure
             NecromancyRaise(att, Killed(pb.DefenderArmy, c.DefenderSurvivors));   // exe FUN_00c26be0
             if (att.Army.StackCount() == 0) RemoveHero(att, "army destroyed");
             if (att.Perks.Contains("HERO_SKILL_PATH_OF_WAR")) att.MovePoints += 350;   // Warpath (p.300)
+            ApplyPendingTeleport(att);   // 00af3670: the winner's held teleport (a monster stood on the exit)
         }
         else
         {
@@ -751,6 +752,7 @@ public sealed partial class Adventure
                 GainExperience(defHero, BattleExperience(defHero, ExpFor(attackerBefore, c.AttackerSurvivors), opponentHeroLost: !attRetreated, 1),
                     modifiersApplied: true);
                 NecromancyRaise(defHero, Killed(attackerBefore, c.AttackerSurvivors));
+                ApplyPendingTeleport(defHero);   // 00af3670, the winner whichever side he fought on
             }
             if (pb.DefenderObject >= 0 && O(pb.DefenderObject).Kind != ObjectKind.Town)
             {

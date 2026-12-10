@@ -145,6 +145,9 @@ public sealed partial class Adventure
     void Capture(MapObject o, ObjState os, PlayerState p)
     {
         if (os.Owner == p.Index) return;
+        // CAdvMapGarrison's capture 00ca4480: a new owner who is no ally of the old one (00a85030) makes the army
+        // collectable (+0x12c = 1) whatever the map said.
+        if (o.Kind == ObjectKind.Garrison && !Allied(os.Owner, p.Index) && !MapArmyCollectable(o)) os.ArmyCollectable = true;
         os.Owner = p.Index;
         if (o.Kind == ObjectKind.AbandonedMine && os.ResourceKind < 0) os.ResourceKind = AbandonedMineResource(o);
         if (o.Kind == ObjectKind.AbandonedMine) RerollAbandonedMineGuards(o, os);
@@ -689,12 +692,58 @@ public sealed partial class Adventure
             else MeetHero(h, there);
             return;
         }
+        // 00c24a70, a monster on the exit's cell (the thing's vf 0x1c, its interactive part vf 0x28 → vf 0): the teleport
+        // is held back on the hero (movable vf 0x80 = 008d9da0: only when none is held) and he interacts with the
+        // monster from where he is (vf 0x74) — the join / flee offer or the fight. It runs when he wins a battle (the
+        // winner's part of the battle end, 00af3670 ← 00af6680) or the monsters join (CRemoveJoinMonsterCmd 0042c0f0):
+        // both ask movable vf 0x7c (008e43f0, the held flag) and call vf 0x84 (008d9df0 → the placement vf 0x70).
+        // Letting them flee (CMonsterFleeCmd 0042ad40) runs nothing, and no caller of the drop (vf 0x88 = 008d9e40)
+        // exists in the exe's virtual calls: the teleport stays held and runs after the hero's next won battle.
+        // It is held back only while fewer than two guard zones cover the exit (00ceacb0, <see cref="GuardZonesOver"/>);
+        // with more the hero just meets the monster (taken so: the branch asks the monster's interactive vf 0x18 and vf 0).
+        if (!whirlpool && MonsterAt(to) is { } monster)
+        {
+            if (GuardZonesOver(to, h) < 2) h.PendingTeleport ??= new PendingTeleport { From = o.ActiveTiles.FirstOrDefault(o.Pos), To = to };
+            StartNeutralEncounter(h, monster);
+            return;
+        }
         if (whirlpool) ApplyWhirlpoolLoss(h);
+        PlaceTeleported(h, o.ActiveTiles.FirstOrDefault(o.Pos), to);
+    }
+
+    /// <summary>
+    /// 00ceacb0(cell, world, the mover, his player): how many things of the cell's floor list (floor vf 0x38) other than
+    /// the mover and not his player's (vf 0x100) hold the cell in their zone (00c27e60) — the zones of
+    /// <see cref="GuardAt"/>: neutral stacks, other players' heroes, a guarding garrison.
+    /// </summary>
+    int GuardZonesOver(Tile t, HeroState mover)
+    {
+        int n = 0;
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                if (MonsterAt(t.Offset(dx, dy)) is { } m && InGuardZone(m.Pos, 1, t)) n++;
+        foreach (var o in S.Heroes)
+            if (OnMap(o) && o.Id != mover.Id && o.Owner != mover.Owner && InGuardZone(o.Pos, HeroGuardRadius(o, mover.Owner), t)) n++;
+        if (GarrisonGuard(t, mover.Owner) != null) n++;
+        return n;
+    }
+
+    /// <summary>The teleport's placement (movable vf 0x70 = 008e1320, the "teleported" event).</summary>
+    void PlaceTeleported(HeroState h, Tile from, Tile to)
+    {
         h.Pos = to;
         HolderStep(h);
         SyncBoat(h);
-        Emit(new HeroMoved(h.Id, new[] { o.ActiveTiles.FirstOrDefault(o.Pos), to }, h.MovePoints));
+        Emit(new HeroMoved(h.Id, new[] { from, to }, h.MovePoints));
         RevealAround(h);
+    }
+
+    /// <summary>Movable vf 0x84 (008d9df0): runs the held teleport, if any, with the stored arguments.</summary>
+    void ApplyPendingTeleport(HeroState h)
+    {
+        if (h.PendingTeleport is not { } pt || !h.Alive) return;
+        h.PendingTeleport = null;
+        PlaceTeleported(h, pt.From, pt.To);
     }
 
     /// <summary>
@@ -1124,7 +1173,7 @@ public sealed partial class Adventure
             // sends CRefuseJoinMonsterCmd with +0x34 = 0 (0042c030: nothing happens) and opens the Pursue! / Leave them box
             // over the same monster (CFleeFightNotify, 005aa2f0 → 006aeec0) — see OfferFleeFight.
             case "join_free":
-                if (c.Accept) { JoinArmy(h, ch.Creatures); RemoveObject(ch.Object); }
+                if (c.Accept) { JoinArmy(h, ch.Creatures); RemoveObject(ch.Object); ApplyPendingTeleport(h); }
                 else OfferFleeFight(h, ch.Object, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList());
                 break;
             case "join_paid":
@@ -1133,6 +1182,7 @@ public sealed partial class Adventure
                     GiveOne(p, Purse.Gold, -ch.Gold);
                     JoinArmy(h, ch.Creatures);
                     RemoveObject(ch.Object);
+                    ApplyPendingTeleport(h);
                 }
                 else OfferFleeFight(h, ch.Object, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList());
                 break;

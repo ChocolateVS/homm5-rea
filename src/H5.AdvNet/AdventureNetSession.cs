@@ -549,6 +549,10 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
 
     bool IsHuman(int mapPlayer) => mapPlayer >= 0 && _humanPlayers.Contains(mapPlayer);
 
+    /// <summary>The room's quick combat option and the fight's own test (00c1ef30): the heroes', town's, monster's or
+    /// garrison's AllowQuickCombat, and exactly one human side — two humans always fight it out.</summary>
+    bool QuickAllowed(PendingBattle pb) => _g.QuickCombatAllowed(pb, _set.QuickCombat, IsHuman);
+
     int SideOf(int mapPlayer) => IsHuman(mapPlayer) ? Array.IndexOf(_sideMapPlayer, mapPlayer) : -1;
 
     /// <summary>Runs everything that needs no human: battles to set up, computer turns, turn bookkeeping.</summary>
@@ -669,7 +673,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         var pb = _g.S.Battle!;
         int atk = _g.S.Heroes.Find(h => h.Id == pb.AttackerHero)?.Owner ?? -1;
         int def = pb.DefenderCaravan >= 0 ? pb.DefenderCaravanOwner : OwnerOfTarget(pb.DefenderHero, pb.DefenderObject);
-        if ((!IsHuman(atk) && !IsHuman(def)) || _set.QuickCombat)
+        if ((!IsHuman(atk) && !IsHuman(def)) || QuickAllowed(pb))
             return (QuickCombat.Resolve(_g, NextSeed(), _battleAi), null);
 
         var now = _clock();
@@ -749,7 +753,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     {
         if (cmd is not ResolveBattleCmd || _runner == null || !_runner.OnWorker || _g.S.Battle == null) return null;
         var pb = _g.S.Battle;
-        if (_set.QuickCombat || (!IsHuman(_g.S.Hero(pb.AttackerHero)?.Owner ?? -1) && !IsHuman(pb.DefenderCaravan >= 0 ? pb.DefenderCaravanOwner : OwnerOfTarget(pb.DefenderHero, pb.DefenderObject)))) return null;
+        if (QuickAllowed(pb) || (!IsHuman(_g.S.Hero(pb.AttackerHero)?.Owner ?? -1) && !IsHuman(pb.DefenderCaravan >= 0 ? pb.DefenderCaravanOwner : OwnerOfTarget(pb.DefenderHero, pb.DefenderObject)))) return null;
         var (quick, rb) = StartBattle(forAi: true);
         if (quick != null) return null; // nobody human involved: let the AI's own result through
         if (rb!.Net.Finished) { CloseBattle(rb); return null; }

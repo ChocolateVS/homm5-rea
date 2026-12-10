@@ -359,6 +359,12 @@ public sealed class HeroState
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<Tile>? WalkPath;
+    /// <summary>
+    /// The teleport held back while the hero deals with a monster on the exit (IAdvMapMovable vf 0x80 = 008d9da0 stores
+    /// it, one at a time; vf 0x84 = 008d9df0 runs it): see <c>Adventure.Teleport</c>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PendingTeleport? PendingTeleport;
     /// <summary>Town (map object index) the hero is currently visiting or garrisoned in, -1 if none.</summary>
     public int InTown = -1;
     public bool Garrisoned;
@@ -548,11 +554,21 @@ public sealed class SpawnedMonster
     public string Creature = "";
 }
 
+/// <summary>A hero's held-back teleport: the entrance's cell and the exit's (hero −0x74 … −0x5c of the movable part).</summary>
+public sealed class PendingTeleport
+{
+    public Tile From, To;
+}
+
 public sealed class ObjState
 {
     public int Object;
     public int Owner = -1;
     public bool Removed;
+    /// <summary>A garrison whose map record has CollectableArmy false was captured by a player who is no ally of its
+    /// owner: the capture 00ca4480 sets garrison +0x12c (see <c>Adventure.GarrisonArmyCollectable</c>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ArmyCollectable;
     /// <summary>Prison: its hero has been freed (CAdvMapPrison +0x30 cleared, 00455860); the prison stays.</summary>
     public bool PrisonerFreed;
     /// <summary>Sacrificial Altar: its first sacrifice has been made (building +0xe8; set by 00b00e30 / 00b01120, cleared only by the ctor 00b06640).</summary>
