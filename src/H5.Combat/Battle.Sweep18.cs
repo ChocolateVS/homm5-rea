@@ -49,7 +49,7 @@ public sealed partial class Battle
     Unit ExeSummonAt(int side, string creature, int count, string by, Cell pos)
     {
         var u = BattleSetup.AddCreature(Db, S, side, creature, count, pos, summoned: true);
-        u.Atb = (float)S.Rng.RangeD(0f, 0.25f);
+        u.Atb = S.Rng.RangeX87(0f, 0.25f);
         u.HasMovedFromStart = true;
         Emit(new UnitSummoned(u.Id, creature, count, side, u.Pos, by));
         seqDirty = true;

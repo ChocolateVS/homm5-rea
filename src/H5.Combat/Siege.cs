@@ -68,8 +68,11 @@ public sealed class SiegeState
     public List<SiegeBuilding> Buildings = new();
     public List<Cell> Moat = new();
     public int MoatDamage;
-    /// <summary>Academy moat: cells whose land mine has already exploded.</summary>
+    /// <summary>A mine moat (Academy, Fortress): cells whose mine has gone off (inactive: 00c50ef0 / 00c52440).</summary>
     public List<Cell> SpentMines = new();
+    /// <summary>A mine moat: the TownTypesInfo MoatMines entry of each <see cref="Moat"/> cell's mine (0085c7f0); empty in
+    /// a moat without mines and in older saves (entry 0).</summary>
+    public List<int> MineEntries = new();
     /// <summary>
     /// Per row, the column from which a cell is inside the town (exe FUN_00b3de90): the x of the first blocked tile on that
     /// row of the first building in list order that has one, the central tower and the moat left out; int.MaxValue for a
@@ -122,7 +125,10 @@ public static class SiegeBuilder
                 // (the earlier "half to even" reading took Ghidra's ROUND literally); vf 0x74 is the factor the
                 // tower damage FUN_00bfdfb0 uses (the engine's TownLevelRatio).
                 if (db.Moats.TryGetValue(setup.Town, out var moat) && setup.Town != "TOWN_NO_TYPE")
+                {
                     sg.MoatDamage = (int)X87.Mul(moat.MaxDamage, (float)sg.TownLevelRatio);
+                    if (moat.Mines.Count > 0) sg.MineEntries = Battle.MineEntries(def.BlockedTiles.Select(F).ToList(), sg.Moat, moat.Mines.Count, s.Rng);
+                }
                 continue;
             }
             int hp = db.ArenaBuildingStats.TryGetValue(def.Type, out var st) ? st.HealthAt(sg.FortLevel) : 200;
@@ -417,40 +423,94 @@ public sealed partial class Battle
 
     // ------------------------------------------------------------------ moat
 
-    /// <summary>Applies the moat to an attacking stack that entered or landed in it.</summary>
-    void EnterMoat(Unit u, IEnumerable<Cell> touched)
+    /// <summary>
+    /// Applies the moat to an attacking stack on the moat cells it newly covers at a step (FUN_0085bbf0: new minus old;
+    /// the move FUN_00a66050 → 0085bfe0 → 0085bed0 / 0085b530). The touched fields' damages (vf 0x1c) are summed per
+    /// field kind (vf 0x20 = 00c50e40: same vf 0 kind) into one hit by the first (vf 0x24); if the stack lives (vf 0x5c),
+    /// each field casts (vf 0x28); then every touched field gets vf 0x2c. A plain moat (CArenaMoat): damage 00c50fd0,
+    /// the MoatSpells 00c515c0, vf 0x2c nothing — it stays. A mine (CArenaMoatMine, 0085c7f0): damage 00c51120, then
+    /// 00c518c0 — its entry's SpellToCast (spell id ≠ 0) rolled (00a5a170) and cast by 00c513e0, its SpellToCastOnFriend
+    /// rolled, the candidates gathered (00c51240) and one picked by the battle RNG's vf 0x10(n) for 00c516f0; vf 0x2c =
+    /// 00c52440 marks it spent (+0x38 = the time; vf 0x18 = 00c50ef0 is then false: no damage, no stop, no path block).
+    /// Both clear the move's keep-moving flag in a real move (00c515c0 / 00c518c0 tails: it survives only with the
+    /// estimate argument set — the one that makes 00a5a170 refuse to roll — a stack not disabled (004e4a20) and speed
+    /// vf 0x48 > 0), so the walk ends there — as the path search's stop cells (MoveSearch) already make it.
+    /// </summary>
+    internal void EnterMoat(Unit u, IEnumerable<Cell> touched)
     {
         if (S.Siege is not { Moat.Count: > 0 } sg || u.Side != 0 || !u.Alive) return;
-        var cells = touched.Where(sg.Moat.Contains).ToList();
+        var cells = touched.Where(sg.Moat.Contains).Distinct().ToList();
         if (cells.Count == 0) return;
         Db.Moats.TryGetValue(sg.Town, out var moat);
-        var defender = S.LivingOf(1).Where(o => o.Kind == UnitKind.Creature).ToList();
 
-        if (moat is { Mines.Count: > 0 } && sg.Town == Towns.Academy)
+        if (moat is { Mines.Count: > 0 })
         {
-            // Academy land mines: each moat cell explodes once (blinds the victim, p.309).
-            var fresh = cells.Where(c => !sg.SpentMines.Contains(c)).ToList();
-            if (fresh.Count == 0) return;
-            sg.SpentMines.Add(fresh[0]);
+            var active = cells.Where(c => !sg.SpentMines.Contains(c)).ToList();
+            if (active.Count == 0) return;
             Emit(new AbilityTriggered(u.Id, "MOAT_MINE", null));
-            RageEvent(u, "ReceiveMoatDamageRP");   // exe 00c51021
-            DealDamage(u, sg.MoatDamage, -1, AttackKind.Other, "MOAT");
-            if (u.Alive) MoatSpell(u, moat.Mines[0].SpellToCast);
+            RageEvent(u, "ReceiveMoatDamageRP");   // exe 00c51120 (00c5116b..00c5117f)
+            DealDamage(u, sg.MoatDamage * active.Count, -1, AttackKind.Other, "MOAT");
+            if (u.Alive)
+                foreach (var c in active)
+                {
+                    int i = sg.Moat.IndexOf(c);
+                    var entry = moat.Mines[Math.Clamp(i < sg.MineEntries.Count ? sg.MineEntries[i] : 0, 0, moat.Mines.Count - 1)];
+                    MoatSpell(u, entry.SpellToCast);
+                    var friend = entry.SpellToCastOnFriend;
+                    if (friend.Spell is "SPELL_NONE" or "" || !RollPercent(friend.Chance)) continue;
+                    var targets = MineFriendTargets(friend.Spell);
+                    if (targets.Count > 0) MoatFriendSpell(targets[S.Rng.Next(targets.Count)], friend);
+                }
+            sg.SpentMines.AddRange(active);
             return;
         }
 
         Emit(new AbilityTriggered(u.Id, "MOAT", null));
-        RageEvent(u, "ReceiveMoatDamageRP");   // exe FUN_00c51120 (00c5116b..00c5117f)
+        RageEvent(u, "ReceiveMoatDamageRP");   // exe FUN_00c50fd0 (00c51021)
         DealDamage(u, sg.MoatDamage, -1, AttackKind.Other, "MOAT");
         if (!u.Alive || moat == null) return;
         foreach (var sp in moat.Spells) MoatSpell(u, sp);
-        if (moat.Mines.Count > 0)
+    }
+
+    /// <summary>
+    /// FUN_00c51240: the moat owner's stacks (owner +8, vf 0x6c) in order — for a rune (spell record +0x88 = 5, 00a345b0)
+    /// those of creature town 9 (Fortress, 004ba910) that FUN_00419f00(stack, 0) accepts; a warcry (school 6, 00a345e0)
+    /// ends the list; any other spell those whose resistance FUN_0097d2a0 is below 100. Not modelled: 00419f00's test
+    /// and 0097d2a0 (every listed stack is taken).
+    /// </summary>
+    List<Unit> MineFriendTargets(string spell)
+    {
+        var school = Db.Spell(spell)?.School;
+        var own = S.LivingOf(1).Where(o => o.Kind == UnitKind.Creature).ToList();
+        if (school == "MAGIC_SCHOOL_RUNIC") return own.Where(o => o.Town == Towns.Fortress).ToList();
+        if (school == "MAGIC_SCHOOL_WARCRIES") return new List<Unit>();
+        return own;
+    }
+
+    /// <summary>
+    /// The moat's set-up FUN_0085c7f0: with a non-empty MoatMines list (0x3c-byte entries at the town record +0x20) one
+    /// CArenaMoatMine (00c51a10, vtable 00e8df24) per tile of the moat building's list, in list order, each with a copy of
+    /// entry k (004169c0): k = 0 for one entry, else the battle RNG's vf 0x10 (008c0470, r % n) over n entries for the
+    /// first tile and over n − 1 for the next ones, skipping the previous tile's entry (k ≥ previous → k + 1) — two tiles in
+    /// a row never share an entry. Without mines the moat is one CArenaMoat over all tiles (00c51b10). Returns the entry
+    /// of each moat cell (its first tile).
+    /// </summary>
+    internal static List<int> MineEntries(List<Cell> tiles, List<Cell> moat, int n, Rng rng)
+    {
+        var byCell = new Dictionary<Cell, int>();
+        int prev = -1;
+        foreach (var c in tiles)
         {
-            // Fortress: one of six offensive effect / defensive rune pairs (p.323).
-            var pair = moat.Mines[S.Rng.Range(0, moat.Mines.Count - 1)];
-            MoatSpell(u, pair.SpellToCast);
-            if (defender.Count > 0) MoatFriendSpell(defender[S.Rng.Range(0, defender.Count - 1)], pair.SpellToCastOnFriend);
+            int k = 0;
+            if (n != 1)
+            {
+                k = rng.Next(prev >= 0 ? n - 1 : n);
+                if (prev >= 0 && prev <= k) k++;
+            }
+            byCell.TryAdd(c, k);
+            prev = k;
         }
+        return moat.Select(c => byCell.GetValueOrDefault(c)).ToList();
     }
 
     internal void MoatSpell(Unit u, MoatSpellDef sp)

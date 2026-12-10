@@ -63,4 +63,15 @@ public class GhostRulesTests
         Assert.Equal(1, GhostRules.PossessResistDice(null));
         Assert.Equal(1 + 2 + 7, GhostRules.PossessResistDice(new H5.Core.Data.CreatureDef { Tier = 7, Upgrade = true }));
     }
+
+    [Fact]
+    public void RevengeLevelsTruncateBeforeTheFractionRoll() // 00ca1473..00ca14c9: FISTP under OR AH,0xc
+    {
+        // Level 13, one curse: power chop(13 · 0.2f) = 2.6 → trunc(2.61) = 2, then +1 when the draw is below 0.6 (half to
+        // even gave 3 and never added).
+        var rng = new Rng(3);
+        var r = Enumerable.Range(0, 400).Select(_ => GhostRules.RevengeLevels(D, rng, 13, 1)).ToList();
+        Assert.All(r, v => Assert.InRange(v, 2, 3));
+        Assert.InRange(r.Count(v => v == 2), 100, 220);
+    }
 }

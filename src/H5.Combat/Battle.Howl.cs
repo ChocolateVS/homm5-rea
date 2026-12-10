@@ -29,6 +29,6 @@ public sealed partial class Battle
         w.AbilityUses[Ab.Howl] = 1;
         w.CopyFlag = false;   // 00a5cd4b: FUN_00c56750's copy-flag argument is 0 for the howled stack
         float max = (float)Stats.Get("combat/Creatures/Neutral/HowlMaxATBValueAtStart", 0.5);
-        SetAtb(w.Id, Math.Min((float)S.Rng.RangeD(0f, max), 1.25f));
+        SetAtb(w.Id, Math.Min(S.Rng.RangeX87(0f, max), 1.25f));   // 00a5cbc0 @ 00a5cdb6
     }
 }

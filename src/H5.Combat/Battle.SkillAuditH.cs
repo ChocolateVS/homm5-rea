@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Core.Data;
 
 namespace H5.Combat;
@@ -67,8 +68,9 @@ public static class SkillAuditH
     public static int ErraticManaSpend(int cost, bool perk, Func<int, bool> roll, Rng rng)
     {
         if (cost <= 0 || !perk || !roll(50)) return cost;
-        float r = (float)rng.RangeD(0.6f, 0.9f);
-        int spent = Math.Min(cost - 1, (int)(r * cost));
+        // 00bbf71d: battle RNG vf 8(0.6f, 0.9f) = 008c04e0, FIMUL cost (chopped), FISTP (truncates).
+        float r = rng.RangeX87(0.6f, 0.9f);
+        int spent = Math.Min(cost - 1, (int)X87.Mul(r, cost));
         return Math.Max(0, spent);
     }
 

@@ -6,6 +6,7 @@ using H5.Adventure.State;
 using H5.Combat;
 using H5.Core.Data;
 using H5.Core.IO;
+using H5.Core.Numerics;
 using H5.Core.Xdb;
 using HeroState = H5.Adventure.State.HeroState;
 
@@ -181,9 +182,11 @@ public static class GhostRules
     public static int RevengeLevels(GhostData d, Rng rng, int revengeLevel, int n)
     {
         if (n < 1) return 0;
-        float power = revengeLevel / n * (float)d.RevengeLevelLostPerRevenge + (float)d.RevengeLevelLostBase;
-        int levels = (int)Math.Round(power + 0.01f, MidpointRounding.ToEven);
-        if (rng.NextDouble() < power - levels) levels++;
+        // 00ca1473..00ca14c9: FILD (level / n), FMUL per, FADD base (chopped), FADD 0.01f, FISTP under OR AH,0xc
+        // (truncation); the draw (unsigned, + 2^32 when negative) · 2^-32, chopped, below chop(power − levels) → +1.
+        float power = X87.Add(X87.Mul(revengeLevel / n, (float)d.RevengeLevelLostPerRevenge), (float)d.RevengeLevelLostBase);
+        int levels = (int)X87.Add(power, 0.01f);
+        if (rng.RangeX87(0f, 1f) < X87.Sub(power, levels)) levels++;
         return levels;
     }
 

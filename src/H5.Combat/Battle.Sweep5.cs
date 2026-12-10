@@ -16,9 +16,10 @@ public sealed partial class Battle
     /// </summary>
     internal int GatingCount(Unit u, HeroState h)
     {
-        float product = (float)u.Count * (float)GatingPortion(u, h);
+        // 0086048d: FILD count, FMUL portion (chopped), floor; 00860539: vf 8(0, 1.0f) < chop(product − n).
+        float product = X87.Mul(u.Count, (float)GatingPortion(u, h));
         int n = (int)Math.Floor(product);
-        if ((float)S.Rng.NextDouble() < product - n) n++;
+        if (S.Rng.RangeX87(0f, 1f) < X87.Sub(product, n)) n++;
         return n;
     }
 

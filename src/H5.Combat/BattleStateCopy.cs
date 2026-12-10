@@ -121,6 +121,7 @@ public static class BattleStateCopy
         c.Buildings = Map(g.Buildings, Building);
         c.Moat = L(g.Moat);
         c.SpentMines = L(g.SpentMines);
+        c.MineEntries = L(g.MineEntries);
         c.FortLine = A(g.FortLine);
         return c;
     }

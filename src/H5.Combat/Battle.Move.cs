@@ -129,7 +129,7 @@ public sealed partial class Battle
         HashSet<Cell>? stop = null;
         if (moatStop && !u.Flying && u.Side == 0 && S.Siege is { Moat.Count: > 0 } sg)
         {
-            stop = new HashSet<Cell>(sg.Moat);
+            stop = new HashSet<Cell>(ActiveMoatCells(sg));
             stop.ExceptWith(u.CellsAt(u.Pos));
         }
         // FUN_00b5f0d0: Dijkstra with FIFO cost buckets; neighbours in MoveDirs order; a cell takes a new parent
@@ -159,6 +159,24 @@ public sealed partial class Battle
             }
         }
         return (dist, prev);
+    }
+
+    /// <summary>The moat cells whose field is active for an attacker: all of a plain moat; a mine moat's unspent mines
+    /// (00c50ef0: a spent mine is not marked by FUN_0085b370, so it neither stops nor is triggered again).</summary>
+    internal IEnumerable<Cell> ActiveMoatCells(SiegeState sg) =>
+        Db.Moats.TryGetValue(sg.Town, out var m) && m.Mines.Count > 0 ? sg.Moat.Where(c => !sg.SpentMines.Contains(c)) : sg.Moat;
+
+    /// <summary>The cells a stack newly covers at each step of a path (FUN_0085bbf0: the step's cells minus the previous
+    /// step's), in step order.</summary>
+    internal static List<Cell> NewCellsPerStep(Unit u, List<Cell> path)
+    {
+        var r = new List<Cell>();
+        for (int i = 1; i < path.Count; i++)
+        {
+            var old = u.CellsAt(path[i - 1]).ToHashSet();
+            foreach (var c in u.CellsAt(path[i])) if (!old.Contains(c) && !r.Contains(c)) r.Add(c);
+        }
+        return r;
     }
 
     List<Cell> PathTo(Unit u, Cell to)
@@ -199,7 +217,7 @@ public sealed partial class Battle
         // Fields entered along the way (flyers only touch the landing cells).
         var touched = u.Flying ? u.CellsAt(to).ToList() : path.Skip(1).SelectMany(p => u.CellsAt(p)).Distinct().ToList();
         EnterFields(u, touched);
-        if (u.Alive) EnterMoat(u, touched);
+        if (u.Alive) EnterMoat(u, NewCellsPerStep(u, u.Flying ? new List<Cell> { from, to } : path));
         if (u.HasEffect(H5.Combat.Fx.Invisible) && S.LivingOf(1 - u.Side).Any(e => AreAdjacent(u, e)))
             RemoveEffect(u, H5.Combat.Fx.Invisible);
         return path;

@@ -832,7 +832,7 @@ public sealed partial class Battle
                 double hp = baseDef.DamageAt(m).EvalX87(power);
                 Resurrect(target, (int)hp);
                 var pen = target.GetEffect(H5.Combat.Fx.ResurrectionPenalty);
-                AddEffect(target, new Effect { Id = H5.Combat.Fx.ResurrectionPenalty, Value = (pen?.Value ?? 0) + baseDef.DurationAt(m).Base, Dispellable = false });
+                AddEffect(target, new Effect { Id = H5.Combat.Fx.ResurrectionPenalty, Value = ResurrectionPenaltyAfter(pen?.Value ?? 0, baseDef.DurationAt(m).Base), Dispellable = false });
                 affected.Add(target.Id);
                 break;
             }
@@ -1288,7 +1288,7 @@ public sealed partial class Battle
                     u.BaseDefence = (int)(Stats.Get("combat/Spells/SummonHive/DefenseBase", 0) + Stats.Get("combat/Spells/SummonHive/DefensePerCasterLevel", 1) * casterLevel);
                     u.Power = (int)power;
                     u.Abilities.Add(Ab.ImmuneMagic);
-                    u.Atb = 0.5 + 0.5 * S.Rng.NextDouble();
+                    u.Atb = S.Rng.RangeX87(0.5f, 1f);   // hive ctor 008b1090: battle RNG vf 8(0.5f, 1.0f) → ATB setter 00a2d6a0
                     break;
                 }
                 case "SPELL_BLADE_BARRIER":

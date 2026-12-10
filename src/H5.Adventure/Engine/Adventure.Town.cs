@@ -47,7 +47,8 @@ public sealed partial class Adventure
         h.InTown = t.Object;
         Emit(new ObjectCaptured(t.Object, h.Owner));
         // Conquering a town is worth 500 experience (p.298). After a battle it is the battle experience's second +500
-        // (exe 00af34e4, BattleExperience); the unguarded capture's award is not traced (kept from the manual).
+        // (exe 00af34e4, BattleExperience); the unguarded capture's award is not traced (kept from the manual): no other
+        // 500-experience literal exists in the exe (combat_heroes_skills_h.md "second +500").
         if (!afterBattle) GainExperience(h, 500);
         // CAdvMapFlagged::SetOwner (00cd1010 / 00cd5400 → 004530e0 → 00451f90): the new owner's 12 around the town.
         if (PlayerByIndex(h.Owner) is { } np) RevealCaptured(np, t.Pos);

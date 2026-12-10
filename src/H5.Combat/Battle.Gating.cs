@@ -62,7 +62,7 @@ public sealed partial class Battle
         if (n <= 0) return reset;
         var low = new Cell(cell.X - (u.Size - 1), cell.Y - (u.Size - 1));
         var g = BattleSetup.AddCreature(Db, S, u.Side, u.CreatureId, n, low, summoned: true);
-        g.Atb = (float)S.Rng.RangeD(0f, 0.25f);
+        g.Atb = S.Rng.RangeX87(0f, 0.25f);
         g.OffField = true;
         g.HasMovedFromStart = true;
         g.AbilityUses[Ab.Gating] = 1;

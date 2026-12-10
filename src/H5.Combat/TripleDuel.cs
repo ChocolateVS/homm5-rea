@@ -291,7 +291,7 @@ public sealed partial class Battle
             if (t.Accepted)
             {
                 foreach (var u in mine.Where(u => u.IsWarMachine || u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed))
-                    SetAtb(u.Id, (float)S.Rng.RangeD(0f, 1f));
+                    SetAtb(u.Id, S.Rng.RangeX87(0f, 1f));
                 t.Accepted = false;
             }
         }

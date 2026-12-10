@@ -71,7 +71,7 @@ public sealed partial class Adventure
     void ResearcherRune(HeroState h)
     {
         if (h.Specialization != "HERO_SPEC_RESEARCHER") return;
-        if (!(S.Rng.NextDouble() < (float)Core.Stats.Get("combat/HeroSpecializations/Runemage/Researcher_ChanceToGetExtraRune", 0.25))) return;
+        if (!(S.Rng.RangeX87(0f, 1f) < (float)Core.Stats.Get("combat/HeroSpecializations/Runemage/Researcher_ChanceToGetExtraRune", 0.25))) return;
         for (int lvl = 1; lvl < 5; lvl++)
             foreach (var sp in SpellsOf(lvl, SchoolRunic))
                 if (!KnowsSpell(h, sp))

@@ -295,20 +295,35 @@ public sealed partial class Battle
     {
         double hp = u.BaseHealth + RageBonus(u, "DEMON_RAGE_BONUS_HEALTH");
         if (u.HasEffect(H5.Combat.Fx.BearRoar)) hp = BearRoarHealth((int)hp, Stats.Get("combat/Creatures/Fortress/BearRoar_HealthBonus", 0.1));   // exe 008a2130
-        if (u.GetEffect(H5.Combat.Fx.ResurrectionPenalty) is { } rp) hp *= Math.Max(0.1, 1 - rp.Value);
+        // vf 0x1a8 = 008a0f30: FILD vf 0x50, · chop(1.0 − penalty) (the stack's float, kept in [0, 0.99] by its writer
+        // 008a8390), FADD 0.5 (00e0ab70), FISTP under OR AH,0xc, at least 1.
+        if (u.GetEffect(H5.Combat.Fx.ResurrectionPenalty) is { } rp)
+            return Math.Max(1, (int)X87.Add(X87.Mul((int)hp, X87.Sub(1f, (float)rp.Value)), 0.5f));
         return Math.Max(1, (int)hp);
     }
 
-    /// <summary>Recomputes per-creature max HP after a change of effects, preserving the stack's damage ratio.</summary>
-    void RefreshHealth(Unit u)
+    /// <summary>
+    /// The creature health changed without a history entry (Bear Roar on / off, a new stack): the exe keeps the stack's
+    /// {count, top health} history as it is (its writers are only 008ad060 ← 008a7780 heal / damage and 008a8260 ← the
+    /// rage level 008a84e0 and the resurrection penalty 008a8390, plus the damage / count / set-up pushes 008a6e20,
+    /// 008a7d40, 008a7ef0, 008a8050, 008aaec0); the getters 008a4270 / 008a42e0 return them raw, the total is
+    /// (count − 1) · vf 0x1a8 + top (008a41f0 / 008a4190). The engine rescaled the stack by new / old.
+    /// </summary>
+    void RefreshHealth(Unit u) => u.MaxHealthCache = MaxHealthOf(u);
+
+    /// <summary>
+    /// The resurrection penalty's writer 008a8390 (vtable 00e4fee8): penalty = clamp(chop(penalty + delta), 0, 0.99f)
+    /// (FADD, 00465610 / 00465640 with 0x3f7d70a4), then 008a8260(vf 0x1a8 read after the change, time): the count
+    /// stays and a top health above the new creature health is cut to it (old = new, so no gain).
+    /// </summary>
+    internal static float ResurrectionPenaltyAfter(double penalty, double delta) =>
+        Math.Clamp(X87.Add((float)penalty, (float)delta), 0f, BitConverter.Int32BitsToSingle(0x3f7d70a4));
+
+    void PenaltyHealthRefresh(Unit u)
     {
         int newMax = MaxHealthOf(u);
-        if (newMax == u.MaxHealthCache || u.Count <= 0) { u.MaxHealthCache = newMax; return; }
-        int total = u.TotalHealth;
-        double ratio = newMax / (double)u.MaxHealthCache;
         u.MaxHealthCache = newMax;
-        int newTotal = Math.Max(1, (int)Math.Round(total * ratio));
-        SetTotalHealth(u, newTotal);
+        if (u.Count > 0 && newMax < u.TopHealth) u.TopHealth = newMax;
     }
 
     void SetTotalHealth(Unit u, int total)

@@ -1,4 +1,5 @@
 using H5.Core.Data;
+using H5.Core.Numerics;
 
 namespace H5.Combat;
 
@@ -13,7 +14,7 @@ public sealed partial class Battle
     public BattleState State => S;
     public GameDatabase Db { get; }
     RpgStats Stats => Db.Stats;
-    List<BattleEvent> _ev = new();
+    internal List<BattleEvent> _ev = new();
     const double Eps = 1e-9;
 
     public Battle(GameDatabase db, BattleState state)
@@ -131,8 +132,12 @@ public sealed partial class Battle
     void StartAtb(HeroState h)
     {
         if (!h.Present) return;
-        h.Atb = S.Rng.NextDouble() * 0.25;
-        if (h.HasPerk(Sk.SwiftMind)) h.Atb += Stats.Get("combat/HeroSkills/Runemage/QuicknessOfMind_InitiativeBonus", 0.25);
+        // The base ctor's draw (00a73e70: battle RNG vf 8(0, 0.25f)), then Swift Mind (vf 0x174(0x9b) > 0, 00bc2010):
+        // clamp(chop(atb + RPGStats +0x6bc), 0, 1.25f) (FADD float, 00465610 / 00465640).
+        float atb = S.Rng.RangeX87(0f, 0.25f);
+        if (h.HasPerk(Sk.SwiftMind))
+            atb = Math.Clamp(X87.Add(atb, (float)Stats.Get("combat/HeroSkills/Runemage/QuicknessOfMind_InitiativeBonus", 0.25)), 0f, 1.25f);
+        h.Atb = atb;
         // Offender (combat hero ctor 00bc2010: HasSpecialization(0x4a) → flag +0x100, ATB set to 0x3f7ff972 through
         // FUN_00a2d6a0): the hero acts first; the flag also switches its log entries (CombatScreen).
         if (h.Specialization == "HERO_SPEC_OFFENDER") h.Atb = BitConverter.Int32BitsToSingle(0x3f7ff972);
@@ -147,7 +152,7 @@ public sealed partial class Battle
         foreach (var u in S.Units)
         {
             u.StartPos = u.Pos;
-            u.Atb = S.Rng.NextDouble() * 0.25;   // fan manual p.310
+            u.Atb = S.Rng.RangeX87(0f, 0.25f);   // unit base ctor 00a73e70: battle RNG vf 8(0, 0.25f) = 008c04e0
         }
         foreach (var h in S.Heroes) StartAtb(h);
         // Triple duel: the armies kept in the side's storage were built with the battle (loader 008560a0 → 00853e70
@@ -157,7 +162,7 @@ public sealed partial class Battle
             if (Triple(side) is { } t)
                 foreach (var army in t.Armies)
                 {
-                    foreach (var u in army.Units) u.Atb = S.Rng.NextDouble() * 0.25;
+                    foreach (var u in army.Units) u.Atb = S.Rng.RangeX87(0f, 0.25f);
                     if (army.Hero != null) StartAtb(army.Hero);
                 }
         CombatStartEffects();
@@ -266,7 +271,8 @@ public sealed partial class Battle
         if (i >= 0) u.Effects[i] = e; else u.Effects.Add(e);
         Emit(new EffectAdded(u.Id, e.Id, double.IsPositiveInfinity(e.Remaining) ? -1 : e.Remaining, e.Value));
         BondOfLightCopy(u, e);
-        if (e.Id is H5.Combat.Fx.BearRoar or H5.Combat.Fx.ResurrectionPenalty) RefreshHealth(u);
+        if (e.Id == H5.Combat.Fx.ResurrectionPenalty) PenaltyHealthRefresh(u);
+        else if (e.Id == H5.Combat.Fx.BearRoar) RefreshHealth(u);
         return e;
     }
 

@@ -228,7 +228,7 @@ public sealed partial class Battle
     {
         if (h.Resources == null || sp.ResourceCost == null) return;
         bool fine = h.HasPerk(Sk.FineRune)
-                    && (float)S.Rng.RangeD(0, 1) < (float)Stats.Get("combat/HeroSpecializations/Runemage/FineRuneProbability", 0.5);
+                    && S.Rng.RangeX87(0f, 1f) < (float)Stats.Get("combat/HeroSpecializations/Runemage/FineRuneProbability", 0.5);
         var cost = RuneCost(h, sp, target, fine);
         for (int i = 0; i < 7; i++) { h.Resources[i] -= cost[i]; h.ResourcesSpent[i] += cost[i]; }
     }
