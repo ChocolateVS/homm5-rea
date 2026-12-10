@@ -12,10 +12,11 @@ namespace H5Reborn.Settings;
 /// size renders the game at that size and upscales it, which is what a mode
 /// switch looked like on LCDs.
 ///
-/// UI scale is a deliberate, user-requested extension of the original: the stock
-/// UI is laid out in real pixels (authored for 1024x768) and would shrink on
-/// high-DPI screens. Layout keeps the original anchoring rules; the laid-out UI is
-/// then scaled uniformly. "Auto" picks the largest step not above height/1080.
+/// UI scale: the original lays its UI out on a virtual screen 768 high and draws it
+/// × screen / virtual; that is the default here. Layout keeps the original anchoring
+/// rules; the laid-out UI is then scaled uniformly. Extension (user-requested): the
+/// options also offer "Auto" (the largest step not above height/1080, 1:1 pixels at
+/// 1080p) and fixed scales.
 /// </summary>
 public static class VideoSettings
 {
@@ -27,8 +28,12 @@ public static class VideoSettings
     public static DisplayMode Mode { get; set; } = DisplayMode.Fullscreen;
     /// <summary>Requested resolution; (0,0) means the desktop size.</summary>
     public static Vector2I Resolution { get; set; } = new(1920, 1080);
-    /// <summary>0 = automatic, otherwise a fixed UI scale factor.</summary>
+    /// <summary>
+    /// 0 = the original's scale (<see cref="OriginalUiScale"/>, the default); <see cref="UiScaleStepped"/> = this
+    /// port's stepped scale (<see cref="AutoUiScale"/>); otherwise a fixed UI scale factor.
+    /// </summary>
     public static float UiScaleSetting { get; set; }
+    public const float UiScaleStepped = -1f;
 
     /// <summary>Raised when the effective UI scale or render size may have changed.</summary>
     public static event Action? Changed;
@@ -52,9 +57,19 @@ public static class VideoSettings
         {
             if (_cliUiScale is { } cli) return cli;
             if (UiScaleSetting > 0) return UiScaleSetting;
-            return AutoUiScale(RenderSize.Y);
+            return UiScaleSetting < 0 ? AutoUiScale(RenderSize.Y) : OriginalUiScale(RenderSize);
         }
     }
+
+    /// <summary>
+    /// The original's UI scale (H5_Game.exe 00b295d0 / 00b29360): the UI is laid out on a virtual screen of
+    /// 1024×768 that grows in width on aspects above 4:3 (768·aspect + 0.99, truncated) and in height below, and is
+    /// drawn × screen / virtual: screen height / 768 at 4:3 and wider (1.406 at 1920×1080), screen width / 1024 below.
+    /// </summary>
+    public static float OriginalUiScale(Vector2 size) =>
+        size.X <= 0 || size.Y <= 0 ? 1f : Math.Min(size.X / 1024f, size.Y / 768f);
+
+    /// <summary>This port's alternative (extension): the largest step not above height/1080, so 1080p keeps 1:1 pixels.</summary>
 
     public static float AutoUiScale(float height)
     {

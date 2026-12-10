@@ -23,7 +23,7 @@ public partial class GameOptionsScreen : UiScreen
 {
     static readonly (string Label, float Value)[] Scales =
     {
-        ("Auto", 0), ("100%", 1), ("125%", 1.25f), ("133%", 4f / 3f), ("150%", 1.5f), ("200%", 2), ("250%", 2.5f), ("300%", 3),
+        ("Original", 0), ("Auto", VideoSettings.UiScaleStepped), ("100%", 1), ("125%", 1.25f), ("133%", 4f / 3f), ("150%", 1.5f), ("200%", 2), ("250%", 2.5f), ("300%", 3),
     };
     static readonly string[] Modes = { "Full screen", "Windowed", "Borderless window" };
 
@@ -438,7 +438,8 @@ public partial class GameOptionsScreen : UiScreen
         _refreshers.Add(() =>
         {
             int index = Array.FindIndex(Scales, s => Math.Abs(s.Value - VideoSettings.UiScaleSetting) < 0.01f);
-            scale?.SetItems(Scales.Select(s => s.Value == 0 ? $"Auto ({VideoSettings.AutoUiScale(VideoSettings.RenderSize.Y) * 100:0}%)" : s.Label), Math.Max(0, index));
+            scale?.SetItems(Scales.Select(s => s.Value == 0 ? $"Original ({VideoSettings.OriginalUiScale(VideoSettings.RenderSize) * 100:0}%)"
+                : s.Value < 0 ? $"Auto ({VideoSettings.AutoUiScale(VideoSettings.RenderSize.Y) * 100:0}%)" : s.Label), Math.Max(0, index));
         });
     }
 

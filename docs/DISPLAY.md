@@ -18,13 +18,16 @@
   alignments (panels in corners/edges, centred windows centred); `ALIGN_CENTER` centres the 1024x768 canvas;
   `ALIGN_LOW_END`/`ALIGN_HIGH_END` pin it. Nothing is stretched. See `docs/formats/ui.md`.
 
-## UI scale (extension, user-requested)
-- The original UI is pixel-sized and would be tiny at 1440p/4K. `UiScreen` lays the window tree out at
-  `screen / scale` with the original rules and scales the laid-out tree uniformly; input hit-testing follows
-  the transform.
-- Auto (default): the largest step not above `height / 1080` from {1, 1.25, 1.33, 1.5, 1.75, 2, 2.5, 3, 4}:
-  1080p → 1.0, 1440p → 1.33, 2160p → 2.0. Below 1080p the scale stays 1.0 (the original's native size).
-  Override in Options ("Interface scale") or with `--ui-scale=`.
+## UI scale
+- The original lays its UI out on a virtual screen and draws it × screen / virtual (H5_Game.exe `00b295d0`,
+  `00b29360`): 1024x768, wider on aspects above 4:3 (768 x aspect), taller below. `UiScreen` lays the window tree out
+  at `screen / scale` with the original rules and scales the laid-out tree uniformly; input hit-testing follows the
+  transform.
+- Original (default): scale = min(width / 1024, height / 768): 1080p → 1.406, 1440p → 1.875, 2160p → 2.813.
+- Extension (user-requested), Options → "Interface scale": "Auto" = the largest step not above `height / 1080` from
+  {1, 1.25, 1.33, 1.5, 1.75, 2, 2.5, 3, 4} (1080p → 1.0, 1440p → 1.33, 2160p → 2.0: more room, smaller UI), or a
+  fixed scale. Stored in `user://video.cfg` (`ui_scale`: 0 = original, -1 = Auto, else the factor); `--ui-scale=`
+  overrides it.
 - Integer scales draw the bitmap fonts and textures with nearest filtering (pixel-exact); fractional scales use
   linear filtering.
 

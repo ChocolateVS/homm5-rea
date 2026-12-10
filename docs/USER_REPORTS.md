@@ -34,7 +34,13 @@ from the description. Move an item to "Done" with the commit when fixed.
    duplicate or clipped entry left. NOT changed: the "Experience:" label. Its data places it at y 138 of HeroInfo
    (instance position 132,36 on the shared EPA_HIGH_END: 00a500c0 merge, 00a4d630 case 2), over the page header, and
    no code hides or moves it (006bf580 / 006bed90); a screenshot of the original showing it elsewhere would be needed
-   to overturn the trace.
+   to overturn the trace. Re-traced 2026-12-10 against "HIGH_END measures from the far edge" (which would give y 66): refuted — the exe adds the
+   position (00a4d630 case 2, FADD), and 49 other high-end windows in the data have negative positions that only stay inside
+   their parents that way (scroll bars −4, the options' Accept −61). The 66 comes from the HeroScreen2 → 3 edit, which swapped
+   the Name / Description heights (26 ↔ 66) and left the old position; nothing in the hero screen code touches the label
+   (AUDIT_UI "HeroInfo 'Experience:' label", "Child order"). Left as the exe places it; hiding or moving it would be a
+   deviation for the coordinator / user to decide. The hero screens now use the exe's virtual screen (768 high: 1.406× at
+   1080p, "Interface scale: Original"), so the pages are no longer small and pushed into the corner.
 
 28. **Hero screen pages** ("when i double click the player, only the first page works … i can't go to the hero's artifacts
    or spells"): reproduced off-screen (stock and MMH55 A2M1, double click on the hero, then the bookmarks): every bookmark
