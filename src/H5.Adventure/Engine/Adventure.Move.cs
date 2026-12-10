@@ -809,15 +809,83 @@ public sealed partial class Adventure
 
     void RevealAround(HeroState h) => Reveal(PlayerByIndex(h.Owner), h.Pos, LookRange(h));
 
+    /// <summary>
+    /// The IAdvMapFlagged objects (object vf 4 ≠ 0; the floor registry +0x60 that 00997160 fills with them, read by floor
+    /// vf 0x28 = 0099d520): towns, mines, abandoned mines, dwarven warrens, dwellings, garrisons, and the
+    /// CAdvMapBuildingFlagged buildings — the map loader 0041d360 builds those only for BUILDING_LIGHTHOUSE and
+    /// BUILDING_DEN_OF_THIEVES. Ships are flagged too but have no map object here (<see cref="BoatState.Owner"/>).
+    /// </summary>
+    public static bool IsFlagged(MapObject o) => o.Kind is ObjectKind.Town or ObjectKind.Mine or ObjectKind.AbandonedMine
+        or ObjectKind.DwarvenWarren or ObjectKind.Dwelling or ObjectKind.Garrison
+        || o.Kind == ObjectKind.Building && o.Shared.Type is "BUILDING_LIGHTHOUSE" or DenOfThieves;
+
+    /// <summary>The sight of a flagged object: a fixed 12 (an immediate in 004fc9d0 and 00451f90; no fort level, building or capital term).</summary>
+    public const int FlaggedSightRadius = 12;
+
+    /// <summary>
+    /// The map start's reveal (0041ecd0 → IPlayer vf 0x198 = 004fd510: floors 0 and 1 → 004fc9d0, after the fog reset
+    /// vf 0x194; not run on a load, the fog layers are saved with the player, 00501940 fields 0x12 / 0x13): loop 1, every
+    /// flagged object of the floor the player owns → 0098f4e0(12, open, main layer, mode 1) = its own fog and the allies'
+    /// (<see cref="RevealShared"/>); loop 2, every hero of his on the floor → his own fog only (vf 0x1b0 direct, r = hero
+    /// vf 0x230 = <see cref="LookRange"/>). Loop 3 (the multiplayer ghosts, world vf 0x8c) has no counterpart here.
+    /// </summary>
     void RevealOwned(PlayerState p)
     {
+        foreach (var t in S.Towns.Where(t => t.Owner == p.Index)) RevealShared(p, t.Pos, FlaggedSightRadius, emit: false);
+        foreach (var o in Map.Objects)
+        {
+            if (o.Kind == ObjectKind.Town || !IsFlagged(o)) continue;
+            if (!S.Objects.TryGetValue(o.Index, out var os) || os.Removed || os.Owner != p.Index) continue;
+            RevealShared(p, o.Pos, FlaggedSightRadius, emit: false);
+        }
         foreach (var h in S.Heroes.Where(h => h.Alive && h.Owner == p.Index)) Reveal(p, h.Pos, LookRange(h), emit: false);
-        // Towns: a fixed 12 (an immediate, not BaseHeroLookRange): 004fc9d0 (IPlayer vf 0x198 via 004fd510, at map
-        // start / load) reveals every flagged object the player owns with 0098f4e0(12, 1, 0, mode 1), and the capture
-        // (CAdvMapFlagged::SetOwner 004530e0 → 00451f90) the same; no fort-level, building or capital term. The disc is
-        // dx² + dy² ≤ r² (004fc170). Not ported (AUDIT_ADVENTURE GAP): the other flagged objects (mines, dwellings, …) and
-        // mode 1's sharing with allies.
-        foreach (var t in S.Towns.Where(t => t.Owner == p.Index)) Reveal(p, t.Pos, 12, emit: false);
+    }
+
+    /// <summary>
+    /// A flagged object's new owner (CAdvMapFlagged::SetOwner 004530e0 → 00451f90, for any new owner but none): the
+    /// object's position (vf 0xa4) → 0098f4e0(12, 1, 0, mode 1). Losing an object closes nothing (00451f90 with no owner
+    /// only clears +0xd0 / +0xe8).
+    /// </summary>
+    void RevealCaptured(PlayerState p, Tile pos) => RevealShared(p, pos, FlaggedSightRadius);
+
+    /// <summary>
+    /// 0098f4e0 mode 1: the player's own fog (vf 0x1b0), then for players 1..8 other than him that exist (vf 0x68), in
+    /// id order, each in his team (00a85030: vf 0x14 equal) that he doesn't deny (vf 0x22c = 004fbee0: allied and not in
+    /// +0x66c, <see cref="PlayerState.FogDeniedAllies"/>) gets the same circle opened in his fog.
+    /// </summary>
+    void RevealShared(PlayerState p, Tile c, int r, bool emit = true)
+    {
+        Reveal(p, c, r, emit);
+        foreach (var a in S.Players.OrderBy(x => x.Index))
+            if (a != p && SharesFogWith(p, a)) Reveal(a, c, r, emit);
+    }
+
+    /// <summary>vf 0x22c = 004fbee0: same team (00a85030) and not in the player's +0x66c list.</summary>
+    bool SharesFogWith(PlayerState p, PlayerState ally) =>
+        Allied(p.Index, ally.Index) && p.FogDeniedAllies?.Contains(ally.Index) != true;
+
+    /// <summary>
+    /// vf 0x228 = 004fd550 (AllowOpenFogOfWarForAlly's command 0042a0e0, and the map's DenyFogOfWarForAllies): deny adds
+    /// the ally to +0x66c unless there, allow removes him.
+    /// </summary>
+    internal static void DenyFogForAlly(PlayerState p, int ally, bool deny)
+    {
+        if (deny)
+        {
+            p.FogDeniedAllies ??= new();
+            if (!p.FogDeniedAllies.Contains(ally)) p.FogDeniedAllies.Add(ally);
+        }
+        else if (p.FogDeniedAllies != null)
+        {
+            p.FogDeniedAllies.Remove(ally);
+            if (p.FogDeniedAllies.Count == 0) p.FogDeniedAllies = null;
+        }
+    }
+
+    /// <summary>AllowOpenFogOfWarForAlly(player, ally, allow) (005e51f0, ids 1..8 checked by the caller): no-op for a player not in the game.</summary>
+    public void ScriptAllowFogForAlly(int player, int ally, bool allow)
+    {
+        if (PlayerByIndex(player) is { } p) DenyFogForAlly(p, ally, !allow);
     }
 
     void Reveal(PlayerState? p, Tile c, int r, bool emit = true)
@@ -827,8 +895,11 @@ public sealed partial class Adventure
         if (f == null || c.Floor >= p.Explored.Count) return;
         var ex = p.Explored[c.Floor];
         int n = 0;
-        for (int y = Math.Max(0, c.Y - r); y <= Math.Min(f.Height - 1, c.Y + r); y++)
-            for (int x = Math.Max(0, c.X - r); x <= Math.Min(f.Width - 1, c.X + r); x++)
+        // 004fc170: the square clipped to the floor without its border (+0xe0 per floor = floor vf 0x68 = the map's
+        // BorderSize, set by the fog reset 004ffd30): border .. size − border − 1; inside it the disc dx² + dy² ≤ r².
+        int b = Map.BorderSize;
+        for (int y = Math.Max(b, c.Y - r); y <= Math.Min(f.Height - b - 1, c.Y + r); y++)
+            for (int x = Math.Max(b, c.X - r); x <= Math.Min(f.Width - b - 1, c.X + r); x++)
             {
                 int dx = x - c.X, dy = y - c.Y;
                 if (dx * dx + dy * dy > r * r) continue;

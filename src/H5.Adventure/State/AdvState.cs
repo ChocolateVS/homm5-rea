@@ -138,6 +138,14 @@ public sealed class PlayerState
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int CartographerMaps;
+    /// <summary>
+    /// CPlayer +0x66c: allies (player indexes) this player's shared reveals don't open — filled from the map's
+    /// DenyFogOfWarForAllies at the start (00c9fa80 → vf 0x228(id, 0)) and by AllowOpenFogOfWarForAlly (vf 0x228 =
+    /// 004fd550: allow removes, deny adds once); read by vf 0x22c = 004fbee0. Written only when set, so games without
+    /// one hash as before.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? FogDeniedAllies;
     public HashSet<int> Keys = new();
     /// <summary>The chosen campaign bonus: CPlayer +0x694 (interface +0x678), set by vf 0x230 = 00500e70 with the 1-based
     /// position among the offered bonuses (006b29d0 → 0042bcb0), read by vf 0x234 = 00500e90

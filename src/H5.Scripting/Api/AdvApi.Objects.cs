@@ -597,7 +597,17 @@ public sealed partial class AdventureScripting
             World.Settings[$"warfog_land:{player.Index + 1}"] = c.Bool(0) ? "1" : "0";
             World.Settings[$"warfog_sea:{player.Index + 1}"] = c.Bool(1) ? "1" : "0";
         });
-        Reg("AllowOpenFogOfWarForAlly", c => World.Settings[$"ally_fog:{c.Int(0)}"] = c.Bool(1) ? "1" : "0");
+        // 0x005e51f0: (player 1..8, ally 1..8, allow) → command 0042a0e0: player vf 0x228(ally, allow) = 004fd550 (the
+        // ally leaves / joins the player's deny list +0x66c, read by the shared reveals 0098f4e0 mode 1 through vf 0x22c).
+        Reg("AllowOpenFogOfWarForAlly", c =>
+        {
+            int p = c.Int(0);
+            if (p <= 0 || p >= 9) throw c.Error($"Invalid player id #{p}");
+            int a = c.Int(1);
+            if (a <= 0 || a >= 9) throw c.Error($"Invalid ally player id #{a}");
+            bool allow = c.Int(2) != 0;   // local_34[0xe] != 0
+            Change(() => Game.ScriptAllowFogForAlly(p - 1, a - 1, allow));
+        });
     }
 
     bool Removed(MapObject o) => S.Objects.TryGetValue(o.Index, out var os) && os.Removed;

@@ -47,8 +47,8 @@ public sealed partial class Adventure
         Emit(new ObjectCaptured(t.Object, h.Owner));
         // Conquering a town is worth 500 experience (p.298).
         GainExperience(h, 500);
-        if (prev >= 0 && PlayerByIndex(prev) is { } pp) RevealOwned(pp);
-        RevealOwned(PlayerByIndex(h.Owner)!);
+        // CAdvMapFlagged::SetOwner (00cd1010 / 00cd5400 → 004530e0 → 00451f90): the new owner's 12 around the town.
+        if (PlayerByIndex(h.Owner) is { } np) RevealCaptured(np, t.Pos);
         if (prev != h.Owner) ObjEventTownCaptured(prev, h.Owner);   // checker slot 12
     }
 

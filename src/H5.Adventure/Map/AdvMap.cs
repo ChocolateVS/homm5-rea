@@ -122,6 +122,11 @@ public sealed class MapPlayer
     public List<string> BannedHeroes = new(), AllowedHeroes = new(), BannedHeroRaces = new();
     /// <summary>The map's VictoryMessageRef / DefeatMessageRef texts (null when empty: the RPGRoot defaults apply).</summary>
     public string? VictoryMessage, DefeatMessage;
+    /// <summary>
+    /// The map's DenyFogOfWarForAllies (player record +0xc8, the last field read by 00a007f0; player indexes): 00c9fa80
+    /// hands each to the new player's vf 0x228(id, 0) = 004fd550, the list of allies its reveals don't open (CPlayer +0x66c).
+    /// </summary>
+    public List<int> DenyFogOfWarForAllies = new();
 }
 
 public sealed class MapObjective

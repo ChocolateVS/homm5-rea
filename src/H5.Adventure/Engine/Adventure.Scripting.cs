@@ -195,6 +195,7 @@ public sealed partial class Adventure
         t.OwnedSinceDay = S.Day;
         S.Obj(t.Object).Owner = player;
         Emit(new ObjectCaptured(t.Object, player));
+        if (PlayerByIndex(player) is { } np) RevealCaptured(np, t.Pos);   // SetOwner 004530e0 → 00451f90
         if (prev != player) ObjEventTownCaptured(prev, player);
     }
 

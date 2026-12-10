@@ -129,6 +129,7 @@ public sealed class MapLoader
                 // player +0x170 / +0x17c), an empty one replaced by RPGRoot DEFAULT_VICTORY_MESSAGE / _DEFEAT_MESSAGE.
                 VictoryMessage = EndText(files.ReadText(p.Href("VictoryMessageRef"))),
                 DefeatMessage = EndText(files.ReadText(p.Href("DefeatMessageRef"))),
+                DenyFogOfWarForAllies = p.StrItems("DenyFogOfWarForAllies").Select(PlayerIndex).Where(i => i >= 0).ToList(),
             });
         }
     }

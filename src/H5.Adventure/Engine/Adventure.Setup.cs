@@ -87,6 +87,8 @@ public sealed partial class Adventure
             if (!PlayableRaces.Contains(race)) race = PlayableRaces[S.Rng.Next(PlayableRaces.Length)];
             var p = new PlayerState { Index = mp.Index, Team = teams[mp.Index] >= 0 ? teams[mp.Index] : mp.Team, Race = race, Colour = PlayerColour(mp), Human = ps.Human && mp.CanBeHuman };
             p.Purse = StartPurse(p.Human);
+            // 00c9fa80: the map's DenyFogOfWarForAllies, each through vf 0x228(id, 0) (004fd550 adds an id once).
+            foreach (var a in mp.DenyFogOfWarForAllies) DenyFogForAlly(p, a, deny: true);
             foreach (var f in Map.Floors)
                 p.Explored.Add(f == null ? Array.Empty<bool>() : new bool[f.Width * f.Height]);
             S.Players.Add(p);
