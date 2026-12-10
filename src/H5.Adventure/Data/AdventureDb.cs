@@ -138,7 +138,7 @@ public sealed partial class AdventureDb
     SharedCatalog? _catalog;
 
     /// <summary>Shared object descriptors (random towns and dwellings swap theirs at game start).</summary>
-    public SharedCatalog Catalog => _catalog ??= new SharedCatalog(_xdb ?? throw new InvalidOperationException("no archives"));
+    public SharedCatalog Catalog => _catalog ?? Interlocked.CompareExchange(ref _catalog, new SharedCatalog(_xdb ?? throw new InvalidOperationException("no archives")), null) ?? _catalog!;
 
     Dictionary<string, List<string>>? _sharedGroups;
 

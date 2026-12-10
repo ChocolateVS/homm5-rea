@@ -161,8 +161,10 @@ public sealed class AdvMapSource
     readonly PakFileSystem _fs;
     readonly GameInstall? _install;
     readonly string _tempDir;
-    AdventureDb? _db;
-    RmgDatabase? _rmg;
+    // One source serves a host's sessions (server threads) and, in a player's own host, the game's screens and
+    // replica (main thread): each database is loaded once, whoever asks first, and the others wait for it.
+    readonly Lazy<AdventureDb> _db;
+    readonly Lazy<RmgDatabase> _rmg;
 
     public AdvMapSource(GameDatabase core, PakFileSystem fs, GameInstall? install, string? tempDir = null)
     {
@@ -170,10 +172,12 @@ public sealed class AdvMapSource
         _fs = fs;
         _install = install;
         _tempDir = tempDir ?? Path.Combine(Path.GetTempPath(), "H5Reborn", "netmaps");
+        _db = new(() => AdventureDb.Load(_core, _fs));
+        _rmg = new(() => RmgDatabase.Load(new XdbLoader(_fs)));
     }
 
-    public AdventureDb Db => _db ??= AdventureDb.Load(_core, _fs);
-    public RmgDatabase Rmg => _rmg ??= RmgDatabase.Load(new XdbLoader(_fs));
+    public AdventureDb Db => _db.Value;
+    public RmgDatabase Rmg => _rmg.Value;
     public PakFileSystem Fs => _fs;
     public GameInstall? Install => _install;
 
@@ -223,7 +227,7 @@ public sealed class AdvMapSource
             Directory.CreateDirectory(_tempDir);
             var name = string.Concat(s.Map["user:".Length..].Where(c => !Path.GetInvalidFileNameChars().Contains(c)));
             var path = Path.Combine(_tempDir, $"{name}-{MapHash.Bytes(userMapBytes)}.h5m");
-            if (!File.Exists(path)) File.WriteAllBytes(path, userMapBytes);
+            WriteOnce(path, userMapBytes);
             r = new MapCatalog.MapRef(s.Map, path, true);
         }
         if (r == null) throw new FileNotFoundException($"Map '{s.Map}' is not installed.");
@@ -231,6 +235,24 @@ public sealed class AdvMapSource
         var loaded = new MapLoader(_core, _fs).Load(files);
         byte[]? bytes = r.IsUserMap ? File.ReadAllBytes(r.Source) : null;
         return new LoadedMap(db, loaded, files, bytes);
+    }
+
+    /// <summary>
+    /// The file appears under its name complete or not at all: the folder is shared by every game and server of the
+    /// machine (and by a host's server thread and its own client), and another of them may be about to read the same
+    /// map (the name carries the content's hash, so whoever wrote it wrote the same bytes).
+    /// </summary>
+    internal static void WriteOnce(string path, byte[] bytes)
+    {
+        if (File.Exists(path)) return;
+        var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        File.WriteAllBytes(tmp, bytes);
+        try { File.Move(tmp, path); }
+        catch (IOException)
+        {
+            File.Delete(tmp);
+            if (!File.Exists(path)) throw;
+        }
     }
 }
 

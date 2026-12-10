@@ -61,22 +61,128 @@ public class LobbyServerTests
     }
 
     /// <summary>A session that holds something (the adventure session: a paused computer turn's thread) until its host drops it.</summary>
-    sealed class HeldSession(List<string> log) : IGameSession, IDisposable
+    sealed class HeldSession(HeldFactory f) : IGameSession, ITickableSession, IDisposable
     {
         public IReadOnlyList<JsonNode> Start(IReadOnlyList<RoomPlayer> players, JsonObject? settings, ulong seed) =>
             players.Select((_, i) => (JsonNode)new JsonObject { ["side"] = i }).ToList();
-        public SessionResult Apply(int side, JsonNode command) => new SessionResult.Accepted(new JsonObject(), "");
-        public GameEnded? OnSideLeft(int side) => new(1 - side, "opponent left");
-        public void Dispose() { lock (log) log.Add("disposed"); }
+        public SessionResult Apply(int side, JsonNode command)
+        {
+            if (command["boom"] != null) throw new InvalidOperationException("boom");
+            if (command["hold"] != null) { f.Holding.Set(); f.Release.Wait(TimeSpan.FromSeconds(30)); }
+            return new SessionResult.Accepted(new JsonObject(), "");
+        }
+        public SessionResult? Tick(long nowMs) => f.TickThrows ? throw new InvalidOperationException("tick boom") : null;
+        public GameEnded? OnSideLeft(int side) => f.LeaveThrows ? throw new InvalidOperationException("leave boom") : new(1 - side, "opponent left");
+        public void Dispose() { lock (f.Log) f.Log.Add("disposed"); }
     }
 
+    /// <summary>Its sessions fail on demand: a {"boom"} command throws, a {"hold"} command keeps the server lock until released.</summary>
     sealed class HeldFactory(List<string> log) : IGameSessionFactory
     {
+        public readonly List<string> Log = log;
+        public volatile bool TickThrows, LeaveThrows;
+        public readonly ManualResetEventSlim Holding = new(), Release = new();
         public string Mode => "count";
         public int MinPlayers => 2;
         public int MaxPlayers => 2;
         public string? ValidatePlayerOptions(JsonObject? options) => null;
-        public IGameSession Create() => new HeldSession(log);
+        public IGameSession Create() => new HeldSession(this);
+    }
+
+    [Fact]
+    public async Task StatsDoNotWaitForABusyServer()
+    {
+        // A long computer turn holds the server lock; LAN beacon replies and master heartbeats (GameHost) ask for the
+        // counts meanwhile and must get them at once.
+        var f = new HeldFactory(new List<string>());
+        await using var server = new LobbyServer(new[] { f });
+        server.Start(0, IPAddress.Loopback);
+        var (a, _, b, _) = await StartedGame(server);
+        await using var _a = a; await using var _b = b;
+        Assert.Equal((2, 0, 1), server.Stats());
+        a.SendCommand(new JsonObject { ["hold"] = true });
+        try
+        {
+            Assert.True(f.Holding.Wait(TimeSpan.FromSeconds(10)));
+            var stats = await Task.Run(server.Stats).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal((2, 0, 1), stats);
+        }
+        finally { f.Release.Set(); }
+    }
+
+    [Fact]
+    public async Task FailedCommandIsRefusedAndRepeatedFailuresStopTheGame()
+    {
+        var log = new List<string>();
+        var f = new HeldFactory(log);
+        await using var server = new LobbyServer(new[] { f });
+        server.Start(0, IPAddress.Loopback);
+        var (a, aLog, b, bLog) = await StartedGame(server);
+        await using var _a = a; await using var _b = b;
+
+        // One failure: the sender's command is answered (it does not wait for it for good) and the game goes on.
+        int seq = a.SendCommand(new JsonObject { ["boom"] = true });
+        Assert.Equal(seq, (await WaitFor<CommandRejected>(a, aLog)).ClientSeq);
+        Assert.Equal(0, a.PendingCommands);
+        a.SendCommand(new JsonObject { ["ok"] = true });
+        Assert.Equal(1, (await WaitFor<GameUpdate>(a, aLog)).Seq);
+        await WaitFor<GameUpdate>(b, bLog);
+
+        // The good command cleared the count; LobbyServer.MaxSessionFaults failures in a row stop the game.
+        for (int i = 0; i < LobbyServer.MaxSessionFaults; i++)
+        {
+            seq = b.SendCommand(new JsonObject { ["boom"] = true });
+            Assert.Equal(seq, (await WaitFor<CommandRejected>(b, bLog)).ClientSeq);
+            if (i < LobbyServer.MaxSessionFaults - 1) lock (log) Assert.Empty(log);
+        }
+        foreach (var (c, l) in new[] { (a, aLog), (b, bLog) })
+        {
+            Assert.Equal("game_error", (await WaitFor<ErrorMsg>(c, l)).Code);
+            var ended = await WaitFor<GameEnded>(c, l);
+            Assert.Null(ended.WinnerSide);
+            Assert.Equal("server error", ended.Reason);
+            await WaitFor<RoomState>(c, l, r => !r.InProgress);
+        }
+        lock (log) Assert.Equal(new[] { "disposed" }, log);
+    }
+
+    [Fact]
+    public async Task FailingTicksStopTheGameInsteadOfFailingForGood()
+    {
+        var serverLog = new List<string>();
+        var f = new HeldFactory(new List<string>());
+        await using var server = new LobbyServer(new[] { f }, log: l => { lock (serverLog) serverLog.Add(l); });
+        server.Start(0, IPAddress.Loopback);
+        var (a, aLog, b, bLog) = await StartedGame(server);
+        await using var _a = a; await using var _b = b;
+        f.TickThrows = true;
+        Assert.Equal("server error", (await WaitFor<GameEnded>(a, aLog)).Reason);
+        Assert.Equal("server error", (await WaitFor<GameEnded>(b, bLog)).Reason);
+        lock (serverLog) Assert.Equal(LobbyServer.MaxSessionFaults, serverLog.Count(l => l.Contains("tick failed")));
+        // The server itself is fine: the room is open again and a new game starts.
+        f.TickThrows = false;
+        await WaitFor<RoomState>(b, bLog, r => !r.InProgress);
+        b.Send(new SetReady(true));
+        await WaitFor<RoomState>(a, aLog, r => !r.InProgress && r.Players.Count == 2 && r.Players[1].Ready);
+        a.Send(new StartGame());
+        await WaitFor<GameStarted>(a, aLog);
+    }
+
+    [Fact]
+    public async Task SessionThatCannotTakeOverALeaverIsStopped()
+    {
+        var f = new HeldFactory(new List<string>()) { LeaveThrows = true };
+        await using var server = new LobbyServer(new[] { f });
+        server.Start(0, IPAddress.Loopback);
+        var (a, aLog, b, _) = await StartedGame(server);
+        await using var _a = a;
+        // Bob's connection goes and his seat's grace runs out in the sweep loop, which must survive the failure.
+        server.ReconnectGrace = TimeSpan.Zero;
+        await b.DisposeAsync();
+        Assert.Equal("server error", (await WaitFor<GameEnded>(a, aLog)).Reason);
+        lock (f.Log) Assert.Equal(new[] { "disposed" }, f.Log);
+        await WaitFor<RoomState>(a, aLog, r => !r.InProgress && r.Players.Count == 1);
+        Assert.Equal((1, 1, 1), server.Stats());
     }
 
     async Task<(NetClient A, List<Message> ALog, NetClient B, List<Message> BLog)> StartedGame(LobbyServer server)

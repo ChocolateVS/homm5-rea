@@ -48,6 +48,8 @@ public sealed class LobbyServer : IAsyncDisposable
         public Player? Host => Players.FirstOrDefault(p => p.DroppedAt == null) ?? Players.FirstOrDefault();
         public IGameSession? Session;
         public int Seq;
+        /// <summary>Calls of the session that threw, in a row (<see cref="MaxSessionFaults"/>): its commands, its timer ticks.</summary>
+        public int CommandFaults, TickFaults;
         public readonly Dictionary<int, int> SideOf = new();
         public IReadOnlyList<JsonNode>? Setups;
         /// <summary>Every update sent, with the side it was addressed to (null = everyone), for reconnect replay.</summary>
@@ -66,6 +68,20 @@ public sealed class LobbyServer : IAsyncDisposable
     TcpListener? _listener;
     Task? _acceptLoop, _sweepLoop;
     int _nextPlayerId = 1, _nextRoomId = 1;
+
+    /// <summary>
+    /// A session call that throws leaves its game where the exception found it. One failed command is refused and the
+    /// game goes on (the players' copies follow the host's state, whatever it is); after this many failures in a row,
+    /// of commands or of timer ticks, the game is stopped instead of failing again on every command or twice a second.
+    /// </summary>
+    public const int MaxSessionFaults = 3;
+
+    sealed record Counts(int Players, int OpenRooms, int Rooms);
+    /// <summary>What <see cref="Stats"/> answers: replaced under the lock whenever it may have changed, read without it.</summary>
+    volatile Counts _counts = new(0, 0, 0);
+
+    void RefreshCounts() =>
+        _counts = new(_players.Values.Count(p => p.Authenticated), _rooms.Values.Count(r => r.Session == null && r.Players.Count < r.MaxPlayers), _rooms.Count);
 
     public int Port { get; private set; }
     public string ServerName { get; set; }
@@ -165,6 +181,7 @@ public sealed class LobbyServer : IAsyncDisposable
                 _log($"error handling {m.GetType().Name} from {p.Id}: {e}");
                 p.Send(new ErrorMsg("internal", "Server error"));
             }
+            RefreshCounts();
         }
     }
 
@@ -344,7 +361,15 @@ public sealed class LobbyServer : IAsyncDisposable
         if (room.Session == null && room.Factory is IRoomSetupHandler sh && sh.Left(room.Settings, p.Id) is { } left) room.Settings = left;
         if (room.Session != null && room.SideOf.TryGetValue(p.Id, out var side))
         {
-            var ended = room.Session.OnSideLeft(side);
+            GameEnded? ended;
+            try { ended = room.Session.OnSideLeft(side); }
+            catch (Exception e)
+            {
+                // The leaver is gone either way; a session that cannot take it over cannot go on.
+                _log($"room {room.Id}: side {side} leaving failed: {e}");
+                foreach (var q in room.Players) q.Send(new ErrorMsg("game_error", "The game was stopped after a server error. It can be continued from its last save."));
+                ended = new GameEnded(null, "server error");
+            }
             if (ended != null) EndGame(room, ended);
         }
         if (room.Players.Count == 0) { _rooms.Remove(room.Id); _log($"room {room.Id} closed"); }
@@ -388,7 +413,17 @@ public sealed class LobbyServer : IAsyncDisposable
     void ApplyCommand(Room room, Player p, GameCommand gc)
     {
         if (!room.SideOf.TryGetValue(p.Id, out var side)) return;
-        var result = room.Session!.Apply(side, gc.Command);
+        SessionResult result;
+        try { result = room.Session!.Apply(side, gc.Command); }
+        catch (Exception e)
+        {
+            // Answered as a refusal, so the client stops waiting for this command.
+            _log($"room {room.Id}: command from {p.Id} failed: {e}");
+            p.Send(new CommandRejected(gc.ClientSeq, "Server error"));
+            if (++room.CommandFaults >= MaxSessionFaults) StopFaulted(room);
+            return;
+        }
+        room.CommandFaults = 0;
         if (result is SessionResult.Rejected rej) { p.Send(new CommandRejected(gc.ClientSeq, rej.Reason)); return; }
         Publish(room, result, side, p, gc.ClientSeq);
     }
@@ -432,9 +467,26 @@ public sealed class LobbyServer : IAsyncDisposable
             if (room.Session is not ITickableSession ts) continue;
             SessionResult? r;
             try { r = ts.Tick(now); }
-            catch (Exception e) { _log($"room {room.Id} tick failed: {e}"); continue; }
+            catch (Exception e)
+            {
+                _log($"room {room.Id} tick failed: {e}");
+                if (++room.TickFaults >= MaxSessionFaults) StopFaulted(room);
+                continue;
+            }
+            room.TickFaults = 0;
             if (r != null && r is not SessionResult.Rejected) Publish(room, r, -1, null, null);
         }
+    }
+
+    /// <summary>
+    /// The session keeps failing: its game is stopped. The players are told and go back to the room; the session is
+    /// not asked to save, because its state is where an exception left it (a server's last autosave of the game stays).
+    /// </summary>
+    void StopFaulted(Room room)
+    {
+        _log($"room {room.Id}: the game is stopped after {MaxSessionFaults} failures in a row");
+        foreach (var q in room.Players) q.Send(new ErrorMsg("game_error", "The game was stopped after a server error. It can be continued from its last save."));
+        EndGame(room, new GameEnded(null, "server error"));
     }
 
     void EndGame(Room room, GameEnded ended)
@@ -446,6 +498,7 @@ public sealed class LobbyServer : IAsyncDisposable
         room.Log.Clear();
         room.SideOf.Clear();
         room.Seq = 0;
+        room.CommandFaults = room.TickFaults = 0;
         _log($"room {room.Id} game ended: winner side {ended.WinnerSide?.ToString() ?? "none"} ({ended.Reason})");
         // Seats of players who never came back are released now that the game is over.
         foreach (var q in room.Players.Where(q => q.DroppedAt != null).ToList()) Forget(q);
@@ -489,6 +542,7 @@ public sealed class LobbyServer : IAsyncDisposable
                 BroadcastRoom(room);
             }
             else Forget(p);
+            RefreshCounts();
         }
         _log($"connection {p.Id} closed{(error != null ? $": {error.Message}" : "")}");
     }
@@ -517,6 +571,16 @@ public sealed class LobbyServer : IAsyncDisposable
         {
             try { await Task.Delay(500, ct); } catch (OperationCanceledException) { break; }
             List<Connection> idle = new();
+            // The loop outlives whatever one sweep runs into: without it no game is ticked and no seat released.
+            try { Sweep(idle, ref lastSweep); }
+            catch (Exception e) { try { _log($"sweep failed: {e}"); } catch { } }
+            foreach (var c in idle) await c.DisposeAsync();
+        }
+    }
+
+    void Sweep(List<Connection> idle, ref long lastSweep)
+    {
+        {
             lock (_lock)
             {
                 long nowMs = Environment.TickCount64;
@@ -539,8 +603,8 @@ public sealed class LobbyServer : IAsyncDisposable
                         else if ((p.IdleMs += credit) > IdleTimeout.TotalMilliseconds) idle.Add(c);
                     }
                 }
+                RefreshCounts();
             }
-            foreach (var c in idle) await c.DisposeAsync();
         }
     }
 
@@ -567,8 +631,9 @@ public sealed class LobbyServer : IAsyncDisposable
     /// <summary>Snapshot for LAN beacons and master-server heartbeats.</summary>
     public (int Players, int OpenRooms, int Rooms) Stats()
     {
-        lock (_lock)
-            return (_players.Values.Count(p => p.Authenticated), _rooms.Values.Count(r => r.Session == null && r.Players.Count < r.MaxPlayers), _rooms.Count);
+        // Without the server lock: a beacon reply or a master heartbeat must not wait for a long computer turn.
+        var c = _counts;
+        return (c.Players, c.OpenRooms, c.Rooms);
     }
 
     public async ValueTask DisposeAsync()

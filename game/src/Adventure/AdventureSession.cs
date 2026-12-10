@@ -58,7 +58,18 @@ public sealed class AdventureSession
     int _traceSteps;
 
     /// <summary>Adventure rules data shared by every session (loaded on first use).</summary>
-    public static AdventureDb SharedDb => _db ??= AdventureDb.Load(H5Reborn.Game.Instance.Db, H5Reborn.Game.Instance.Fs);
+    public static AdventureDb SharedDb => SharedDbFor(H5Reborn.Game.Instance.Db, H5Reborn.Game.Instance.Fs);
+
+    static readonly object DbGate = new();
+
+    /// <summary>
+    /// Loaded once, whoever asks first: the main thread (a game starts) or a hosted server's thread (a duel's heroes,
+    /// LobbyService.HostAsync), which would otherwise each load their own.
+    /// </summary>
+    static AdventureDb SharedDbFor(H5.Core.Data.GameDatabase core, H5.Core.IO.PakFileSystem fs)
+    {
+        lock (DbGate) return _db ??= AdventureDb.Load(core, fs);
+    }
 
     /// <summary>Battle seed counter; saved with the game so seeds continue identically after loading.</summary>
     public ulong BattleSeq => _battleSeq;
@@ -76,7 +87,7 @@ public sealed class AdventureSession
         var fs = H5Reborn.Game.Instance.Fs;
         var core = H5Reborn.Game.Instance.Db;
         H5Reborn.Dev.LoadTrace.Begin($"adventure {mapQuery}");
-        _db ??= AdventureDb.Load(core, fs);
+        var db = SharedDbFor(core, fs);
         H5Reborn.Dev.LoadTrace.Mark("adventure db");
         var mapRef = MapCatalog.Find(fs, H5Reborn.Game.Instance.Install, mapQuery)
                      ?? throw new FileNotFoundException($"No adventure map matches '{mapQuery}'");
@@ -89,10 +100,10 @@ public sealed class AdventureSession
         var setup = GameSetup.SinglePlayer(map, seed, humanMapPlayer, difficulty, campaign);
         int human = setup.Players.First(p => p.Human).MapPlayer;
         if (campaignExtras != null) setup.CampaignExtras = CampaignHeroRecord.InMapOrder(campaignExtras);
-        var (game, opening) = H5.Adventure.Engine.Adventure.NewGame(_db, map, setup);
+        var (game, opening) = H5.Adventure.Engine.Adventure.NewGame(db, map, setup);
         H5Reborn.Dev.LoadTrace.Mark("new game");
         GD.Print($"[H5] adventure {map.Id} \"{map.Name}\" {map.TilesX}x{map.TilesY}, human player {human + 1}, seed {seed}");
-        return new AdventureSession(_db, map, game, opening, seed) { Files = files, StartSetup = Copy(setup, seed) };
+        return new AdventureSession(db, map, game, opening, seed) { Files = files, StartSetup = Copy(setup, seed) };
     }
 
     /// <summary>The map's own files (map-relative hrefs, user .h5m contents layered over the game data).</summary>
