@@ -228,6 +228,7 @@ public sealed partial class Adventure
         {
             AttackerHero = attacker.Id, Where = attacker.Pos, DefenderArmy = army, Siege = true,
             VirtualTown = t, VirtualHero = gh, VirtualTownRecord = recordPath,
+            VirtualHeroDef = gh != null && Heroes.TryGetValue(gh.DefId, out var ghDef) && !(Core.Heroes.TryGetValue(gh.DefId, out var dbDef) && ReferenceEquals(dbDef, ghDef)) ? ghDef : null,
         };
         Emit(new BattleRequested(attacker.Id, -1, -1, attacker.Pos, army.Select(s => new ArmySlot(s.Creature, s.Count)).ToList()));
     }

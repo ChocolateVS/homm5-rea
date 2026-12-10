@@ -107,6 +107,8 @@ public sealed partial class Adventure
         Map = map;
         Heroes = new HeroTable(db?.Core, map?.OwnHeroes);
         S = state;
+        // A battle against a SiegeTown record's hero that only the game that started it had defined.
+        if (S.Battle?.VirtualHeroDef is { } recordHero) Heroes.Add(recordHero);
         // A save from before the objectives system: the map's objectives, as a new game has them.
         if (S.Objectives == null && S.Players.Count > 0) { InitObjectives(); ObjectivesMigrated = true; UpgradeLegacyDaysWithoutTown(); }
         KeepPlacedShareds();

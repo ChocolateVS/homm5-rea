@@ -702,6 +702,14 @@ public sealed class PendingBattle
     public HeroState? VirtualHero;
     /// <summary>The AdvMapTown record's path (its CaptureTrigger is the script host's).</summary>
     public string VirtualTownRecord = "";
+    /// <summary>
+    /// The virtual hero's shared definition when it is not one of the database's (a record whose hero file lies outside
+    /// the catalogue scan, e.g. in a user map's archive): such a hero is defined in the running game's table only, so
+    /// the definition travels with the battle and a game rebuilt from this state (a load, the net session) defines it
+    /// again (Adventure's constructor). Null for a database hero — the shipped records' Biara and Berein are.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HeroDef? VirtualHeroDef;
 }
 
 /// <summary>A choice the engine is waiting for (neutral join offer, treasure chest gold/exp…).</summary>

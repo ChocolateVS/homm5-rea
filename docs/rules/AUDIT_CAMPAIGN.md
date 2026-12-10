@@ -146,6 +146,28 @@ his owner's list); H55-Core.lua:3811 / :3705 and A1C1M3 CheckMines are MMH55's o
 CREATURES_COUNT = 1000 against a 180-entry cost table). Engine bugs found: every campaign prison was empty and its hero unknown
 to the scripts, a pool hero was unknown to EnableHeroAI (AUDIT_ADVENTURE "Prison's editor hero", "Pool heroes by name").
 
+Sweep of 2026-12-10, second (seed 1, main 5dcdae0b + the driver of 67b3899f; campaigns4): stock 13 of 15 won — A2C2M2 is won
+again (day 28; its loss came with b12075c2's per-target retry, not with eba9d79e: under teleports only the first two heroes
+ever took a target's turn, and only Kujin's arrival at the chiefs' regions counts — the driver now keeps a turn of its own
+per target while teleports are on); not won A2C3M2 (grail), A2C3M3 (day limit). MMH55 38 of 60 won: C6M3 and C6M5 are won
+(SiegeTown with a town record, SCRIPTS.md "SiegeTown"; C6M4 still won with C6M3's heroes carried in), A1C3M5 (day limit) and
+A2C2M2 (action limit; it was won at 1487 of 1500 actions before) are not — both are driver trajectories (with the former
+driver and this engine the A2C1 campaign plays as before to the action). Not won: C1M4, C3M1, C3M3, C4M2, C4M5, C5M3, C5M5, C6M2,
+A1C1M4, A1C2M1, A1C2M3, A1C2M4, A2C2M2, A2C3M2 (action limit), A1C3M5, A2C3M3 (day / action limit), C1M5, C2M2, C5M1, A2C3M4
+(lost), A1C1M5 and A1C3M4 (blocked). The two blocked missions were read: neither is the engine's block.
+A1C1M5 — Sarge stands at (43,106) with his AI off beside the road; the driver's Freyda walks into his guard zone (radius 1,
+exe 00c27d20) on day 4 and kills him, so `AIAction` (BlockGame … MoveHeroRealTime("Sarge") … UnblockGame) ends on "is not on
+map" before its UnblockGame — the exe's error method ends a thread after the failing native (SCRIPTS.md "Errors"), so the
+block stays there as well. An engine bug behind it was fixed: GetObjectOwner answered a Magic Well's PlayerID, and
+`ChangeAllOwners` ended on SetObjectOwner of it (SCRIPTS.md "GetObjectOwner"). A1C3M4 — `showDragons` (the Hut of Magi's touch
+trigger) re-activates Find_Dragon between BlockGame and UnblockGame whenever it is not active; touched again after the
+dragons were found (completed, CanUncomplete off) the transition is refused (005d89e0) and the thread ends blocked: the
+map's own flaw, met because the driver revisits the hut. The "attempt to call a nil value" lines of MMH55's question boxes
+(`H55_PotionBuyAccept('hero','building')` …) are the callback text run as `text()`: the function runs, then its nil result is
+called — no effect lost (how the exe runs a callback that carries its own arguments is UNVERIFIED). The driver ends a round
+of targets when the scripts keep the game blocked (each further target waited the block out: over ten minutes on A1C3M4),
+and `campaign-complete --actions=N` sets the action budget.
+
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
 BlockGame); building events checked only the owner's objectives (AUDIT_ADVENTURE "Building objective event"). Client

@@ -39,6 +39,7 @@ public static partial class StateCopy
         [typeof(global::H5.Adventure.State.TownState)] = static o => C_H5_Adventure_State_TownState((global::H5.Adventure.State.TownState)o),
         [typeof(global::H5.Combat.Rng)] = static o => C_H5_Combat_Rng((global::H5.Combat.Rng)o),
         [typeof(global::H5.Core.Data.ArmyPlacement)] = static o => C_H5_Core_Data_ArmyPlacement((global::H5.Core.Data.ArmyPlacement)o),
+        [typeof(global::H5.Core.Data.HeroDef)] = static o => C_H5_Core_Data_HeroDef((global::H5.Core.Data.HeroDef)o),
         [typeof(global::H5.Core.Data.MicroArtifact)] = static o => C_H5_Core_Data_MicroArtifact((global::H5.Core.Data.MicroArtifact)o),
         [typeof(global::H5.Core.Data.MicroArtifactEntry)] = static o => C_H5_Core_Data_MicroArtifactEntry((global::H5.Core.Data.MicroArtifactEntry)o),
         [typeof(global::H5.Core.Data.PlacedStack)] = static o => C_H5_Core_Data_PlacedStack((global::H5.Core.Data.PlacedStack)o),
@@ -321,11 +322,13 @@ public static partial class StateCopy
         F_H5_Adventure_State_PendingBattle_DefenderArmy(d) = F_H5_Adventure_State_PendingBattle_DefenderArmy(s) is { } vDefenderArmy ? (vDefenderArmy.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.Stack>) ? (global::System.Collections.Generic.List<global::H5.Adventure.State.Stack>)CopyList<global::H5.Adventure.State.Stack>(vDefenderArmy) : (global::System.Collections.Generic.List<global::H5.Adventure.State.Stack>)Copy(vDefenderArmy)) : null;
         F_H5_Adventure_State_PendingBattle_VirtualTown(d) = F_H5_Adventure_State_PendingBattle_VirtualTown(s) is { } vVirtualTown ? C_H5_Adventure_State_TownState(vVirtualTown) : null;
         F_H5_Adventure_State_PendingBattle_VirtualHero(d) = F_H5_Adventure_State_PendingBattle_VirtualHero(s) is { } vVirtualHero ? C_H5_Adventure_State_HeroState(vVirtualHero) : null;
+        F_H5_Adventure_State_PendingBattle_VirtualHeroDef(d) = F_H5_Adventure_State_PendingBattle_VirtualHeroDef(s) is { } vVirtualHeroDef ? C_H5_Core_Data_HeroDef(vVirtualHeroDef) : null;
         return d;
     }
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "DefenderArmy")] static extern ref global::System.Collections.Generic.List<global::H5.Adventure.State.Stack> F_H5_Adventure_State_PendingBattle_DefenderArmy(global::H5.Adventure.State.PendingBattle o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VirtualTown")] static extern ref global::H5.Adventure.State.TownState F_H5_Adventure_State_PendingBattle_VirtualTown(global::H5.Adventure.State.PendingBattle o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VirtualHero")] static extern ref global::H5.Adventure.State.HeroState F_H5_Adventure_State_PendingBattle_VirtualHero(global::H5.Adventure.State.PendingBattle o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VirtualHeroDef")] static extern ref global::H5.Core.Data.HeroDef F_H5_Adventure_State_PendingBattle_VirtualHeroDef(global::H5.Adventure.State.PendingBattle o);
 
     static global::H5.Adventure.State.PendingChoice C_H5_Adventure_State_PendingChoice(global::H5.Adventure.State.PendingChoice s)
     {
@@ -470,6 +473,20 @@ public static partial class StateCopy
         return d;
     }
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Stacks")] static extern ref global::System.Collections.Generic.List<global::H5.Core.Data.PlacedStack> F_H5_Core_Data_ArmyPlacement_Stacks(global::H5.Core.Data.ArmyPlacement o);
+
+    static global::H5.Core.Data.HeroDef C_H5_Core_Data_HeroDef(global::H5.Core.Data.HeroDef s)
+    {
+        var d = (global::H5.Core.Data.HeroDef)Memberwise(s);
+        F_H5_Core_Data_HeroDef_Skills(d) = F_H5_Core_Data_HeroDef_Skills(s) is { } vSkills ? (vSkills.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Core.Data.SkillEntry>) ? (global::System.Collections.Generic.List<global::H5.Core.Data.SkillEntry>)CopyList<global::H5.Core.Data.SkillEntry>(vSkills) : (global::System.Collections.Generic.List<global::H5.Core.Data.SkillEntry>)Copy(vSkills)) : null;
+        F_H5_Core_Data_HeroDef_Perks(d) = F_H5_Core_Data_HeroDef_Perks(s) is { } vPerks ? (vPerks.GetType() == typeof(global::System.Collections.Generic.List<string>) ? (global::System.Collections.Generic.List<string>)CopyList<string>(vPerks) : (global::System.Collections.Generic.List<string>)Copy(vPerks)) : null;
+        F_H5_Core_Data_HeroDef_Spells(d) = F_H5_Core_Data_HeroDef_Spells(s) is { } vSpells ? (vSpells.GetType() == typeof(global::System.Collections.Generic.List<string>) ? (global::System.Collections.Generic.List<string>)CopyList<string>(vSpells) : (global::System.Collections.Generic.List<string>)Copy(vSpells)) : null;
+        F_H5_Core_Data_HeroDef_FavoriteEnemies(d) = F_H5_Core_Data_HeroDef_FavoriteEnemies(s) is { } vFavoriteEnemies ? (vFavoriteEnemies.GetType() == typeof(global::System.Collections.Generic.List<string>) ? (global::System.Collections.Generic.List<string>)CopyList<string>(vFavoriteEnemies) : (global::System.Collections.Generic.List<string>)Copy(vFavoriteEnemies)) : null;
+        return d;
+    }
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Skills")] static extern ref global::System.Collections.Generic.List<global::H5.Core.Data.SkillEntry> F_H5_Core_Data_HeroDef_Skills(global::H5.Core.Data.HeroDef o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Perks")] static extern ref global::System.Collections.Generic.List<string> F_H5_Core_Data_HeroDef_Perks(global::H5.Core.Data.HeroDef o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Spells")] static extern ref global::System.Collections.Generic.List<string> F_H5_Core_Data_HeroDef_Spells(global::H5.Core.Data.HeroDef o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "FavoriteEnemies")] static extern ref global::System.Collections.Generic.List<string> F_H5_Core_Data_HeroDef_FavoriteEnemies(global::H5.Core.Data.HeroDef o);
 
     static global::H5.Core.Data.MicroArtifact C_H5_Core_Data_MicroArtifact(global::H5.Core.Data.MicroArtifact s)
     {

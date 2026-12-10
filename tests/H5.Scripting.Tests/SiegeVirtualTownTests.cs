@@ -118,4 +118,36 @@ public class SiegeVirtualTownTests
         Assert.Contains(got, e => e.Contains("Town \"/Maps/Scenario/C6M5/Biara.xdb#xpointer(/AdvMapHero)\" is not exists"));
         Assert.Null(g.S.Battle);
     }
+
+    /// <summary>
+    /// The shipped records' heroes (Ur-Hekal's Biara, Spes' Berein) are database heroes — their shared files are under
+    /// MapObjects, which the catalogue scan reads — so nothing is added to the game's own hero table. A record hero the
+    /// database does not have is defined in the running game only: its definition travels with the pending battle, and a
+    /// game rebuilt from that state (a load, the net session's rebuild) has the hero again.
+    /// </summary>
+    [Fact]
+    public void ARecordHeroOutsideTheDatabaseSurvivesARebuildOfTheGame()
+    {
+        if (Start() is not var (g, h)) return;
+        int own = g.Heroes.Own.Count;
+        h.L.DoString($"SiegeTown('Godric', '{Record}')", "test");
+        var pb = g.S.Battle!;
+        Assert.Equal("Biara", pb.VirtualHero!.DefId);
+        Assert.True(g.Core.Heroes.ContainsKey("Biara"));
+        Assert.True(g.Core.Heroes.ContainsKey("Berein"));           // C6M3 Spes.xdb → markal.xdb → Necropolis/Berein
+        Assert.Equal(own, g.Heroes.Own.Count);
+        Assert.Null(pb.VirtualHeroDef);
+        Assert.DoesNotContain("VirtualHeroDef", g.S.Serialize());
+
+        // The same battle against a hero only this game defines.
+        var def = new HeroDef { Id = "RecordOnlyHero", SourcePath = "maps/scenario/c6m5/recordonly.xdb", Name = "Record", Class = g.Core.Heroes["Biara"].Class, Town = "TOWN_INFERNO", Attack = 3 };
+        pb.VirtualHero.DefId = def.Id;
+        pb.VirtualHeroDef = def;
+        var state = System.Text.Json.JsonSerializer.Deserialize<AdvState>(g.S.Serialize(), AdvState.Json)!;
+        var rebuilt = new Adventure.Engine.Adventure(g.Db, g.Map, state);
+        Assert.False(g.Core.Heroes.ContainsKey("RecordOnlyHero"));
+        Assert.True(rebuilt.Heroes.TryGetValue("RecordOnlyHero", out var back));
+        Assert.Equal(3, back!.Attack);
+        Assert.Equal("RecordOnlyHero", rebuilt.BattleDefenderHero(rebuilt.S.Battle!)!.DefId);
+    }
 }
