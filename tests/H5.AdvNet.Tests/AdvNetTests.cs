@@ -282,6 +282,9 @@ public class SessionTests
         Assert.Contains(c0, l => l.Text == "secret");
         Assert.Contains(c0, l => l.Text == "hello all");
         Assert.False(h.Send(0, AdvNetCommands.Chat("/nobody hi")));
+        // "/r " (UI/MPChatInGame/CommandRace.txt): the players of the sender's race, the sender included.
+        Assert.True(h.Send(0, AdvNetCommands.Chat("/r fellows")));
+        Assert.Contains(h.Clients[0].Chat, l => l.Text == "fellows" && l.Scope == "race");
     }
 
     [Fact]

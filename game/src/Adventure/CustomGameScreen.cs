@@ -443,7 +443,7 @@ public static partial class AdventureLauncher
     static bool _testAttack;
     static Vector2? _click;
     static float? _yaw;
-    static bool _go, _endTurn, _meetTest, _spellbook;
+    static bool _go, _endTurn, _meetTest, _chatTest, _spellbook;
     static string? _announceTest, _objectiveTest;
     static string? _visitTest, _open;
     static bool _visitKeep;
@@ -469,6 +469,8 @@ public static partial class AdventureLauncher
         if (arg == "--adventure-test-attack") { _testAttack = true; return true; }
         if (arg == "--adventure-end-turn") { _endTurn = true; return true; }
         if (arg == "--adventure-meet-test") { _meetTest = true; return true; }
+        // `--adventure-chat-test`: the network game's chat line on a local game; what is sent comes back as a line.
+        if (arg == "--adventure-chat-test") { _chatTest = true; return true; }
         if (arg.StartsWith("--adventure-announce-test=")) { _announceTest = arg["--adventure-announce-test=".Length..]; return true; }
         if (arg.StartsWith("--adventure-objective-test=")) { _objectiveTest = arg["--adventure-objective-test=".Length..]; return true; }
         if (arg.StartsWith("--adventure-visit-test=")) { _visitTest = arg["--adventure-visit-test=".Length..]; AdventureScreen.DevAutoCloseBoxes = true; return true; }
@@ -563,6 +565,13 @@ public static partial class AdventureLauncher
         if (_testAttack) After(0.5).Timeout += screen.TestAttackNearest;
         if (_endTurn) After(0.5).Timeout += screen.EndTurn;
         if (_meetTest) After(0.5).Timeout += screen.MeetTest;
+        if (_chatTest)
+            screen.WhenLoaded(() =>
+            {
+                MapChat? chat = null;
+                chat = new MapChat(text => chat!.Push("Tester", text), new[] { "Rival" }, screen.Hud.Screen.Bus);
+                screen.AddChild(screen.Chat = chat);
+            });
         // Several kinds separated by commas play 2.5 s apart (a box lasts 2 s).
         if (_announceTest is { } at)
         {

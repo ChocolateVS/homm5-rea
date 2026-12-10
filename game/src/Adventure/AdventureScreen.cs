@@ -251,6 +251,8 @@ public partial class AdventureScreen : Control
     }
 
     TurnTimerView? _turnTimer;
+    /// <summary>The chat line of a network game (null otherwise).</summary>
+    public MapChat? Chat;
 
     /// <summary>
     /// CFreezeTurnTimerForUICmd: the screen freezes the turn timer while a dialog scene is open (005f15d0 / 005f1620);

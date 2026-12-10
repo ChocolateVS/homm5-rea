@@ -84,8 +84,10 @@ public partial class AdventureScreen
                 // Save keys are owned by Save.SaveHotkeys; continuous camera keys by AdvCamera.
                 if (a is "save" or "load" or "quicksave" or "quickload" or "set_camera_default_pos"
                     or "pause" or "screenshot" or "toggle_fullscreen" or "ctrl" or "shift" or "alt") continue;
-                // Network chat keys only exist in network games (no chat line on this screen yet).
-                if (a.StartsWith("enter_chat") || a.StartsWith("chat_to_")) continue;
+                // The chat keys only exist with the chat line of a network game (MapChat); while its edit line is
+                // active no other key of the screen acts.
+                if (a.StartsWith("enter_chat") || a.StartsWith("chat_to_")) { if (Chat == null) continue; }
+                else if (Chat?.InputActive == true) continue;
                 // Map-editor cheats bound in the stock file (Ctrl+Shift+T / Ctrl+D) stay disabled, as in retail.
                 if (a is "adventure_teleport" or "adventure_remove_object") continue;
                 // Global-section confirmations mean nothing on the map itself.

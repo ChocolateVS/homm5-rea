@@ -104,7 +104,7 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps, NetSaveSt
 ///   {"$t":"adv","cmd":AdvCommand}        adventure command for your map player (on your turn)
 ///   {"$t":"battle","cmd":BattleCommand}   command in a battle you take part in
 ///   {"$t":"ghost", …}                     ghost-mode action while another player moves
-///   {"$t":"chat","text":"…"}              in-game chat; "/a" all, "/t" team, "/&lt;name&gt; " private (UI/MPChatInGame)
+///   {"$t":"chat","text":"…"}              in-game chat; "/a" all, "/t" team, "/r" same race, "/&lt;name&gt; " private (UI/MPChatInGame)
 /// Update payload per side: {"events":[AdvEvent], "view":segment patch (ViewSegments), "battle":[…], "chat":[…], "ghosts":{…}, "turn":{…},
 /// "mapEdits":{…} (MapSyncSender)}.
 /// </summary>
@@ -528,6 +528,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         int? to = null;
         if (text.StartsWith("/a ")) text = text[3..];
         else if (text.StartsWith("/t ")) { scope = "team"; text = text[3..]; }
+        else if (text.StartsWith("/r ")) { scope = "race"; text = text[3..]; }
         else if (text.StartsWith('/'))
         {
             var space = text.IndexOf(' ');
@@ -993,6 +994,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
                 bool deliver = scope switch
                 {
                     "team" => _g.S.Players.Find(p => p.Index == _sideMapPlayer[from])?.Team == _g.S.Players.Find(p => p.Index == mp)?.Team,
+                    "race" => _g.S.Players.Find(p => p.Index == _sideMapPlayer[from])?.Race == _g.S.Players.Find(p => p.Index == mp)?.Race,
                     "private" => to == s || from == s,
                     _ => true,
                 };

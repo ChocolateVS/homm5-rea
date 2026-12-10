@@ -214,6 +214,9 @@ public partial class InputTestDriver : Node
                 default: ev.Keycode = OS.FindKeycodeFromString(p.Length == 1 ? p.ToUpperInvariant() : char.ToUpperInvariant(p[0]) + p[1..]); break;
             }
         }
+        // A lone character also types (edit lines read the event's Unicode).
+        if (arg.Length == 1) ev.Unicode = arg[0];
+        else if (arg == "space") ev.Unicode = ' ';
         Godot.Input.ParseInputEvent(ev);
         var up = (InputEventKey)ev.Duplicate();
         up.Pressed = false;

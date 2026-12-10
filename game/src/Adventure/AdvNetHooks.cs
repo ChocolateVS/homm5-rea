@@ -33,6 +33,15 @@ static class AdvNetHooks
             net.SaveNotice += n => Callable.From(() => screen.WhenLoaded(() => Save.SaveManager.ShowNetSaveNotice(screen, n))).CallDeferred();
             if (net.Replica.Settings.GhostMode) screen.WhenLoaded(() => screen.AddChild(new GhostController(net, screen)));
             screen.WhenLoaded(() => screen.AddChild(new NetScriptDialogs(net, screen)));
+            screen.WhenLoaded(() =>
+            {
+                var others = net.Replica.Players.Where(p => p.MapPlayer != net.Replica.MyPlayer).Select(p => p.Name);
+                screen.Chat = new MapChat(text => net.Chat(text), others, screen.Hud.Screen.Bus)
+                {
+                    Poll = () => net.Replica.Chat.TryDequeue(out var line) ? (line.Name, line.Text) : null,
+                };
+                screen.AddChild(screen.Chat);
+            });
             // A battle already running when the game opens (e.g. after a reconnect) starts at once.
             if (net.Replica.Battle is { } running) StartBattle(running);
             return true;
