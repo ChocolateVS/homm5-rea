@@ -16,6 +16,10 @@ namespace H5.AdvNet.Tests.Soak;
 /// Wraps the real adventure factory so the soak can see the host's sessions. Every accepted result (command or
 /// timer tick) is the next GameUpdate sequence number of the room (LobbyServer.Publish), so the wrapper records,
 /// under the server lock, what each side's view must be after that update.
+///
+/// The session itself belongs to the server: its calls run on the server's threads under the server lock, and the
+/// soak's own thread never looks into it (a list read while the server adds to it shows a slot that is not written
+/// yet). Whatever the soak wants to know is copied by <see cref="RecordingSession"/> during those calls.
 /// </summary>
 sealed class RecordingFactory(AdventureSessionFactory inner) : IGameSessionFactory, IRoomSettingsValidator, IRoomSetupHandler, ISavedGames
 {
@@ -44,10 +48,16 @@ sealed class RecordingFactory(AdventureSessionFactory inner) : IGameSessionFacto
     public string? CanStart(JsonObject? settings) => inner.CanStart(settings);
 }
 
-sealed class RecordingSession(AdventureNetSession inner) : IGameSession, ITickableSession
+sealed class RecordingSession(AdventureNetSession inner) : IGameSession, ITickableSession, IPersistentSession, IDisposable
 {
-    public AdventureNetSession Inner => inner;
+    public string? Persist(string reason) => inner.Persist(reason);
+    public void Dispose() => inner.Dispose();
     int _seq;
+    volatile IReadOnlyList<NetBattle> _battles = Array.Empty<NetBattle>();
+    /// <summary>The interactive battles that ran after the session's last call: a copy, safe to read from any thread.</summary>
+    public IReadOnlyList<NetBattle> Battles => _battles;
+    /// <summary>The host's full state hash when the game started (for a resumed game: the loaded state).</summary>
+    public string StartHash => Expected[0].State;
     /// <summary>Per update sequence number: each side's canonical view hash, the host's full state hash and its map (objects, blocked tiles).</summary>
     public readonly ConcurrentDictionary<int, (string[] Views, string State, string? Map)> Expected = new();
     public volatile bool DeepCheck = true;
@@ -81,7 +91,12 @@ sealed class RecordingSession(AdventureNetSession inner) : IGameSession, ITickab
         return r;
     }
 
-    public GameEnded? OnSideLeft(int side) => inner.OnSideLeft(side);
+    public GameEnded? OnSideLeft(int side)
+    {
+        var ended = inner.OnSideLeft(side);
+        _battles = inner.Battles;
+        return ended;
+    }
 
     int _mapDay = -1;
 
@@ -91,6 +106,7 @@ sealed class RecordingSession(AdventureNetSession inner) : IGameSession, ITickab
     /// </summary>
     void Record(int seq, bool mapToo = false)
     {
+        _battles = inner.Battles;
         bool map = DeepCheck && (mapToo || seq % 10 == 0 || inner.Game.S.Day != _mapDay);
         _mapDay = inner.Game.S.Day;
         var views = new string[_sides];
@@ -510,9 +526,7 @@ sealed class SoakRun : IAsyncDisposable
     /// <summary>Every client whose turn it is (or whose battle move it is) sends one command if it has none in flight.</summary>
     void Step()
     {
-        IReadOnlyList<NetBattle> running;
-        try { running = _session?.Inner.Battles ?? new List<NetBattle>(); }
-        catch (InvalidOperationException) { running = Array.Empty<NetBattle>(); } // changed by the server thread meanwhile
+        var running = _session?.Battles ?? Array.Empty<NetBattle>();
         if (running.Count > MaxConcurrentBattles) MaxConcurrentBattles = running.Count;
         foreach (var b in running) if (_seenBattles.Add(b)) Battles++;
         foreach (var c in _clients)
@@ -589,7 +603,7 @@ sealed class SoakRun : IAsyncDisposable
         try
         {
             await StartRoom(NetSaveLoads.RoomSettings(net, id));
-            if (_session!.Inner.Game.S.ComputeHash() != archive.Header.StateHash)
+            if (_session!.StartHash != archive.Header.StateHash)
                 Problems.Add($"reloaded state differs from the save '{archive.Header.Name}'");
             Reloads++;
         }
@@ -674,7 +688,7 @@ sealed class SoakRun : IAsyncDisposable
         foreach (var gs in started)
             if ((string?)gs.Setup["loaded"]?["hash"] != want)
                 Problems.Add($"side {gs.YourSide}: the resumed game ({gs.Setup["loaded"]?["hash"]}) is not the saved one ({want})");
-        if (_session != null && _session.Inner.Game.S.ComputeHash() != want)
+        if (_session != null && _session.StartHash != want)
             Problems.Add($"reloaded state differs from the save {resume["id"]}");
         Notes.Add($"resumed {resume["id"]} (day {resume["day"]}) on day {Day()}, state {want}");
         Reloads++;

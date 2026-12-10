@@ -60,6 +60,67 @@ public class LobbyServerTests
         return (c, log);
     }
 
+    /// <summary>A session that holds something (the adventure session: a paused computer turn's thread) until its host drops it.</summary>
+    sealed class HeldSession(List<string> log) : IGameSession, IDisposable
+    {
+        public IReadOnlyList<JsonNode> Start(IReadOnlyList<RoomPlayer> players, JsonObject? settings, ulong seed) =>
+            players.Select((_, i) => (JsonNode)new JsonObject { ["side"] = i }).ToList();
+        public SessionResult Apply(int side, JsonNode command) => new SessionResult.Accepted(new JsonObject(), "");
+        public GameEnded? OnSideLeft(int side) => new(1 - side, "opponent left");
+        public void Dispose() { lock (log) log.Add("disposed"); }
+    }
+
+    sealed class HeldFactory(List<string> log) : IGameSessionFactory
+    {
+        public string Mode => "count";
+        public int MinPlayers => 2;
+        public int MaxPlayers => 2;
+        public string? ValidatePlayerOptions(JsonObject? options) => null;
+        public IGameSession Create() => new HeldSession(log);
+    }
+
+    async Task<(NetClient A, List<Message> ALog, NetClient B, List<Message> BLog)> StartedGame(LobbyServer server)
+    {
+        var (a, aLog) = await Join(server.Port, "Alice", "");
+        var (b, bLog) = await Join(server.Port, "Bob", "");
+        a.Send(new CreateRoom("", "count", 2, null, null));
+        var room = await WaitFor<RoomState>(a, aLog);
+        b.Send(new JoinRoom(room.RoomId, null));
+        b.Send(new SetReady(true));
+        await WaitFor<RoomState>(a, aLog, r => r.Players.Count == 2 && r.Players[1].Ready);
+        a.Send(new StartGame());
+        await WaitFor<GameStarted>(a, aLog);
+        await WaitFor<GameStarted>(b, bLog);
+        return (a, aLog, b, bLog);
+    }
+
+    [Fact]
+    public async Task EndedGameIsDroppedOnce()
+    {
+        var log = new List<string>();
+        await using var server = new LobbyServer(new[] { new HeldFactory(log) });
+        server.Start(0, IPAddress.Loopback);
+        var (a, aLog, b, bLog) = await StartedGame(server);
+        await using var _a = a; await using var _b = b;
+        b.Send(new LeaveRoom());
+        await WaitFor<GameEnded>(a, aLog);
+        // The session was dropped before the end was announced (both under the server lock).
+        lock (log) Assert.Equal(new[] { "disposed" }, log);
+    }
+
+    [Fact]
+    public async Task ServerShutdownDropsRunningGames()
+    {
+        var log = new List<string>();
+        var server = new LobbyServer(new[] { new HeldFactory(log) });
+        server.Start(0, IPAddress.Loopback);
+        var (a, _, b, _) = await StartedGame(server);
+        await using var _a = a; await using var _b = b;
+        lock (log) Assert.Empty(log);
+        await server.DisposeAsync();
+        lock (log) Assert.Equal(new[] { "disposed" }, log);
+    }
+
     [Fact]
     public async Task FullLobbyAndGameFlow()
     {

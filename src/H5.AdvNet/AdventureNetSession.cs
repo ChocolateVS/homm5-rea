@@ -108,7 +108,7 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps, NetSaveSt
 /// Update payload per side: {"events":[AdvEvent], "view":segment patch (ViewSegments), "battle":[…], "chat":[…], "ghosts":{…}, "turn":{…},
 /// "mapEdits":{…} (MapSyncSender)}.
 /// </summary>
-public sealed partial class AdventureNetSession : IGameSession, ITickableSession, IPersistentSession
+public sealed partial class AdventureNetSession : IGameSession, ITickableSession, IPersistentSession, IDisposable
 {
     readonly AdvMapSource _src;
     readonly GhostData _ghostData;
@@ -172,7 +172,9 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         _clock = clock ?? (() => Environment.TickCount64);
     }
 
-    // For tests and tools.
+    // For tests and tools. A session belongs to its host (IGameSession: "called under the server lock, never
+    // concurrently"), and so do these: they read, and ViewFor briefly rewrites, the live game. Only the thread that
+    // holds the host's lock may use them; another thread works from copies taken under that lock.
     public H5.Adventure.Engine.Adventure Game => _g;
     public AdvMap Map => _lm.Map;
     public NetBattle? ActiveBattle => _battles.Count > 0 ? _battles[0].Net : null;
@@ -1040,6 +1042,19 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         return o;
     }
 
+    /// <summary>
+    /// The host drops the game (it ended, or the host shuts down): a computer turn that waits for a battle result
+    /// (<see cref="AiRunner"/>) is given up, so its worker thread ends instead of holding the game for good.
+    /// </summary>
+    public void Dispose()
+    {
+        _runner?.Abandon();
+        _runner = null;
+    }
+
+    /// <summary>The worker of a computer turn that is paused for an interactive battle, if any (tests).</summary>
+    internal Thread? ParkedAiWorker => _runner is { WaitingBattle: true } r ? r.Worker : null;
+
     // ------------------------------------------------------------------ computer turns
 
     /// <summary>
@@ -1055,6 +1070,8 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         public bool WaitingBattle { get; private set; }
         public Exception? Error { get; private set; }
         public bool OnWorker => Thread.CurrentThread == _thread;
+        public Thread? Worker => _thread;
+        bool _abandoned;
 
         public void RunUntilHumanOrBattle()
         {
@@ -1096,9 +1113,11 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         /// <summary>Called on the worker from the command sink: blocks until the host finishes the battle.</summary>
         public AdvResult WaitForBattle()
         {
+            if (_abandoned) throw new OperationCanceledException("the game was dropped");
             WaitingBattle = true;
             _toMain.Release();
             _toWorker.Wait();
+            if (_abandoned) throw new OperationCanceledException("the game was dropped");
             var cmd = _result!;
             _result = null;
             var inner = s._g.ScriptHooks is AdventureScripting sc ? sc.Apply(cmd) : s._g.Apply(cmd);
@@ -1112,6 +1131,20 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             WaitingBattle = false;
             _toWorker.Release();
             _toMain.Wait();
+        }
+
+        /// <summary>
+        /// Host thread: the game is dropped while the turn waits for a battle. The worker unwinds out of the AI's turn
+        /// (as an error, nothing more is applied) while the host waits, so the two still never run together.
+        /// </summary>
+        public void Abandon()
+        {
+            if (_thread == null || !WaitingBattle) return;
+            _abandoned = true;
+            WaitingBattle = false;
+            _toWorker.Release();
+            _toMain.Wait();
+            _thread.Join();
         }
     }
 }

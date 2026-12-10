@@ -42,10 +42,13 @@ public class ConcurrentBattleTests
     static bool Alive(H5.Adventure.Engine.Adventure g, MapObject m) => !(g.S.Objects.TryGetValue(m.Index, out var os) && os.Removed);
 
     /// <summary>Test setup on the host: a strong hero standing next to a neutral stack that always fights.</summary>
-    static (HeroState Hero, MapObject Monster) NextToMonster(Harness h, int side, IEnumerable<Tile> avoid, string courage = "MONSTER_COURAGE_ALWAYS_FIGHT")
+    static (HeroState Hero, MapObject Monster) NextToMonster(Harness h, int side, IEnumerable<Tile> avoid, string courage = "MONSTER_COURAGE_ALWAYS_FIGHT") =>
+        NextToMonster(h.Session, side, avoid, courage);
+
+    internal static (HeroState Hero, MapObject Monster) NextToMonster(AdventureNetSession session, int side, IEnumerable<Tile> avoid, string courage = "MONSTER_COURAGE_ALWAYS_FIGHT")
     {
-        var g = h.Session.Game;
-        int mp = h.Session.MapPlayerOf(side);
+        var g = session.Game;
+        int mp = session.MapPlayerOf(side);
         var hero = g.S.Heroes.First(x => x.Owner == mp && x.Alive && !x.Garrisoned);
         var others = g.S.Heroes.Where(x => x.Alive && x != hero).Select(x => x.Pos).Concat(avoid).ToList();
         foreach (var m in g.Map.Objects.Where(o => o.Kind == ObjectKind.Monster && Alive(g, o)))

@@ -90,7 +90,7 @@ public sealed class LobbyServer : IAsyncDisposable
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _acceptLoop = Task.Run(() => AcceptLoop(_cts.Token));
-        _sweepLoop ??= Task.Run(() => SweepLoop(_cts.Token));
+        StartSweep();
         _log($"listening on tcp {_listener.LocalEndpoint}");
     }
 
@@ -100,8 +100,14 @@ public sealed class LobbyServer : IAsyncDisposable
         lock (_lock) _udpHosts.Add(host);
         host.Accepted += ch => AttachChannel(ch);
         host.AcceptConnections = true;
-        _sweepLoop ??= Task.Run(() => SweepLoop(_cts.Token));
+        StartSweep();
         _log($"accepting udp on {host.LocalEndPoint}");
+    }
+
+    /// <summary>One sweep loop per server, whichever transports start it (and from whichever threads).</summary>
+    void StartSweep()
+    {
+        lock (_lock) _sweepLoop ??= Task.Run(() => SweepLoop(_cts.Token));
     }
 
     async Task AcceptLoop(CancellationToken ct)
@@ -433,6 +439,7 @@ public sealed class LobbyServer : IAsyncDisposable
 
     void EndGame(Room room, GameEnded ended)
     {
+        Drop(room.Session);
         foreach (var q in room.Players) { q.Send(ended); q.Ready = false; }
         room.Session = null;
         room.Setups = null;
@@ -444,6 +451,14 @@ public sealed class LobbyServer : IAsyncDisposable
         foreach (var q in room.Players.Where(q => q.DroppedAt != null).ToList()) Forget(q);
         if (room.Players.Count > 0) BroadcastRoom(room);
         else _rooms.Remove(room.Id);
+    }
+
+    /// <summary>The server lets go of a session (under the lock): one that holds resources (a paused worker thread) frees them.</summary>
+    void Drop(IGameSession? session)
+    {
+        if (session is not IDisposable d) return;
+        try { d.Dispose(); }
+        catch (Exception e) { _log($"a game could not be closed: {e.Message}"); }
     }
 
     /// <summary>Setup rooms: each player's ready flag mirrors its row (a request may toggle it).</summary>
@@ -565,6 +580,11 @@ public sealed class LobbyServer : IAsyncDisposable
         List<Connection> conns;
         lock (_lock) conns = _players.Values.Select(p => p.Conn).OfType<Connection>().ToList();
         foreach (var c in conns) await c.DisposeAsync();
-        lock (_lock) foreach (var h in _udpHosts) h.AcceptConnections = false;
+        lock (_lock)
+        {
+            foreach (var h in _udpHosts) h.AcceptConnections = false;
+            // Games still running end with their server (the session objects stay readable, e.g. for a test).
+            foreach (var room in _rooms.Values) Drop(room.Session);
+        }
     }
 }
