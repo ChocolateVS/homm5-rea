@@ -212,6 +212,7 @@ public partial class FlyingSigns : Control
     {
         double now = Now;
         _signs.RemoveAll(s => now > s.Start + s.Duration);
+        TextureFilter = Settings.VideoSettings.UiScale == 1f ? TextureFilterEnum.Nearest : TextureFilterEnum.Linear;
         _glowLayer.QueueRedraw();
         _textLayer.QueueRedraw();
     }
@@ -220,6 +221,9 @@ public partial class FlyingSigns : Control
     {
         if (_camera == null) return;
         double now = Now;
+        // Exe 006702b0: the projected point goes to the UI's virtual screen (00b29220), the sign's quad is the text's
+        // own size there (00487370) and 00b297a0 brings it back × screen / virtual — the sign takes the interface scale.
+        float ui = Settings.VideoSettings.UiScale;
         foreach (var s in _signs)
         {
             if (now < s.Start) continue;
@@ -248,20 +252,22 @@ public partial class FlyingSigns : Control
                 var screen = _camera.UnprojectPosition(world);
                 // Fade over the last third of the lifetime.
                 alpha = k < 0.66f ? 1f : Math.Max(0f, 1f - (k - 0.66f) / 0.34f);
-                offset = (screen - new Vector2(s.Layout.Size.X / 2, s.Layout.Size.Y)).Round();
+                offset = (screen - new Vector2(s.Layout.Size.X / 2, s.Layout.Size.Y) * ui).Round();
             }
+            canvas.DrawSetTransform(offset, 0f, new Vector2(ui, ui));
             // Outline effect (BuildOutline): additive brushes (Light.xdb is CONVERT_TRANSPARENT_ADD) go
             // on the additive layer and fade by colour; alpha brushes (BlackGlow) are drawn under the
             // glyphs on the normal layer.
             if (s.Glow != null && s.GlowAdditive == glow)
             {
                 var glowColor = glow ? new Color(alpha, alpha, alpha) : new Color(1, 1, 1, alpha);
-                canvas.DrawTexture(s.Glow, s.GlowOrigin + offset, glowColor);
+                canvas.DrawTexture(s.Glow, s.GlowOrigin, glowColor);
             }
             if (!glow)
                 foreach (var g in s.Layout.Glyphs)
-                    canvas.DrawTextureRectRegion(g.Atlas, new Rect2(g.Pos + offset, g.Source.Size), g.Source, g.Color with { A = g.Color.A * alpha });
+                    canvas.DrawTextureRectRegion(g.Atlas, new Rect2(g.Pos, g.Source.Size), g.Source, g.Color with { A = g.Color.A * alpha });
         }
+        canvas.DrawSetTransform(Vector2.Zero);
     }
 }
 

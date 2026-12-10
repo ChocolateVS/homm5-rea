@@ -81,6 +81,55 @@ public partial class AutoplayWatch : Node
         return where;
     }
 
+    /// <summary>The process's private bytes and working set (what the task manager shows; the engine counters above miss
+    /// native allocations of the renderer, the .NET runtime and the drivers).</summary>
+    static string ProcessMb()
+    {
+        using var p = System.Diagnostics.Process.GetCurrentProcess();
+        return $"private {p.PrivateMemorySize64 / 1048576} MB / working set {p.WorkingSet64 / 1048576} MB";
+    }
+
+    /// <summary>One stats line and the node census (`--autoplay-stats`, the UI script's `stats`).</summary>
+    public static void PrintStats(SceneTree tree)
+    {
+        double M(Performance.Monitor m) => Performance.GetMonitor(m);
+        GD.Print($"[H5] stats: static {M(Performance.Monitor.MemoryStatic) / 1048576:0} MB, objects {M(Performance.Monitor.ObjectCount):0}, resources {M(Performance.Monitor.ObjectResourceCount):0}, "
+            + $"nodes {M(Performance.Monitor.ObjectNodeCount):0}, orphans {M(Performance.Monitor.ObjectOrphanNodeCount):0}, video {M(Performance.Monitor.RenderVideoMemUsed) / 1048576:0} MB, "
+            + $"textures {M(Performance.Monitor.RenderTextureMemUsed) / 1048576:0} MB, buffers {M(Performance.Monitor.RenderBufferMemUsed) / 1048576:0} MB, "
+            + $"managed {System.GC.GetTotalMemory(false) / 1048576} MB (committed {System.GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576} MB), process {ProcessMb()}, draw calls {M(Performance.Monitor.RenderTotalDrawCallsInFrame):0}, fps {M(Performance.Monitor.TimeFps):0}");
+
+        // Node census: where the scene tree's nodes are (root children, then the biggest subtrees two levels down).
+        static int Count(Node n) { int c = 1; foreach (var ch in n.GetChildren(true)) c += Count(ch); return c; }
+        var parts = new List<string>();
+        foreach (var top in tree.Root.GetChildren(true))
+        {
+            static string Kids(Node n, int depth) => string.Join(" ", n.GetChildren(true).Select(k => (K: k, N: Count(k))).OrderByDescending(k => k.N).Take(5).Where(k => k.N > 50)
+                .Select(k => $"{k.K.Name}={k.N}" + (depth > 0 && k.N > 500 ? $"[{Kids(k.K, depth - 1)}]" : "")));
+            parts.Add($"{top.Name}={Count(top)}[{Kids(top, 2)}]");
+        }
+        GD.Print($"[H5] stats nodes: {string.Join(", ", parts)}");
+        // What kinds of nodes: the most common "type under parent type" pairs of the whole tree.
+        var kinds = new Dictionary<string, int>();
+        void Walk(Node n)
+        {
+            foreach (var ch in n.GetChildren(true))
+            {
+                string key = $"{ch.GetType().Name}<{n.GetType().Name}";
+                kinds[key] = kinds.GetValueOrDefault(key) + 1;
+                Walk(ch);
+            }
+        }
+        Walk(tree.Root);
+        // The children of the biggest Node3D parent, by name without its digits (which objects a map floor holds).
+        Node? big = null; int bigN = 0;
+        void Biggest(Node n) { foreach (var ch in n.GetChildren(true)) { if (ch is Node3D && ch.GetChildCount(true) > bigN) { big = ch; bigN = ch.GetChildCount(true); } Biggest(ch); } }
+        Biggest(tree.Root);
+        if (big != null)
+            GD.Print($"[H5] stats children of {big.GetPath()}: " + string.Join(", ", big.GetChildren(true).GroupBy(c => System.Text.RegularExpressions.Regex.Replace(c.Name.ToString(), @"[\d@]+", "#"))
+                .OrderByDescending(g => g.Count()).Take(12).Select(g => $"{g.Key}={g.Count()}({g.Sum(Count)})")));
+        GD.Print($"[H5] stats kinds: {string.Join(", ", kinds.OrderByDescending(k => k.Value).Take(14).Select(k => $"{k.Key}={k.Value}"))}");
+    }
+
     public override void _Process(double delta)
     {
         ulong now = Time.GetTicksUsec();
@@ -93,11 +142,7 @@ public partial class AutoplayWatch : Node
         if (_statsEvery > 0 && (_statsWait += delta) >= _statsEvery)
         {
             _statsWait = 0;
-            double M(Performance.Monitor m) => Performance.GetMonitor(m);
-            GD.Print($"[H5] stats: static {M(Performance.Monitor.MemoryStatic) / 1048576:0} MB, objects {M(Performance.Monitor.ObjectCount):0}, resources {M(Performance.Monitor.ObjectResourceCount):0}, "
-                + $"nodes {M(Performance.Monitor.ObjectNodeCount):0}, orphans {M(Performance.Monitor.ObjectOrphanNodeCount):0}, video {M(Performance.Monitor.RenderVideoMemUsed) / 1048576:0} MB, "
-                + $"textures {M(Performance.Monitor.RenderTextureMemUsed) / 1048576:0} MB, buffers {M(Performance.Monitor.RenderBufferMemUsed) / 1048576:0} MB, "
-                + $"managed {System.GC.GetTotalMemory(false) / 1048576} MB, draw calls {M(Performance.Monitor.RenderTotalDrawCallsInFrame):0}, fps {M(Performance.Monitor.TimeFps):0}");
+            PrintStats(GetTree());
         }
         if (_shotEvery > 0 && (_shotWait += delta) >= _shotEvery)
         {

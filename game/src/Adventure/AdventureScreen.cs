@@ -225,6 +225,11 @@ public partial class AdventureScreen : Control
         RegisterAdvInput();
         // The loading picture stays over the first frame of the map (its shaders and uploads).
         if (_loadingPicture != null) MoveChild(_loadingPicture, GetChildCount() - 1);
+        // What of the previous screen was still referenced on the first build frame (a flow of it that was still running:
+        // the dialog chain or autoplay loop that asked for the load) is unreachable by now. Collect it behind the loading
+        // picture: left to a later full collection, the old map's meshes and textures stayed for the next minutes
+        // (A1SM4 autoplay: +190 MB engine memory after each quickload, released one load late).
+        Game.CollectFreed();
         IsLoaded = true;
         Dev.LoadTrace.Mark("screen ready");
         Dev.LoadTrace.Summary("adventure");
@@ -983,7 +988,11 @@ public partial class AdventureScreen : Control
                 // After script-made changes have played: bring every model in line with the state
                 // (covers objects the script created or moved without a dedicated event).
                 foreach (var h in s.Heroes) World.SyncHero(h);
-                foreach (var o in Session.Map.Objects) World.SyncObject(o.Index);
+                // The objects the build gives a node of their own (AdvWorld.Build): scenery is drawn by the per-model
+                // batches (BuildStatics) and heroes by SyncHero. Syncing every object gave each static object a second,
+                // separate model on the first script resync (A1SM4: 3 113 → 9 890 nodes, twice the draw calls).
+                foreach (var o in Session.Map.Objects)
+                    if (o.Kind != H5.Adventure.Map.ObjectKind.Static && o.Kind != H5.Adventure.Map.ObjectKind.Hero) World.SyncObject(o.Index);
                 Hud.Refresh();
                 Hud.UpdateMinimap();
                 break;
@@ -2031,6 +2040,7 @@ public partial class AdventureScreen : Control
         AdvCursors.Reset();
         CombatScreen.ReturnHandler = finished => ReturnFromBattle((AdventureCombatSession)finished);
         CombatScreen.AdventureHost = this;
+        CombatScreen.ParkedScene = this;
         GD.Print($"[H5] adventure battle: hero {pb.AttackerHero} vs {(pb.DefenderHero >= 0 ? $"hero {pb.DefenderHero}" : $"object {pb.DefenderObject}")} at {pb.Where}, seed {seed}");
         if (AutoplayRealCombat)
         {
@@ -2044,6 +2054,7 @@ public partial class AdventureScreen : Control
     void ReturnFromBattle(AdventureCombatSession finished)
     {
         CombatScreen.AdventureHost = null;
+        CombatScreen.ParkedScene = null;
         var tree = (SceneTree)Engine.GetMainLoop();
         tree.CurrentScene?.QueueFree();
         tree.Root.AddChild(this);
@@ -2370,6 +2381,9 @@ public partial class AdventureScreen : Control
             });
             label.AddChild(new BitmapText { Markup = markup, Position = new Vector2(x0 + 34, 0), Size = new Vector2(w + 8, 24) });
         }
+        // 006702b0: the sign is drawn in the UI's virtual screen (00b29220 / 00b297a0), so it takes the interface scale.
+        float ui = Settings.VideoSettings.UiScale;
+        label.Scale = new Vector2(ui, ui);
         _flyLayer.AddChild(label);
         var start = world + new Vector3(0, 2.5f, 0);
         double t = 0;
@@ -2377,7 +2391,7 @@ public partial class AdventureScreen : Control
         {
             var cam = World.Camera;
             label.Visible = !cam.IsPositionBehind(start);
-            if (label.Visible) label.Position = cam.UnprojectPosition(start) - new Vector2(120, 24 + (float)t * 30);
+            if (label.Visible) label.Position = cam.UnprojectPosition(start) - new Vector2(120, 24 + (float)t * 30) * ui;
         }
         Place();
         var tw = label.CreateTween();

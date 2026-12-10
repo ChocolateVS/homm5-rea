@@ -88,7 +88,16 @@ public partial class Game : Node
         Mount(target, root);
     }
 
-    public override void _ExitTree() => Fs?.Dispose();
+    public override void _ExitTree()
+    {
+        // The display server keeps the custom cursor's texture until it is deleted — after the rendering server
+        // (Main::cleanup → finalize_display), which logged "RenderingServer::get_singleton() is null" in ~ImageTexture
+        // and a leaked texture RID at every exit. Hand the cursor back while the renderer still exists.
+        Input.SetCustomMouseCursor(null);
+        // Quitting in a battle: the adventure screen waits outside the tree, so the tree's teardown does not free it.
+        Combat.CombatScreen.DropParkedScene(now: true);
+        Fs?.Dispose();
+    }
 
     // Dev/test hook: `-- --screenshot=out.png --screenshot-after=3.0` saves the
     // viewport after the given seconds and quits. Used for automated visual checks.
@@ -178,10 +187,7 @@ public partial class Game : Node
     /// </summary>
     public int ReleaseUnused()
     {
-        // Wrappers of freed materials / nodes still hold their textures until the GC collects them.
-        GC.Collect();
-        if (!OperatingSystem.IsBrowser()) GC.WaitForPendingFinalizers();
-        GC.Collect();
+        CollectFreed();
         int released = 0;
         foreach (var (path, tex) in _textures.ToList())
         {
@@ -192,6 +198,21 @@ public partial class Game : Node
         }
         Render.CharacterBuilder.ReleaseDecoded();
         return released;
+    }
+
+    /// <summary>
+    /// A full collection: the wrappers of freed materials / nodes hold their textures, meshes and buffers until the GC
+    /// collects them, and with little managed allocation a full collection may be minutes away.
+    /// </summary>
+    public static void CollectFreed()
+    {
+        GC.Collect();
+        if (OperatingSystem.IsBrowser()) { GC.Collect(); return; }
+        GC.WaitForPendingFinalizers();
+        // Callers are loading screens: also compact the large object heap (the texture and pak buffers of the last
+        // screen leave it fragmented) and give the freed heap back, or the process keeps the load's peak committed.
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
     /// <summary>Whether <see cref="LoadTexture"/> has this .dds loaded (a later call reads nothing).</summary>

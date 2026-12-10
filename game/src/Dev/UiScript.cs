@@ -30,7 +30,8 @@ namespace H5Reborn.Dev;
 /// <item>Network adventure games: `myturn [T]` (until it is this player's turn), `day N [T]` (until day N), `mapclick
 /// hero:mine|hero:enemy|tile:X,Y` (centres the camera on the place and clicks it on the map; twice plots and goes).</item>
 /// <item>`sleep S`, `shot PATH`, `say TEXT`, `hash` (prints the running network game's state hash and desync flag),
-/// `nodesync` (fails if the network game desynced), `dismiss T` (OK on every message box for T seconds), `quit`.</item>
+/// `nodesync` (fails if the network game desynced), `dismiss T` (OK on every message box for T seconds), `quit`;
+/// `dump` (the screen's class, visible texts and buttons), `stats` (memory / node counters), `gc` (a full collection).</item>
 /// </list>
 /// In the browser build FILE is a URL relative to the page (fetched from the site).
 /// A failed wait prints `[UISCRIPT] FAIL …`, saves `--ui-script-fail-shot` (default none) and quits with exit code 3;
@@ -121,6 +122,11 @@ public partial class UiScript : Node
                 Say($"screen: {ScreenName()}");
                 Say($"visible: {string.Join(" | ", VisibleTexts().Select(t => t.Text).Where(t => t.Length > 0).Distinct().Take(80))}");
                 Say($"buttons: {string.Join(" | ", Buttons().Select(b => b.Key + "=" + b.Label.Trim()).Take(80))}");
+                return "";
+            case "stats": AutoplayWatch.PrintStats(GetTree()); return "";
+            case "gc":
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                await Wait(0.5);
                 return "";
             case "stay": return "stay";
             case "quit": GetTree().Quit(0); return "stay";

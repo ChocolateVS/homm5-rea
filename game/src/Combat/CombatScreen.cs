@@ -1561,6 +1561,7 @@ public partial class CombatScreen : Control
         if (View(d.Target) is not { } v) return;
         v.Count = d.CountLeft;
         if (d.CountLeft > 0) v.PlayAction("hit");
+        else Hud.OnStackGone(d.Target);
         // 00a64120: a melee strike whose target lives ends 1000 ms after its hit (or at the "hit" clip's first key, 008d7f40).
         if (_strikeHit is { } sh && sh.Target == d.Target && d.CountLeft > 0)
             _strikePauseUntil = sh.At + Math.Max(1.0, v.Has("hit") ? v.ActionTime("hit") : 0);
@@ -2912,6 +2913,7 @@ public partial class CombatScreen : Control
         if (Save.SaveManager.Load(fileName) is { } error) return error;
         ReturnHandler = null;
         AdventureHost = null;
+        ParkedScene = null;
         Session.Leave();
         Autoplay = false;
         host?.QueueFree();
@@ -2921,7 +2923,25 @@ public partial class CombatScreen : Control
     internal void LeaveToMainMenu()
     {
         ReturnHandler = null;
+        DropParkedScene();
         ReturnToMenu();
+    }
+
+    /// <summary>
+    /// The scene that waits outside the tree for this battle to return (the adventure screen of a local or networked
+    /// game). Nobody frees a node outside the tree: dropping the battle without its return handler (Main menu from the
+    /// Esc menu, quitting the game) must free it, or the whole adventure world stays in memory for the rest of the run.
+    /// </summary>
+    public static Node? ParkedScene;
+
+    /// <summary>Frees <see cref="ParkedScene"/> when it is still outside the tree (now: at exit; else queued).</summary>
+    public static void DropParkedScene(bool now = false)
+    {
+        var parked = ParkedScene;
+        ParkedScene = null;
+        AdventureHost = null;
+        if (parked == null || !IsInstanceValid(parked) || parked.IsInsideTree()) return;
+        if (now) parked.Free(); else parked.QueueFree();
     }
 
     internal void ReturnToMenu()

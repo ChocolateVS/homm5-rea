@@ -85,7 +85,9 @@ Output (0x00881b40 shader path / 0x00881d70 fixed-function): corner k gets slot 
 ### Textures and blending
 All of an instance's slot textures are packed into one atlas (`CParticleTexture`) and drawn in one
 depth-sorted batch. Exported texture data decides the look under a single premultiplied blend
-(`dst = src + dst·(1 − src.a)`):
+(`dst = src + dst·(1 − src.a)`): the particle pass 0x0087e7e0 selects blend mode 8 (0x009ae9c0), which the state
+switch 0x009ad560 (jump table 0x009ad79c, case 8 → 0x009ad698) sets as ALPHABLENDENABLE, SRCBLEND = ONE (2),
+DESTBLEND = INVSRCALPHA (6); its pass type 2 uses mode 6 (SRCBLEND = ZERO, DESTBLEND = ONE).
 * `CONVERT_TRANSPARENT` — RGB premultiplied by alpha (RGB ≤ A in every pixel).
 * `CONVERT_TRANSPARENT_ADD` — alpha = 0 everywhere, so the colour adds.
 * `CONVERT_ORDINARY` — straight alpha (colour where A = 0); premultiplied on load by H5Reborn so the

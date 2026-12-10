@@ -701,6 +701,10 @@ public partial class SpellBook3D : Control
     public override void _UnhandledKeyInput(InputEvent e)
     {
         if (_turning || e is not InputEventKey { Pressed: true, Echo: false } k) return;
+        // 00686160 also binds the book's close message: the global section's close_window (Esc) closes the book, as
+        // the right click and the Close part do. (Esc did nothing: the book stayed up and, being a dialog of the map,
+        // kept the map's keys locked.)
+        if (Interaction.KeyBindings.Actions(Interaction.KeyBindings.Global, k).Contains("close_window")) { AcceptEvent(); Close(); return; }
         foreach (var a in Interaction.KeyBindings.Actions("spellbook_screen", k))
         {
             if (_orcs)

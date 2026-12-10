@@ -85,10 +85,12 @@ public static class NetBattleLauncher
         tree.Root.AddChild(placeholder);
         if (adventure != null) tree.Root.RemoveChild(adventure);
         tree.CurrentScene = placeholder;
+        CombatScreen.ParkedScene = adventure;
 
         var session = new AdvNetBattleSession(net, replica);
         CombatScreen.ReturnHandler = _ =>
         {
+            CombatScreen.ParkedScene = null;
             tree.CurrentScene?.QueueFree();
             if (adventure != null)
             {

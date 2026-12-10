@@ -29,8 +29,6 @@ public partial class CombatHud : Control
 
     const int IconCount = 9, IconStep = 61;
 
-    static readonly string[] CombatButtons =
-        { "OnJog-Wait", "OnJog-Defend", "OnJog-Spellbook", "OnJog-AutoCombat", "OnJog-Flee", "OnJog-Menu" };
     static readonly string[] TacticsButtons = { "OnJog-StartCombat", "OnJog-NextCreature" };
 
     public CombatHud(CombatScreen screen)
@@ -136,7 +134,13 @@ public partial class CombatHud : Control
         var s = _screen.Session.Battle.State;
         _phase = s.Phase;
         bool tactics = _phase == BattlePhase.Tactics;
-        foreach (var b in CombatButtons) Screen.SetVisible(b, !tactics);
+        // The jog in the tactics phase (005464a0's first branch, 005468e3..00546b46): Spellbook, Special, Defend and the
+        // ATB toggle are hidden, Start combat / Next creature take the places of Defend / Spellbook, and Wait stays,
+        // disabled (0x3c(0), no hide). Flee is always shown (00540090: vf 0x44(1), enabled by 0053feb0's code — 5 in the
+        // tactics phase, tooltip CANT_RETREAT_TACTICS_MODE); nothing hides Auto combat and Menu.
+        Screen.SetVisible("OnJog-Defend", !tactics);
+        foreach (var b in new[] { "OnJog-Wait", "OnJog-AutoCombat", "OnJog-Flee", "OnJog-Menu" }) Screen.SetVisible(b, true);
+        if (Screen.Find("OnJog-Wait") is { } waitBtn) waitBtn.Enabled = !tactics;
         foreach (var b in TacticsButtons) Screen.SetVisible(b, tactics);
         Screen.SetVisible("PlacementBar", tactics);
         // exe 00545ae0: the log flag (+0x454, toggled by switch_atb_log 0053de10) shows the LogWindow (+0x448) over the
@@ -148,12 +152,16 @@ public partial class CombatHud : Control
         Screen.SetVisible("LogWindow", !tactics && _logVisible);
         // FUN_005464a0 / FUN_0053f730 (AbilityBook.ButtonFor): heroes get the Spellbook (hero abilities are book
         // entries); a creature gets Special for a lone ability, the Spellbook for spells or several abilities, neither
-        // for nothing usable. Not our side's turn: the Spellbook button as before.
+        // flag for nothing usable. Not our side's turn: the Spellbook button as before.
         var button = AbilityBook.Button.Spellbook;
         if (!tactics && _screen.Session.Battle.GetLegalActions() is { } la && _screen.Session.LocalSides.Contains(la.Side))
             button = AbilityBook.ButtonFor(_screen.Session.Battle, la);
         Screen.SetVisible("OnJog-Special", !tactics && button == AbilityBook.Button.Special);
-        Screen.SetVisible("OnJog-Spellbook", !tactics && button == AbilityBook.Button.Spellbook);
+        // 005464a0 (00546c5f..00546cd5): the Spellbook button is shown when the unit has a book or has no Special
+        // (flag +0x2be set, or +0x2bf clear) and enabled only with a book — a creature with nothing usable keeps the
+        // button, disabled; it is hidden only while Special takes its place.
+        Screen.SetVisible("OnJog-Spellbook", !tactics && button != AbilityBook.Button.Special);
+        if (Screen.Find("OnJog-Spellbook") is { } bookBtn) bookBtn.Enabled = button == AbilityBook.Button.Spellbook;
         if (tactics) FillPlacementBar();
         UpdateAtb();
     }
@@ -506,7 +514,19 @@ public partial class CombatHud : Control
     int SideOf(int actor) =>
         Actor.IsHero(actor) ? Actor.HeroSide(actor) : _screen.Session.Battle.State.Unit(actor)?.Side ?? 0;
 
-    int CountOf(int actor) => _screen.Session.Battle.State.Unit(actor)?.Count ?? 0;
+    // The bar shows the battle as played back so far: a stack's count is the one its plaque shows (the state is already
+    // past the events still being played).
+    int CountOf(int actor) => _screen.View(actor) is { Dead: false } v ? v.Count : _screen.Session.Battle.State.Unit(actor)?.Count ?? 0;
+
+    /// <summary>A stack's last creature died in the playback: it leaves the predicted order at once (not with the next
+    /// turn's refresh, which left a 0-count icon in the strip while the casualty sign was up).</summary>
+    public void OnStackGone(int actor)
+    {
+        if (_atbUpcoming.RemoveAll(a => a == actor) == 0) return;
+        _atbMaxScroll = Math.Max(0, _atbUpcoming.Count - IconCount);
+        if (_atbScroll > _atbMaxScroll) { _atbScroll = _atbMaxScroll; _atbPos = Math.Min(_atbPos, _atbScroll * IconStep); }
+        LayoutAtbIcons();
+    }
 
     Texture2D? Portrait(int actor, bool large)
     {
