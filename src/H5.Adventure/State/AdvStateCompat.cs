@@ -21,6 +21,8 @@ public static class AdvStateCompat
     /// Property names read by never-written legacy setters (the value lives on in the new field): Heroes[].Backpack (flat
     /// list before the two-row bag, 882d81e), Players[].TavernFullArmy (bool per slot before the slot armies, a2208e4f),
     /// Players[].DaysWithoutTown (the 7-day town loss counter before the objectives system, 6aaa5727).
+    /// Carried over without a legacy name: a stack saved before <see cref="Stack.Id"/> existed reads as id 0 and is
+    /// numbered by <c>Adventure</c>'s constructor (EnsureStackIds, from <see cref="AdvState.NextStackId"/>).
     /// </summary>
     static readonly HashSet<string> ReadByLegacySetter = new(StringComparer.Ordinal) { "Backpack", "TavernFullArmy", "DaysWithoutTown" };
 

@@ -154,9 +154,7 @@ public sealed class NetBattle
         RunAi(updates, nowMs);
     }
 
-    public List<ArmySlot> Survivors(int side) => Battle.State.Units
-        .Where(u => u.Side == side && (u.Alive || u.Reserve) && !u.Summoned && !u.IsWarMachine)
-        .GroupBy(u => u.CreatureId).Select(g => new ArmySlot(g.Key, g.Sum(u => u.Count))).ToList();
+    public List<ArmySlot> Survivors(int side) => TacticsArrangement.Survivors(Battle.State, side);
 
     /// <summary>
     /// The attacker (side 0) fled or surrendered. A retreating defender ends the battle the same way with side 0 the

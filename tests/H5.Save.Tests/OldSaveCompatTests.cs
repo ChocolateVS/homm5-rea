@@ -175,6 +175,27 @@ public class OldSaveCompatTests(Fixture f)
         Assert.DoesNotContain("TavernFullArmy", g2.S.Serialize());
     }
 
+    /// <summary>A save from before the stack objects had ids (Stack.Id, AdvState.NextStackId): every army stack is numbered on loading.</summary>
+    [Fact]
+    public void StacksOfOldSavesGetTheirIds()
+    {
+        var (g, map) = NewGame();
+        var root = JsonNode.Parse(g.S.Serialize())!.AsObject();
+        root.Remove("NextStackId");
+        void Strip(JsonNode? army) { foreach (var st in army!.AsArray()) (st as JsonObject)?.Remove("Id"); }
+        foreach (var h in root["Heroes"]!.AsArray()) { Strip(h!["Army"]); h.AsObject().Remove("Placements"); }
+        foreach (var t in root["Towns"]!.AsArray()) { Strip(t!["Garrison"]); t.AsObject().Remove("Placements"); }
+        var json = root.ToJsonString();
+        var save = new SaveArchive { Header = HeaderFor(json) };
+        save.SetText(AdventureSave.AdventurePart, json);
+        var g2 = AdventureSave.Restore(save, f.Db, map);
+        var ids = g2.S.Heroes.SelectMany(h => h.Army).Concat(g2.S.Towns.SelectMany(t => t.Garrison)).Where(st => st != null).Select(st => st!.Id).ToList();
+        Assert.NotEmpty(ids);
+        Assert.DoesNotContain(0, ids);
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        Assert.Equal(ids.Max(), g2.S.NextStackId);
+    }
+
     [Fact]
     public void DaysWithoutTownOfOldSavesStartsTheTownTimerThatManyDaysBack()
     {

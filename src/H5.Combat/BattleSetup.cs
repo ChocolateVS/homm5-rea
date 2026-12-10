@@ -7,6 +7,13 @@ public sealed class ArmySetup
 {
     public HeroInstance? Hero;
     public List<ArmySlot> Army = new();
+    /// <summary>
+    /// The army owner's saved tactics arrangements (army owner vf 0x1c), given only when the restore may apply: the
+    /// army's player is not a computer (004db990). Null = none.
+    /// </summary>
+    public List<ArmyPlacement>? Placements;
+    /// <summary>The army has a town (army vf 0x14 ≠ 0), the third part of the arrangement key.</summary>
+    public bool Town;
     public static ArmySetup FromHero(HeroInstance h) => new() { Hero = h, Army = h.Army.ToList() };
 }
 
@@ -63,6 +70,7 @@ public static class BattleSetup
                     micro: slots[i].MicroArtifact);
                 u.ArtifactEffects = slots[i].MicroArtifact is { Effects.Count: > 0 } m ? m.Effects.Count : slots[i].ArtifactEffects;
                 if (placed[i] == null) u.Reserve = true;
+                u.ArmyStackId = slots[i].StackId;
                 placedUnits[side].Add(u);
             }
             if (h.Present && sides[side].Hero is { } hi)
@@ -87,6 +95,23 @@ public static class BattleSetup
                     u.Reserve = cells[i] == null;
                 }
             }
+        // The saved arrangement (combat loader tail 00853dd0: each army's vf 0x40 = 004db990, then vf 0x44 = 004d95b0
+        // with its result): the stacks the owner's CArmyPlacement knows stand where they stood, the others are placed
+        // around them (0085a040). Skipped for a simulated combat (combat vf 0x108).
+        if (!skipTactics)
+            for (int side = 0; side < 2; side++)
+                if (sides[side].Placements is { } saved && TacticsArrangement.Restore(db, s, side, placedSlots[side], saved, sides[side].Town) is { } restored)
+                {
+                    var machines = s.Units.Where(u => u.Side == side && u.Alive && (u.IsWarMachine || u.IsObject)).SelectMany(u => u.Cells());
+                    var flags = ExeAutoPlacement.Strategy(db, s, side, anyHuman: true);
+                    var cells = ExeAutoPlacement.Place(db, s, side, placedSlots[side], machines, flags, restored);
+                    for (int i = 0; i < cells.Count; i++)
+                    {
+                        var u = placedUnits[side][i];
+                        u.Pos = u.StartPos = cells[i] ?? new Cell(-1, -1);
+                        u.Reserve = cells[i] == null;
+                    }
+                }
         if (siege != null) SiegeBuilder.AddGuardPost(db, s, siege, (u, c) => NearestFreeCell(s, u.Size, c));
         if (skipTactics) s.TacticsDone = new[] { true, true };
         return s;

@@ -119,6 +119,13 @@ public sealed class Unit
     /// It stays out of the battle (Removed at combat start) and returns with the army afterwards.
     /// </summary>
     public bool Reserve;
+    /// <summary>The adventure stack object the unit stands for (<see cref="ArmySlot.StackId"/>, placement record +0); 0 = none, or split off in tactics (004dbd70).</summary>
+    public int ArmyStackId;
+    /// <summary>
+    /// The unit's placement record when its army's tactics ended (record +0x10 valid, +0x14 / +0x18 cell, kept as
+    /// <see cref="PlacedStack"/> stores them: <see cref="TacticsArrangement.Record"/>); −1 = not on the field / no tactics.
+    /// </summary>
+    public int TacticsX = -1, TacticsY = -1;
     /// <summary>
     /// Off the field (exe placement state 1, unit vf 0x4c, which FUN_00a6af10 treats as not on the map): a gated stack
     /// between its gating and its arrival (FUN_00c56750 with the state argument 1 from FUN_00861840, cleared when
@@ -283,6 +290,10 @@ public sealed class BattleState
     public Rng Rng = new(1);
     public BattlePhase Phase = BattlePhase.Tactics;
     public bool[] TacticsDone = { false, false };
+    /// <summary>The side's arrangement was saved when its placement ended (army vf 0xd8 = 004d93b0).</summary>
+    public bool TacticsSaved0, TacticsSaved1;
+    /// <summary>A combat nobody plays (the exe's simulated combat, combat vf 0x108): no tactics arrangement is saved.</summary>
+    public bool Simulated;
     /// <summary>Retreat (flee and surrender) forbidden for a side in this battle (exe CCombatArmy reason 7), e.g. by a map script.</summary>
     public bool[] RetreatDenied = { false, false };
     /// <summary>

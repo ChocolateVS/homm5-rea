@@ -380,11 +380,20 @@ public static partial class ExeAutoPlacement
     /// Cells for the side's stacks in slot order (null: the stack was removed from the arena / not placed).
     /// <paramref name="blocked"/> are extra occupied cells (war machines and other objects of the army).
     /// </summary>
+    /// <remarks>
+    /// <paramref name="restored"/>: the placement with a saved arrangement (FUN_0085a040, taken instead of FUN_0085a190
+    /// when the army's restore 004db990 succeeded): the slots holding a cell stand there (their placement records are
+    /// valid), FUN_00857510 marks their cells in the placer's grid when they fit it (FUN_00856fa0), and one standard
+    /// pass FUN_008598e0 places the other slots; a slot it cannot place stays off the field (no retry, no removal).
+    /// The placer's own record list (setup FUN_00859cd0) is taken to hold the slots still to place.
+    /// </remarks>
     public static List<Cell?> Place(GameDatabase db, BattleState s, int side, List<ArmySlot> slots, IEnumerable<Cell>? blocked = null,
-        StrategyFlags? flags = null)
+        StrategyFlags? flags = null, IReadOnlyList<Cell?>? restored = null)
     {
         var recs = slots.Select((a, i) => new Rec { Index = i, Def = db.Creature(a.Creature), Count = a.Count }).ToList();
         foreach (var r in recs) { r.Size = Math.Max(1, r.Def.CombatSize); r.V = StackValue(db, r.Def, r.Count); }
+        var all = recs;
+        if (restored != null) recs = recs.Where(r => restored[r.Index] == null).ToList();
         var P = new Placer
         {
             W = side == 0 ? s.DeployColumns0 : s.DeployColumns1, H = s.Height, Width = s.Width, FieldW = s.Width + 4,
@@ -403,6 +412,16 @@ public static partial class ExeAutoPlacement
                     var cell = new Cell(ToX(c), r);
                     if (!s.InBounds(cell) || P.Static.Contains(cell) || extra.Contains(cell)) P.Grid[r, c] = true;
                 }
+            if (restored != null)
+                foreach (var r in all)
+                    if (restored[r.Index] is { } at)
+                    {
+                        // FUN_00857510: grid column from the army's own edge, row of the highest corner.
+                        int sz = r.Size, col = P.Left ? at.X : P.Width - sz - at.X, row = at.Y + sz - 1;
+                        if (!P.Fit(row, col, sz)) continue;
+                        for (int c = col; c < col + sz; c++)
+                            for (int rr = row; rr > row - sz; rr--) P.Grid[rr, c] = true;
+                    }
             P.K = recs.Count(r => P.Cat(4, r));
             P.Run1 = Runs(1); P.Run2 = Runs(2);
         }
@@ -421,7 +440,15 @@ public static partial class ExeAutoPlacement
         }
 
         bool simple = recs.Count(r => r.Count > 0) < 2;
-        if (!CombatNewAutoplacing || simple)
+        if (restored != null)
+        {
+            Setup();
+            foreach (var r in recs) r.Placed = false;
+            if (P.Defensive) P.DefensivePass();
+            P.StandardPass();
+            for (int col = 0; col < P.W; col++) { P.Fill2(col, false); P.Fill1(col, false); }
+        }
+        else if (!CombatNewAutoplacing || simple)
         {
             Setup();
             foreach (var r in recs) r.Placed = false;
@@ -445,8 +472,9 @@ public static partial class ExeAutoPlacement
                 list[^1].Removed = true;
             }
         }
-        return recs.Select(r =>
+        return all.Select(r =>
         {
+            if (restored != null && restored[r.Index] is { } kept) return kept;
             if (!r.Placed || r.Removed && !r.Placed) return (Cell?)null;
             int sz = r.Size;
             int x = P.Left ? r.Col : P.Width - sz - r.Col;

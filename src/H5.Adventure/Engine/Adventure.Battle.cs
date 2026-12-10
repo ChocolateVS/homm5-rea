@@ -339,13 +339,28 @@ public sealed partial class Adventure
     /// Builds the H5.Combat battle for the pending encounter. Side 0 is the attacking hero, side 1 the
     /// defender (hero, garrison or neutrals). Next-battle morale/luck bonuses are applied to the heroes.
     /// </summary>
-    public BattleState CreatePendingBattle(ulong seed)
+    /// <param name="simulated">
+    /// A combat nobody plays (quick combat; the exe's simulated combat, combat vf 0x108): the saved tactics
+    /// arrangements are neither restored (004db990) nor saved (004d93b0).
+    /// </param>
+    public BattleState CreatePendingBattle(ulong seed, bool simulated = false)
     {
         var pb = S.Battle ?? throw new InvalidOperationException("no pending battle");
         var att = S.Hero(pb.AttackerHero)!;
         var attackerSetup = new ArmySetup { Hero = ToInstance(att), Army = att.Army.ToSlots() };
         var defHero = BattleDefenderHero(pb);
-        var defenderSetup = new ArmySetup { Hero = defHero != null ? ToInstance(defHero) : null, Army = pb.DefenderArmy.Select(s => new ArmySlot(s.Creature, s.Count)).ToList() };
+        // The defender's records name the stack objects of its army: the hero's, else the town garrison's. The copy taken
+        // when the battle was posted may predate their numbering (stacks made in the same command), so the ids are read
+        // from the army itself while it still is that copy.
+        var defArmy = (defHero != null ? pb.VirtualHero == null ? defHero.Army : null
+            : pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } garrisonTown ? garrisonTown.Garrison : null)?.Live().ToList();
+        bool sameArmy = defArmy != null && defArmy.Count == pb.DefenderArmy.Count
+            && defArmy.Zip(pb.DefenderArmy).All(x => x.First.Creature == x.Second.Creature && x.First.Count == x.Second.Count);
+        var defenderSetup = new ArmySetup
+        {
+            Hero = defHero != null ? ToInstance(defHero) : null,
+            Army = pb.DefenderArmy.Select((s, i) => new ArmySlot(s.Creature, s.Count) { StackId = sameArmy ? defArmy![i].Id : s.Id }).ToList(),
+        };
         // The Sphinx's mirror battle: the defender's combat hero and stacks are built from the attacking hero (00c56b90).
         if (pb.MirrorOfAttacker) defenderSetup = new ArmySetup { Hero = ToInstance(att), Army = att.Army.ToSlots() };
         // Town assault: fortifications, moat, towers, Guard Post, and town combat bonuses.
@@ -356,8 +371,21 @@ public sealed partial class Adventure
             (defBonus, attBonus) = TownBonuses(town);
             if (defenderSetup.Hero is { } dh) { dh.SpellPower += defBonus.HeroSpellPower; dh.Knowledge += defBonus.HeroKnowledge; }
         }
+        // The saved tactics arrangement of each army's owner (army owner vf 0x1c: the hero's, else the town's), for an
+        // army whose player is a person (004db990: the player's vf 0x18c "computer" is false). The Sphinx's copy has no player.
+        if (!simulated)
+        {
+            if (Player(att.Owner) is { Human: true }) attackerSetup.Placements = att.Placements;
+            defenderSetup.Town = town != null;
+            if (!pb.MirrorOfAttacker)
+            {
+                if (defHero != null) { if (Player(defHero.Owner) is { Human: true }) defenderSetup.Placements = defHero.Placements; }
+                else if (town != null && Player(town.Owner) is { Human: true }) defenderSetup.Placements = town.Placements;
+            }
+        }
         var state = BattleSetup.Create(Core, attackerSetup, defenderSetup, seed, siege: town != null ? SiegeFor(town) : null,
             arena: town == null ? SeaBattleArena(att, pb, seed) : null, week: S.MoonWeek, humanSides: QuickCombat.HumanSides(this));
+        state.Simulated = simulated;
         state.Heroes[0].Morale += att.NextBattleMorale; state.Heroes[0].Luck += att.NextBattleLuck;
         // Runes are paid from the owner's resources (exe FUN_00419f00 / FUN_00419ad0: the combat hero is the adventure hero).
         foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
@@ -655,11 +683,11 @@ public sealed partial class Adventure
         var (combatResult, savedArmies) = SavedCombatRecord(c, pb, att, defHero, attackerBefore);
 
         // The army of a hero that fled is emptied by RetreatHero (0045a590), a surrendered hero keeps its survivors.
-        SetArmy(att.Army, c.AttackerSurvivors);
+        SaveArrangement(att.Placements, SetArmy(att.Army, c.AttackerSurvivors, c.AttackerOutcome), c.AttackerOutcome, town: false);
         ClearBattleBonuses(att);
         if (defHero != null)
         {
-            SetArmy(defHero.Army, c.DefenderSurvivors);
+            SaveArrangement(defHero.Placements, SetArmy(defHero.Army, c.DefenderSurvivors, c.DefenderOutcome), c.DefenderOutcome, town: pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) != null);
             ClearBattleBonuses(defHero);
         }
         if (pb.DefenderCaravan >= 0) ResolveCaravanBattle(pb, attackerWon ? new List<ArmySlot>() : c.DefenderSurvivors);
@@ -731,7 +759,9 @@ public sealed partial class Adventure
                 else os.Guards = c.DefenderSurvivors.Select(a => new Stack(a.Creature, a.Count)).ToList();
             }
             else if (pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } t && defHero == null)
-                SetArmy(t.Garrison, c.DefenderSurvivors);
+            {
+                SaveArrangement(t.Placements, SetArmy(t.Garrison, c.DefenderSurvivors, c.DefenderOutcome), c.DefenderOutcome, town: true);
+            }
             var winner = virtualHero ? null : defHero;
             if (attRetreated) RetreatHero(att, surrender, c.AttackerSurvivors, winner);
             else
@@ -757,7 +787,7 @@ public sealed partial class Adventure
     {
         var attackerBefore = att.Army.Live().Select(s => new Stack(s.Creature, s.Count)).ToList();
         var (combatResult, savedArmies) = SavedCombatRecord(c, pb, att, null, attackerBefore);
-        SetArmy(att.Army, c.AttackerSurvivors);
+        SaveArrangement(att.Placements, SetArmy(att.Army, c.AttackerSurvivors, c.AttackerOutcome), c.AttackerOutcome, town: false);
         ClearBattleBonuses(att);
         if (attackerWon)
         {
@@ -811,16 +841,5 @@ public sealed partial class Adventure
             Side(w.Owner, w.Hero, w.Before, w.Survivors, allDied: false),
             Side(l.Owner, l.Hero, l.Before, l.Survivors, allDied: loserAllDied),
         });
-    }
-
-    static void SetArmy(Stack?[] army, List<ArmySlot> survivors)
-    {
-        // Creature artifacts stay on the surviving stacks (survivors are reported per creature: the first artifact of
-        // that creature is kept).
-        var arts = army.Where(s => s is { Count: > 0 } && !MicroArtifact.IsEmpty(s.Artifact)).Select(s => (s!.Creature, s.Artifact)).ToList();
-        for (int i = 0; i < army.Length; i++) army[i] = null;
-        foreach (var s in survivors) if (s.Count > 0) army.TryAdd(s.Creature, s.Count);
-        foreach (var st in army)
-            if (st != null && arts.FindIndex(a => a.Creature == st.Creature) is var k && k >= 0) { st.Artifact = arts[k].Artifact; arts.RemoveAt(k); }
     }
 }

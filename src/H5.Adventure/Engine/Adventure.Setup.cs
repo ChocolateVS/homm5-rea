@@ -48,6 +48,7 @@ public sealed partial class Adventure
         s.CurrentPlayer = 0;
         g.LogMapStarted();
         g.EmitTurnStarted();
+        g.EnsureStackIds();
         return (g, g._ev);
     }
 

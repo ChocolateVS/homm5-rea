@@ -118,6 +118,7 @@ public sealed partial class Battle
         if (TacticsStacks(c.Side).Any() && !S.LivingOf(c.Side).Any(u => !u.IsWarMachine && !u.IsObject))
             return "no creatures placed";
         S.TacticsDone[c.Side] = true;
+        if (!S.MidBattleTactics) TacticsArrangement.Save(S, c.Side);
         if (S.TacticsDone[0] && S.TacticsDone[1])
         {
             if (S.MidBattleTactics) EndMidBattleTactics();   // a triple-duel army placed mid-battle (TripleDuel.cs)

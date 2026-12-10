@@ -32,7 +32,7 @@ public sealed partial class Adventure
             CaptureTown(h, t);
             return;
         }
-        StartBattle(h, garrisonHero?.Id ?? -1, t.Object, t.Pos, defenders.Select(s => new Stack(s.Creature, s.Count)).ToList(),
+        StartBattle(h, garrisonHero?.Id ?? -1, t.Object, t.Pos, defenders.Select(s => s.Snapshot()).ToList(),
             siege: t.Level("TB_FORT") > 0);
     }
 
@@ -722,11 +722,22 @@ public sealed partial class Adventure
         if (dst is { Count: > 0 } && dst.Creature != src.Creature) return "slot holds other creatures";
         // A hero must keep at least one stack.
         if (ReferenceEquals(from, to) == false && c.FromHero >= 0 && c.Count == src.Count && from.StackCount() == 1) return "a hero cannot be left without troops";
-        if (dst is { Count: > 0 }) dst.Count += c.Count; else to[c.ToSlot] = new Stack(src.Creature, c.Count);
-        // A whole stack takes its creature artifact along (FUN_00cdd180 / FUN_004bcad0); a split leaves it on the source.
-        if (c.Count == src.Count) MergeMicroArtifact(src, to[c.ToSlot]!, S.Hero(c.FromHero), S.Hero(c.ToHero));
-        src.Count -= c.Count;
-        if (src.Count == 0) from[c.FromSlot] = null;
+        // Stack objects (Stack.Id): a stack already in the target slot takes the creatures and stays (004bcad0 /
+        // 004ba8f0); into an empty slot goes a new object (CSplitStackCmd 00432160 → 004bd4d0, a part split off by
+        // CTransferCreaturesCmd 0042ae70 → 004bd580) or, for a whole stack moved by CTransferCreaturesCmd, the stack itself.
+        if (dst is not { Count: > 0 } && c.Count == src.Count && !c.Split)
+        {
+            from[c.FromSlot] = null;
+            to[c.ToSlot] = src;
+        }
+        else
+        {
+            if (dst is { Count: > 0 }) dst.Count += c.Count; else to[c.ToSlot] = new Stack(src.Creature, c.Count);
+            // A whole stack takes its creature artifact along (FUN_00cdd180 / FUN_004bcad0); a split leaves it on the source.
+            if (c.Count == src.Count) MergeMicroArtifact(src, to[c.ToSlot]!, S.Hero(c.FromHero), S.Hero(c.ToHero));
+            src.Count -= c.Count;
+            if (src.Count == 0) from[c.FromSlot] = null;
+        }
         Emit(new ArmyChanged(c.FromHero, c.FromTown));
         Emit(new ArmyChanged(c.ToHero, c.ToTown));
         // An emptied caravan stays until the caravan walker's empty test (00995f40: vf 0x2c → world vf 0xec).

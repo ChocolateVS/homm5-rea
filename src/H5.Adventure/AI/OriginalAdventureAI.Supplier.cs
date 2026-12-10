@@ -138,7 +138,8 @@ public sealed partial class OriginalAdventureAI
         if (m.Swap) { (giver.Army[from], taker.Army[m.To]) = (taker.Army[m.To], s); return; }
         int n = m.Count;
         if (taker.Army[m.To] is { Count: > 0 } t) t.Count += n;
-        else taker.Army[m.To] = new Stack(s.Creature, n) { Artifact = n == s.Count ? s.Artifact : null };
+        else if (n == s.Count) { taker.Army[m.To] = s; giver.Army[from] = null; return; }   // the whole stack: the same object (CTransferCreaturesCmd 0042ae70)
+        else taker.Army[m.To] = new Stack(s.Creature, n);
         s.Count -= n;
         if (s.Count <= 0) giver.Army[from] = null;
     }

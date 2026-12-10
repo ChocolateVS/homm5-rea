@@ -130,6 +130,14 @@ public sealed record ResolveBattleCmd(int WinnerSide, List<ArmySlot> AttackerSur
     public int[]? ResourcesSpent { get; init; }
     /// <summary>Charges left on the two heroes' worn wands (H5.Combat HeroState.Wands order); null = unchanged.</summary>
     public int[]?[]? WandCharges { get; init; }
+    /// <summary>
+    /// The two armies' placement records after the battle (<see cref="H5.Combat.TacticsArrangement.Outcome"/>): with
+    /// them the army is written back stack object by stack object (tactics command 004e1880, finish 004dc920) and the
+    /// owner's tactics arrangement is saved (0045be30). Null (a result given per creature only): the stacks of each
+    /// creature keep the survivors in slot order.
+    /// </summary>
+    public ArmyOutcome? AttackerOutcome { get; init; }
+    public ArmyOutcome? DefenderOutcome { get; init; }
 }
 public sealed record DismissHeroCmd(int HeroId) : AdvCommand;
 /// <summary>
@@ -144,6 +152,12 @@ public sealed record TransferStackCmd(int FromHero, int FromTown, int FromSlot, 
     /// <summary>A caravan of the player as the source / target army (the caravan meet screen, 0043cdb0); -1 = none.</summary>
     public int FromCaravan { get; init; } = -1;
     public int ToCaravan { get; init; } = -1;
+    /// <summary>
+    /// The split window's command (CSplitStackCmd 00432160): creatures put into an empty slot are always a new stack
+    /// object (004bd4d0), a whole stack included. Without it (CTransferCreaturesCmd 0042ae70) a whole stack moved into
+    /// an empty slot is the same object (only a part is split off, 004bd580).
+    /// </summary>
+    public bool Split { get; init; }
 }
 /// <summary>Exchanges two whole slots (possibly empty, possibly different creatures) of armies at the same place.</summary>
 public sealed record SwapStacksCmd(int FromHero, int FromTown, int FromSlot, int ToHero, int ToTown, int ToSlot) : AdvCommand

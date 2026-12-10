@@ -38,8 +38,10 @@ public static partial class StateCopy
         [typeof(global::H5.Adventure.State.Stack[][])] = CopyArray<global::H5.Adventure.State.Stack[]>,
         [typeof(global::H5.Adventure.State.TownState)] = static o => C_H5_Adventure_State_TownState((global::H5.Adventure.State.TownState)o),
         [typeof(global::H5.Combat.Rng)] = static o => C_H5_Combat_Rng((global::H5.Combat.Rng)o),
+        [typeof(global::H5.Core.Data.ArmyPlacement)] = static o => C_H5_Core_Data_ArmyPlacement((global::H5.Core.Data.ArmyPlacement)o),
         [typeof(global::H5.Core.Data.MicroArtifact)] = static o => C_H5_Core_Data_MicroArtifact((global::H5.Core.Data.MicroArtifact)o),
         [typeof(global::H5.Core.Data.MicroArtifactEntry)] = static o => C_H5_Core_Data_MicroArtifactEntry((global::H5.Core.Data.MicroArtifactEntry)o),
+        [typeof(global::H5.Core.Data.PlacedStack)] = static o => C_H5_Core_Data_PlacedStack((global::H5.Core.Data.PlacedStack)o),
         [typeof(global::System.Collections.Generic.Dictionary<int, int>)] = CopyDict<int, int>,
         [typeof(global::System.Collections.Generic.Dictionary<int, string>)] = CopyDict<int, string>,
         [typeof(global::System.Collections.Generic.Dictionary<int, string[]>)] = CopyDict<int, string[]>,
@@ -63,8 +65,10 @@ public static partial class StateCopy
         [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.SpawnedMonster>)] = CopyList<global::H5.Adventure.State.SpawnedMonster>,
         [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.Stack>)] = CopyList<global::H5.Adventure.State.Stack>,
         [typeof(global::System.Collections.Generic.List<global::H5.Adventure.State.TownState>)] = CopyList<global::H5.Adventure.State.TownState>,
+        [typeof(global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>)] = CopyList<global::H5.Core.Data.ArmyPlacement>,
         [typeof(global::System.Collections.Generic.List<global::H5.Core.Data.MicroArtifact>)] = CopyList<global::H5.Core.Data.MicroArtifact>,
         [typeof(global::System.Collections.Generic.List<global::H5.Core.Data.MicroArtifactEntry>)] = CopyList<global::H5.Core.Data.MicroArtifactEntry>,
+        [typeof(global::System.Collections.Generic.List<global::H5.Core.Data.PlacedStack>)] = CopyList<global::H5.Core.Data.PlacedStack>,
         [typeof(global::System.Collections.Generic.List<global::H5.Core.Data.SkillEntry>)] = CopyList<global::H5.Core.Data.SkillEntry>,
         [typeof(global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::H5.Core.Data.MicroArtifact>>)] = CopyList<global::System.Collections.Generic.List<global::H5.Core.Data.MicroArtifact>>,
         [typeof(global::System.Collections.Generic.List<global::System.Collections.Generic.List<string>>)] = CopyList<global::System.Collections.Generic.List<string>>,
@@ -204,6 +208,7 @@ public static partial class StateCopy
         F_H5_Adventure_State_HeroState_ArtifactsOn(d) = F_H5_Adventure_State_HeroState_ArtifactsOn(s) is { } vArtifactsOn ? (vArtifactsOn.GetType() == typeof(global::System.Collections.Generic.List<string>) ? (global::System.Collections.Generic.List<string>)CopyList<string>(vArtifactsOn) : (global::System.Collections.Generic.List<string>)Copy(vArtifactsOn)) : null;
         F_H5_Adventure_State_HeroState_MicroBag(d) = F_H5_Adventure_State_HeroState_MicroBag(s) is { } vMicroBag ? (vMicroBag.GetType() == typeof(global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::H5.Core.Data.MicroArtifact>>) ? (global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::H5.Core.Data.MicroArtifact>>)CopyList<global::System.Collections.Generic.List<global::H5.Core.Data.MicroArtifact>>(vMicroBag) : (global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::H5.Core.Data.MicroArtifact>>)Copy(vMicroBag)) : null;
         F_H5_Adventure_State_HeroState_Army(d) = F_H5_Adventure_State_HeroState_Army(s) is { } vArmy ? (vArmy.GetType() == typeof(global::H5.Adventure.State.Stack[]) ? (global::H5.Adventure.State.Stack[])CopyArray<global::H5.Adventure.State.Stack>(vArmy) : (global::H5.Adventure.State.Stack[])Copy(vArmy)) : null;
+        F_H5_Adventure_State_HeroState_Placements(d) = F_H5_Adventure_State_HeroState_Placements(s) is { } vPlacements ? (vPlacements.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>) ? (global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>)CopyList<global::H5.Core.Data.ArmyPlacement>(vPlacements) : (global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>)Copy(vPlacements)) : null;
         F_H5_Adventure_State_HeroState_WalkPath(d) = F_H5_Adventure_State_HeroState_WalkPath(s) is { } vWalkPath ? (vWalkPath.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Adventure.Map.Tile>) ? (global::System.Collections.Generic.List<global::H5.Adventure.Map.Tile>)CopyList<global::H5.Adventure.Map.Tile>(vWalkPath) : (global::System.Collections.Generic.List<global::H5.Adventure.Map.Tile>)Copy(vWalkPath)) : null;
         F_H5_Adventure_State_HeroState_VisitedOnce(d) = F_H5_Adventure_State_HeroState_VisitedOnce(s) is { } vVisitedOnce ? (vVisitedOnce.GetType() == typeof(global::System.Collections.Generic.HashSet<int>) ? (global::System.Collections.Generic.HashSet<int>)CopySet<int>(vVisitedOnce) : (global::System.Collections.Generic.HashSet<int>)Copy(vVisitedOnce)) : null;
         F_H5_Adventure_State_HeroState_VisitedWeek(d) = F_H5_Adventure_State_HeroState_VisitedWeek(s) is { } vVisitedWeek ? (vVisitedWeek.GetType() == typeof(global::System.Collections.Generic.HashSet<int>) ? (global::System.Collections.Generic.HashSet<int>)CopySet<int>(vVisitedWeek) : (global::System.Collections.Generic.HashSet<int>)Copy(vVisitedWeek)) : null;
@@ -231,6 +236,7 @@ public static partial class StateCopy
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "ArtifactsOn")] static extern ref global::System.Collections.Generic.List<string> F_H5_Adventure_State_HeroState_ArtifactsOn(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "MicroBag")] static extern ref global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::H5.Core.Data.MicroArtifact>> F_H5_Adventure_State_HeroState_MicroBag(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Army")] static extern ref global::H5.Adventure.State.Stack[] F_H5_Adventure_State_HeroState_Army(global::H5.Adventure.State.HeroState o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Placements")] static extern ref global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement> F_H5_Adventure_State_HeroState_Placements(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "WalkPath")] static extern ref global::System.Collections.Generic.List<global::H5.Adventure.Map.Tile> F_H5_Adventure_State_HeroState_WalkPath(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VisitedOnce")] static extern ref global::System.Collections.Generic.HashSet<int> F_H5_Adventure_State_HeroState_VisitedOnce(global::H5.Adventure.State.HeroState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "VisitedWeek")] static extern ref global::System.Collections.Generic.HashSet<int> F_H5_Adventure_State_HeroState_VisitedWeek(global::H5.Adventure.State.HeroState o);
@@ -430,6 +436,7 @@ public static partial class StateCopy
         F_H5_Adventure_State_TownState_MaxLevel(d) = F_H5_Adventure_State_TownState_MaxLevel(s) is { } vMaxLevel ? (vMaxLevel.GetType() == typeof(global::System.Collections.Generic.Dictionary<string, int>) ? (global::System.Collections.Generic.Dictionary<string, int>)CopyDict<string, int>(vMaxLevel) : (global::System.Collections.Generic.Dictionary<string, int>)Copy(vMaxLevel)) : null;
         F_H5_Adventure_State_TownState_Available(d) = F_H5_Adventure_State_TownState_Available(s) is { } vAvailable ? (vAvailable.GetType() == typeof(int[]) ? (int[])CopyArray<int>(vAvailable) : (int[])Copy(vAvailable)) : null;
         F_H5_Adventure_State_TownState_Garrison(d) = F_H5_Adventure_State_TownState_Garrison(s) is { } vGarrison ? (vGarrison.GetType() == typeof(global::H5.Adventure.State.Stack[]) ? (global::H5.Adventure.State.Stack[])CopyArray<global::H5.Adventure.State.Stack>(vGarrison) : (global::H5.Adventure.State.Stack[])Copy(vGarrison)) : null;
+        F_H5_Adventure_State_TownState_Placements(d) = F_H5_Adventure_State_TownState_Placements(s) is { } vPlacements ? (vPlacements.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>) ? (global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>)CopyList<global::H5.Core.Data.ArmyPlacement>(vPlacements) : (global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement>)Copy(vPlacements)) : null;
         F_H5_Adventure_State_TownState_MageGuild(d) = F_H5_Adventure_State_TownState_MageGuild(s) is { } vMageGuild ? (vMageGuild.GetType() == typeof(global::System.Collections.Generic.List<global::System.Collections.Generic.List<string>>) ? (global::System.Collections.Generic.List<global::System.Collections.Generic.List<string>>)CopyList<global::System.Collections.Generic.List<string>>(vMageGuild) : (global::System.Collections.Generic.List<global::System.Collections.Generic.List<string>>)Copy(vMageGuild)) : null;
         F_H5_Adventure_State_TownState_LibrarySpells(d) = F_H5_Adventure_State_TownState_LibrarySpells(s) is { } vLibrarySpells ? (vLibrarySpells.GetType() == typeof(global::System.Collections.Generic.List<string>) ? (global::System.Collections.Generic.List<string>)CopyList<string>(vLibrarySpells) : (global::System.Collections.Generic.List<string>)Copy(vLibrarySpells)) : null;
         F_H5_Adventure_State_TownState_RuneSpells(d) = F_H5_Adventure_State_TownState_RuneSpells(s) is { } vRuneSpells ? (vRuneSpells.GetType() == typeof(global::System.Collections.Generic.List<string>) ? (global::System.Collections.Generic.List<string>)CopyList<string>(vRuneSpells) : (global::System.Collections.Generic.List<string>)Copy(vRuneSpells)) : null;
@@ -442,6 +449,7 @@ public static partial class StateCopy
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "MaxLevel")] static extern ref global::System.Collections.Generic.Dictionary<string, int> F_H5_Adventure_State_TownState_MaxLevel(global::H5.Adventure.State.TownState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Available")] static extern ref int[] F_H5_Adventure_State_TownState_Available(global::H5.Adventure.State.TownState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Garrison")] static extern ref global::H5.Adventure.State.Stack[] F_H5_Adventure_State_TownState_Garrison(global::H5.Adventure.State.TownState o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Placements")] static extern ref global::System.Collections.Generic.List<global::H5.Core.Data.ArmyPlacement> F_H5_Adventure_State_TownState_Placements(global::H5.Adventure.State.TownState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "MageGuild")] static extern ref global::System.Collections.Generic.List<global::System.Collections.Generic.List<string>> F_H5_Adventure_State_TownState_MageGuild(global::H5.Adventure.State.TownState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "LibrarySpells")] static extern ref global::System.Collections.Generic.List<string> F_H5_Adventure_State_TownState_LibrarySpells(global::H5.Adventure.State.TownState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "RuneSpells")] static extern ref global::System.Collections.Generic.List<string> F_H5_Adventure_State_TownState_RuneSpells(global::H5.Adventure.State.TownState o);
@@ -455,6 +463,14 @@ public static partial class StateCopy
         return d;
     }
 
+    static global::H5.Core.Data.ArmyPlacement C_H5_Core_Data_ArmyPlacement(global::H5.Core.Data.ArmyPlacement s)
+    {
+        var d = (global::H5.Core.Data.ArmyPlacement)Memberwise(s);
+        F_H5_Core_Data_ArmyPlacement_Stacks(d) = F_H5_Core_Data_ArmyPlacement_Stacks(s) is { } vStacks ? (vStacks.GetType() == typeof(global::System.Collections.Generic.List<global::H5.Core.Data.PlacedStack>) ? (global::System.Collections.Generic.List<global::H5.Core.Data.PlacedStack>)CopyList<global::H5.Core.Data.PlacedStack>(vStacks) : (global::System.Collections.Generic.List<global::H5.Core.Data.PlacedStack>)Copy(vStacks)) : null;
+        return d;
+    }
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Stacks")] static extern ref global::System.Collections.Generic.List<global::H5.Core.Data.PlacedStack> F_H5_Core_Data_ArmyPlacement_Stacks(global::H5.Core.Data.ArmyPlacement o);
+
     static global::H5.Core.Data.MicroArtifact C_H5_Core_Data_MicroArtifact(global::H5.Core.Data.MicroArtifact s)
     {
         var d = (global::H5.Core.Data.MicroArtifact)Memberwise(s);
@@ -466,6 +482,12 @@ public static partial class StateCopy
     static global::H5.Core.Data.MicroArtifactEntry C_H5_Core_Data_MicroArtifactEntry(global::H5.Core.Data.MicroArtifactEntry s)
     {
         var d = (global::H5.Core.Data.MicroArtifactEntry)Memberwise(s);
+        return d;
+    }
+
+    static global::H5.Core.Data.PlacedStack C_H5_Core_Data_PlacedStack(global::H5.Core.Data.PlacedStack s)
+    {
+        var d = (global::H5.Core.Data.PlacedStack)Memberwise(s);
         return d;
     }
 }

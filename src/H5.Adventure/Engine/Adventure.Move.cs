@@ -791,7 +791,7 @@ public sealed partial class Adventure
             return null;
         }
         if (Refused(h, other.Id, -1)) return null;
-        StartBattle(h, other.Id, -1, other.Pos, other.Army.Live().Select(s => new Stack(s.Creature, s.Count)).ToList(), siege: false);
+        StartBattle(h, other.Id, -1, other.Pos, other.Army.Live().Select(s => s.Snapshot()).ToList(), siege: false);
         return null;
     }
 

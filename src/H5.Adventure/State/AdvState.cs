@@ -41,8 +41,20 @@ public sealed class Stack
     public int Count;
     /// <summary>The Academy creature artifact the stack carries (army stack +0x2c), or null.</summary>
     public MicroArtifact? Artifact;
+    /// <summary>
+    /// The stack object's identity: the exe's world id (stack +8, given by the world registry 00450480 from the stack
+    /// constructor 004bd2f0), which the saved tactics arrangement matches (0045a650). 0 = not registered yet: the
+    /// engine numbers every army stack from <see cref="AdvState.NextStackId"/> after each command. The object — and so
+    /// the id — stays through a count change (004bad00 / 004ba8f0), an upgrade (004bb660 writes +0x1c), a slot exchange
+    /// (00431d10) and a move into another army (army vf 0xc = 00c66f80 on an empty slot); a split-off part (004bd580),
+    /// a hire and every other creation (004bd4d0) is a new object; a stack merged into another (004bcad0) is gone and
+    /// the receiving one stays.
+    /// </summary>
+    public int Id;
     public Stack() { }
     public Stack(string creature, int count) { Creature = creature; Count = count; }
+    /// <summary>The same stack object as a battle sees it: creature, count, artifact and identity.</summary>
+    public Stack Snapshot() => new(Creature, Count) { Artifact = Artifact, Id = Id };
     public override string ToString() => $"{Count} {Creature}";
 }
 
@@ -54,16 +66,28 @@ public static class Army
     public static int StackCount(this Stack?[] a) => a.Count(s => s is { Count: > 0 });
 
     /// <summary>Adds creatures, merging into an existing stack of the same type. Returns false if no slot is free.</summary>
-    public static bool TryAdd(this Stack?[] a, string creature, int count)
+    public static bool TryAdd(this Stack?[] a, string creature, int count) => a.AddStack(new Stack(creature, count));
+
+    /// <summary>
+    /// The army's add (IArmy vf 0xc = 00c66f80(stack, −1)): the first slot holding the same creature (0045b170 →
+    /// 0045b0e0) takes the creatures (004bcad0: the stack already there stays, the added object is dropped), else the stack object itself goes into the first empty slot
+    /// (0045a290). False when there is neither.
+    /// </summary>
+    public static bool AddStack(this Stack?[] a, Stack s)
     {
         for (int i = 0; i < a.Length; i++)
-            if (a[i] is { } s && s.Creature == creature && s.Count > 0) { s.Count += count; return true; }
+            if (a[i] is { Count: > 0 } t && t.Creature == s.Creature)
+            {
+                if (ReferenceEquals(t, s)) return true;
+                t.Count += s.Count;
+                return true;
+            }
         for (int i = 0; i < a.Length; i++)
-            if (a[i] is not { Count: > 0 }) { a[i] = new Stack(creature, count); return true; }
+            if (a[i] is not { Count: > 0 }) { a[i] = s; return true; }
         return false;
     }
 
-    public static List<ArmySlot> ToSlots(this Stack?[] a) => a.Live().Select(s => new ArmySlot(s.Creature, s.Count) { MicroArtifact = s.Artifact }).ToList();
+    public static List<ArmySlot> ToSlots(this Stack?[] a) => a.Live().Select(s => new ArmySlot(s.Creature, s.Count) { MicroArtifact = s.Artifact, StackId = s.Id }).ToList();
 }
 
 public sealed class PlayerState
@@ -318,6 +342,11 @@ public sealed class HeroState
     public List<List<MicroArtifact?>> MicroBag = NewMicroBag();
     public static List<List<MicroArtifact?>> NewMicroBag() => new() { new() { null, null, null, null, null }, new() { null, null, null, null, null } };
     public Stack?[] Army = State.Army.Empty();
+    /// <summary>
+    /// CHero +0x19c: the hero's saved tactics arrangements (NWorld::CArmyPlacement, army owner vf 0x1c = 004f8c10),
+    /// one bucket per battlefield key; written at the end of his army's placement (0045be30), read at the next battle (0045a9d0).
+    /// </summary>
+    public List<ArmyPlacement> Placements = new();
     public bool Ballista, FirstAidTent, AmmoCart;
     public int Mana, MovePoints, MaxMovePoints;
     public bool InBoat;
@@ -474,6 +503,8 @@ public sealed class TownState
     /// <summary>Recruitable creatures per dwelling tier (index 0 = tier 1). Base and upgrades share the pool.</summary>
     public int[] Available = new int[7];
     public Stack?[] Garrison = Army.Empty();
+    /// <summary>CTown +0x180: the garrison's saved tactics arrangements (as <see cref="HeroState.Placements"/>), used when no hero leads the defence.</summary>
+    public List<ArmyPlacement> Placements = new();
     /// <summary>Mage guild spells per circle (index 0 = level 1).</summary>
     public List<List<string>> MageGuild = new() { new(), new(), new(), new(), new() };
     /// <summary>One more spell per circle offered with the Academy Library (town ability 0x15; exe town +0x1f4 list, filled by FUN_00cd1b40).</summary>
@@ -754,6 +785,8 @@ public sealed class AdvState
     /// 0..1000 by world vf 0x1b0 (0x0099e5b0); applied by world vf 0x1b4 (0x0099e500).
     /// </summary>
     public int HeroesExpCoef = 100;
+    /// <summary>The last <see cref="Stack.Id"/> given out (the exe numbers stacks from the world's object registry, 00450480).</summary>
+    public int NextStackId;
     public bool Campaign;
     /// <summary>CWorld +0x88 byte 0: a network game (<see cref="Engine.GameSetup.Networked"/>).</summary>
     public bool Networked;

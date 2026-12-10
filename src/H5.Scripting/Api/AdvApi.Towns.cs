@@ -179,9 +179,9 @@ public sealed partial class AdventureScripting
                 Emit("start_combat", ("hero", h.DefId), ("script", script), ("arena", arena));
                 return;
             }
-            var army = t.Garrison.Live().Select(s => new Stack(s.Creature, s.Count)).ToList();
+            var army = t.Garrison.Live().Select(s => s.Snapshot()).ToList();
             var defender = S.Heroes.Find(x => x.Alive && x.InTown == t.Object && x.Garrisoned);
-            if (defender != null) army = defender.Army.Live().Select(s => new Stack(s.Creature, s.Count)).ToList();
+            if (defender != null) army = defender.Army.Live().Select(s => s.Snapshot()).ToList();
             Change(() => Game.ScriptStartBattle(h, defender?.Id ?? -1, t.Object, t.Pos, army, siege: true));
         });
         // 0x005d3b90 (format "s."): StartCombat(hero, enemyHero|nil, count, type1, amount1, …,

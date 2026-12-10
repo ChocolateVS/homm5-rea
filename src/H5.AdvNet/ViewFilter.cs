@@ -59,7 +59,7 @@ public static class ViewFilter
     }
 
     static Stack?[] BandArmy(Stack?[] a) =>
-        a.Select(s => s is { Count: > 0 } ? new Stack(s.Creature, Band(s.Count)) : null).ToArray();
+        a.Select(s => s is { Count: > 0 } ? new Stack(s.Creature, Band(s.Count)) { Id = s.Id } : null).ToArray();
 
     /// <summary>The view of <paramref name="full"/> that map player <paramref name="me"/> may see, as JSON.</summary>
     /// <param name="current">Overrides <see cref="AdvState.CurrentPlayer"/> (simultaneous turns: each playing human sees its own turn).</param>
@@ -112,6 +112,7 @@ public static class ViewFilter
         foreach (var t in v.Towns)
         {
             if (Ally(t.Owner)) continue;
+            t.Placements = new();   // the garrison's saved tactics arrangement is its owner's business
             if (Explored(mine, t.Pos))
             {
                 t.Garrison = BandArmy(t.Garrison);

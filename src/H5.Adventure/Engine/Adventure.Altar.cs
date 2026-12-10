@@ -89,7 +89,8 @@ public sealed partial class Adventure
         if (c.Slot is < 0 or >= State.Army.Slots || h.Army[c.Slot] is not { Count: > 0 } s) return "no such stack";
         if (c.Count <= 0 || c.Count > s.Count) return "bad count";
         int exp = AltarCreatureExperience(h, s.Creature, c.Count);
-        h.Army[c.Slot] = c.Count < s.Count ? new Stack(s.Creature, s.Count - c.Count) : null;
+        // 00b00e30: the stack loses the creatures (004bad00, the same stack object) or leaves the army (army vf 0x14).
+        if (c.Count < s.Count) s.Count -= c.Count; else h.Army[c.Slot] = null;
         Emit(new ArmyChanged(h.Id, -1));
         // hero +0x19c (experience modifiers, FUN_00b4bbb0) then +0x198 (add).
         GainExperience(h, exp);

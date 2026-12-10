@@ -109,6 +109,7 @@ public sealed partial class Adventure
         if (state.RandomObjects.Count > 0) ApplyRandomObjects();
         RestoreSpawnedMonsters();
         UpgradeLegacyTavernArmies();
+        EnsureStackIds();   // a save from before Stack.Id: every army stack is numbered here
     }
 
     void Emit(AdvEvent e)
@@ -222,7 +223,7 @@ public sealed partial class Adventure
             AddHeroSpellCmd c => DoAddHeroSpell(c),
             _ => "unknown command",
         };
-        if (err == null) SyncArtifactInstances();
+        if (err == null) { SyncArtifactInstances(); EnsureStackIds(); }
         HeroQuestEventsEnd();
         var result = err != null ? AdvResult.Reject(err) : new AdvResult { Ok = true, Events = _ev };
         Observer?.Invoke(cmd, result);

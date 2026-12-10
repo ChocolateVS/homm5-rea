@@ -186,6 +186,54 @@ public sealed record ArmySlot(string Creature, int Count)
     public int ArtifactEffects { get; init; } = -1;
     /// <summary>The creature artifact the stack carries (army stack +0x2c), or null.</summary>
     public MicroArtifact? MicroArtifact { get; init; }
+    /// <summary>The adventure stack object this slot is (its world id, stack +8); 0 = none.</summary>
+    public int StackId { get; init; }
+}
+
+/// <summary>
+/// One entry of a saved tactics arrangement (NWorld::CArmyPlacement bucket entry, 16 bytes): the battlefield cell of
+/// the stack's placement record (+0x14 / +0x18: the exe cell of the stack's highest corner, as the first army
+/// stands — the other army's x is mirrored on saving, 0045be30), the adventure stack object's world id (stack +8) and
+/// its creature at the time (stack +0x1c).
+/// </summary>
+public sealed class PlacedStack
+{
+    public int X, Y, StackId;
+    public string Creature = "";
+}
+
+/// <summary>
+/// A bucket of <see cref="PlacedStack"/> entries (CArmyPlacement +0x24, 0x14 bytes each; find-or-create 0045bcd0):
+/// keyed by the arena dimension of combat vf 0x44, the army's third Tactics column (army vf 0xe0) and whether the
+/// army has a town (army vf 0x14 ≠ 0).
+/// </summary>
+public sealed class ArmyPlacement
+{
+    public int Field;
+    public bool Wide, Town;
+    public List<PlacedStack> Stacks = new();
+}
+
+/// <summary>
+/// What became of one placement record of an army in a battle (the 0x24-byte slot records of CCombatArmy +0x48):
+/// the adventure stack it stands for (0 = a stack split off in tactics, 004dbd70), its creature, the creatures left
+/// (0 = dead) and, when the army's placement was saved, the record's cell as <see cref="PlacedStack"/> keeps it
+/// (−1 = the stack was not on the field).
+/// </summary>
+public sealed record StackOutcome(int StackId, string Creature, int Count)
+{
+    public int PlaceX { get; init; } = -1;
+    public int PlaceY { get; init; } = -1;
+}
+
+/// <summary>An army's placement records after a battle, in record order, and the key its arrangement was saved under.</summary>
+public sealed class ArmyOutcome
+{
+    public List<StackOutcome> Stacks { get; init; } = new();
+    /// <summary>The army's placement was saved at the end of its tactics phase (army vf 0xd8 = 004d93b0).</summary>
+    public bool Saved { get; init; }
+    public int Field { get; init; }
+    public bool Wide { get; init; }
 }
 
 /// <summary>A hero as defined by an AdvMapHeroShared descriptor (class, base stats, starting skills).</summary>

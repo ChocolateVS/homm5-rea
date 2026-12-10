@@ -25,17 +25,15 @@ public static class QuickCombat
         ai ??= new GreedyBattleAI { MaxCandidates = 12 };
         // The original combat AI picks its Difficulty* row from the game difficulty and whether the side is human.
         if (ai is H5.Combat.AI.OriginalBattleAI o) ai = o.For(game.S.Difficulty, HumanSides(game), RuneMoneyValues(game));
-        var state = game.CreatePendingBattle(seed);
+        var state = game.CreatePendingBattle(seed, simulated: true);
         var battle = new Battle(game.Core, state);
         var scripts = game.BattleScripts?.Invoke(battle);
         if (scripts == null) battle.Begin();
         foreach (var step in BattleRunner.RunToEndSteps(battle, ai, ai, new List<BattleEvent>(), scripts: scripts)) yield return step;
-        List<ArmySlot> Survivors(int side) => state.Units
-            .Where(u => u.Side == side && (u.Alive || u.Reserve) && !u.Summoned && !u.IsWarMachine)
-            .GroupBy(u => u.CreatureId).Select(g => new ArmySlot(g.Key, g.Sum(u => u.Count))).ToList();
+        List<ArmySlot> Survivors(int side) => TacticsArrangement.Survivors(state, side);
         int winner = state.Winner ?? 1;
         done(new ResolveBattleCmd(winner, Survivors(0), Survivors(1), AttackerFled: winner == 1 && state.EndReason is "fled" or "surrender")
-        { Player = game.Current.Index, HeroMana = state.Heroes.Select(h => h.Mana).ToArray(), ResourcesSpent = state.Heroes.SelectMany(h => h.ResourcesSpent).ToArray(), WandCharges = state.Heroes.Select(h => h.Wands.Select(w => w.Charges).ToArray()).ToArray(), EndReason = state.EndReason ?? "" });
+        { Player = game.Current.Index, HeroMana = state.Heroes.Select(h => h.Mana).ToArray(), ResourcesSpent = state.Heroes.SelectMany(h => h.ResourcesSpent).ToArray(), WandCharges = state.Heroes.Select(h => h.Wands.Select(w => w.Charges).ToArray()).ToArray(), EndReason = state.EndReason ?? "", AttackerOutcome = TacticsArrangement.Outcome(state, 0), DefenderOutcome = TacticsArrangement.Outcome(state, 1) });
     }
 
     /// <summary>

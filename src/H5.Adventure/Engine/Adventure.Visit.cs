@@ -58,7 +58,7 @@ public sealed partial class Adventure
         if (IsArmyHolder(o) && os.Owner >= 0 && !Allied(os.Owner, p.Index) && os.Army.Live().Any())
         {
             if (Refused(h, -1, o.Index)) return;
-            StartBattle(h, -1, o.Index, h.Pos, os.Army.Live().Select(g => new Stack(g.Creature, g.Count)).ToList(), siege: false);
+            StartBattle(h, -1, o.Index, h.Pos, os.Army.Live().Select(g => g.Snapshot()).ToList(), siege: false);
             return;
         }
         if (os.Guards.Count > 0 && o.Kind is not ObjectKind.Monster)

@@ -88,9 +88,9 @@ public static class ArmySplit
         if (value < Min(to, from) || total - value < Min(from, to)) return list;
         int diff = value - (to.Stack?.Count ?? 0);
         if (diff > 0)
-            list.Add(new TransferStackCmd(from.Hero, from.Town, from.Slot, to.Hero, to.Town, to.Slot, diff) { FromCaravan = from.Caravan, ToCaravan = to.Caravan });
+            list.Add(new TransferStackCmd(from.Hero, from.Town, from.Slot, to.Hero, to.Town, to.Slot, diff) { FromCaravan = from.Caravan, ToCaravan = to.Caravan, Split = true });
         else if (diff < 0)
-            list.Add(new TransferStackCmd(to.Hero, to.Town, to.Slot, from.Hero, from.Town, from.Slot, -diff) { FromCaravan = to.Caravan, ToCaravan = from.Caravan });
+            list.Add(new TransferStackCmd(to.Hero, to.Town, to.Slot, from.Hero, from.Town, from.Slot, -diff) { FromCaravan = to.Caravan, ToCaravan = from.Caravan, Split = true });
         return list;
     }
 }
