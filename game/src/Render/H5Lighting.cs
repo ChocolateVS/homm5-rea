@@ -10,28 +10,31 @@ namespace H5Reborn.Render;
 /// published as global shader uniforms. Each 3D scene calls <see cref="Apply"/> when it
 /// becomes active (scenes are shown one at a time).
 ///
-/// From H5_Game.exe: per-vertex colours are Ambient + Light·max(N·L,0) + Shade·max(−N·L,0)
+/// From H5_Game.exe: per-vertex colours are Ambient + (Light − Ambient)·max(N·L,0) + (Shade − Ambient)·max(−N·L,0)
 /// (Incident replaces Light inside cast shadows), clamped, and the pixel shader outputs
-/// saturate(4·tex·colour·c29); the net factor is <see cref="ScaleFor"/> (c29 not traced).
+/// saturate(4·tex·colour·c29) with c29 = 1 for a material whose texture is loaded (<see cref="LightScale"/>).
 /// Fog: FUN_009add40 / FUN_009ade70.
 /// </summary>
 public static class H5Lighting
 {
-    public const float LightScale = 2f;
-
     /// <summary>
-    /// Net output factor. Inferred, not traced: Whitening lights (101 stock records, median
-    /// Light+Ambient 0.56) and the others (24, median 0.36; underground/night sets far lower)
-    /// both reach full brightness on sunlit faces only if Whitening ones use 2 and the rest the
-    /// pixel shader's full 4.
-    /// Traced so far (docs/rules/AUDIT_COMBAT_UI.md, light scale row): the vertex colour kernel has scale 1
-    /// (FUN_00cf88f0 / 00cf92c0), the vertex shader multiplies by c29 = material colour (default 1) × an optional colour
-    /// node, the pixel shader by 4; and the AmbientLight record's post-load virtual FUN_00c7ebd0(bool) multiplies Light,
-    /// Ambient, Shade and IncidentShadow colours by 0.25 when its argument is false and Whitening is false. Open: the
-    /// argument's value in the game and the colour node of ordinary materials, so these factors stay as they were.
+    /// The pixel shaders' factor, the same for every light record (docs/rules/AUDIT_COMBAT_UI.md, light scale row).
+    /// Chain in H5_Game.exe: FUN_00b77910 gives the scene Ambient and the differences Light − Ambient, Shade − Ambient,
+    /// IncidentShadow − Ambient; the vertex colour kernel has scale 1 (FUN_00cf88f0 / 00cf92c0: byte = sat(256·colour));
+    /// the vertex shader multiplies by the fog of war and c29 (FUN_00896430: the draw record's colour, which
+    /// CGenericMaterial FUN_00899720 leaves at 1 unless the texture is not loaded yet — then the placeholder texture is
+    /// drawn with the Texture record's AverageColor — times an optional colour node, absent on database materials, and
+    /// the object's fade); both lit pixel shaders multiply by 4 (ps_1_1 mul_x4_sat, ps_2_0 c7.x = 4 from FUN_00896500;
+    /// FUN_00896750 picks ps_2_0 by the device level, the factor is the same).
+    /// Whitening does nothing in the game: the record's post-load virtual FUN_00c7ebd0(bool) multiplies the four colours
+    /// of a non-Whitening record by 0.25 only when its argument is false, and the only database the exe creates
+    /// (NDb::CEditorDatabase, FUN_00826c20 → 00c6e0f0) calls it with true (00c6c476 / 00c6dc69); the false caller
+    /// (NDb::CGameDatabase, 009d3b46) is never constructed (its factory FUN_009d4500 has no reference).
     /// </summary>
-    public static float ScaleFor(XElement? light) =>
-        string.Equals((string?)light?.Element("Whitening"), "false", StringComparison.OrdinalIgnoreCase) ? 4f : LightScale;
+    public const float LightScale = 4f;
+
+    /// <summary>The output factor for a light record: <see cref="LightScale"/> for all of them.</summary>
+    public static float ScaleFor(XElement? light) => LightScale;
 
     static bool _registered;
 
@@ -145,8 +148,11 @@ public static class H5Lighting
     {
         Register();
         _ownerId = owner?.GetInstanceId() ?? 0;
+        // No record: the exe's own colours (FUN_00b77910, null record: Ambient 0.25, Light − Ambient 0.25, the other
+        // differences 0), i.e. Light 0.5 and Ambient = Shade = IncidentShadow 0.25.
         Vector3 V(string n, float d)
         {
+            if (light == null) d = n == "LightColor" ? 0.5f : 0.25f;
             var e = light?.Element(n);
             return e == null ? new Vector3(d, d, d) : new Vector3(F(e.Element("x"), d), F(e.Element("y"), d), F(e.Element("z"), d));
         }

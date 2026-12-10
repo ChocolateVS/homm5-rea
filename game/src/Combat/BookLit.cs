@@ -29,7 +29,7 @@ uniform vec3 light_color;
 uniform vec3 ambient_color;
 uniform vec3 shade_color;
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
-uniform float light_scale = 2.0;
+uniform float light_scale = 4.0;
 uniform vec3 emission = vec3(0.0);   // linear, added (hover / bookmark glow)
 varying vec3 v_c;
 vec3 to_linear(vec3 c) {
@@ -38,7 +38,7 @@ vec3 to_linear(vec3 c) {
 }
 void vertex() {
 	float d = dot(normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz), normalize(sun_dir));
-	v_c = clamp(ambient_color + light_color * max(d, 0.0) + shade_color * max(-d, 0.0), 0.0, 1.0);
+	v_c = clamp(ambient_color + (light_color - ambient_color) * max(d, 0.0) + (shade_color - ambient_color) * max(-d, 0.0), 0.0, 1.0);
 }
 void fragment() {
 	vec4 t = has_tex ? texture(tex, UV) : vec4(1.0);

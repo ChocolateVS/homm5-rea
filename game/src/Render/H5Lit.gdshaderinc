@@ -1,12 +1,15 @@
 // Original Heroes V lighting (H5_Game.exe), shared by model and terrain shaders.
 //
-// Per-vertex colours (MMX kernel FUN_00cf92c0, state FUN_00cf8950, light FUN_008fec90):
+// Per-vertex colours (MMX kernel FUN_00cf92c0, state FUN_00cf8950, light FUN_008fec90). The kernel adds
+// base + c1 * max(d,0) + c2 * max(-d,0), and FUN_00b77910 hands it the record's colours as differences from the
+// ambient colour (Light - Ambient, Shade - Ambient, IncidentShadow - Ambient), so:
 //   d = dot(N, L)  (L = direction towards the sun)
-//   lit    = Ambient + Light    * max(d,0) + Shade * max(-d,0)
-//   shadow = Ambient + Incident * max(d,0) + Shade * max(-d,0)
-// each clamped to [0,1] (stored as vertex bytes). The pixel shader picks lit or shadow with
-// the shadow map and outputs saturate(K * texture * colour) in gamma space (ps: mul_x4_sat
-// with the colour pre-scaled in the vertex shader; K = h5_light_scale, see H5Lighting.cs).
+//   lit    = Ambient + (Light    - Ambient) * max(d,0) + (Shade - Ambient) * max(-d,0)
+//   shadow = Ambient + (Incident - Ambient) * max(d,0) + (Shade - Ambient) * max(-d,0)
+// each clamped to [0,1] (stored as vertex bytes): a face towards the sun has the Light colour, a face edge-on the
+// Ambient colour, a face turned away the Shade colour. The pixel shader picks lit or shadow with
+// the shadow map and outputs saturate(4 * texture * colour) in gamma space (ps: mul_x4_sat / c7.x = 4;
+// h5_light_scale, see H5Lighting.cs).
 // Fog (FUN_009add40): f = min((MaxDist - viewDepth) / (MaxDist - MinDist),
 //                             (MaxZ - worldZ) / (MaxZ - MinZ)), clamped, colour = lerp(fog, c, f).
 // Fog of war (adventure map, FUN_005b1260 / FUN_00cf9420 / vs constants c30 in FUN_00896430):
@@ -41,8 +44,9 @@ vec3 h5_srgb_to_linear(vec3 c) {
 void h5_vertex_colors(vec3 world_normal, out vec3 lit, out vec3 shadowed) {
 	float d = dot(normalize(world_normal), normalize(h5_sun_dir));
 	float pos = max(d, 0.0), neg = max(-d, 0.0);
-	lit = clamp(h5_ambient_color + h5_light_color * pos + h5_shade_color * neg, 0.0, 1.0);
-	shadowed = clamp(h5_ambient_color + h5_incident_color * pos + h5_shade_color * neg, 0.0, 1.0);
+	vec3 back = (h5_shade_color - h5_ambient_color) * neg;
+	lit = clamp(h5_ambient_color + (h5_light_color - h5_ambient_color) * pos + back, 0.0, 1.0);
+	shadowed = clamp(h5_ambient_color + (h5_incident_color - h5_ambient_color) * pos + back, 0.0, 1.0);
 }
 
 // Static point lights (map objects' pointLights; H5Lighting.SetPointLights has the exe functions): per vertex and light
