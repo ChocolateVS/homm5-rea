@@ -39,21 +39,24 @@ public static class EffectMaterials
             """,
     };
 
-    static readonly Dictionary<(bool, bool, bool), Shader> _selfIllum = new();
+    static readonly Dictionary<(bool, bool, bool, bool), Shader> _selfIllum = new();
     static readonly Dictionary<Shader, Shader> _selfIllumFading = new();
 
     /// <summary>
     /// Opaque / alpha-tested L_SELFILLUM effect surface: the texture as is, times the fog of war. The
-    /// <paramref name="fading"/> variant is alpha-blended by <c>opacity</c> (see <see cref="Fading"/>).
+    /// <paramref name="fading"/> variant is blended by <c>opacity</c> (see <see cref="Fading"/>): mixed, or additive for an
+    /// AddPlaced material — the generic material 00899720 queues an opaque surface without blending at full opacity and,
+    /// for a faded instance (opacity &lt; 1, flags | 8), picks the additive blend (0x80) over the mixed one (0x140) when
+    /// the material description's AddPlaced byte (00b83010: +0xb5 → desc +0x60 → 00898e10 +0x96) is set.
     /// </summary>
-    static Shader SelfIllum(bool alphaTest, bool twoSided, bool fading = false)
+    static Shader SelfIllum(bool alphaTest, bool twoSided, bool fading = false, bool additive = false)
     {
-        if (_selfIllum.TryGetValue((alphaTest, twoSided, fading), out var s)) return s;
+        if (_selfIllum.TryGetValue((alphaTest, twoSided, fading, additive), out var s)) return s;
         s = new Shader
         {
             Code = $$"""
                 shader_type spatial;
-                render_mode unshaded, {{(twoSided ? "cull_disabled" : "cull_back")}};
+                render_mode unshaded, {{(twoSided ? "cull_disabled" : "cull_back")}}{{(fading && additive ? ", blend_add" : "")}};
                 #include "res://src/Render/H5Lit.gdshaderinc"
                 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
                 uniform bool has_tex = false;
@@ -69,8 +72,8 @@ public static class EffectMaterials
                 }
                 """,
         };
-        _selfIllum[(alphaTest, twoSided, fading)] = s;
-        if (!fading) _selfIllumFading[s] = SelfIllum(alphaTest, twoSided, fading: true);
+        _selfIllum[(alphaTest, twoSided, fading, additive)] = s;
+        if (!fading) _selfIllumFading[s] = SelfIllum(alphaTest, twoSided, fading: true, additive);
         return s;
     }
 
@@ -82,6 +85,7 @@ public static class EffectMaterials
     public static Material?[] ForModel(ModelAsset asset)
     {
         var result = new Material?[asset.Materials.Count];
+        var effects = Render.ModelBuilder.MaterialEffects(asset);
         for (int i = 0; i < result.Length; i++)
         {
             var m = asset.Materials[i];
@@ -104,7 +108,8 @@ public static class EffectMaterials
                 default:
                     if (m.LightingMode == "L_SELFILLUM")
                     {
-                        var lit = new ShaderMaterial { Shader = SelfIllum(m.AlphaMode == "AM_ALPHA_TEST", m.TwoSided) };
+                        bool addPlaced = i < effects.Count && effects[i].AddPlaced;
+                        var lit = new ShaderMaterial { Shader = SelfIllum(m.AlphaMode == "AM_ALPHA_TEST", m.TwoSided, additive: addPlaced) };
                         lit.SetShaderParameter("tex", tex);
                         lit.SetShaderParameter("has_tex", tex != null);
                         result[i] = lit;

@@ -144,7 +144,7 @@ public static class ModelBuilder
     }
 
     /// <summary>Per-material Effect and FloatParam from the (Model) xdb (not carried by MaterialData).</summary>
-    static List<(string? Effect, float Param, bool AddPlaced)> MaterialEffects(ModelAsset model)
+    internal static List<(string? Effect, float Param, bool AddPlaced)> MaterialEffects(ModelAsset model)
     {
         var list = new List<(string?, float, bool)>();
         try
