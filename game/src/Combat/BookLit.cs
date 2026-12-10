@@ -9,7 +9,7 @@ namespace H5Reborn.Combat;
 /// The 3D spellbook's materials lit by its own AmbientLight record (SpellBookDesc Light,
 /// Lights/_(AmbientLight)/Interface/SpellBook.xdb) with the original renderer's formula (see H5Lit.gdshaderinc /
 /// H5Lighting): per-vertex colour clamp(Ambient + Light·max(N·L,0) + Shade·max(−N·L,0)), output
-/// saturate(scale·texel·colour) in gamma space, sun from Pitch/Yaw, scale from H5Lighting.ScaleFor. The book is drawn in its own
+/// saturate(scale·texel·colour) in gamma space, sun from Pitch/Yaw, scale from Whitening. The book is drawn in its own
 /// viewport over the live battle / map, whose light owns the shared H5Lit globals, so the record's values are material
 /// uniforms here.
 /// </summary>
