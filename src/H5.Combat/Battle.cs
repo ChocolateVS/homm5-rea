@@ -127,6 +127,17 @@ public sealed partial class Battle
         return null;
     }
 
+    /// <summary>A combat hero's first ATB (ctor 00bc2010 over the base roll 00a73e70).</summary>
+    void StartAtb(HeroState h)
+    {
+        if (!h.Present) return;
+        h.Atb = S.Rng.NextDouble() * 0.25;
+        if (h.HasPerk(Sk.SwiftMind)) h.Atb += Stats.Get("combat/HeroSkills/Runemage/QuicknessOfMind_InitiativeBonus", 0.25);
+        // Offender (combat hero ctor 00bc2010: HasSpecialization(0x4a) → flag +0x100, ATB set to 0x3f7ff972 through
+        // FUN_00a2d6a0): the hero acts first; the flag also switches its log entries (CombatScreen).
+        if (h.Specialization == "HERO_SPEC_OFFENDER") h.Atb = BitConverter.Int32BitsToSingle(0x3f7ff972);
+    }
+
     void StartCombat()
     {
         S.Phase = BattlePhase.Combat;
@@ -138,15 +149,17 @@ public sealed partial class Battle
             u.StartPos = u.Pos;
             u.Atb = S.Rng.NextDouble() * 0.25;   // fan manual p.310
         }
-        foreach (var h in S.Heroes)
-        {
-            if (!h.Present) continue;
-            h.Atb = S.Rng.NextDouble() * 0.25;
-            if (h.HasPerk(Sk.SwiftMind)) h.Atb += Stats.Get("combat/HeroSkills/Runemage/QuicknessOfMind_InitiativeBonus", 0.25);
-            // Offender (combat hero ctor 00bc2010: HasSpecialization(0x4a) → flag +0x100, ATB set to 0x3f7ff972 through
-            // FUN_00a2d6a0): the hero acts first; the flag also switches its log entries (CombatScreen).
-            if (h.Specialization == "HERO_SPEC_OFFENDER") h.Atb = BitConverter.Int32BitsToSingle(0x3f7ff972);
-        }
+        foreach (var h in S.Heroes) StartAtb(h);
+        // Triple duel: the armies kept in the side's storage were built with the battle (loader 008560a0 → 00853e70
+        // per pair), so their units and heroes carry the same constructor rolls (00a73e70; hero 00bc2010) until they
+        // take the field. The order of these draws against the first pair's is not traced (AUDIT_FRONTEND "Battle set-up").
+        for (int side = 0; side < 2; side++)
+            if (Triple(side) is { } t)
+                foreach (var army in t.Armies)
+                {
+                    foreach (var u in army.Units) u.Atb = S.Rng.NextDouble() * 0.25;
+                    if (army.Hero != null) StartAtb(army.Hero);
+                }
         CombatStartEffects();
         SpecCombatStart();
         RemoteControlAtStart();

@@ -102,6 +102,45 @@ public class TripleDuelTests(GameDataFixture f)
         Assert.All(s.Units.Where(u => u.Side == 0 && u.Kind == UnitKind.Creature && u.Alive), u => Assert.InRange(u.Atb, 0, 1.0001));
     }
 
+    /// <summary>The stored armies were built with the battle: their heroes carry the constructor's ATB roll
+    /// (00bc2010 over 00a73e70: [0, 0.25) + Quickness of Mind, Offender 0.9999) until they take the field.</summary>
+    [Fact]
+    public void StoredHeroesCarryTheirConstructorAtb()
+    {
+        var b = StartedOnSide0Turn();
+        var stored = b.State.Triple!.SelectMany(t => t.Armies.Skip(1)).Select(a => a.Hero!).ToList();
+        Assert.Equal(4, stored.Count);
+        Assert.All(stored, h => Assert.InRange(h.Atb, double.Epsilon, 1.25));
+        Assert.True(stored.Select(h => h.Atb).Distinct().Count() > 1);
+        var atb = b.State.Triple![0].Armies[1].Hero!.Atb;
+        Assert.True(b.Apply(new SetDuelArmyCmd(1) { Side = 0 }).Ok);
+        Assert.Equal(atb, b.State.Heroes[0].Atb);
+    }
+
+    /// <summary>The accept of an army that is not placing (00a774d0 → army vf 0xcc = 004da420): its units enter their
+    /// cells as if from outside (FUN_00a5a480 from (−1, −1)) — a hostile mine under one goes off; no ATB is written.</summary>
+    [Fact]
+    public void AReturningArmyEntersItsCellsOnTheAccept()
+    {
+        var b = StartedOnSide0Turn();
+        var s = b.State;
+        var before = s.Units.Where(u => u.Side == 0 && u.Kind == UnitKind.Creature && u.Alive).ToDictionary(u => u.Id, u => (u.Pos, u.Atb));
+        // Choosing the current army again takes it off the field and brings it back (CSetCurDuelArmy 00a77300).
+        Assert.True(b.Apply(new SetDuelArmyCmd(0) { Side = 0 }).Ok);
+        Assert.Equal(BattlePhase.Combat, s.Phase);
+        Assert.True(s.Triple![0].Pending);
+        var victim = s.Units.First(u => u.Side == 0 && u.Kind == UnitKind.Creature && u.Alive);
+        Assert.Equal(before[victim.Id].Pos, victim.Pos);
+        var mine = new FieldObject { Id = s.NextFieldId++, Kind = "MINE", Side = 1, Cells = new List<Cell> { victim.Pos }, Damage = 1 };
+        s.Fields.Add(mine);
+        Assert.Contains(mine, s.Fields);   // nothing happens before the accept
+        var r = b.Apply(new AcceptDuelArmyCmd { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.DoesNotContain(mine, s.Fields);
+        Assert.Contains(r.Events, e => e is FieldChanged { FieldId: var id, Removed: true } && id == mine.Id);
+        Assert.All(s.Units.Where(u => before.ContainsKey(u.Id)), u => Assert.Equal(before[u.Id].Atb, u.Atb));
+    }
+
     [Fact]
     public void ASwitchByChoiceWaitsForTheOpponentsSwitch()
     {

@@ -198,6 +198,19 @@ public sealed partial class Battle
             DealDamage(u, soil, Actor.Hero(1 - u.Side), AttackKind.Spell, "SOIL_BURN");
         // Fields entered along the way (flyers only touch the landing cells).
         var touched = u.Flying ? u.CellsAt(to).ToList() : path.Skip(1).SelectMany(p => u.CellsAt(p)).Distinct().ToList();
+        EnterFields(u, touched);
+        if (u.Alive) EnterMoat(u, touched);
+        if (u.HasEffect(H5.Combat.Fx.Invisible) && S.LivingOf(1 - u.Side).Any(e => AreAdjacent(u, e)))
+            RemoveEffect(u, H5.Combat.Fx.Invisible);
+        return path;
+    }
+
+    /// <summary>
+    /// The field objects a unit touches on these cells act on it (exe FUN_00a5a480 → FUN_0085bfe0 over the combat's
+    /// area objects, then the spent ones are dropped, FUN_0085c390): a hostile mine goes off, a Firewall burns.
+    /// </summary>
+    void EnterFields(Unit u, List<Cell> touched)
+    {
         foreach (var f in S.Fields.ToList())
         {
             if (!u.Alive) break;
@@ -211,10 +224,6 @@ public sealed partial class Battle
             else if (f.Kind == "FIREWALL")
                 FirewallHit(u, f);
         }
-        if (u.Alive) EnterMoat(u, touched);
-        if (u.HasEffect(H5.Combat.Fx.Invisible) && S.LivingOf(1 - u.Side).Any(e => AreAdjacent(u, e)))
-            RemoveEffect(u, H5.Combat.Fx.Invisible);
-        return path;
     }
 
     string? DoMove(MoveCmd c)

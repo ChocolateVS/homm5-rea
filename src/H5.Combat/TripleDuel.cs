@@ -188,6 +188,13 @@ public sealed partial class Battle
         t.Pending = false;
         t.Accepted = true;
         Emit(new DuelArmyAccepted(side));
+        // 00a774d0 after storage vf 0x38: unless the army is placing (vf 0xbc), army vf 0xcc = 004da420 — every unit of
+        // the army on the field (vf 0x6c; not vf 0x58) enters its cells as if from (−1, −1) (FUN_00a5a480 with
+        // 00f30284 = {−1, −1, 25.0}): the area objects under it act (mines, Firewall). No ATB is written: a
+        // returning army's units keep the ATB they left with.
+        if (!S.MidBattleTactics)
+            foreach (var u in S.Units.Where(u => u.Side == side && u.Kind == UnitKind.Creature && u.Alive && !u.Removed).ToList())
+                if (u.Alive) EnterFields(u, u.Cells().ToList());
     }
 
     /// <summary>
