@@ -20,18 +20,19 @@ public static class H5Lighting
     public const float LightScale = 2f;
 
     /// <summary>
-    /// Net output factor. Inferred, not traced: Whitening lights (101 stock records, median
-    /// Light+Ambient 0.56) and the others (24, median 0.36; underground/night sets far lower)
-    /// both reach full brightness on sunlit faces only if Whitening ones use 2 and the rest the
-    /// pixel shader's full 4.
-    /// Traced so far (docs/rules/AUDIT_COMBAT_UI.md, light scale row): the vertex colour kernel has scale 1
-    /// (FUN_00cf88f0 / 00cf92c0), the vertex shader multiplies by c29 = material colour (default 1) × an optional colour
-    /// node, the pixel shader by 4; and the AmbientLight record's post-load virtual FUN_00c7ebd0(bool) multiplies Light,
-    /// Ambient, Shade and IncidentShadow colours by 0.25 when its argument is false and Whitening is false. Open: the
-    /// argument's value in the game and the colour node of ordinary materials, so these factors stay as they were.
+    /// Net output factor of the pixel shader, the same for every light record.
+    /// From H5_Game.exe: both lit-model pixel shaders multiply texture × vertex colour by one constant for every scene
+    /// (ps_1_1 id 0x13 at 00f60508: mul_x4_sat; ps_2_0 id 0x40 at 00f6e648: saturate(v·t·c7.x), c7.x = 4 set by
+    /// FUN_00896500), the vertex shader by c29 = material colour (default 1) × an optional colour node. The AmbientLight
+    /// record's Whitening is read by nothing but its post-load virtual FUN_00c7ebd0(bool), which can only darken a
+    /// non-Whitening record (Light, Ambient, Shade and IncidentShadow colours × 0.25 when its argument is false), so a
+    /// record without Whitening never gets a larger factor than one with it, and the point lights, which are added to
+    /// the vertex colour (SetPointLights), get the same factor in every scene.
+    /// Not traced (docs/rules/AUDIT_COMBAT_UI.md, light scale row): why the factor that matches the game on Whitening
+    /// records is 2 and not the shader's 4 (c29's colour node of ordinary materials), and FUN_00c7ebd0's argument in the
+    /// game (the × 0.25 is not applied).
     /// </summary>
-    public static float ScaleFor(XElement? light) =>
-        string.Equals((string?)light?.Element("Whitening"), "false", StringComparison.OrdinalIgnoreCase) ? 4f : LightScale;
+    public static float ScaleFor(XElement? light) => LightScale;
 
     static bool _registered;
 
