@@ -10,14 +10,8 @@ render_mode cull_back, specular_disabled, ambient_light_disabled, diffuse_lamber
 // Texels are sampled raw (gamma space) and lit like the original renderer
 // (per-vertex colours, shadow selection, fog: see H5Lit.gdshaderinc).
 uniform sampler2DArray layers : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D weights0 : filter_linear, repeat_disable;
-uniform sampler2D weights1 : filter_linear, repeat_disable;
-uniform sampler2D weights2 : filter_linear, repeat_disable;
-uniform sampler2D weights3 : filter_linear, repeat_disable;
-uniform sampler2D weights4 : filter_linear, repeat_disable;
-uniform sampler2D weights5 : filter_linear, repeat_disable;
-uniform sampler2D weights6 : filter_linear, repeat_disable;
-uniform sampler2D weights7 : filter_linear, repeat_disable;
+// Layer weights, four layers per slice (one array: see AdvTerrain.BuildMaterial on the sampler count).
+uniform sampler2DArray weights : filter_linear, repeat_disable;
 uniform int layer_count = 1;
 uniform float tiles_per_texture = 8.0;
 uniform float layer_water[32];
@@ -40,14 +34,7 @@ varying vec3 v_tex;
 varying vec2 v_map;
 
 vec4 weight_texel(int t, vec2 uv) {
-	if (t == 0) return texture(weights0, uv);
-	if (t == 1) return texture(weights1, uv);
-	if (t == 2) return texture(weights2, uv);
-	if (t == 3) return texture(weights3, uv);
-	if (t == 4) return texture(weights4, uv);
-	if (t == 5) return texture(weights5, uv);
-	if (t == 6) return texture(weights6, uv);
-	return texture(weights7, uv);
+	return texture(weights, vec3(uv, float(t)));
 }
 
 void vertex() {

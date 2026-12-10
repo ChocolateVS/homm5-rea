@@ -201,7 +201,11 @@ public static class AdvTerrain
         mat.SetShaderParameter("tiles_per_texture", TerrainBuilder.TilesPerTexture);
         mat.SetShaderParameter("layer_water", water);
 
+        // One array texture for the weights (four layers per slice), not one texture each: with eight more samplers
+        // the shader reached the unit the Compatibility renderer keeps for its shadow map (16 units in WebGL 2; "two
+        // textures of different types use the same sampler location", the map's ground stayed black in the browser).
         int vw = t.Heights.Width, vh = t.Heights.Height;
+        var slices = new Godot.Collections.Array<Image>();
         for (int w = 0; w < MaxLayers / 4; w++)
         {
             var data = new byte[vw * vh * 4];
@@ -214,9 +218,12 @@ public static class AdvTerrain
                 for (int x = 0; x < vw; x++)
                     data[(y * vw + x) * 4 + c] = x < src.Width && y < src.Height ? src[x, y] : (byte)0;
             }
-            using var weights = Image.CreateFromData(vw, vh, false, Image.Format.Rgba8, data);
-            mat.SetShaderParameter($"weights{w}", ImageTexture.CreateFromImage(weights));
+            slices.Add(Image.CreateFromData(vw, vh, false, Image.Format.Rgba8, data));
         }
+        var weights = new Texture2DArray();
+        weights.CreateFromImages(slices);
+        foreach (var img in slices) img.Dispose();
+        mat.SetShaderParameter("weights", weights);
         return mat;
     }
 
