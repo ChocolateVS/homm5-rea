@@ -196,6 +196,9 @@ public sealed class MapObject
     /// (item reader 009fdd20). Missing entries (RMG guards) count as custom.
     /// </summary>
     public List<(bool Custom, int Amount2)> AdditionalStackRolls = new();
+    /// <summary>World ids (WORLD_IDS.md): filled slots among the first 7 raw armySlots items (00b08450), and the raw
+    /// AdditionalStacks item count, empty items included (004effd0 counts them).</summary>
+    public int ExeGuardCreatures, ExeAdditionalStackItems;
 
     // Artifact / shrine / scroll
     public string? ArtifactId;

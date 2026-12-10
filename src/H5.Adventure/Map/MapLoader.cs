@@ -378,6 +378,10 @@ public sealed class MapLoader
             if (!c.HasElements && c.Attribute("href") == null && c.Value.Length > 0)
                 o.Props[c.Name.LocalName] = c.Value.Trim();
         o.Guards = Army(e, "armySlots");
+        // World object ids (docs/rules/WORLD_IDS.md): the exe makes one CCreature per raw slot k < min(slots, 7) with a creature
+        // and a non-zero count (00b08450), and a monster's stacks from the raw AdditionalStacks list (004effd0).
+        o.ExeGuardCreatures = e.Items("armySlots").Take(7).Count(s => s.Str("Creature") is { Length: > 0 } c && c != "CREATURE_UNKNOWN" && s.Int("Count") != 0);
+        o.ExeAdditionalStackItems = e.Items("AdditionalStacks").Count();
         if (e.Href("MessageFileRef") is { Length: > 0 } msg) o.MessageText = files.ReadText(msg)?.Trim();
         if (e.Element("ShipTile") is { } shipTile) o.ShipTile = (shipTile.Int("x"), shipTile.Int("y"));
         // "pointLights" (serializer 00a082d0, object +0x6c): Item { Pos, Color, Radius }.
