@@ -14,10 +14,30 @@ public sealed class DirectorySaveStorage(string directory) : ISaveStorage
 {
     public string Directory { get; } = directory;
 
-    public IEnumerable<string> List() =>
-        System.IO.Directory.Exists(Directory)
-            ? System.IO.Directory.EnumerateFiles(Directory, "*.sav").Select(Path.GetFileName).OfType<string>()
-            : Enumerable.Empty<string>();
+    /// <summary>A temporary file of <see cref="Write"/> this old was left by a write that never finished (a crash, a kill).</summary>
+    public static readonly TimeSpan StaleTemporary = TimeSpan.FromMinutes(1);
+
+    public IEnumerable<string> List()
+    {
+        if (!System.IO.Directory.Exists(Directory)) return Enumerable.Empty<string>();
+        RemoveStaleTemporaries();
+        return System.IO.Directory.EnumerateFiles(Directory, "*.sav").Select(Path.GetFileName).OfType<string>();
+    }
+
+    /// <summary>Leftover temporary files are removed when the saves are listed; one that is still being written is too young.</summary>
+    void RemoveStaleTemporaries()
+    {
+        try
+        {
+            var before = DateTime.UtcNow - StaleTemporary;
+            foreach (var tmp in System.IO.Directory.EnumerateFiles(Directory, "*.tmp"))
+                try { if (File.GetLastWriteTimeUtc(tmp) < before) File.Delete(tmp); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
 
     public bool Exists(string fileName) => File.Exists(Path.Combine(Directory, fileName));
     public byte[] Read(string fileName) => File.ReadAllBytes(Path.Combine(Directory, fileName));

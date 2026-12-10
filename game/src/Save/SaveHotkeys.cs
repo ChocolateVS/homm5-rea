@@ -46,6 +46,85 @@ public partial class SaveHotkeys : Node
             _devSteps = arg["--save-dev=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries);
             _devTimer = 4;
         }
+        // Dev/test: `--save-roundtrip` (see RunRoundTrip). The loaded game's screen gets its own SaveHotkeys: that
+        // one finishes the check.
+        if (_roundTrip is { } expected) { _roundTrip = null; FinishRoundTrip(expected); }
+        else if (!_roundTripUsed && OS.GetCmdlineUserArgs().Any(a => a == "--save-roundtrip")) { _roundTripUsed = true; _roundTripTimer = 4; }
+    }
+
+    static (string Hash, string File)? _roundTrip;
+    static string? _roundTripState;
+
+    /// <summary>Where two serialized states part: a few characters around the first difference of each.</summary>
+    static string FirstDifference(string a, string b)
+    {
+        int i = 0;
+        while (i < a.Length && i < b.Length && a[i] == b[i]) i++;
+        static string Cut(string s, int at) => s[Math.Max(0, at - 160)..Math.Min(s.Length, at + 80)];
+        return $"at {i} of {a.Length}/{b.Length}: saved …{Cut(a, i)}… loaded …{Cut(b, i)}…";
+    }
+    static bool _roundTripUsed;
+    double _roundTripTimer = -1;
+    const string RoundTripName = "roundtrip check";
+
+    static string[] SaveDirFiles()
+    {
+        using var d = DirAccess.Open(Profiles.ProfileManager.SavesDir(Profiles.ProfileManager.CurrentName));
+        return d?.GetFiles() ?? Array.Empty<string>();
+    }
+
+    void RoundTripFailed(string why)
+    {
+        GD.Print($"[H5] save-roundtrip: FAILED {why}");
+        if (OS.GetCmdlineUserArgs().Any(a => a == "--save-roundtrip-quit")) GetTree().Quit(1);
+    }
+
+    /// <summary>
+    /// `--save-roundtrip`: the real save path end to end, on desktop and in the browser. The game is saved to a slot,
+    /// saved again over the same slot and loaded back; the loaded state must hash like the saved one and the saves
+    /// folder must hold the one save and no temporary file. Prints "[H5] save-roundtrip: ok …",
+    /// "… FAILED …" (the save or the folder is wrong) or "… STATE-DIFFERS …" (the file is intact but the restored game is
+    /// not the saved one). `--save-roundtrip-quit` ends the game with exit code 0 only for ok.
+    /// </summary>
+    void RunRoundTrip()
+    {
+        var storage = SaveManager.Storage;
+        var hash = _screen.Session.Game.S.ComputeHash();
+        for (int i = 1; i <= 2; i++)
+        {
+            if (SaveManager.Save(_screen, RoundTripName, null) is { } error) { RoundTripFailed($"save {i}: {error}"); return; }
+            var slots = H5.Save.SaveSlots.List(storage).Where(e => e.Header.Name == RoundTripName).ToList();
+            if (slots.Count != 1) { RoundTripFailed($"save {i}: {slots.Count} saves of the name"); return; }
+            if (slots[0].Header.StateHash != hash) { RoundTripFailed($"save {i}: the save's hash {slots[0].Header.StateHash} is not the game's {hash}"); return; }
+        }
+        var files = SaveDirFiles();
+        if (files.Where(f => f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } tmp) { RoundTripFailed($"temporary files left: {string.Join(", ", tmp)}"); return; }
+        var file = H5.Save.SaveSlots.FindByName(storage, RoundTripName)!.FileName;
+        _roundTrip = (hash, file);
+        _roundTripState = _screen.Session.Game.S.Serialize();
+        SaveManager.TraceLoadedHash = true;
+        SaveManager.LoadedHash = null;
+        if (SaveManager.Load(file) is { } loadError) { _roundTrip = null; RoundTripFailed($"load: {loadError}"); }
+    }
+
+    void FinishRoundTrip((string Hash, string File) expected)
+    {
+        // The game as restored from the file (SaveManager.Load) is what the save must give back. By now its screen is
+        // open and its map scripts have been resumed; whether they changed the state since is reported, not judged.
+        var loaded = SaveManager.LoadedHash;
+        var now = _screen.Session.Game.S.ComputeHash();
+        bool scripts = _screen.GetNodeOrNull<Campaign.ScriptUiBridge>("ScriptUiBridge")?.Host != null;
+        var files = SaveDirFiles();
+        int tmp = files.Count(f => f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase));
+        bool ok = loaded == expected.Hash && tmp == 0;
+        // The file itself came back whole either way: the load checked its state against the header's hash, which was
+        // the game's (RunRoundTrip). A restored game that hashes differently is the engine's doing, not the storage's.
+        if (tmp > 0) RoundTripFailed($"{tmp} temporary files left");
+        else if (loaded != expected.Hash)
+            GD.Print($"[H5] save-roundtrip: STATE-DIFFERS file={expected.File} intact, tmp=0, but the restored game's hash {loaded} is not the saved one {expected.Hash}; {FirstDifference(_roundTripState ?? "", SaveManager.LoadedState ?? "")}");
+        else GD.Print($"[H5] save-roundtrip: ok hash={loaded} file={expected.File} saves={files.Count(f => f.EndsWith(".sav", StringComparison.OrdinalIgnoreCase))} tmp=0 "
+            + (now == loaded ? "on-screen=same" : $"on-screen={now} (changed after the load; map scripts {(scripts ? "running" : "not running")})"));
+        if (OS.GetCmdlineUserArgs().Any(a => a == "--save-roundtrip-quit")) GetTree().Quit(ok ? 0 : 1);
     }
 
     void RunDevStep(string step)
@@ -69,6 +148,12 @@ public partial class SaveHotkeys : Node
             RunDevStep(_devSteps[0]);
             _devSteps = _devSteps[1..];
             if (_devSteps.Length > 0) _devTimer = 2;
+        }
+        if (_roundTripTimer >= 0 && (_roundTripTimer -= delta) < 0)
+        {
+            // Waits for the opening boxes and events, as a player's own save does.
+            if (Busy || SaveManager.CannotSave(_screen) != null) _roundTripTimer = 0.5;
+            else RunRoundTrip();
         }
         var s = _screen.Session;
         var turn = (s.S.Day, s.S.CurrentPlayer);

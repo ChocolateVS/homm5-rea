@@ -229,6 +229,10 @@ public static class SaveManager
         return s;
     }
 
+    /// <summary>Dev check (--save-roundtrip): the state hash of the last loaded game as restored, before its screen and scripts ran.</summary>
+    internal static bool TraceLoadedHash;
+    internal static string? LoadedHash, LoadedState;
+
     /// <summary>Loads a save and opens its adventure screen. Returns an error message or null.</summary>
     public static string? Load(string fileName)
     {
@@ -266,6 +270,7 @@ public static class SaveManager
                 map = new MapLoader(Game.Instance.Db, fs).Load(files);
             }
             var game = AdventureSave.Restore(save, AdventureSession.SharedDb, map);
+            if (TraceLoadedHash) { LoadedHash = game.S.ComputeHash(); LoadedState = game.S.Serialize(); }
             var client = JsonNode.Parse(save.GetText(AdventureSave.ClientPart) ?? "{}")!;
             ulong seed = ulong.TryParse((string?)client["seed"], out var sd) ? sd : 1;
             ulong battleSeq = ulong.TryParse((string?)client["battleSeq"], out var bs) ? bs : 0;

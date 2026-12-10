@@ -41,4 +41,30 @@ public class SaveStorageTests
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
+
+    /// <summary>
+    /// A write that never finished (a crash, a kill) leaves its temporary file. Listing the saves removes those older
+    /// than DirectorySaveStorage.StaleTemporary; a young one may belong to a write that is still going on.
+    /// </summary>
+    [Fact]
+    public void ListingRemovesOnlyStaleTemporaryFiles()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "H5Reborn-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var storage = new DirectorySaveStorage(dir);
+            Assert.Empty(storage.List());                       // no folder yet
+            storage.Write("game.sav", new byte[] { 1, 2, 3 });
+            string stale = Path.Combine(dir, "game.sav.0123.tmp"), oldStyle = Path.Combine(dir, "other.sav.tmp"), young = Path.Combine(dir, "game.sav.4567.tmp");
+            foreach (var f in new[] { stale, oldStyle, young }) File.WriteAllBytes(f, new byte[] { 9 });
+            var old = DateTime.UtcNow - DirectorySaveStorage.StaleTemporary - TimeSpan.FromSeconds(30);
+            File.SetLastWriteTimeUtc(stale, old);
+            File.SetLastWriteTimeUtc(oldStyle, old);
+
+            Assert.Equal(new[] { "game.sav" }, storage.List());
+            Assert.Equal(new[] { "game.sav", "game.sav.4567.tmp" }, Directory.GetFiles(dir).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal));
+            Assert.Equal(new byte[] { 1, 2, 3 }, storage.Read("game.sav"));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
 }

@@ -1,6 +1,6 @@
 // Headless smoke test of the web build: serves <dist>, opens it in a headless Chromium (never a visible window),
 // feeds it the local game install through the page's folder picker, and screenshots each scenario.
-//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,online,online-e2e,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
+//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,saves,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,online,online-e2e,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
 //                         [--map-arg --adventure=<map>] [--duel-arg --combat-vs-ai=1,2] [--det-arg --determinism-check=trace] [--gpu] [--coi] [--init extra-init-script.js]
 //                         [--record-shaders web/game/H5Reborn.web/wwwroot/h5shaders.json]
 // --pick-delay <s>: seconds between the page being ready and the folder being picked.
@@ -32,6 +32,10 @@ const SCENARIOS = {
   // End the first turn on a map with computer players: every computer turn must run and the human get the next day.
   endturn: { query: '?args=' + encodeURIComponent(opt('--map-arg', '--adventure=A2M1') + ' --adventure-close-boxes --save-dev=endturn,endturn,endturn'),
     marker: /\[H5\] web: adventure on screen/, then: [/computer turn/, /adventure day [2-9]\d* player \d+ human turn/], settle: 5 },
+  // Saves in the browser's user:// (GodotSaveStorage: temporary file + rename): --save-roundtrip saves to a slot, saves
+  // again over it, loads it back and compares the state hash; no temporary file may stay (game/src/Save/SaveHotkeys.cs).
+  saves: { query: '?nocache&args=' + encodeURIComponent(opt('--map-arg', '--adventure=A2M1') + ' --adventure-close-boxes --save-roundtrip'),
+    marker: /\[H5\] web: adventure on screen/, then: [/\[H5\] save-roundtrip: (ok|FAILED|STATE-DIFFERS)/], fail: /\[H5\] save-roundtrip: (FAILED|STATE-DIFFERS)/, settle: 2 },
   // Engine results must be bit-identical to the desktop build (network games mix both): the seeded AI duels of
   // H5.Combat.DeterminismSuite against the hashes recorded on desktop. --det-arg '--determinism-check=trace' logs every
   // command's state hash (diff against a desktop log of the same run).
@@ -180,7 +184,7 @@ const server = await serve(dist, 0, { coi: argv.includes('--coi') });
 const base = `http://127.0.0.1:${server.address().port}/`;
 const results = {};
 
-async function run(name, page, { pick = true, query, marker, then = [], settle, after, base: pageBase = base }) {
+async function run(name, page, { pick = true, query, marker, then = [], settle, after, fail, base: pageBase = base }) {
   const t0 = Date.now();
   const log = [], wall = [];   // wall: [Date.now(), text] of every console line (perf scenarios)
   const stamp = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6);
@@ -232,7 +236,9 @@ async function run(name, page, { pick = true, query, marker, then = [], settle, 
     await page.setInputFiles('#h5-dir', install);
     log.push(`[${stamp()}] picked ${install}`); wall.push([Date.now(), `picked ${install}`]);
   }
-  const res = await Promise.race([reached.then(() => 'ok'), envMissing, new Promise((r) => setTimeout(() => r('timeout'), timeoutS * 1000))]);
+  let res = await Promise.race([reached.then(() => 'ok'), envMissing, new Promise((r) => setTimeout(() => r('timeout'), timeoutS * 1000))]);
+  // fail: a log line that makes a scenario which reached its markers a failed one (the game's own check said no).
+  if (res === 'ok' && fail && log.some((l) => fail.test(l))) res = 'failed';
   if (res === 'ok') await page.waitForTimeout(settle * 1000);
   const extra = res === 'ok' && after ? await after(page, log, stamp, { t0, wall }) : undefined;
   if (opt('--record-shaders')) recordShaders(await page.evaluate(() => globalThis.h5shaders?.recorded()).catch(() => null), name);

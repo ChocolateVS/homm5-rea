@@ -12,7 +12,13 @@ public sealed class GodotSaveStorage(string dir) : ISaveStorage
     {
         using var d = DirAccess.Open(Dir);
         if (d == null) return Array.Empty<string>();
-        return d.GetFiles().Where(f => f.EndsWith(".sav", StringComparison.OrdinalIgnoreCase)).ToList();
+        var files = d.GetFiles();
+        // Temporary files of Write left by a save that never finished (a crash, a closed tab): removed once they are
+        // older than DirectorySaveStorage.StaleTemporary, so one that is being written right now stays.
+        double before = Time.GetUnixTimeFromSystem() - DirectorySaveStorage.StaleTemporary.TotalSeconds;
+        foreach (var tmp in files.Where(f => f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)))
+            if (Godot.FileAccess.GetModifiedTime($"{Dir}/{tmp}") is var t && t > 0 && t < before) d.Remove(tmp);
+        return files.Where(f => f.EndsWith(".sav", StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
     public bool Exists(string fileName) => Godot.FileAccess.FileExists($"{Dir}/{fileName}");
