@@ -355,7 +355,9 @@ public sealed class CinematicCameras
         bool endComes = !a.Closed && (a.Fight || a.Track.End is Moment.EventBegin or Moment.EventEnd);
         double? end = endMoment >= 0 ? a.Moments[endMoment].T + OffsetSeconds(a.Track.EndOffset)
             : endComes ? null : entries.Count > 0 ? entries[^1].T : 0;
-        if (end is { } e && a.Time >= e && !(endMoment >= 0 && a.Moments[endMoment].Predicted)) { End(); return; }
+        // An expected moment does not end the track (the walk may take longer), except the expected EVENT_END of a shot,
+        // which is given once its missile is on the way.
+        if (end is { } e && a.Time >= e && !(endMoment >= 0 && a.Moments[endMoment].Predicted && a.Moments[endMoment].Id != Moment.EventEnd)) { End(); return; }
         int cur = -1;
         for (int i = 0; i < entries.Count; i++)
             if (a.Time >= entries[i].T) cur = i;

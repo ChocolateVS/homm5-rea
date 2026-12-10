@@ -92,6 +92,7 @@ public static class CombatLauncher
             return true;
         }
         if (arg.StartsWith("--duel-perks=")) { DuelPerks = arg["--duel-perks=".Length..].Split(','); return true; }
+        if (arg.StartsWith("--duel-spells=")) { DuelSpells = arg["--duel-spells=".Length..].Split(','); return true; }
         if (arg.StartsWith("--combat-seed=")) { _seed = ulong.Parse(arg["--combat-seed=".Length..]); return true; }
         if (arg.StartsWith("--camera-script=")) { CombatCamera.DevScript = arg["--camera-script=".Length..]; return true; }
         if (arg == "--no-cinematic") { CinematicCameras.Enabled = false; return true; }
@@ -258,11 +259,14 @@ public static class CombatLauncher
     /// <summary>A local duel: the player commands side 0, the built-in AI side 1.</summary>
     /// <summary>`--duel-perks=PERK,...`: dev aid, the local duel hero (side 0) also has these perks (e.g. HERO_SKILL_TRIPLE_BALLISTA).</summary>
     public static string[]? DuelPerks;
+    /// <summary>`--duel-spells=SPELL,...`: dev aid, the local duel hero (side 0) also knows these spells (e.g. SPELL_TELEPORT).</summary>
+    public static string[]? DuelSpells;
 
     public static void StartVsAi(int presetA, int presetB, ulong seed)
     {
         var session = new LocalCombatSession(Game.Instance.Db, presetA, presetB, seed, new[] { 0 });
         if (DuelPerks != null) session.Battle.State.Heroes[0].Perks.AddRange(DuelPerks.Where(p => !session.Battle.State.Heroes[0].Perks.Contains(p)));
+        if (DuelSpells != null) session.Battle.State.Heroes[0].Spells.AddRange(DuelSpells.Where(p => !session.Battle.State.Heroes[0].Spells.Contains(p)));
         GD.Print($"[H5] local duel {presetA} vs {presetB}, seed {seed}");
         CombatScreen.Open(session);
         // Dev input (`--key=` / `--click=` …) relative to the battle start, as for the menu and the adventure map.

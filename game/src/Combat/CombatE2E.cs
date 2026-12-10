@@ -429,7 +429,7 @@ public partial class CombatE2E : Node
             for (int y = 0; y < s.Height; y++)
             {
                 var cell = new Vector2I(x, y);
-                var mouse = _screen.Arena.Camera.UnprojectPosition(_screen.Arena.Grid.CellCenter(cell));
+                var mouse = _screen.Arena.Camera.UnprojectPosition(_screen.Arena.Grid.PickPlanePoint(cell.X + 0.5f, cell.Y + 0.5f));
                 if (_screen.PickCell(mouse) != cell) continue;   // not hoverable from here
                 var (cmd, cur) = _screen.DevResolve(cell, mouse);
                 bool ui = cmd != null && Matches(cmd, c.Id);

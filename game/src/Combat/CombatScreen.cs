@@ -552,7 +552,7 @@ public partial class CombatScreen : Control
             _teleportUnit = mine.Id;
             var d = tp[2].Split(',').Select(int.Parse).ToArray();
             var to = new Vector2I(anchor.X + d[0], anchor.Y + d[1]);
-            CombatLauncher.FakeMouse = Arena.Camera.UnprojectPosition(Arena.Grid.CellCenter(to));
+            CombatLauncher.FakeMouse = Arena.Camera.UnprojectPosition(Arena.Grid.PickPlanePoint(to.X + 0.5f, to.Y + 0.5f));
             GetTree().CreateTimer(1.0).Timeout += () =>
             {
                 var m = CombatLauncher.FakeMouse!.Value;
@@ -578,7 +578,7 @@ public partial class CombatScreen : Control
             }
             var dxy = gp[2].Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             var org = gp[1] == "abs" ? new Cell(0, 0) : refUnit.Pos;
-            CombatLauncher.FakeMouse = Arena.Camera.UnprojectPosition(Arena.Grid.CellCenter(org.X + dxy[0], org.Y + dxy[1]));
+            CombatLauncher.FakeMouse = Arena.Camera.UnprojectPosition(Arena.Grid.PickPlanePoint(org.X + dxy[0], org.Y + dxy[1]));
             CombatLauncher.HoverTarget = null;
             if (_fakeCursor == null) { _fakeCursor = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ZIndex = 100 }; AddChild(_fakeCursor); }
             _lastHover = null;
@@ -633,7 +633,7 @@ public partial class CombatScreen : Control
                     .OrderBy(c => Math.Abs(c.X - st.Width / 2) + Math.Abs(c.Y - st.Height / 2)).Cast<Cell?>().FirstOrDefault();
                 CombatLauncher.HoverTarget = null;
                 if (aim is not Cell ac) return;
-                CombatLauncher.FakeMouse = Arena.Camera.UnprojectPosition(Arena.Grid.CellCenter(new Vector2I(ac.X, ac.Y)));
+                CombatLauncher.FakeMouse = Arena.Camera.UnprojectPosition(Arena.Grid.PickPlanePoint(ac.X + 0.5f, ac.Y + 0.5f));
                 GD.Print($"[H5] hover-target: cell {ac.X},{ac.Y} at {CombatLauncher.FakeMouse}");
                 if (_fakeCursor == null) { _fakeCursor = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ZIndex = 100 }; AddChild(_fakeCursor); }
                 _lastHover = null;
@@ -732,10 +732,26 @@ public partial class CombatScreen : Control
         if (seconds > 0) await ToSignal(GetTree().CreateTimer(seconds), SceneTreeTimer.SignalName.Timeout);
     }
 
-    async Task FinishAttack()
+    /// <summary>
+    /// The exe's end of a melee strike whose target survives (00a64830 / 00a646b0 → 00a64120): max(hit + 1000 ms, the
+    /// damage flush = hit + the first key of the target's "hit" clip); whatever follows in the fight — the retaliation,
+    /// a second strike, the turn back and the event's end — starts no earlier. 0: no such strike is pending.
+    /// </summary>
+    double _strikePauseUntil;
+    /// <summary>The melee strike whose blow just landed: its target and the time of the hit.</summary>
+    (int Target, double At)? _strikeHit;
+
+    /// <summary>
+    /// Waits for the last strike to be over. <paramref name="retaliation"/>: the retaliation starts at max(the strike's
+    /// end, the retaliator's own busy time) (00a646cf..00a646db) — it does not wait for the attacker's clip to finish.
+    /// </summary>
+    async Task FinishAttack(bool retaliation = false)
     {
-        var remaining = _attackRemainderUntil - Now;
-        _attackRemainderUntil = 0;
+        var remaining = retaliation ? 0 : _attackRemainderUntil - Now;
+        if (!retaliation) _attackRemainderUntil = 0;
+        if (_strikePauseUntil - Now is var pause && pause > remaining) remaining = pause;
+        _strikePauseUntil = 0;
+        _strikeHit = null;
         if (remaining > 0) await Delay(remaining);
         foreach (var v in _units.Values) if (!v.Dead && v.Character?.Player.IsPlaying() == false) v.Idle();
     }
@@ -838,7 +854,7 @@ public partial class CombatScreen : Control
                 break;
 
             case AttackStarted a:
-                await FinishAttack();
+                await FinishAttack(retaliation: a.Kind == AttackKind.Retaliation && _fight == (a.Target, a.Attacker));
                 await AnimateAttack(a);
                 break;
 
@@ -1212,6 +1228,7 @@ public partial class CombatScreen : Control
             var hitMoment = retaliation ? CinematicCameras.Moment.RetaliateHit : CinematicCameras.Moment.AttackHit;
             if (strike && !shoots) _cine.Mark(hitMoment, action);
             await Delay(Math.Max(0.15f, action));
+            if (a.Kind is AttackKind.Melee or AttackKind.Retaliation && !u.IsWarMachine) _strikeHit = (a.Target, Now);
             if (CombatLauncher.AttackScreenshot is { } shot && ++_attackCount == shot.N)
             {
                 GetViewport().GetTexture().GetImage().SavePng(shot.Path);
@@ -1225,6 +1242,11 @@ public partial class CombatScreen : Control
                 var arrived = false;
                 var p = Effects.ProjectilePlayer.Fire(shotXdb, Arena, u, (target.GlobalPosition + target.SignAnchor()) * 0.5f, () => arrived = true);
                 MaybeCapture(ref _shotCount, CombatLauncher.ShotScreenshot, Math.Max(0.05, (p?.FlightTime ?? 0) * 0.5));
+                // The exe has the fight's EVENT_END when the event is made (00a65bb8: max(the last arrival, the shooter's
+                // clip end) + its turn back); the playback knows it from the launch of the last shot on: the missile's
+                // flight or the rest of the clip, whichever is longer. A track ending before it (EVENT_END − 2.7 s) needs it.
+                if (strike && !_queue.Any(q => q is AttackStarted { Kind: AttackKind.Ranged } nx && nx.Attacker == a.Attacker && nx.Target == a.Target))
+                    _cine.Mark(CinematicCameras.Moment.EventEnd, Math.Max(p?.FlightTime ?? 0, Math.Max(0, length - action)), predicted: true);
                 double deadline = Now + Math.Min(3.0, (p?.FlightTime ?? 0) + 0.2);
                 while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 if (strike) _cine.Mark(hitMoment);
@@ -1408,6 +1430,9 @@ public partial class CombatScreen : Control
         if (View(d.Target) is not { } v) return;
         v.Count = d.CountLeft;
         if (d.CountLeft > 0) v.PlayAction("hit");
+        // 00a64120: a melee strike whose target lives ends 1000 ms after its hit (or at the "hit" clip's first key, 008d7f40).
+        if (_strikeHit is { } sh && sh.Target == d.Target && d.CountLeft > 0)
+            _strikePauseUntil = sh.At + Math.Max(1.0, v.Has("hit") ? v.ActionTime("hit") : 0);
         v.UpdatePlaque();
         // Elemental Chains (00977e60) runs before the damage is dealt: its sign and entry come before the casualty sign.
         string? evLine = null;
