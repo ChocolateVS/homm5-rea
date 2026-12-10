@@ -225,6 +225,7 @@ public class AiPart4Tests(Fixture f)
         string c = com.Army.Live().First().Creature;
         for (int i = 0; i < 7; i++) sup.Army[i] = null;
         sup.Army[0] = new Stack(c, 500);
+        g.NumberNewStacks();   // an army written straight into the state
         string hash = g.S.ComputeHash();
         Assert.True(ai.SupplierTest(g, st, sup, com, HeroRole.Collector, HeroRole.Commander));
         Assert.Equal(hash, g.S.ComputeHash());

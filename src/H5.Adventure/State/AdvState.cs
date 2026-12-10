@@ -912,9 +912,39 @@ public sealed class AdvState
     public static AdvState Deserialize(string json) => JsonSerializer.Deserialize<AdvState>(json, Json)!;
     public AdvState Clone() => Deserialize(Serialize());
 
+    /// <summary>
+    /// The army stacks that have no id yet (hero armies, town garrisons, caravans), as "holder: creature". The engine
+    /// numbers a stack where it is made (Adventure.EnsureStackIds: after a command, a script action, a script native,
+    /// at the end of NewGame); one left unnumbered would be numbered only on loading, so the restored state would
+    /// differ from the saved one.
+    /// </summary>
+    public List<string> UnnumberedStacks()
+    {
+        var r = new List<string>();
+        foreach (var h in Heroes) foreach (var s in h.Army) if (s is { Id: 0 }) r.Add($"hero {h.DefId}: {s.Creature}");
+        foreach (var t in Towns) foreach (var s in t.Garrison) if (s is { Id: 0 }) r.Add($"town {t.Object}: {s.Creature}");
+        foreach (var c in Caravans) foreach (var s in c.Army) if (s is { Id: 0 }) r.Add($"caravan {c.Id}: {s.Creature}");
+        return r;
+    }
+
+    /// <summary>
+    /// What a debug build does when a state is hashed with an unnumbered stack (a path that skipped the numbering):
+    /// by default it throws, so the tests catch the path; the game reports it instead of failing the player's session.
+    /// </summary>
+    public static Action<string>? OnUnnumberedStacks = m => throw new InvalidOperationException(m);
+
+    [System.Diagnostics.Conditional("DEBUG")]
+    void AssertStacksNumbered()
+    {
+        if (OnUnnumberedStacks == null) return;
+        var u = UnnumberedStacks();
+        if (u.Count > 0) OnUnnumberedStacks("army stacks without an id (made outside a command / script action / native; call Adventure.NumberNewStacks): " + string.Join(", ", u));
+    }
+
     /// <summary>Stable FNV-1a hash of the canonical serialisation (desync detection), as BattleState does.</summary>
     public string ComputeHash()
     {
+        AssertStacksNumbered();
         return AdvStateCompat.Hash(JsonSerializer.SerializeToUtf8Bytes(this, Json));
     }
 }

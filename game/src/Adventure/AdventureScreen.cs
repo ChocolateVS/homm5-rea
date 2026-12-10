@@ -2083,6 +2083,7 @@ public partial class AdventureScreen : Control
         for (int tier = 1; tier <= 7; tier++)
             if (db.Creatures.Values.Where(c => c.Town == hero.Town && c.Tier == tier && !c.Upgrade && c.Upgrades.Count > 0).OrderBy(c => c.Id, StringComparer.Ordinal).FirstOrDefault() is { } cd)
                 hero.Army[tier - 1] = new Stack(cd.Id, 8 - tier);
+        Session.Game.NumberNewStacks();   // an army written straight into the state
         Session.Human.Purse = new Purse(new H5.Core.Data.Resources(50, 50, 50, 50, 50, 50, 60000));
         hero.Mana = 0;   // so wells and springs have something to refill
         // Step onto the object from a free neighbouring tile, so the engine runs the real visit.

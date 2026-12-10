@@ -15,6 +15,12 @@ public sealed partial class Adventure
     /// <summary>The numbering for script natives, which change armies outside a command (see <see cref="EnsureStackIds"/>).</summary>
     public void ScriptEnsureStackIds() => EnsureStackIds();
 
+    /// <summary>
+    /// For code that writes an army straight into the state (dev set-ups of the game, test fixtures): numbers the new
+    /// stacks, as a command does at its end. AdvState.ComputeHash refuses an unnumbered stack in debug builds.
+    /// </summary>
+    public void NumberNewStacks() => EnsureStackIds();
+
     void EnsureStackIds()
     {
         void Number(Stack?[] army)

@@ -46,6 +46,8 @@ public partial class Game : Node
 
     public override void _EnterTree()
     {
+        // Debug builds: a state hashed with an unnumbered army stack is reported, not thrown (AdvState.ComputeHash).
+        H5.Adventure.State.AdvState.OnUnnumberedStacks = m => GD.PushError("[H5] " + m);
         Instance = this;
         try
         {
