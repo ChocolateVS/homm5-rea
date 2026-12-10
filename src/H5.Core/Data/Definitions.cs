@@ -113,7 +113,12 @@ public sealed class SkillDef
     /// [3·i] CommanderValue (+4), [3·i + 1] CollectorSupplierValue (+8), [3·i + 2] FreelancerValue (+0xc).
     /// </summary>
     public int[] AiRaceValues = new int[24];
-    public bool IsPerk => SkillType is "SKILLTYPE_STANDART_PERK" or "SKILLTYPE_SPECIAL_PERK" or "SKILLTYPE_PERK";
+    /// <summary>
+    /// Every skill type but SKILLTYPE_SKILL (the exe tests the row's type against 0: 008753a0 in 00b57ab0, 00b4f020,
+    /// 00a33960): standard, special, class and unique perks. The class and unique ones were missing here, so a script's
+    /// GiveHeroSkill of e.g. PERK_HOLY_CHARGE went to the hero's skills and their tooltip listed "abilities".
+    /// </summary>
+    public bool IsPerk => SkillType.Length > 0 && SkillType != "SKILLTYPE_SKILL";
 }
 
 /// <summary>One member of an artifact set (DefaultStats ArtifactSets/Sets/Item/Artifacts).</summary>

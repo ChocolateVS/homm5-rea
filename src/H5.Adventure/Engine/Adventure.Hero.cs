@@ -301,8 +301,7 @@ public sealed partial class Adventure
         if (option >= 0 && option < offer.Skills.Count)
         {
             var s = offer.Skills[option];
-            h.Skills.RemoveAll(x => x.SkillId == s.SkillId);
-            h.Skills.Add(s);
+            SetSkillInPlace(h, s);
             Emit(new SkillLearned(h.Id, s.SkillId, s.Mastery) { AnnounceKind = 3 });
             ApplyPerkOnLearn(h, s.SkillId);
         }
@@ -317,6 +316,18 @@ public sealed partial class Adventure
         ResearcherRune(h);
         h.MaxMovePoints = ComputeMaxMovePoints(h);
         LevelUp(h);
+    }
+
+    /// <summary>
+    /// The hero's skills and perks are one list of {mastery, id} entries (+0x90; 00b4f020 / 00b4f0d0 walk it in order):
+    /// a known skill's entry is updated where it stands and only a new one is appended, so the first entry stays the
+    /// class skill (the hero screen's Racial row 006c74a0, and the Abilities rows 006c3790 start at the second).
+    /// </summary>
+    internal static void SetSkillInPlace(HeroState h, SkillEntry s)
+    {
+        int at = h.Skills.FindIndex(x => x.SkillId == s.SkillId);
+        if (at < 0) h.Skills.Add(s);
+        else h.Skills[at] = s;
     }
 
     /// <summary>

@@ -62,11 +62,14 @@ public static class HeroSkillTooltip
         if (!def.IsPerk)
             return db.Skills.Values.Where(s => s.SkillType is "SKILLTYPE_STANDART_PERK" or "SKILLTYPE_CLASS_PERK" && s.BasicSkillId == id)
                 .Select(s => s.Id).ToList();
-        var forClass = Item(id)?.Element("SkillPrerequisites")?.Elements("Item")
-            .FirstOrDefault(i => (string?)i.Element("Class") == hero.Class)?.Element("dependenciesIDs")?.Elements("Item")
-            .Select(i => i.Value.Trim()).Where(v => v.Length > 0).ToList();
-        if (forClass is { Count: > 0 }) return forClass;
-        return def.BasicSkillId is { Length: > 0 } b && b != "HERO_SKILL_NONE" ? new() { b } : new();
+        // A perk: a standard (type 1) or class (type 3) perk, or one with no prerequisite lists at all (+0x60..+0x64
+        // empty), is provided by its basic skill alone; a special / unique one by the prerequisites listed for the
+        // hero's class (hero vf 600), and by nothing when that class has no list.
+        var lists = Item(id)?.Element("SkillPrerequisites")?.Elements("Item").ToList();
+        if (def.SkillType is "SKILLTYPE_STANDART_PERK" or "SKILLTYPE_CLASS_PERK" || lists is not { Count: > 0 })
+            return def.BasicSkillId is { Length: > 0 } b && b != "HERO_SKILL_NONE" ? new() { b } : new();
+        return lists.FirstOrDefault(i => (string?)i.Element("Class") == hero.Class)?.Element("dependenciesIDs")?.Elements("Item")
+            .Select(i => i.Value.Trim()).Where(v => v.Length > 0).ToList() ?? new();
     }
 
     static UiNode? Child(UiScreen screen, UiNode row, string name) =>
@@ -97,8 +100,9 @@ public static class HeroSkillTooltip
             foreach (var r in related)
             {
                 var row = screen.Instantiate(template, list.Window, Int2.Zero);
+                // Each entry carries the hero's mastery of it (vf 0x174: with the Pendant of Mastery's level).
                 int lvl = Game.Instance.Db.Skills.TryGetValue(r, out var rd) && rd.IsPerk ? 1
-                    : hero.Skills.FirstOrDefault(s => s.SkillId == r) is { } hs ? (int)hs.Mastery : 1;
+                    : Math.Max(1, H5.Adventure.Engine.Adventure.EffectiveMastery(hero, r));
                 if (Child(screen, row, "Name") is { } name)
                 {
                     name.SetValue("format", Rel(Has(hero, r) ? "Learned" : "NotLearned") ?? "");

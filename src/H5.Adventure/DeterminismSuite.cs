@@ -54,7 +54,7 @@ public static class DeterminismSuite
                 ["duel-5v6-s11-greedy"] = "59245118dc04a6c5",
                 ["mapheroes-1v2-s5-original"] = "bfb763974faba7f0",
                 ["mapheroes-6v10-s7-original"] = "711b2c3d9b2e36c5",
-                ["adv-A2M1-7d-s1"] = "a6baf3657344c3b1",
+                ["adv-A2M1-7d-s1"] = "8457df9acb95a156",
             },
             ["mmh55"] = new Dictionary<string, string>
             {
@@ -66,7 +66,7 @@ public static class DeterminismSuite
                 ["duel-5v6-s11-greedy"] = "7f1368507ed668f7",
                 ["mapheroes-1v2-s5-original"] = "31b158637d6768f0",
                 ["mapheroes-6v10-s7-original"] = "4c76bc9792780c1a",
-                ["adv-A2M1-7d-s1"] = "eb3e9b804e0e62a7",
+                ["adv-A2M1-7d-s1"] = "e5a99c9a4130427b",
             },
         };
 

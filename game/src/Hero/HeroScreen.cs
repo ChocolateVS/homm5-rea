@@ -331,25 +331,41 @@ public partial class HeroScreen : Control
         RefreshArtifacts(panel);
 
         FillSkillsTable(panel, h);
-        var skills = h.Skills.Where(s => s.Mastery > Mastery.None).ToList();
-
-        // Abilities: each learned skill with its perks. 006c9f30 collects the rows Abilities0, 1, … and in each the windows
-        // Perk0, 1, … until a name is missing (stock: 5 rows of 3; MMH 5.5: 7 rows).
+        // Abilities (006c3790 over the rows 006c9f30 collected: Abilities0, 1, … and in each the windows Perk0, 1, … until a
+        // name is missing; stock: 5 rows of 3, MMH 5.5: 7 rows). The rows are the hero's skills (vf 0x17c = 00b4f020: the
+        // SKILLTYPE_SKILL entries of the hero's list with a mastery, in list order) from the SECOND on — the first, the
+        // class skill, has its perks in the Skills page's Racial row (006c74a0) — less any entry of skill type 3 (none
+        // among skills). A row shows the skill at its mastery (vf 0x174) and the hero's perks of that skill (vf 0x180 =
+        // 00b4f0d0: the list's entries whose basic skill it is, in list order) whose mastery (vf 0x174) is positive;
+        // rows and perk windows past the end are hidden.
+        int Eff(string id) => ListMastery(h, id);
         var perkDefs = _adv.Session.Db.Perks;
+        var rows = AbilityRows(h.Skills.Where(s => s.Mastery > Mastery.None).Select(s => s.SkillId).ToList(), h.Perks,
+            p => perkDefs.TryGetValue(p, out var pd) ? pd.BasicSkill : null, Eff);
         for (int row = 0; Find(panel, $"Abilities/Abilities{row}") is { } line; row++)
         {
-            var s = row < skills.Count ? skills[row] : null;
-            line.Visible = s != null;
-            if (s == null) continue;
-            TownUi.SetPicture(line.FindChild("Skill", false, false)?.FindChild("Icon", false, false) as Control, AdvDialogs.SkillIcon(s.SkillId, (int)s.Mastery));
-            int slots = 0;
-            while (line.FindChild($"Perk{slots}", false, false) != null) slots++;
-            var perks = h.Perks.Where(p => perkDefs.TryGetValue(p, out var pd) && pd.BasicSkill == s.SkillId).Take(slots).ToList();
-            for (int k = 0; k < slots; k++)
+            line.Visible = line.Window.Visible = row < rows.Count;
+            if (row >= rows.Count)
             {
-                var host = line.FindChild($"Perk{k}", false, false)?.FindChild("Icon", false, false) as Control;
-                TownUi.SetPicture(host, k < perks.Count ? AdvDialogs.SkillIcon(perks[k], 1) : null);
-                if (host != null) host.TooltipText = k < perks.Count ? AdvDialogs.SkillName(perks[k], 1) : "";
+                foreach (var w in line.GetChildren().OfType<UiNode>()) _skillTips.Remove(w);
+                continue;
+            }
+            var (skill, perks) = rows[row];
+            // 006c3680 (the row's skill and each perk): shown, the Icon child gets the skill's picture at the given
+            // mastery and the window the skill tooltip 00a33960(id, 0, hero), as the Racial row's windows.
+            if (line.FindChild("Skill", false, false) is UiNode sw)
+            {
+                TownUi.SetPicture(sw.FindChild("Icon", false, false) as Control, AdvDialogs.SkillIcon(skill, Eff(skill)));
+                SkillTip(sw, (skill, 0, h));
+            }
+            for (int k = 0; line.FindChild($"Perk{k}", false, false) is UiNode slot; k++)
+            {
+                bool shown = k < perks.Count;
+                slot.Visible = slot.Window.Visible = shown;
+                var host = slot.FindChild("Icon", false, false) as Control;
+                TownUi.SetPicture(host, shown ? AdvDialogs.SkillIcon(perks[k], Eff(perks[k])) : null);
+                if (shown) SkillTip(slot, (perks[k], 0, h));
+                else _skillTips.Remove(slot);
             }
         }
 
@@ -365,6 +381,29 @@ public partial class HeroScreen : Control
                 tv.SetValue("spec_desc", hd.SpecializationDescription);
             }
         }
+    }
+
+    /// <summary>
+    /// Hero vf 0x174 (00b4d150) over the hero's one list of skills and perks (+0x90): a skill reads its mastery
+    /// (<see cref="H5.Adventure.Engine.Adventure.EffectiveMastery"/>), a perk's entry holds 1 (00b57ab0 stores 1 and
+    /// only raises SKILLTYPE_SKILL entries). Ours keeps perks in their own list, so a perk read 0 here and the Racial
+    /// row never showed one.
+    /// </summary>
+    internal static int ListMastery(HeroState h, string id) =>
+        h.HasPerk(id) ? 1 : H5.Adventure.Engine.Adventure.EffectiveMastery(h, id);
+
+    /// <summary>
+    /// The Abilities page's rows (006c3790): each of the hero's skills after the first with the hero's perks of that
+    /// skill whose mastery is positive, both in the order of the hero's list; a perk counts once (the exe's list holds
+    /// one entry per id).
+    /// </summary>
+    internal static List<(string Skill, List<string> Perks)> AbilityRows(IReadOnlyList<string> skills, IReadOnlyList<string> perks,
+        Func<string, string?> basicSkill, Func<string, int> mastery)
+    {
+        var rows = new List<(string, List<string>)>();
+        for (int i = 1; i < skills.Count; i++)
+            rows.Add((skills[i], perks.Where(p => basicSkill(p) == skills[i] && mastery(p) > 0).Distinct().ToList()));
+        return rows;
     }
 
     /// <summary>
@@ -474,7 +513,7 @@ public partial class HeroScreen : Control
     /// </summary>
     void FillSkillsTable(Panel panel, HeroState h)
     {
-        int Eff(string id) => H5.Adventure.Engine.Adventure.EffectiveMastery(h, id);
+        int Eff(string id) => ListMastery(h, id);
         var listed = h.Skills.Where(s => s.Mastery > Mastery.None).Select(s => s.SkillId).ToList();
         for (int i = 0; i < 6; i++)
         {

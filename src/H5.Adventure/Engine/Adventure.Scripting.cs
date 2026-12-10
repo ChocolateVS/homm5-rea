@@ -501,8 +501,8 @@ public sealed partial class Adventure
 
     public void ScriptSetSkill(HeroState h, string skill, Mastery m)
     {
-        h.Skills.RemoveAll(s => s.SkillId == skill);
-        if (m > Mastery.None) h.Skills.Add(new SkillEntry(skill, m));
+        if (m > Mastery.None) SetSkillInPlace(h, new SkillEntry(skill, m));
+        else h.Skills.RemoveAll(s => s.SkillId == skill);
         Emit(new SkillLearned(h.Id, skill, m));
     }
 

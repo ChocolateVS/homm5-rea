@@ -135,8 +135,7 @@ public sealed partial class Adventure
             if (c.Option < offer.Skills.Count)
             {
                 var s = offer.Skills[c.Option];
-                h.Skills.RemoveAll(x => x.SkillId == s.SkillId);
-                h.Skills.Add(s);
+                SetSkillInPlace(h, s);
                 Emit(new SkillLearned(h.Id, s.SkillId, s.Mastery));
                 ApplyPerkOnLearn(h, s.SkillId);
             }

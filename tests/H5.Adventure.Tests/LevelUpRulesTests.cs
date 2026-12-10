@@ -141,6 +141,29 @@ public class LevelUpRulesTests(Fixture f)
     }
 
     [Fact]
+    public void AnUpgradedSkillKeepsItsPlaceInTheHerosList()
+    {
+        // 00b57ab0 (vf 0x1c8, the level-up's 00b575d0 and the cheat alike): the hero's list (+0x90) holds one
+        // {mastery, id} entry per skill; a known skill's entry is raised where it stands. The hero screen relies on
+        // it: the first skill is the class skill (Racial row 006c74a0), the Abilities rows start at the second
+        // (006c3790). Ours removed and re-added the entry, so an upgraded class skill went to the end of the list.
+        var g = f.NewGame("A2M1");
+        var h = Knight(g);
+        h.Skills.Clear();
+        h.Skills.Add(new SkillEntry("HERO_SKILL_TRAINING", Mastery.Basic));
+        h.Skills.Add(new SkillEntry("HERO_SKILL_LOGISTICS", Mastery.Basic));
+        h.PendingLevelUps.Clear();
+        h.PendingLevelUps.Add(new LevelUpOffer { NewLevel = h.Level + 1, Skills = { new SkillEntry("HERO_SKILL_TRAINING", Mastery.Advanced) } });
+        Assert.True(g.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner }).Ok);
+        Assert.Equal(new[] { "HERO_SKILL_TRAINING", "HERO_SKILL_LOGISTICS" }, h.Skills.Select(s => s.SkillId).Take(2));
+        Assert.Equal(Mastery.Advanced, h.Skills[0].Mastery);
+        h.PendingLevelUps.Clear();
+        Assert.True(g.Apply(new GiveSkillCmd(h.Id, "HERO_SKILL_TRAINING") { Player = h.Owner }).Ok);
+        Assert.Equal("HERO_SKILL_TRAINING", h.Skills[0].SkillId);
+        Assert.Equal(Mastery.Expert, h.Skills[0].Mastery);
+    }
+
+    [Fact]
     public void EnlightenmentGivesOneStatPerFourThreeTwoLevelsAndTheMentorTakesThemBack()
     {
         var g = f.NewGame("A2M1");

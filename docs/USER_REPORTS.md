@@ -26,6 +26,16 @@ from the description. Move an item to "Done" with the commit when fixed.
    28); the Creaturepedia "HT" buttons have no commands in the data (nothing to do); a meeting war machine click
    swaps that slot (`SwapWarMachinesCmd`): with the same machine on both heroes nothing changes (not re-run).
 
+29. **Hero screen: "Experience:" over the header, a perk shown twice:** the Abilities page listed the class skill as
+   its first row and dropped the last skill, an upgraded skill moved to the end of the hero's list (so rows and the
+   racial row changed places after a level-up), and class perks were stored as skills — all now as the exe (006c3790,
+   006c74a0, 00b57ab0; AUDIT_UI "Abilities page", "Hero's skill list order", "Perk types"). Every page of the hero
+   and meeting screens checked with five expert skills, all perks, 30 artifacts and a full army, stock and MMH55: no
+   duplicate or clipped entry left. NOT changed: the "Experience:" label. Its data places it at y 138 of HeroInfo
+   (instance position 132,36 on the shared EPA_HIGH_END: 00a500c0 merge, 00a4d630 case 2), over the page header, and
+   no code hides or moves it (006bf580 / 006bed90); a screenshot of the original showing it elsewhere would be needed
+   to overturn the trace.
+
 28. **Hero screen pages** ("when i double click the player, only the first page works … i can't go to the hero's artifacts
    or spells"): reproduced off-screen (stock and MMH55 A2M1, double click on the hero, then the bookmarks): every bookmark
    click reached its button and did nothing. The bookmarks are AutoChangeState = false and only their state 1 sends
