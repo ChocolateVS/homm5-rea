@@ -28,7 +28,7 @@ namespace H5Reborn.Dev;
 /// <item>`log REGEX [T]`: until a printed log line (since the script started) matches.</item>
 /// <item>`lognew REGEX [T]`: the same for lines printed after this step starts.</item>
 /// <item>Network adventure games: `myturn [T]` (until it is this player's turn), `day N [T]` (until day N), `mapclick
-/// hero:mine|hero:enemy|tile:X,Y` (centres the camera on the place and clicks it on the map; twice plots and goes).</item>
+/// hero:mine|hero:enemy|monster:nearest|tile:X,Y` (also in a single player game; centres the camera on the place and clicks it on the map; twice plots and goes).</item>
 /// <item>`sleep S`, `shot PATH`, `say TEXT`, `hash` (prints the running network game's state hash and desync flag),
 /// `nodesync` (fails if the network game desynced), `dismiss T` (OK on every message box for T seconds), `quit`;
 /// `dump` (the screen's class, visible texts and buttons), `stats` (memory / node counters), `gc` (a full collection).</item>
@@ -162,14 +162,18 @@ public partial class UiScript : Node
             }
             case "mapclick":
             {
-                if (All<Adventure.AdventureScreen>().FirstOrDefault() is not { } screen || LobbyService.Instance.Adventure is not { } game)
-                    return "no network adventure map";
-                var v = game.Replica.View;
-                var me = game.Replica.MyPlayer;
+                if (All<Adventure.AdventureScreen>().FirstOrDefault() is not { } screen) return "no adventure map";
+                // A network game's replica, else the single player session.
+                var game = LobbyService.Instance.Adventure;
+                var v = game?.Replica.View ?? screen.Session.S;
+                var me = game?.Replica.MyPlayer ?? screen.Session.Human.Index;
                 var mine = v.Heroes.FirstOrDefault(h => h.Alive && h.Owner == me && !h.Garrisoned);
                 H5.Adventure.Map.Tile? tile = rest switch
                 {
                     "hero:mine" => mine?.Pos,
+                    "monster:nearest" => screen.Session.Map.Objects
+                        .Where(o => o.Kind == H5.Adventure.Map.ObjectKind.Monster && !(v.Objects.TryGetValue(o.Index, out var os) && os.Removed) && (mine == null || o.Pos.Floor == mine.Pos.Floor))
+                        .OrderBy(o => mine == null ? 0 : Math.Abs(o.Pos.X - mine.Pos.X) + Math.Abs(o.Pos.Y - mine.Pos.Y)).Select(o => (H5.Adventure.Map.Tile?)o.Pos).FirstOrDefault(),
                     "hero:enemy" => v.Heroes.Where(h => h.Alive && h.Owner != me && h.Owner >= 0 && !h.Garrisoned && (mine == null || h.Pos.Floor == mine.Pos.Floor))
                         .OrderBy(h => mine == null ? 0 : Math.Abs(h.Pos.X - mine.Pos.X) + Math.Abs(h.Pos.Y - mine.Pos.Y)).FirstOrDefault()?.Pos,
                     _ when rest.StartsWith("tile:") && rest[5..].Split(',') is var xy => new H5.Adventure.Map.Tile(int.Parse(xy[0]), int.Parse(xy[1]), xy.Length > 2 ? int.Parse(xy[2]) : mine?.Pos.Floor ?? 0),

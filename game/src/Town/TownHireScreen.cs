@@ -289,8 +289,9 @@ public sealed partial class TownHireScreen : TownSubScreen
         if (selected == null) return;
         Callable.From(() =>
         {
-            if (IsInstanceValid(frame) && IsInstanceValid(selected) && frame.GetParent() is Control parent)
-                frame.Position = selected.GlobalPosition - parent.GlobalPosition;
+            // Global to global: the interface scale sits in the parents' transforms (a difference of global
+            // positions used as a local one put the frame off the creature at any scale but 1).
+            if (IsInstanceValid(frame) && IsInstanceValid(selected)) frame.GlobalPosition = selected.GlobalPosition;
         }).CallDeferred();
     }
 

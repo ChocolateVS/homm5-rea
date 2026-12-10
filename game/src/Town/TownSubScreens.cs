@@ -409,7 +409,7 @@ public sealed partial class TownBuildScreen : TownSubScreen
         if (Ui.Find(frame) is not { } f) return;
         if (cell is not { } c || Ui.Find($"building_{c.X}_{c.Y}") is not { } node) { f.Visible = false; return; }
         f.Visible = true;
-        f.GlobalPosition = node.GlobalPosition + (node.Size - f.Size) / 2;
+        f.GlobalPosition = node.GlobalPosition + (node.Size - f.Size) / 2 * node.GetGlobalTransform().Scale;
     }
 
     readonly Dictionary<string, string> _jogPresets = new();

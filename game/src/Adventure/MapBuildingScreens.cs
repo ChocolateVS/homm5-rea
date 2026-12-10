@@ -279,7 +279,7 @@ public static class UpgradeChooser
         host.AddChild(choose);
         // The item pops up over the stack it upgrades (authored at 0,0).
         if (choose.NodeOf(choose.Root) is { } item)
-            item.GlobalPosition = cell.GlobalPosition + new Vector2((cell.Size.X - item.Size.X) / 2, -item.Size.Y);
+            item.GlobalPosition = cell.GlobalPosition + new Vector2((cell.Size.X - item.Size.X) / 2, -item.Size.Y) * cell.GetGlobalTransform().Scale;
         string[] icons = { "norm_upg_icon", "alt_upg_icon" }, buttons = { "upg_button", "alt_upg_button" };
         string buttonTip = TownUi.Text("UI/UpgradeCreatures/AlternativeUpgrade/TCreatureUpgButton.txt", "");
         string costLabel = TownUi.Text("UI/HavenTraining/ArmyHolder/Creature/training_cost.txt", "Training cost:");
@@ -370,7 +370,7 @@ public static class SeerHutBox
         box.Size = size;
         dim.AddChild(box);
         layer.AddChild(dim);
-        void Center() => box.Position = ((dim.Size - size) * 0.5f).Floor();
+        void Center() => box.Position = ((dim.Size - size * box.UiScale) * 0.5f).Floor(); // the box is drawn at the interface scale
         dim.Resized += Center;
         Callable.From(Center).CallDeferred();
         box.Find("MainCaptionView")?.SetText($"<h1>{adv.ObjectTitle(hut)}");

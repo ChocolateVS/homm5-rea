@@ -31,7 +31,7 @@ public static partial class AdvDialogs
         screen.Size = size;
         blocker.AddChild(screen);
         parent.AddChild(blocker);
-        void Center() => screen.Position = ((blocker.Size - size) * 0.5f).Floor();
+        void Center() => screen.Position = ((blocker.Size - size * screen.UiScale) * 0.5f).Floor(); // the box is drawn at the interface scale
         blocker.Resized += Center;
         Callable.From(Center).CallDeferred();
         registerClose(blocker);

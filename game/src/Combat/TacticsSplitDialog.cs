@@ -27,7 +27,7 @@ public static class TacticsSplitDialog
         ui.Size = size;
         dim.AddChild(ui);
         parent.AddChild(dim);
-        void Center() => ui.Position = ((dim.Size - size) * 0.5f).Floor();
+        void Center() => ui.Position = ((dim.Size - size * ui.UiScale) * 0.5f).Floor(); // the box is drawn at the interface scale
         dim.Resized += Center;
         Callable.From(Center).CallDeferred();
         TownUi.SetPicture(ui.Find("Icon1"), TownUi.CreatureIcon(src.CreatureId));

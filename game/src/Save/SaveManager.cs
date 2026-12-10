@@ -205,7 +205,7 @@ public static class SaveManager
         box.Find("text")?.SetValue("text", text);
         box.SetVisible("cancel", false);
         label.AddChild(box);
-        void Center() => box.Position = ((label.Size - size) * 0.5f).Floor();
+        void Center() => box.Position = ((label.Size - size * box.UiScale) * 0.5f).Floor(); // the box is drawn at the interface scale
         label.Resized += Center;
         Callable.From(Center).CallDeferred();
         screen.AddChild(label);
