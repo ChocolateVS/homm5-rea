@@ -28,6 +28,8 @@ public sealed class CombatArenaDef
     public string Name = "";
     public string ScenePath = "";
     public ArenaObstacleGroupDef? Obstacles;
+    /// <summary>The cell points of the standard 12×10 field (bordered 16×12) on this scene; null without terrain.</summary>
+    public ArenaCellHeights? Heights;
 }
 
 internal static class ArenaLoader
@@ -67,6 +69,7 @@ internal static class ArenaLoader
                     arena.Obstacles = g;
                 }
             }
+            arena.Heights = ArenaTerrainSampler.ForScene(x, root, path, 16, 12);
             result[arena.Name] = arena;
         }
         return result;

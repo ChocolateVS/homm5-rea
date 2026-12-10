@@ -50,6 +50,7 @@ public static class BattleSetup
 
         if (s.Arena != null && TerrainOfArena(db, s.Arena) is int terrain) s.Terrain = terrain;
         if (siege != null) SiegeBuilder.Prepare(db, s, siege);
+        s.CellHeights = CellHeightsOf(db, s);
 
         // Tactics: a third deployment column, cancelled if both heroes have it (fan manual p.108).
         (s.DeployColumns0, s.DeployColumns1) = TacticsColumns(s.Heroes[0], s.Heroes[1]);
@@ -154,6 +155,17 @@ public static class BattleSetup
     /// The game builds duel heroes with H5.Adventure's <c>Adventure.DuelHeroes</c> (the map-hero creation 009aacb0) and
     /// the overload taking the heroes; this one is kept for engine tests.
     /// </summary>
+    /// <summary>
+    /// The cell point table of the scene a battle plays on: the siege scene of the town (TownCombatDef) when the battle
+    /// has fortifications, else the arena scene; null when there is none or the field is not the size the table is for.
+    /// </summary>
+    public static ArenaCellHeights? CellHeightsOf(GameDatabase db, BattleState s)
+    {
+        var t = s.Siege != null ? (db.TownCombat.TryGetValue(s.Siege.Town, out var town) ? town.Heights : null)
+            : s.Arena != null && db.Arenas.TryGetValue(s.Arena, out var arena) ? arena.Heights : null;
+        return t != null && t.Width == s.Width + 4 && t.Height == s.Height + 2 ? t : null;
+    }
+
     public static BattleState CreateDuel(GameDatabase db, int presetA, int presetB, ulong seed, bool skipTactics = false, string? arena = null) =>
         CreateDuel(db, db.DuelPresets[presetA].Hero, db.DuelPresets[presetB].Hero, seed, skipTactics, arena);
 

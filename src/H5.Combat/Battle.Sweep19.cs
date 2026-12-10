@@ -26,8 +26,9 @@ public sealed partial class Battle
             for (int i = 0; i < ms; i++)
             for (int j = 0; j < ms; j++)
                 mCells.Add(new Cell(mA.X - i, mA.Y - j));
-        var casterW = ExeArenaPoint(cA, cs);
-        var movedW = ExeArenaPoint(mA, ms);
+        var heights = S.CellHeights ??= BattleSetup.CellHeightsOf(Db, S);
+        var casterW = ExeArenaPoint(cA, cs, heights);
+        var movedW = ExeArenaPoint(mA, ms, heights);
         var list = new List<Cell>();
         int best = 0xffffff;
         float bestA = 6.2831855f;   // 0x40c90fdb
@@ -37,7 +38,7 @@ public sealed partial class Battle
             var a = ring;
             if (!ExeSummonOtherWalk(ref a, b, moved)) continue;
             int d = ExeFootprintDistance(cA, cs, a, 1);
-            float ang = ExeSummonOtherAngle(casterW, movedW, ExeArenaPoint(a, ms));
+            float ang = ExeSummonOtherAngle(casterW, movedW, ExeArenaPoint(a, ms, heights));
             if (d < best || d == best && ang < bestA)
             {
                 bestA = ang; best = d;
@@ -99,19 +100,25 @@ public sealed partial class Battle
     }
 
     /// <summary>
-    /// A stack's point on the arena (FUN_00a69d80 with the CCombat object a unit's vf 8 returns): the combat's vf 0x6c
-    /// (FUN_00af14e0) maps an anchor to (o.x + 2(x − 1.5), o.y − 2H + 2(y + 0.5), terrain height there — the virtual
-    /// base's vf 0x38); for a stack bigger than 1 it is averaged (× 0.5, DAT_00e0ab70) with the point of
-    /// anchor − (size − 1). The origin and H cancel in the differences the angle takes; the engine keeps no terrain, so
-    /// the height is 0 (a flat arena).
+    /// A stack's point on the arena (FUN_00a69d80 with the CCombat object a unit's vf 8 returns; also the unit's stored
+    /// position vf 0xa0, whose only writer FUN_00a6d610 is fed by it): the combat's vf 0x6c (FUN_00af14e0) maps an anchor
+    /// (the footprint's maximum corner) to (o.x + 2(x − 1.5), o.y − 2H + 2(y + 0.5), terrain height there — the virtual
+    /// base's vf 0x38) in bordered cells (playable + (2, 1)); for a stack bigger than 1 each component is added to that of
+    /// the point of anchor − (size − 1) and halved (× 0.5, DAT_00e0ab70), so a large stack's Z is the mean of its two
+    /// corner cells' heights. <paramref name="heights"/>: the battle's table (<see cref="BattleState.CellHeights"/>);
+    /// null = no scene: a flat field at the origin (the origin and H cancel in the differences the angle takes).
     /// </summary>
-    internal static (float X, float Y, float Z) ExeArenaPoint(Cell anchor, int size)
+    internal static (float X, float Y, float Z) ExeArenaPoint(Cell anchor, int size, H5.Core.Data.ArenaCellHeights? heights = null)
     {
-        float x = 2f * (anchor.X - 1.5f), y = 2f * (anchor.Y + 0.5f), z = 0f;
+        (float X, float Y, float Z) At(int cx, int cy) =>
+            heights != null ? heights.Point(cx + 2, cy + 1) : (2f * (cx - 1.5f), 2f * (cy + 0.5f), 0f);
+        var (x, y, z) = At(anchor.X, anchor.Y);
         if (size - 1 > 0)
         {
-            x = (x + 2f * (anchor.X - (size - 1) - 1.5f)) * 0.5f;
-            y = (2f * (anchor.Y - (size - 1) + 0.5f) + y) * 0.5f;
+            var q = At(anchor.X - (size - 1), anchor.Y - (size - 1));
+            x = (float)(x + q.X) * 0.5f;
+            y = (float)(q.Y + y) * 0.5f;
+            z = (float)(q.Z + z) * 0.5f;
         }
         return (x, y, z);
     }

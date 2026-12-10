@@ -265,6 +265,14 @@ public sealed class BattleState
     /// <summary>Terrain type of the battlefield (CombatArenaTable.Terrain*: 0 dirt, 1 grass, 2 sand, 3 snow, 4 lava,
     /// 5 subterranean, 6 water, 7 dwarven, 8–9 orcish); drives terrain-dependent elementals.</summary>
     public int Terrain = 1;
+    /// <summary>
+    /// The battlefield's cell points with the terrain height under each cell (exe CCombat vf 0x6c = FUN_00af14e0): the
+    /// scene's table from the data (<see cref="BattleSetup.CellHeightsOf"/>), so every peer — the headless server
+    /// included — holds the same one. Derived from <see cref="Arena"/> / <see cref="Siege"/>, hence not serialized: a
+    /// loaded or copied state gets it again on first use. Null: no scene (a flat field).
+    /// </summary>
+    [JsonIgnore]
+    public H5.Core.Data.ArenaCellHeights? CellHeights;
     /// <summary>Obstacle models and footprints produced by the original placement algorithm (for rendering).</summary>
     public List<ObstaclePlacement> ObstaclePlacements = new();
     public List<Unit> Units = new();

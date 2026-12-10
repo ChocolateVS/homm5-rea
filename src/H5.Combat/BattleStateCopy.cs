@@ -23,6 +23,7 @@ public static class BattleStateCopy
     public static BattleState Of(BattleState s)
     {
         var c = M(s);
+        c.CellHeights = null;   // derived, not serialized: found again on first use, as after the JSON round trip
         c.Obstacles = L(s.Obstacles);
         c.ObstaclePlacements = Map(s.ObstaclePlacements, Placement);
         c.Units = Map(s.Units, Unit);

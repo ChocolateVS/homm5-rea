@@ -46,6 +46,8 @@ public sealed class TownCombatDef
     public string? Scenery;       // AdvMapDesc of the siege battlefield terrain
     public int MountX, MountY;
     public double MountRot;
+    /// <summary>The cell points of the 14×14 siege field (bordered 18×16) on the siege scene; null without terrain.</summary>
+    public ArenaCellHeights? Heights;
     public string GroundType = "";
     public List<ArenaBuildingDef> Buildings = new();
 }
@@ -173,6 +175,7 @@ internal static class SiegeLoader
                 def.MountX = mount?.Element("Pos").Int("x") ?? 0;
                 def.MountY = mount?.Element("Pos").Int("y") ?? 0;
                 def.MountRot = mount.Dbl("Rot");
+                def.Heights = ArenaTerrainSampler.ForScene(x, flyby, combatFile, 18, 16);
             }
             foreach (var item in combat.Element("walls")?.Elements("Item") ?? Enumerable.Empty<XElement>())
             {
