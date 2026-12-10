@@ -394,6 +394,11 @@ public sealed class MissionDriver
         // count stays the turn: a rotation of its own there changed who met whom (MMH A2C1M5: Ornella met Oddrema and
         // lost on day 2).
         var turn = new Dictionary<string, int>();
+        // Every state the mission has been in. Coming back to one is no progress: a hero the scripts put back every day
+        // was beaten every day, each time "progress", so the round never ran dry and the targets of a stuck game (all
+        // named objects, teleports) never came up (MMH A1C3M5: RedHeavenHero01 daily to the day limit while eleven of the
+        // twelve siege stacks — names the script builds, 'siege' .. i — stood untouched).
+        var seen = new HashSet<string>();
         while (!Over && G.S.Day <= MaxDays && _actions < MaxActions)
         {
             while (!Over && !G.Current.Human && _dayStuck < 5) { Resolve(); EndDay(); }
@@ -409,6 +414,7 @@ public sealed class MissionDriver
             _teleport = stuck >= 3;
             BuildForObjectives();
             string before = Signature();
+            seen.Add(before);
             bool progress = false;
             foreach (var t in Targets(stuck))
             {
@@ -426,7 +432,12 @@ public sealed class MissionDriver
                 string sig = Signature();
                 bool ok = Act(t, h);
                 if (Over) break;
-                if (Signature() != sig)
+                string now = Signature();
+                if (now != sig && !seen.Add(now))
+                {
+                    if (Verbose) Note($"{t.Key} by {h.DefId}: back to an earlier state");
+                }
+                else if (now != sig)
                 {
                     Note($"{t.Key} by {h.DefId}: progress");
                     progress = true;
@@ -439,7 +450,7 @@ public sealed class MissionDriver
                 else if (Verbose) Note($"{t.Key} by {h.DefId}@{h.Pos}{(h.InBoat ? " in a boat" : "")} mp {h.MovePoints}: {(ok ? "no change" : "not reached")}");
             }
             if (Over) break;
-            if (!progress && Signature() == before)
+            if (!progress && !seen.Add(Signature()))
             {
                 stuck++;
                 if (stuck % 2 == 0) tried.Clear();

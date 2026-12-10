@@ -185,6 +185,7 @@ public sealed record SwapWarMachinesCmd(int HeroId, int OtherHero, string Machin
 [JsonDerivedType(typeof(ObjectRemoved), "removed")]
 [JsonDerivedType(typeof(ObjectCaptured), "captured")]
 [JsonDerivedType(typeof(VirtualTownCaptured), "virtual_town_captured")]
+[JsonDerivedType(typeof(VirtualHeroJoined), "virtual_hero_joined")]
 [JsonDerivedType(typeof(ResourcesChanged), "resources")]
 [JsonDerivedType(typeof(HeroStatChanged), "hero_stat")]
 [JsonDerivedType(typeof(ArtifactGained), "artifact")]
@@ -236,7 +237,10 @@ public sealed record ObjectRemoved(int Object) : AdvEvent;
 public sealed record MonstersSpawned(IReadOnlyList<int> Objects) : AdvEvent;
 public sealed record ObjectCaptured(int Object, int Player) : AdvEvent;
 /// <summary>A town built from a database record for SiegeTown (PendingBattle.VirtualTown) was taken by the attacking hero.</summary>
-public sealed record VirtualTownCaptured(string Record, int OldOwner, int Player, int HeroId) : AdvEvent;
+/// <summary><paramref name="GarrisonHero"/>: the record's garrison hero his owner lost with the town ("" = none, or one the owner's hero list had no room for).</summary>
+public sealed record VirtualTownCaptured(string Record, int OldOwner, int Player, int HeroId, string GarrisonHero = "") : AdvEvent;
+/// <summary>The garrison hero of a SiegeTown record's town joined his owner's heroes for the battle (town init 00cd79d0 → player vf 0xb8).</summary>
+public sealed record VirtualHeroJoined(string Hero, int Owner) : AdvEvent;
 public sealed record ResourcesChanged(int Player, int[] Delta, int[] Total) : AdvEvent;
 public sealed record HeroStatChanged(int HeroId, string Stat, int Delta) : AdvEvent;
 public sealed record ArtifactGained(int HeroId, string Artifact) : AdvEvent

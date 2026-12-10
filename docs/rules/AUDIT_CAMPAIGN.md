@@ -163,10 +163,35 @@ block stays there as well. An engine bug behind it was fixed: GetObjectOwner ans
 trigger) re-activates Find_Dragon between BlockGame and UnblockGame whenever it is not active; touched again after the
 dragons were found (completed, CanUncomplete off) the transition is refused (005d89e0) and the thread ends blocked: the
 map's own flaw, met because the driver revisits the hut. The "attempt to call a nil value" lines of MMH55's question boxes
-(`H55_PotionBuyAccept('hero','building')` …) are the callback text run as `text()`: the function runs, then its nil result is
-called — no effect lost (how the exe runs a callback that carries its own arguments is UNVERIFIED). The driver ends a round
+(`H55_PotionBuyAccept('hero','building')` …) are the callback text run as the exe runs it — the chunk sprintf("%s(%d,%d)", text, X, n) (0060cd10 / 0060ce60, SCRIPTS.md
+"MessageBox"): the function runs, then its nil result is called, in the exe as here — no effect lost. The driver ends a round
 of targets when the scripts keep the game blocked (each further target waited the block out: over ten minutes on A1C3M4),
 and `campaign-complete --actions=N` sets the action budget.
+
+Sweep of 2026-12-10, third (seed 1, main a89db1d8 + campaigns5's changes): stock 13 of 15 won, as before — not won A2C3M2
+(grail, action limit), A2C3M3 (lost on day 15: Hangvul falls, pri3; it stood at the day limit before). MMH55 39 of 60 won:
+A1C3M5 is won (day 45). Both missions the second sweep lost were read, and both were the driver's:
+A1C3M5 — prim2 wants the siege hero beaten and the twelve stacks `'siege' .. i` gone (names the script builds, so no
+target of the driver's until a game is stuck for two rounds), while `RedHavenUpgrade` puts RedHeavenHero01 back every day:
+the driver beat him every day, "progress" each time, and never came to the stuck game's targets. A state the mission has
+already been in is no progress now (`MissionDriver.Run`: the set of signatures seen).
+A2C2M2 (MMH55, action limit) — the driver's teleports reach the fourth chief past the regions the script keeps blocked
+for the player until the third is done (PRB7 / PRB8), so `FifthObjectiveState` runs while obj5 is still unknown: its
+SetObjectiveState(obj5, COMPLETED) is refused (005d89e0) and the thread ends there, in the exe as here (SCRIPTS.md
+"Errors"), before it hands over the hero and the town — obj5 cannot be reached any more. On stock data the same mission is
+won (day 28). Not won on MMH55: C1M4, C3M1, C3M3, C4M2, C4M5, C5M3, C5M5, C6M2, A1C1M4, A1C2M1, A1C2M3, A1C2M4, A2C2M2,
+A2C3M2 (action limit), C1M5 (needs C1M4's heroes), C2M2, C5M1 (the driver walks into a forbidden region on day 1:
+`fail`), A2C3M3, A2C3M4 (lost), A1C1M5 and A1C3M4 (blocked, as read above).
+The sweeps' script errors were read for engine causes; none is one. Raised by the exe too: the box callbacks above;
+C6M4 `FinalDialogue` — StartCutScene's callback "SetObjectiveState('prim1',OBJECTIVE_COMPLETED)" is run by
+advmap-startup.lua's SyncCommand as parse(callback .. '()')(), the same nil call in Lua (now listed with the stock
+errors); C3M1 "Experience can`t be negative" — `ObjectiveExp` halves the distance to the next level while a level-up is
+pending, when the level (hero +0x64) still is the old one (AUDIT_TOWN "Level-up trigger"); C4M1 startThread(fight) of a
+function the script does not have; A1C1M3 `CheckMines` indexes its creature_costs past the stock creature count (MMH55's
+creatures); A1C3M1 ShowFlyingSign of a camp.txt the map does not ship; A2C2M3 RemoveObject(hero_in_region) of nil;
+H55_WeeklyLogTroops / H55_CheckScout index tables that have no entry for a campaign hero. The driver's own: objects and
+heroes it removed before a scene names them ("… is not exists", "Player #2 is not active", Win() after the mission's
+end), a touch handler touched again while its first run still sleeps (A2C3M2 `IsClericJoined`).
 
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md

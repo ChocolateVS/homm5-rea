@@ -55,6 +55,15 @@ public sealed class MapFiles : IDisposable
         new(game, mapXdbPath, null, mapXdbPath);
 
     /// <summary>
+    /// Another descriptor seen through this map's files — a database reference a script hands to the game (SiegeTown's
+    /// AdvMapTown record): the exe resolves it in the one file system the map's own archive is mounted into, so a record
+    /// inside a user map's .h5m is found like one in the game data. The archive stays this object's (never dispose the result).
+    /// </summary>
+    public MapFiles Sibling(string xdbPath) => new(_game, xdbPath, _h5m, Source) { _borrowed = true };
+
+    bool _borrowed;
+
+    /// <summary>
     /// The files of a generated map (<see cref="GeneratedMapXdb"/>): the descriptor is the generator's in-memory map;
     /// everything else (scripts, texts, shared objects) comes from the game data.
     /// </summary>
@@ -111,7 +120,7 @@ public sealed class MapFiles : IDisposable
         return p.Length > 0 && TryReadAllBytes(p, out var b) ? TextDecoding.Decode(b) : null;
     }
 
-    public void Dispose() => _h5m?.Dispose();
+    public void Dispose() { if (!_borrowed) _h5m?.Dispose(); }
 }
 
 /// <summary>Where every playable adventure map lives.</summary>

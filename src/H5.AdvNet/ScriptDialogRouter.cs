@@ -78,7 +78,7 @@ public sealed class ScriptDialogRouter
         // A message / talk box has only its OK callback.
         bool last = w.Count == 0;
         if (last) _waiting.Remove(id);
-        s.AnswerUiOnce(id, yes || req.Kind != "question_box", last);
+        s.AnswerUiOnce(id, yes || req.Kind != "question_box", last, mapPlayer + 1);
         return null;
     }
 

@@ -205,8 +205,17 @@ public sealed partial class Adventure
     /// object from the record — owner PlayerID, buildings, armySlots, GarrisonHero — and runs the common attack 00433440
     /// against that object, as for a town of the map; the object is in no map cell. Ours: the town and its garrison hero
     /// live in the pending battle only (<see cref="PendingBattle.VirtualTown"/>); the record is the caller's parse of
-    /// the AdvMapTown (MapLoader.ReadTownRecord). UNVERIFIED: what holds the town after the battle in the exe (the
-    /// winner's town list was not traced); ours drops it once its capture is told.
+    /// the AdvMapTown (MapLoader.ReadTownRecord). The object's init (0041aa40 → IInitializableObject, the town's
+    /// 00cd79d0, as at a map start) hands the town to its owner (player vf 0xcc) and builds the garrison hero
+    /// (009aae90): he is put in the names table (world vf 0x140 → vf 0xc) and the heroes pool (world vf 0x74 → vf 0),
+    /// joins his owner (player vf 0xb8 = 004ff8b0 → 004fea50: appended to the hero list while it has room, 0098de60,
+    /// and the player's script sink +0x160 vf 8 is told — PLAYER_ADD_HERO) and takes the garrison slot. Defeated, he
+    /// leaves like any hero (world vf 0xf4 = 009968b0 → his owner's vf 0x148 = 004fe5b0 → 004fe000: erased from the
+    /// list, sink vf 0xc — PLAYER_REMOVE_HERO — only for a hero the list held). Ours tells both to the scripts
+    /// (<see cref="VirtualHeroJoined"/>, <see cref="VirtualTownCaptured.GarrisonHero"/>) and keeps him out of the
+    /// state's lists. The command drops its own reference to the town when the attack returns (00433a30).
+    /// GAP: the owner's town list holds a counted reference (004feea0; released only by vf 0xd0 = 004fdea0), so in the
+    /// exe the town outlives the battle as an unplaced town of a player; ours drops it once its capture is told.
     /// </summary>
     public void ScriptSiegeVirtualTown(HeroState attacker, MapObject record, string recordPath)
     {
@@ -222,6 +231,7 @@ public sealed partial class Adventure
         {
             gh = HeroFromInstance(record.GarrisonHero, owner, attacker.Pos);
             gh.Garrisoned = true;
+            if (VirtualHeroIsListed(owner)) Emit(new VirtualHeroJoined(gh.DefId, owner));
         }
         var army = (gh?.Army ?? t.Garrison).Live().Select(s => new Stack(s.Creature, s.Count)).ToList();
         S.Battle = new PendingBattle
@@ -233,12 +243,19 @@ public sealed partial class Adventure
         Emit(new BattleRequested(attacker.Id, -1, -1, attacker.Pos, army.Select(s => new ArmySlot(s.Creature, s.Count)).ToList()));
     }
 
+    /// <summary>
+    /// Whether a record town's garrison hero is on his owner's hero list: 004fea50 appends him only while the list is
+    /// below the hero limit (0098de60). He is in no list of ours, so the owner's heroes are the same before and after the battle.
+    /// </summary>
+    bool VirtualHeroIsListed(int owner) => PlayerByIndex(owner) is { } p && PlayerHeroList(owner).Count < MaxHeroesFor(p);
+
     /// <summary>The attacker took a virtual town: the capture's experience (as <see cref="CaptureTown"/>) and the event the script host answers with the record's CaptureTrigger.</summary>
-    void CaptureVirtualTown(HeroState h, TownState t, string record)
+    void CaptureVirtualTown(HeroState h, TownState t, string record, HeroState? garrisonHero)
     {
         int prev = t.Owner;
         t.Owner = h.Owner;
-        Emit(new VirtualTownCaptured(record, prev, h.Owner, h.Id));
+        Emit(new VirtualTownCaptured(record, prev, h.Owner, h.Id,
+            garrisonHero != null && VirtualHeroIsListed(garrisonHero.Owner) ? garrisonHero.DefId : ""));
         GainExperience(h, 500);
     }
 

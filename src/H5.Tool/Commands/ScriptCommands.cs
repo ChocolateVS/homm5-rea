@@ -71,10 +71,14 @@ sealed class ScriptRunCommand : ICommand
     /// A MessageBox / QuestionBox callback that is itself a call, e.g. MMH55's
     /// <c>QuestionBoxForPlayers(…, "H55_WindmillAccept('hero','building')", …)</c>: the exe runs the callback as
     /// DoString("%s(%d,%d)", cb, X, -1) (0x005db320 / 0x005db5f0, docs/mmh55/SCRIPTS.md §6 MessageBox), so the function
-    /// runs and then its nil result is called — "attempt to call a nil value", in the exe as here (we append "()").
+    /// runs and then its nil result is called — "attempt to call a nil value", in the exe as here.
     /// </summary>
     static bool IsCalledCallbackResult(string e) =>
-        e.StartsWith("callback ") && e.Contains("attempt to call a nil value") && e.IndexOf('(') < e.IndexOf(':');
+        (e.StartsWith("callback ") && e.Contains("attempt to call a nil value") && e.IndexOf('(') < e.IndexOf(':'))
+        // The same in Lua: advmap-startup.lua's SyncCommand ends on parse(callback .. '()')(), so a scene callback that
+        // is itself a call (C6M4 StartCutScene(…, "SetObjectiveState('prim1',OBJECTIVE_COMPLETED)")) runs, and its nil
+        // result is called in the chunk named "parse" (00cabb60 → 009abd30).
+        || e.Contains("attempt to call a nil value [parse:1 in main chunk]");
 
     /// <summary>
     /// H55_WeeklyEvents' guarded-mine refill: t = random(3) + math.ceil(x) with MMH55's own math.ceil (n - mod(n, 1) + 1),

@@ -95,8 +95,14 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
         {
             var p = PakFileSystem.Normalize(path);
             return files.TryReadAllBytes(p, out var b) ? b : null;
-        }, catalog, files.Game);
+        }, catalog, files.Game) { _mapFiles = files };
     }
+
+    /// <summary>The map's own files (an .h5m's archive over the game data); null for a host made without them.</summary>
+    MapFiles? _mapFiles;
+
+    /// <summary>The files a database reference of a script is read through: the map's own archive first, then the game data.</summary>
+    MapFiles RecordFiles(string xdbPath) => _mapFiles?.Sibling(xdbPath) ?? MapFiles.FromPak(_game, xdbPath);
 
     string? LoadScript(string path)
     {
@@ -297,30 +303,75 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
         }
     }
 
-    /// <summary>Answers a UI request; runs its callback (name()) like the original.</summary>
-    public bool AnswerUi(int id, bool yes = true)
+    /// <summary>
+    /// Answers a UI request and runs its callback the way the exe does. A message / question box keeps its callback
+    /// text in a holder (NUI::CScriptConfirmCallback 0060cd10, NUI::CScriptYesNoCallback 0060ce60) that runs the chunk
+    /// sprintf("%s(%d,%d)", text, X, n): X is the id of the player whose screen showed the box (controller +0x3c, the
+    /// player object, vf 0x2c = 00720e90 → player +0x78; 0 without one) and n is -1 for a question box. So a text that
+    /// is a function name is called with (X, n), and a text that is itself a call — the stock
+    /// <c>MakeSyncCommandCallback(7)</c> of advmap-startup.lua's SyncCommand, MMH55's
+    /// <c>H55_PotionBuyAccept('hero','building')</c> — runs, and its result is called with (X, n): the former returns
+    /// a function, the latter nil ("attempt to call a nil value", in the exe as here). <paramref name="player"/> is the
+    /// answering player's number (1-based), 0 = the player at the screen.
+    /// </summary>
+    public bool AnswerUi(int id, bool yes = true, int player = 0)
     {
         var req = World.PendingUi.Find(r => r.Id == id);
         if (req == null) return false;
         World.PendingUi.Remove(req);
-        var cb = yes ? req.Callback : req.CallbackNo;
-        if (!string.IsNullOrEmpty(cb)) L.DoString(cb + "()", $"callback {cb}");
+        RunUiCallback(req, yes, player);
         return true;
     }
 
     /// <summary>
-    /// One player's answer to a request shown to several (CRunScriptCallbackCmd, execute 0042a7a0: each answering
-    /// player's client posts its own command, so the callback runs once per answer). <paramref name="last"/> removes the
-    /// request as well.
+    /// One player's answer to a request shown to several (CRunScriptCallbackCmd 0060d130: +0x10 text, +0x1c X, +0x20 n;
+    /// execute 0042a7a0 → world vf 0x204 = 0098f320 → 0098dd80, the same "%s(%d,%d)": each answering player's client
+    /// posts its own command, so the callback runs once per answer, with that player's id).
+    /// <paramref name="last"/> removes the request as well.
     /// </summary>
-    public bool AnswerUiOnce(int id, bool yes, bool last)
+    public bool AnswerUiOnce(int id, bool yes, bool last, int player = 0)
     {
         var req = World.PendingUi.Find(r => r.Id == id);
         if (req == null) return false;
         if (last) World.PendingUi.Remove(req);
-        var cb = yes ? req.Callback : req.CallbackNo;
-        if (!string.IsNullOrEmpty(cb)) L.DoString(cb + "()", $"callback {cb}");
+        RunUiCallback(req, yes, player);
         return true;
+    }
+
+    void RunUiCallback(UiRequest req, bool yes, int player)
+    {
+        var cb = yes ? req.Callback : req.CallbackNo;
+        if (string.IsNullOrEmpty(cb)) return;
+        L.DoString(cb + UiCallbackArguments(req, player), $"callback {cb}");
+    }
+
+    /// <summary>
+    /// The argument list the exe appends to a box's callback text. GAP: a message box's second number is the argument
+    /// its dialog hands to the holder's vf 0 (0060ce10 / 0060ce20) — not traced, so only X is passed there; the other
+    /// request kinds (scenes, adventure map dialogs, talk boxes) have holders of their own that are not traced either
+    /// and keep the bare call.
+    /// </summary>
+    string UiCallbackArguments(UiRequest req, int player)
+    {
+        if (req.Kind != "question_box" && req.Kind != "message_box") return "()";
+        int x = player;
+        if (x <= 0)
+        {
+            // No answering player given (headless auto-answer, one local screen): the player at the screen, or — a box
+            // for other players only (the ForPlayers forms) — the first player it was shown to.
+            x = ScreenPlayer();
+            if (req.Players.Count > 0 && !req.Players.Contains(x)) x = req.Players[0];
+        }
+        return req.Kind == "question_box" ? $"({x},-1)" : $"({x})";
+    }
+
+    /// <summary>The player at the screen (1-based): the player to move when human, else the first human still in the game; 0 without one.</summary>
+    int ScreenPlayer()
+    {
+        var cur = Game.Player(Game.S.CurrentPlayer);
+        if (cur != null && cur.Human && cur.Alive) return Game.S.CurrentPlayer + 1;
+        var first = Game.S.Players.FirstOrDefault(p => p.Human && p.Alive);
+        return first != null ? first.Index + 1 : 0;
     }
 
     /// <summary>Drops a request without running a callback (a dialog only computer players were to get: 004e6d30 ignores it).</summary>
@@ -478,15 +529,24 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
                                 oldOwner + 1, oc.Player + 1, heroName, o.Name);
                         break;
                     }
+                case VirtualHeroJoined vj:
+                    // The garrison hero of a SiegeTown record's town joins his owner for the battle (004fea50).
+                    Fire(TriggerTypes.PlayerAddHero, (vj.Owner + 1).ToString(), null, vj.Hero);
+                    break;
                 case VirtualTownCaptured vc:
                     {
+                        // The town's garrison hero fell with it: he leaves his owner's heroes like any defeated hero
+                        // (004fe5b0 → 004fe000), before the town changes hands.
+                        if (vc.GarrisonHero.Length > 0)
+                            Fire(TriggerTypes.PlayerRemoveHero, (vc.OldOwner + 1).ToString(), null, vc.GarrisonHero,
+                                S.Heroes.Find(x => x.Id == vc.HeroId) is { } killer ? killer.DefId : LuaValue.Nil);
                         // The town SiegeTown built from a database record (Adventure.ScriptSiegeVirtualTown): its
                         // CaptureTrigger is the record's (C6M5 Ur-Hekal.xdb "fight_heam", C6M3 Spes.xdb "theend"). The object
                         // has no name of ours (the exe's automatic one carries its world id): the last argument is empty.
                         string? fn = null;
                         try
                         {
-                            var files = MapFiles.FromPak(_game, vc.Record);
+                            var files = RecordFiles(vc.Record);
                             if (files.Exists(vc.Record))
                                 fn = files.LoadXml(vc.Record).Root?.Element("CaptureTrigger")?.Element("Action")?.Element("FunctionName")?.Value.Trim();
                         }

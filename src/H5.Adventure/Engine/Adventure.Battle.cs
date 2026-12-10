@@ -736,7 +736,7 @@ public sealed partial class Adventure
                         break;
                 }
             }
-            if (pb.VirtualTown is { } vt) CaptureVirtualTown(att, vt, pb.VirtualTownRecord);
+            if (pb.VirtualTown is { } vt) CaptureVirtualTown(att, vt, pb.VirtualTownRecord, pb.VirtualHero);
             GainExperience(att, expAtt, modifiersApplied: true);
             NecromancyRaise(att, Killed(pb.DefenderArmy, c.DefenderSurvivors));   // exe FUN_00c26be0
             if (att.Army.StackCount() == 0) RemoveHero(att, "army destroyed");

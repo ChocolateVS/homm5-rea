@@ -47,8 +47,13 @@ public class SiegeVirtualTownTests
         int towns = g.S.Towns.Count, heroes = g.S.Heroes.Count, objects = g.Map.Objects.Count;
         int errors = h.Errors.Count;
         h.L.DoString("function fight_heam(old, new, hero, name) vt_old, vt_new, vt_hero = old, new, hero end", "test");
+        // The garrison hero joins his owner for the battle and leaves him when he falls (004fea50 / 004fe000).
+        h.L.DoString("function vt_add(hero) vt_added = hero end function vt_rem(hero, killer) vt_removed, vt_killer, vt_order = hero, killer, vt_old end " +
+            "Trigger(PLAYER_ADD_HERO_TRIGGER, PLAYER_2, 'vt_add') Trigger(PLAYER_REMOVE_HERO_TRIGGER, PLAYER_2, 'vt_rem')", "test");
         h.L.DoString($"SiegeTown('Godric', '{Record}')", "test");
         Assert.Equal(errors, h.Errors.Count);
+        Assert.Equal("Biara", h.L.GetGlobal("vt_added").ToString());
+        Assert.True(h.L.GetGlobal("vt_removed").IsNil);
 
         var pb = g.S.Battle;
         Assert.NotNull(pb);
@@ -85,6 +90,9 @@ public class SiegeVirtualTownTests
         Assert.Equal(2, Num(h, "vt_old"));
         Assert.Equal(godric.Owner + 1, Num(h, "vt_new"));
         Assert.Equal("Godric", h.L.GetGlobal("vt_hero").ToString());
+        Assert.Equal("Biara", h.L.GetGlobal("vt_removed").ToString());
+        Assert.Equal("Godric", h.L.GetGlobal("vt_killer").ToString());
+        Assert.True(h.L.GetGlobal("vt_order").IsNil);   // told before the town's capture
     }
 
     [Fact]
@@ -93,12 +101,13 @@ public class SiegeVirtualTownTests
         if (Start() is not var (g, h)) return;
         var godric = g.HeroByName("Godric")!;
         int towns = g.S.Towns.Count, heroes = g.S.Heroes.Count(x => x.Alive);
-        h.L.DoString("function fight_heam() vt_called = 1 end", "test");
+        h.L.DoString("function fight_heam() vt_called = 1 end function vt_rem(hero) vt_removed = hero end Trigger(PLAYER_REMOVE_HERO_TRIGGER, PLAYER_2, 'vt_rem')", "test");
         h.L.DoString($"SiegeTown('Godric', '{Record}')", "test");
         var pb = g.S.Battle!;
         Assert.True(h.Apply(new ResolveBattleCmd(1, new List<ArmySlot>(), pb.DefenderArmy.Select(s => new ArmySlot(s.Creature, s.Count)).ToList()) { Player = godric.Owner }).Ok);
         Assert.Null(g.S.Battle);
         Assert.True(h.L.GetGlobal("vt_called").IsNil);
+        Assert.True(h.L.GetGlobal("vt_removed").IsNil);
         Assert.Equal(towns, g.S.Towns.Count);
         Assert.Equal(heroes - 1, g.S.Heroes.Count(x => x.Alive));
         Assert.DoesNotContain(g.S.Heroes, x => x.DefId == "Biara" && x.Alive && x.Garrisoned);
