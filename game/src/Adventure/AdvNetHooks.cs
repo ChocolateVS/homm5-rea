@@ -33,6 +33,7 @@ static class AdvNetHooks
             net.SaveNotice += n => Callable.From(() => screen.WhenLoaded(() => Save.SaveManager.ShowNetSaveNotice(screen, n))).CallDeferred();
             if (net.Replica.Settings.GhostMode) screen.WhenLoaded(() => screen.AddChild(new GhostController(net, screen)));
             screen.WhenLoaded(() => screen.AddChild(new NetScriptDialogs(net, screen)));
+            screen.PlayerNameOf = i => net.Replica.Players.Where(p => p.MapPlayer == i).Select(p => p.Name).FirstOrDefault();
             screen.WhenLoaded(() =>
             {
                 var others = net.Replica.Players.Where(p => p.MapPlayer != net.Replica.MyPlayer).Select(p => p.Name);

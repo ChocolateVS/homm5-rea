@@ -592,6 +592,7 @@ public static partial class AdventureLauncher
             else if (open == "aiattack") After(6).Timeout += screen.DevAiAttack;   // after the opening boxes closed (`--adventure-auto-close`)
             else if (open == "owedlevel") After(6).Timeout += screen.DevOweLevelUp;
             else if (open == "capture") After(6).Timeout += screen.DevCaptureTown;   // after the opening boxes closed
+            else if (open is "netwon" or "netlost") After(6).Timeout += () => screen.DevNetworkEnd(open == "netwon");
             else if (open == "dig") After(8).Timeout += () => screen.DevDigOrForge(open);   // after a `--adventure-click … --adventure-go` walk
             else if (open == "hero") { if (screen.MyHeroes().FirstOrDefault() is { } h) Hero.HeroScreen.Open(screen, h); }
             else screen.ShowMissionBox(open == "objectives" ? "TabObjectives" : "TabKingdom");

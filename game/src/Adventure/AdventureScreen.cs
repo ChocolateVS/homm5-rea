@@ -969,15 +969,22 @@ public partial class AdventureScreen : Control
         Announcements.Post(text, AdvTexts.Rpg(key + "_TT"), icon, AnnouncementBoxes.TeamKind);
     }
 
+    /// <summary>The name a player joined a network game with (lobby), by map player; null outside network games.</summary>
+    public Func<int, string?>? PlayerNameOf;
+
     /// <summary>
-    /// 004fdb60(player, 1): the player's colour tag (vf 0x30 → 00a55b10) and name; ours the colour text of
-    /// Text/Game/Player/Colors (as the tooltips' owner line).
+    /// 004fdb60(player, 1): the colour tag of the player's colour (vf 0x30 → 00a55b10, the flag's 004c7430 text:
+    /// Text/Game/Player/Colors/&lt;colour&gt;_color.txt), then the player's name (vf 0x38) when it is not empty, else the
+    /// colour's name text (004c7430: &lt;colour&gt;.txt). The name: the lobby name in a network game (<see cref="PlayerNameOf"/>);
+    /// GAP: whether a local game's players have one (the player ctor 004ff2a0's caller) is not traced — ours none.
     /// </summary>
     string TeamPlayerName(int owner)
     {
         var colour = Session.S.Players.Find(p => p.Index == owner)?.Colour ?? "";
         var n = AdvColors.TextName(colour);
-        return AdvTexts.Get($"Text/Game/Player/Colors/{n}_color.txt").Trim() + AdvTexts.Get($"Text/Game/Player/Colors/{n}.txt").Trim();
+        var name = PlayerNameOf?.Invoke(owner);
+        return AdvTexts.Get($"Text/Game/Player/Colors/{n}_color.txt").Trim()
+            + (string.IsNullOrEmpty(name) ? AdvTexts.Get($"Text/Game/Player/Colors/{n}.txt").Trim() : name);
     }
 
     async Task PlayEvent(AdvEvent ev, int player)
@@ -1587,11 +1594,24 @@ public partial class AdventureScreen : Control
         return MissionEndWindow(won);
     }
 
+    /// <summary>Dev (`--adventure-open=netwon|netlost`): the mission end window as a network game shows it (state marked networked).</summary>
+    public void DevNetworkEnd(bool won)
+    {
+        Session.S.Networked = true;
+        _ = MissionEndWindow(won);
+    }
+
     Task MissionEndWindow(bool won) => Dialog(done => _dialogLayer.AddChild(new Campaign.MissionResultsScreen(won,
         EndMessage(won), () => { done(); ReturnToMainMenu(); }, Session.Game.Summary(Session.Human.Index)) { Adventure = this }));
 
     string EndMessage(bool won)
     {
+        // 005a5d90 case 0xd in a network game (0058e2f0 +0x7c set; ours AdvState.Networked): the message is replaced by
+        // WinLooseMessages MPPlayerWonMessage for a winner, else MPPLayerSurrenderedMessage when the player surrendered
+        // (player vf 0x74 = +0x248, set by vf 0x80 = 004fb800 — a surrender ours does not offer) or MPPlayerDefeatedMessage,
+        // with PlayerName = 004fdb60(player, 1); 00b8f110 substitutes it.
+        if (Session.S.Networked && UiGameRoot.RelatedText("WinLooseMessages", won ? "MPPlayerWonMessage" : "MPPlayerDefeatedMessage") is { } mpText)
+            return mpText.Replace("<value=PlayerName>", TeamPlayerName(Session.Human.Index));
         var mp = Session.Game.Map.Players.ElementAtOrDefault(Session.Human.Index);
         return (won ? mp?.VictoryMessage : mp?.DefeatMessage) ?? AdvTexts.Get(won ? AdvTexts.Victory : AdvTexts.Defeat);
     }
