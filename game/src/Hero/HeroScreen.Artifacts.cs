@@ -35,9 +35,6 @@ public partial class HeroScreen
     sealed record ArtSlot(UiNode Node, Panel Panel, int Index);
 
     readonly List<ArtSlot> _artSlots = new();
-    ArtSlot? _artPressed;
-    Vector2 _artPressPos;
-    TextureRect? _artDragIcon;
 
     H5.Adventure.Engine.Adventure Game0 => _adv.Session.Game;
 
@@ -100,7 +97,7 @@ public partial class HeroScreen
         {
             if (s.Panel != panel) continue;
             // 006c91c0: the dragged artifact's window is emptied while the icon follows the cursor.
-            var art = _artDragIcon != null && s == _artPressed ? null : ArtifactIn(s);
+            var art = _artDnd is { Dragging: true } && s == _artDnd.Source ? null : ArtifactIn(s);
             // 006bea10: an artifact goes on the slot's "Pic" child (vf 0xa4, shown) and the button takes state 1 (vf 0xc);
             // an empty slot hides "Pic" (vf 0x44(0)) and takes state 0, whose Normal background is the slot's own
             // picture (Helm.(BackgroundSimpleTexture) …: the doll silhouettes) — Pic's table_back_small no longer covers it.
@@ -142,6 +139,8 @@ public partial class HeroScreen
     void DoubleClickArtifact(Node src)
     {
         if (_artSlots.Find(s => s.Node == src) is not { } slot || ArtifactsLocked) return;
+        // The first click of the pair picked the artifact up; the double click puts it back (00813f90: drop on its own window).
+        _artDnd?.Cancel();
         var h = slot.Panel.Hero;
         if (AllyMetHero() == h) { Deny("DENY_ROB_ALLY_HERO_TEXT"); return; }
         int code = SlotCode(slot), target = -1;
@@ -167,42 +166,35 @@ public partial class HeroScreen
 
     void OnArtifactInput(ArtSlot s, InputEvent e)
     {
-        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
-        {
-            if (mb.Pressed && !mb.DoubleClick)
-            {
-                _artPressed = !ArtifactsLocked && ArtifactIn(s) != null ? s : null;
-                _artPressPos = mb.GlobalPosition;
-            }
-            else if (!mb.Pressed && _artPressed != null)
-            {
-                var from = _artPressed;
-                bool dragging = _artDragIcon != null;
-                _artPressed = null;
-                _artDragIcon?.QueueFree();
-                _artDragIcon = null;
-                // A release without a drag is the single click: slot_click does nothing (006c6790).
-                if (dragging && _artSlots.LastOrDefault(t => t.Node.IsVisibleInTree() && t.Node.GetGlobalRect().HasPoint(mb.GlobalPosition)) is { } to)
-                    DropArtifact(from, to);
-                Refresh();
-            }
-        }
-        else if (e is InputEventMouseMotion mm && _artPressed != null)
-        {
-            if (_artDragIcon == null && (mm.GlobalPosition - _artPressPos).Length() > 6 && ArtifactIn(_artPressed) is { } art)
-            {
-                var size = _artPressed.Node.Size;
-                _artDragIcon = new TextureRect
-                {
-                    Texture = ArtifactIcon(art), Size = size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore, ZIndex = 100,
-                };
-                AddChild(_artDragIcon);
-                Refresh();
-            }
-            if (_artDragIcon != null) _artDragIcon.GlobalPosition = mm.GlobalPosition - _artDragIcon.Size / 2;
-        }
+        // A press prepares the drag; a release without one is the single click: slot_click does nothing (006c6790),
+        // but the generic dragger picks the artifact up on it (CDNDStatePrepare, 008135c0).
+        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: false }) ArtDnd.Press(s);
     }
+
+    /// <summary>The hero screen's dragger for artifacts (drag interface 00e35830): accept 006c0880, begin 006c91c0 type 2 —
+    /// the icon goes on the "Pic" child of the page's InvDragIcon window (UI/HeroScreen3/Inventory/DragIcon: a 70 × 72
+    /// selection frame, Pic at (2, 4)), the source window is emptied (0054da40 / 006bea10) until the drop 006c9e50.</summary>
+    DragNDrop<ArtSlot> ArtDnd => _artDnd ??= new DragNDrop<ArtSlot>(this,
+        s => !ArtifactsLocked && ArtifactIn(s) != null,
+        s =>
+        {
+            var art = ArtifactIn(s)!;
+            var win = DragNDrop<ArtSlot>.FindWindow(s.Node, "InvDragIcon");
+            if (win != null)
+            {
+                var pic = win.FindChild("Pic", true, false) as Control;
+                TownUi.SetPicture(pic, ArtifactIcon(art));
+                if (pic != null) pic.Visible = true;
+            }
+            Refresh();
+            return win;
+        },
+        (from, at) =>
+        {
+            if (_artSlots.LastOrDefault(t => t.Node.IsVisibleInTree() && t.Node.GetGlobalRect().HasPoint(at)) is { } to) DropArtifact(from, to);
+        },
+        _ => Refresh());
+    DragNDrop<ArtSlot>? _artDnd;
 
     /// <summary>006c9490.</summary>
     void DropArtifact(ArtSlot from, ArtSlot to)

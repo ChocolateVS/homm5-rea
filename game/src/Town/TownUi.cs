@@ -83,16 +83,13 @@ public sealed class ArmySlotView
 /// Drag-and-drop between army slots, like the stock screens (town 00615670, hero screen 006c5e60, garrison 00652b70):
 /// with Shift held (the screens' "shift" key flag, 00492a40) the stock SplitStack window opens (<see cref="ArmyMove.OpenSplit"/>);
 /// otherwise a stack dropped on a stack of the same creature merges into it — inside one army too — and anything else
-/// moves or exchanges (<see cref="ArmyMove.Drop"/>). Click a stack, then another slot, does the same as dragging.
+/// moves or exchanges (<see cref="ArmyMove.Drop"/>). A click picks the stack up, the next button release drops it (<see cref="DragNDrop{T}"/>).
 /// </summary>
 public sealed class ArmySlots
 {
     readonly List<ArmySlotView> _slots = new();
     readonly Func<AdvCommandSink> _sink;
     readonly Control _overlay;
-    ArmySlotView? _dragFrom, _selected;
-    TextureRect? _dragIcon;
-    Vector2 _pressPos;
 
     public delegate bool AdvCommandSink(H5.Adventure.Engine.AdvCommand cmd);
 
@@ -140,10 +137,10 @@ public sealed class ArmySlots
             var army = ArmyOf(v);
             var stack = army != null && v.Slot < army.Length ? army[v.Slot] : null;
             // The 'Pic' window is hidden in the data and shown by code when the slot holds a stack.
-            v.PicHost.Visible = stack is { Count: > 0 };
+            v.PicHost.Visible = stack is { Count: > 0 } && !(_dnd is { Dragging: true } && _dnd.Source == v);
             TownUi.SetPicture(v.PicHost, stack is { Count: > 0 } ? TownUi.CreatureIcon(stack.Creature) : null);
             if (v.Node.FindChild("Text", true, false) is UiNode t) { t.Visible = stack is { Count: > 0 }; t.SetValue("NumberOfCreatures", stack?.Count.ToString() ?? ""); }
-            if (v.Node.FindChild("highlight", true, false) is Control hl) hl.Visible = v == _selected;
+            if (v.Node.FindChild("highlight", true, false) is Control hl) hl.Visible = false; // the common slot visual's hover (vf 0x24 = 00812280) does nothing
             v.Node.Visible = army != null || v.Node.Visible;
         }
     }
@@ -155,8 +152,8 @@ public sealed class ArmySlots
             // Double click on a stack opens the stock creature info screen (manual p.10) — Input.CreatureInfoWindow.
             if (mb.Pressed && mb.DoubleClick && _infoState != null && StackOf(v) is { Count: > 0 } st)
             {
-                _dragFrom = null;
-                _selected = null;
+                // 00813f90: a double click while the stack hangs on the cursor acts on the slot and puts it back.
+                _dnd?.Cancel();
                 Changed?.Invoke();
                 var ctx = InfoRules != null && v.Snapshot == null && InfoRules(v) is var (allowed, controllable)
                     ? new H5Reborn.Interaction.CreatureInfoWindow.ArmyContext(_infoState, v.Hero, v.Hero >= 0 ? -1 : v.Town, v.Slot, allowed, controllable,
@@ -165,30 +162,25 @@ public sealed class ArmySlots
                 H5Reborn.Interaction.CreatureInfoWindow.Show(_overlay, st.Creature, st.Count, v.Snapshot ?? (v.Hero >= 0 ? _infoState.Hero(v.Hero) : null), ctx);
                 return;
             }
-            if (ReadOnly) return;
-            if (mb.Pressed) { _dragFrom = v; _pressPos = mb.GlobalPosition; }
-            else if (_dragFrom != null)
-            {
-                var from = _dragFrom;
-                _dragFrom = null;
-                _dragIcon?.QueueFree();
-                _dragIcon = null;
-                var target = SlotAt(mb.GlobalPosition);
-                bool dragged = (mb.GlobalPosition - _pressPos).Length() > 6;
-                if (dragged && target != null && target != from) Drop(from, target, ArmyMove.ShiftHeld);
-                else if (!dragged) ClickSlot(v);
-            }
+            if (mb.Pressed) Dnd.Press(v);
         }
-        else if (!ReadOnly && e is InputEventMouseMotion mm && _dragFrom != null && _dragIcon == null && (mm.GlobalPosition - _pressPos).Length() > 6)
-        {
-            var tex = (_dragFrom.PicHost.GetNodeOrNull<TextureRect>("_pic"))?.Texture;
-            if (tex == null) { _dragFrom = null; return; }
-            _dragIcon = new TextureRect { Texture = tex, Size = new Vector2(55, 55), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = Control.MouseFilterEnum.Ignore, Modulate = new Color(1, 1, 1, 0.85f) };
-            _overlay.AddChild(_dragIcon);
-        }
-        if (e is InputEventMouseMotion && _dragIcon != null)
-            _dragIcon.GlobalPosition = _overlay.GetGlobalMousePosition() - new Vector2(27, 27);
     }
+
+    /// <summary>The screen's dragger for the army slots (<see cref="DragNDrop{T}"/>): a press on a slot holding a stack
+    /// is accepted (006c0880 / the town clients); the drag window is the screen's "dndicon" (UI/Common/Creatures/DragIcon:
+    /// frame + child "icon", 006c91c0 type 1), the source's picture hidden meanwhile (slot visual vf 0x1c = 008123a0).</summary>
+    DragNDrop<ArmySlotView> Dnd => _dnd ??= new DragNDrop<ArmySlotView>(_overlay,
+        v => !ReadOnly && StackOf(v) is { Count: > 0 },
+        v =>
+        {
+            Changed?.Invoke();
+            var win = DragNDrop<ArmySlotView>.FindWindow(v.Node, "dndicon");
+            if (win != null) TownUi.SetPicture(win.FindChild("icon", true, false) as Control, TownUi.CreatureIcon(StackOf(v)!.Creature));
+            return win;
+        },
+        (from, at) => { if (SlotAt(at) is { } target && target != from) Drop(from, target, ArmyMove.ShiftHeld); },
+        _ => Changed?.Invoke());
+    DragNDrop<ArmySlotView>? _dnd;
 
     H5.Adventure.State.AdvState? _infoState;
 
@@ -199,15 +191,6 @@ public sealed class ArmySlots
 
     ArmySlotView? SlotAt(Vector2 global) =>
         _slots.LastOrDefault(s => s.Node.IsVisibleInTree() && s.Node.GetGlobalRect().HasPoint(global));
-
-    void ClickSlot(ArmySlotView v)
-    {
-        if (_selected == null) { _selected = v; Changed?.Invoke(); return; }
-        var from = _selected;
-        _selected = null;
-        if (from != v) Drop(from, v, ArmyMove.ShiftHeld);
-        else Changed?.Invoke();
-    }
 
     Side SideOf(ArmySlotView v) => new(v.Hero, v.Town, -1, v.Slot, ArmyOf(v), v.Hero >= 0 && IsForeignHero?.Invoke(v.Hero) == true);
 
