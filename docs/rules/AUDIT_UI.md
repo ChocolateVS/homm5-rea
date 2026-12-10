@@ -26,7 +26,7 @@ Code: `src/H5.Core/Ui/UiTextLayout.cs` (layout), `UiMarkup.Tokenize` (stream), `
 | &lt;wrapdots=…&gt; | dots text from the tag; overflow cuts after the last element the dots still fit behind, appends dots + break, re-lays out (00cc0f92, 00cc1f90) | same | FIXED |
 | &lt;forcewrap&gt; | words wider than the line are split per character (00cbff00) | split at the last fitting character | FIXED (split rule approximated: count via re-measure) |
 | &lt;wrapleft&gt;/&lt;wrapright&gt; | elements float at the margins from the next line (00cc03d0) | same | FIXED |
-| &lt;image&gt; / &lt;minfontsize&gt; | inline image (00cc4c00); minimum size | minfontsize parsed; images not drawn | GAP (no stock text uses either) |
+| &lt;image&gt; / &lt;minfontsize&gt; | inline image (00cc4c00); minimum size | minfontsize parsed; images not drawn | GAP (no text uses either: every .txt of data/*.pak and UserMODs/*.h5u of the stock and the MMH 5.5 installs scanned for `<image`, `<img`, `<minfontsize`, 2026-12-10: none) |
 | ml_force_split_words | CJK per-character splitting (widechar.chk) | — | GAP (not used by the English data) |
 
 ## Fonts (00cbf650, 00a54310, 00cbf8b0)
