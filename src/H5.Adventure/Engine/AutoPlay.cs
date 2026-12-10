@@ -178,8 +178,7 @@ public sealed class SimpleAdventureBot
     static Tile? PickTarget(Adventure g, HeroState h)
     {
         double myPower = g.ArmyPower(h.Army.Live(), h);
-        Tile? best = null;
-        double bestScore = double.MaxValue;
+        var cands = new List<(double Score, Tile Tile, int Index)>();
         foreach (var o in g.Map.Objects)
         {
             if (o.Pos.Floor != h.Pos.Floor || o.Kind == ObjectKind.Static) continue;
@@ -202,10 +201,22 @@ public sealed class SimpleAdventureBot
                 g.S.Objects.TryGetValue(guard.Index, out var gs) && g.ArmyPower(gs.Guards, null) * 1.5 > myPower) continue;
             int d = Math.Max(Math.Abs(tile.X - h.Pos.X), Math.Abs(tile.Y - h.Pos.Y));
             if (d == 0 || d > 25) continue;
-            double score = d / value;
-            if (score < bestScore) { bestScore = score; best = tile; }
+            cands.Add((d / value, tile, o.Index));
         }
-        if (best == null) return null;
-        return g.FindPath(h, best.Value) != null ? best : null;
+        // Nearest first (map order breaks ties); the first few with a path that does not step into the zone of a stack we
+        // can't beat (the walk stops there and the fight starts: SL3's Ossir died to a guard next to his target).
+        cands.Sort((a, b) => a.Score != b.Score ? a.Score.CompareTo(b.Score) : a.Index.CompareTo(b.Index));
+        foreach (var c in cands.Take(8))
+        {
+            var path = g.FindPath(h, c.Tile);
+            if (path == null) continue;
+            bool unsafeWalk = false;
+            foreach (var step in path.Skip(1))
+                if (g.GuardingMonster(step) is { } guard && guard.Pos != c.Tile &&
+                    g.S.Objects.TryGetValue(guard.Index, out var gs) && g.ArmyPower(gs.Guards, null) * 1.2 >= myPower)
+                { unsafeWalk = true; break; }
+            if (!unsafeWalk) return c.Tile;
+        }
+        return null;
     }
 }
