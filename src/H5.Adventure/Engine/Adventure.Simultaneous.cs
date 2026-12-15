@@ -81,8 +81,10 @@ public sealed partial class Adventure
     /// <paramref name="passGuards"/>: pathfinder mode 6 as 009c26ca sets it up (00c076d0 case 6: the guard ratio +0x58 on,
     /// no hero, pf +0x6c = 0): 009d19a0 notes a zone's guard (node +0x18) and walks on, so guards neither stop the flood
     /// nor are fought; 009d1700 refuses the cell of an army object (a neutral stack, a hero) for want of a hero to compare.
-    /// GAP-details: the rest of mode 6's settings is this flood's (Town Portal / Vessel of Shalassa off as here); flight /
-    /// levitation are not modelled; a town's garrison cell (an army object too) is not refused.
+    /// GAP-details: the rest of mode 6's settings is this flood's (Town Portal / Vessel of Shalassa off as here); flight
+    /// (pf +0x76) crosses the cells it may fly over the same way (Adventure.WaterWalk.cs); a town's garrison cell (an army object too) is not refused. Levitation (pf +0x77,
+    /// Adventure.WaterWalk.cs): the flood crosses water as <see cref="FindPath"/> does; the water cells it crosses are
+    /// not in the result (no move ends there).
     /// With <paramref name="attacks"/> (the AI's destination flood) a guarded tile also reaches the tile of a monster
     /// next to it, as <see cref="FindPath"/> routes an attack (a guarded step onto the target): the monster's own tile is
     /// then a destination at the cost of its cheapest guarded tile, where the move stops and the fight starts.
@@ -101,6 +103,10 @@ public sealed partial class Adventure
             var cost = new StepCoster(this, h);
             int start = h.Pos.Y * w + h.Pos.X;
             var order = new List<int> { start };
+            bool flies = Flies(h) && !h.InBoat;
+            int[]? wb = Lifted(h) ? new int[f.Width * f.Height] : null;
+            bool[]? air = wb != null ? new bool[f.Width * f.Height] : null;
+            int wbDay = wb != null ? LevitationDayMove(h) : 0;
             fs.Set(start, 0);
             var pq = fs.Queue;
             int seq = 0;
@@ -111,6 +117,7 @@ public sealed partial class Adventure
                 var cur = new Tile(ci % w, ci / w, fl);
                 bool guarded = ci != start && !passGuards && fs.Guarded(ci, this, h, cur);
                 if (ci != start && ((guarded && !attacks) || !fs.Cross(ci, this, h, cur))) continue;
+                bool curWater = air != null && air[ci];
                 foreach (var (dx, dy) in Dirs)
                 {
                     var nx = cur.Offset(dx, dy);
@@ -118,21 +125,40 @@ public sealed partial class Adventure
                     if (guarded && MonsterAt(nx) == null && !EnemyGuardHeroAt(nx, cur, h)) continue;
                     if (passGuards && (MonsterAt(nx) != null || HeroAt(nx, h.Id) != null)) continue;
                     int ni = nx.Y * w + nx.X;
-                    if (!fs.Enter(ni, this, h, nx, nx)) continue;
-                    int gs = GarrisonStep(cur, nx, h, h.Pos);
+                    // Levitation: a water cell is crossed, not a move's end.
+                    bool crossed = wb != null && f.IsWater(nx.X, nx.Y) && BoatAt(nx) == null && fs.Cross(ni, this, h, nx);
+                    bool flown = false;
+                    if (!crossed && !fs.Enter(ni, this, h, nx, nx))
+                    {
+                        // Flight (pf +0x76): a refused cell the flier may fly over (009d1c40).
+                        if (!flies || !FlyOver(nx)) continue;
+                        flown = crossed = true;
+                    }
+                    int gs = flown ? 0 : GarrisonStep(cur, nx, h, h.Pos);
                     if (gs < 0) continue;
                     // An attack from a guarded tile: the move ends there and the fight starts (DoMove), so the
                     // monster costs what its guarded tile costs.
-                    int nd = guarded || gs > 0 ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
+                    int step = curWater && flies ? FlatStep(cur, nx) : guarded || gs > 0 ? 0 : cost.Cost(cur, nx, h.MovePoints - pri.Item1);
+                    int nd = pri.Item1 + step;
                     if (nd > limit) continue;
+                    int left = 0;
+                    if (curWater)
+                    {
+                        if (wb![ci] < step || TownEntranceAt(nx) || flies && !crossed && ActiveCellAt(nx)) continue;
+                        left = wb[ci] - step;
+                    }
+                    else if (crossed) left = wbDay - step;
                     if (fs.Has(ni)) { if (fs.Dist[ni] <= nd) continue; }
                     else order.Add(ni);
                     fs.Set(ni, nd);
+                    if (wb != null) { wb[ni] = left; air![ni] = crossed; }
                     pq.Enqueue(ni, (nd, seq++));
                 }
             }
             var dist = new Dictionary<Tile, int>(order.Count);
-            foreach (int i in order) dist.Add(new Tile(i % w, i / w, fl), fs.Dist[i]);
+            foreach (int i in order)
+                if (wb == null || i == start || !air![i] || fs.Enter(i, this, h, new Tile(i % w, i / w, fl), new Tile(i % w, i / w, fl)))
+                    dist.Add(new Tile(i % w, i / w, fl), fs.Dist[i]);
             return dist;
         }
         finally { FloodScratch.Return(fs); }

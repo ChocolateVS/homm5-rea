@@ -640,6 +640,9 @@ public sealed partial class Adventure
     {
         var pb = S.Battle!;
         S.Battle = null;
+        // A combat its script closed with Break (H5.Combat Battle.Break: CCloseCombat 004e0f10 without the finish
+        // 00af6680): no winner, nothing written back, no result recorded.
+        if (c.EndReason == H5.Combat.Battle.BreakReason) return null;
         var att = S.Hero(pb.AttackerHero)!;
         var defHero = BattleDefenderHero(pb);
         bool virtualHero = pb.VirtualHero != null;

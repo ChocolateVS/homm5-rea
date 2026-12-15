@@ -70,6 +70,34 @@ public class BattleCombatScriptTests
         Assert.Contains(h.Errors, e => e.Contains("Script \"/Maps/Scenario/C2M2/NoSuchScript.xdb#xpointer(/Script)\" is not exists"));
     }
 
+    /// <summary>
+    /// EnableAutoFinish(nil) and Break (CCombat +0x144 read by the end check 00af4f40; CCloseCombat 004e0f10): MMH C2M2's
+    /// final battle goes on after an army is gone, CombatSceipt_VS_Veyer sets C2M2_VeyerDefeated and breaks the combat —
+    /// it closes without a winner and nothing is written back to the map.
+    /// </summary>
+    [SkippableFact]
+    public void ABrokenCombatLeavesNoResult()
+    {
+        Require.Mmh55("the HoMM V campaigns");
+        var (g, h, _) = Start("Maps/Scenario/C2M2/C2M2.xdb");
+        var agrael = g.HeroByName("Agrael")!;
+        var veyer = Require.Found(g.HeroByName("Veyer"), "Veyer");
+        g.S.Battle = new PendingBattle { AttackerHero = veyer.Id, DefenderHero = agrael.Id, Where = agrael.Pos };
+        H5.Combat.Battle? fought = null;
+        g.BattleScripts = b => { var cs = h.CreateCombatScripts(b); cs.SegmentsPerCommand = 1; fought = b; return cs; };
+        var before = (agrael.Army.Live().Sum(s => s.Count), veyer.Army.Live().Sum(s => s.Count));
+        var cmd = QuickCombat.Resolve(g, 7, null);
+        Assert.False(fought!.AutoFinish);
+        Assert.Equal(H5.Combat.Battle.BreakReason, fought.State.EndReason);
+        Assert.Null(fought.State.Winner);
+        Assert.Contains(0, new[] { 0, 1 }.Select(side => fought.State.Units.Count(u => u.Alive && u.Side == side && u.Kind == H5.Combat.UnitKind.Creature)));
+        Assert.Equal("1", h.World.GameVars.GetValueOrDefault("C2M2_VeyerDefeated"));
+        Assert.True(g.Apply(cmd with { Player = g.Current.Index }).Ok);
+        Assert.Null(g.S.Battle);
+        Assert.True(agrael.Alive && veyer.Alive);
+        Assert.Equal(before, (agrael.Army.Live().Sum(s => s.Count), veyer.Army.Live().Sum(s => s.Count)));
+    }
+
     /// <summary>MMH C5M1: the driver no longer walks through `player_fail2` (its enter trigger calls Loose) on day 1.</summary>
     [SkippableFact]
     public void TheDriverKeepsOutOfALosingRegion()
@@ -78,6 +106,19 @@ public class BattleCombatScriptTests
         var (g, h, src) = Start("Maps/Scenario/C5M1/C5M1.xdb");
         var r = new MissionDriver(g, h, src) { MaxDays = 2 }.Run();
         Assert.NotEqual(MissionDriver.Outcome.Lost, r.Outcome);
+    }
+
+    /// <summary>
+    /// MMH A1C2M1: prim2 waits for GetHeroCreatures("Wulfstan", CREATURE_STOUT_DEFENDER) &gt;= 300; the driver builds the
+    /// dwelling, walks Wulfstan into the town and hires them, and the mission is won.
+    /// </summary>
+    [SkippableFact]
+    public void TheDriverHiresTheCreaturesAGoalAsksFor()
+    {
+        Require.Mmh55("the HoMM V campaigns");
+        var (g, h, src) = Start("Maps/Scenario/A1C2M1/map.xdb");
+        var r = new MissionDriver(g, h, src) { MaxDays = 6 }.Run();
+        Assert.Equal(MissionDriver.Outcome.Won, r.Outcome);
     }
 
     /// <summary>

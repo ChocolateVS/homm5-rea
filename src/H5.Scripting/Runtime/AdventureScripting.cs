@@ -202,10 +202,14 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
     /// ambush (CCreateAmbushForHeroCmd) and the virtual town record's Script are held as <see cref="ScriptWorld.PendingCombat"/> —,
     /// else its hero's (vf 0xc → vf 0 → hero vf 0x4c = 00b5ad90, the reference at hero +0x1d8, set by SetHeroCombatScript's
     /// command 0042bc70 through hero vf 0x50 = 00b4fe50). A hero's own script is the placed map object's CombatScript (the
-    /// map-object record field written by 00a082d0) until a script sets or resets it. GAP: army vf 0x38 first refuses a
-    /// side whose vf 4 object passes vf 0x184 and has a name (vf 0x14) — not decoded; the town script (vf 0xcc) and the
-    /// copy of the record's CombatScript into hero +0x1d8 are not traced (the placed-hero set-up 0041cc60 sets
-    /// AllowQuickCombat, vf 0x2e4, beside it).
+    /// map-object record field written by 00a082d0) until a script sets or resets it. Army vf 0x38 first refuses a side
+    /// whose player (army vf 4 = 004d8f00, army +0xc) is human (player vf 0x184) when the combat (army +8, the army
+    /// constructor 004dcdb0's first argument: 00853e70 adds the army with combat vf 0x80) → vf 0 = 00af80e0 (combat +0x88,
+    /// the object whose vf 0x28 / 0x2c / 0xac list the players and the current one in CCloseCombat 004e0f10) → vf 0x14
+    /// names a non-empty string. GAP: what that string is (taken as a network game, as <see cref="CombatScripting.ScriptsAllowed"/>
+    /// keeps scripts to single player), the town script (vf 0xcc), and where hero +0x1d8 (a counted reference with the
+    /// flag +0x1dc, set only by vf 0x50 = 00b4fe50 and copied by the 0x220-byte clone 00a215b0 / 00a21580) is first
+    /// filled from the placed hero's CombatScript (00a082d0 keeps it at +0x64 of the map-object record).
     /// </summary>
     public string? BattleScript()
     {

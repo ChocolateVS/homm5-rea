@@ -131,7 +131,7 @@ standard turn based mode now." (`UI/AdventureScreen/EnemyTurnBox/Texts.(WindowRe
 | 7 | One turn start for the phase; each current human times out on its own time (combat credit), a fighting one never | FIXED | `00998520`, `0098e4e0` (§2) |
 | 8 | Hero area = max daily MP + max movement bonus, pathfinder flood | FIXED | `009c2660`, `0095e8f0` |
 | 9 | Boat heroes flood on water | FIXED | vf `+0x24` flag |
-| 10 | Angel Wings flight / Boots of Levitation water walk in the area flood | GAP | engine has no flying/levitation movement |
+| 10 | Angel Wings flight / Boots of Levitation water walk in the area flood | FIXED | `Adventure.WaterWalk.cs`: movement types 2 / 4 of `00b4bcd0`, pf +0x76 / +0x77 in `00c07f80`: the flood crosses free water (both) and the refused cells a flier may fly over (`009d1c40`: not the edge, objects with FlyPassable); those cells are not in the area. GAP-details: a flier's crossing of guard zones / army objects (`009d19a0` / `009d1700` → flag 8) and the flood's per-node day are not modelled |
 | 11 | Pathfinder mode 6 details (which objects block the flood, guards, fog) | GAP | `FUN_00c076d0(6,0)` not decoded; flood uses the engine's normal passability and does not pass guarded tiles |
 | 12 | Town areas, limit = max MP of `CWorld+0x40` heroes | GAP | list identity unresolved; implemented with the hero pool (`AdvState.HeroPool`) and town entrance as start |
 | 13 | Owned map objects' footprints inside another area | FIXED | `009c2380` (blocked + active tiles used as footprint) |

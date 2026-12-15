@@ -111,7 +111,8 @@ public sealed partial class Adventure
     /// <summary>
     /// Cost of stepping onto <paramref name="to"/> with <paramref name="left"/> movement points left before the step:
     /// hero vf 0x110 (00b500f0) → <see cref="ExeStepCost"/> on the destination's tile record, diagonal when both x and y
-    /// change, mode 1 (ship) when sailing, else 0. The default <paramref name="left"/> gives the full diagonal cost.
+    /// change, mode = the movement type vf 0x104 (<see cref="MoveType"/>: 1 ship, 4 levitating, else 0 — only mode 0 reads
+    /// the ground). The default <paramref name="left"/> gives the full diagonal cost.
     /// </summary>
     public int StepCost(HeroState h, Tile from, Tile to, int left = int.MaxValue)
     {
@@ -119,6 +120,6 @@ public sealed partial class Adventure
         if (f == null) return int.MaxValue;
         var (ground, road) = GroundAndRoad(f, to.X, to.Y);
         var s = MoveCostSettingsFor(h);
-        return ExeStepCost(ground, road, from.X != to.X && from.Y != to.Y, left, s, h.InBoat ? 1 : 0);
+        return ExeStepCost(ground, road, from.X != to.X && from.Y != to.Y, left, s, MoveType(h));
     }
 }

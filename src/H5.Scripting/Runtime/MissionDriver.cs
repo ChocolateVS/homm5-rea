@@ -259,6 +259,7 @@ public sealed class MissionDriver
     /// <summary>Teleports used (a last resort when no walk reaches a target: they skip the map's own gating).</summary>
     public int Teleports { get; private set; }
     bool _teleport;
+    readonly HashSet<Tile> _teleportGoals = new();
 
     /// <summary>
     /// Walks the hero to <paramref name="goal"/> with an ordinary move (any distance: the movement points are topped up);
@@ -270,6 +271,9 @@ public sealed class MissionDriver
         if (!h.Alive || Over) return false;
         if (goal.Floor == h.Pos.Floor && NextStop(h, goal) != null) return Walk(h, goal);
         if (!_teleport) return false;
+        // One teleport try per goal and day: every round of an idle day put the heroes next to every unreachable goal
+        // again (MMH C5M1, which waits for Biara until day 39: 43 000 teleports, 72 minutes).
+        if (!_teleportGoals.Add(goal)) return false;
         var starts = new List<Tile>();
         for (int radius = 1; radius <= 6 && starts.Count < 4; radius++)
             for (int dy = -radius; dy <= radius; dy++)
@@ -350,7 +354,11 @@ public sealed class MissionDriver
         if (G.FindPath(h, goal) is { Count: > 1 } path)
         {
             if (path.Skip(1).Any(InLosingRegion)) return null;
-            return path.Count > StepCells + 1 && stops < 400 ? path[StepCells] : goal;
+            if (path.Count <= StepCells + 1 || stops >= 400) return goal;
+            // A levitating / flying hero's move ends only where a move may end (00ce9fa0): the stop goes on past the crossing.
+            int at = StepCells;
+            while (at < path.Count - 1 && G.MoveType(h) is 2 or 4 && !G.MayEndMoveAt(path[at])) at++;
+            return path[at];
         }
         // Not on a day that still moves on without: a neutral stack in the way may be a scene's actor (stock A2C1M5's
         // Assasin, beaten on the way on day 1 before the report scene that names him).
@@ -450,6 +458,62 @@ public sealed class MissionDriver
         }
     }
 
+    /// <summary>
+    /// The creatures a goal asks of a hero (<c>GetHeroCreatures("Hero", CREATURE_X) &gt;= N</c> in the map script; MMH
+    /// A1C2M1's prim2 wants 300 Stout Defenders with Wulfstan) are hired as a player hires them: the dwelling built in an
+    /// owned town (resources given, a building a day), the hero walked into the town, what the dwelling offers bought.
+    /// <see cref="Refresh"/> then grows the stack as it grows every stack. True when the hero walked.
+    /// </summary>
+    bool HireForObjectives()
+    {
+        bool walked = false;
+        foreach (Match m in Regex.Matches(_src, @"GetHeroCreatures\s*\(\s*[""'](\w+)[""']\s*,\s*(CREATURE_\w+)\s*\)\s*>=?\s*(\d+)"))
+        {
+            if (Over || H.World.GameBlocked) break;
+            string creature = m.Groups[2].Value;
+            int need = int.Parse(m.Groups[3].Value);
+            if (G.HeroByName(m.Groups[1].Value) is not { Alive: true } h || h.Owner != Me || !G.Core.Creatures.ContainsKey(creature)) continue;
+            int have = h.Army.Live().Where(s => s.Creature == creature).Sum(s => s.Count);
+            if (have >= need) continue;
+            foreach (var t in G.S.Towns.Where(t => t.Owner == Me).ToList())
+            {
+                // The dwelling tier and level whose creature it is in this town's type.
+                int tier = 0, variant = 0, level = 0;
+                for (int k = 1; k <= 7 && tier == 0; k++)
+                    for (int lv = 1; lv <= 2 && tier == 0; lv++)
+                        if (G.Db.Building(t.Type, $"TB_DWELLING_{k}", lv) is { } b)
+                        {
+                            if (b.Creature == creature) (tier, variant, level) = (k, lv == 1 ? 0 : 1, lv);
+                            else if (lv == 2 && b.Creature2 == creature) (tier, variant, level) = (k, 2, 2);
+                        }
+                if (tier == 0) continue;
+                if (G.DwellingCreature(t, tier, variant) != creature)
+                {
+                    if (t.BuiltToday) continue;
+                    H.Apply(new AddPlayerMoneyCmd(new[] { 500, 500, 500, 500, 500, 500, 200000 }) { Player = Me });
+                    if (H.Apply(new BuildCmd(t.Object, $"TB_DWELLING_{tier}") { Player = Me }).Ok) { Note($"built TB_DWELLING_{tier} for {creature}"); continue; }
+                    var types = G.Db.Buildings.TryGetValue(t.Type, out var defs) ? defs.Select(d => d.Type).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList() : new();
+                    foreach (var ty in types)
+                        if (H.Apply(new BuildCmd(t.Object, ty) { Player = Me }).Ok) { Note($"built {ty} on the way to {creature}"); break; }
+                    continue;
+                }
+                if (t.Available[tier - 1] <= 0) continue;
+                if (h.InTown != t.Object)
+                {
+                    Refresh(h);
+                    walked |= WalkTo(h, G.Map.Objects[t.Object].ActiveTiles.FirstOrDefault(G.Map.Objects[t.Object].Pos), null);
+                    if (h.InTown != t.Object) continue;
+                }
+                H.Apply(new AddPlayerMoneyCmd(new[] { 500, 500, 500, 500, 500, 500, 200000 }) { Player = Me });
+                int n = Math.Min(t.Available[tier - 1], need - have);
+                var r = H.Apply(new RecruitCmd(t.Object, tier, n, variant, h.Id) { Player = Me });
+                Note($"hired {n} {creature} for {h.DefId}: {(r.Ok ? "ok" : r.Error)}");
+                if (r.Ok) { Refresh(h); Settle(10); break; }
+            }
+        }
+        return walked;
+    }
+
     void EndDay()
     {
         var start = G.S.Day;
@@ -465,6 +529,7 @@ public sealed class MissionDriver
         }
         Note(G.S.Day != start ? "new day" : $"the day does not end: {err} (player {G.Current.Index}, battle {G.S.Battle != null}, choice {G.S.Choice?.Kind}, blocked {H.World.GameBlocked})");
         if (G.S.Day == start) _dayStuck++;
+        else _teleportGoals.Clear();
     }
 
     public Result Run()
@@ -499,6 +564,7 @@ public sealed class MissionDriver
             }
             _teleport = stuck >= 3;
             BuildForObjectives();
+            HireForObjectives();
             string before = Signature();
             seen.Add(before);
             bool progress = false;

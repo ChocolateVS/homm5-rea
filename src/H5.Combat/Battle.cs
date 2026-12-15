@@ -443,9 +443,29 @@ public sealed partial class Battle
         if (S.Phase == BattlePhase.Combat) AdvanceUntilDecision();
     }
 
+    /// <summary>
+    /// CCombat +0x144 (set by vf 0xd0 = 00af1960 from EnableAutoFinish's command 004e04f0, read by vf 0xcc = 00af7ee0):
+    /// while off, the end check 00af4f40 leaves a combat whose side has no army running — the script ends it (Finish:
+    /// the finish 00af6680 with that winner; Break: <see cref="Break"/>). Not part of the state: combat scripts run in
+    /// single player only and are not saved.
+    /// </summary>
+    public bool AutoFinish { get; set; } = true;
+
+    /// <summary>
+    /// Break (005673f0's sibling 00567660 → ICombatArena vf 4 = 00552980): CCloseCombat (vtable 00e17ed8, execute 004e0f10)
+    /// with no player — last_combat_duration, each side's player gives up the combat (vf 0x88 = 004fdb00 clears player
+    /// +8). The finish 00af6680 (combat vf 0xdc: winner vf 0xe0, the result records 00af19a0, the armies written back) is
+    /// not run: the combat closes without a winner and without a result.
+    /// </summary>
+    public void Break() => EndBattle(null, BreakReason);
+
+    /// <summary>The end reason of a combat a script closed with Break: no result is applied.</summary>
+    public const string BreakReason = "break";
+
     internal bool CheckEnd()
     {
         if (S.Phase == BattlePhase.Finished) return true;
+        if (!AutoFinish) return false;   // 00af4f40: vf 0xcc
         // Triple duel: a side is beaten only when no duel army is left (army vf 0xe8 = 004d8b00 in the end check 00af4f40).
         bool alive0 = S.Triple != null ? !SideDefeated(0) : SideHasArmy(0), alive1 = S.Triple != null ? !SideDefeated(1) : SideHasArmy(1);
         if (alive0 && alive1) return false;

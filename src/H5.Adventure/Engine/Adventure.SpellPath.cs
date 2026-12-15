@@ -74,7 +74,7 @@ public sealed partial class Adventure
     sealed class FNode
     {
         public Tile T, Origin;
-        public bool Layer, CanStop, Action, Landing, Portal, Root, Boat, Summon, Ship;
+        public bool Layer, CanStop, Action, Landing, Portal, Root, Boat, Summon, Ship, Air;
         public int W2, W3, W4, Casts, State;
         public long Value;
         public Tile? Parent, G18;
@@ -110,8 +110,13 @@ public sealed partial class Adventure
     /// (009d22f0: the object's vf 0x38) boards it: w2 + w4, w4 = sea day, boat state, and expands at sea (settings
     /// +0x10 skips the cost, taken as Snatch). A sea node stepping onto land that may end a move lands: cost w4
     /// (or sea day + w4), w4 = land day, land state.
+    /// Levitation (pf +0x77, Adventure.WaterWalk.cs): a land-state node steps onto free water as a node that may not end
+    /// a move, w4 = the land day − the step when it comes from land; a town's entrance is not entered from water.
+    /// Flight (pf +0x76): free water and the refused cells a flier may fly over (009d1c40) are such nodes (flag 8; w4 =
+    /// the type's day − the step onto a refused cell from land, the usual w4 onto water), stepped from at the flat price
+    /// (mode 2); no landing on an object's active cell from one (Adventure.WaterWalk.cs).
     /// GAP-details: the blocked test is our <c>Passable</c> (not the exe's cell types 009d1410 / 009d1700);
-    /// step costs are <see cref="StepCost"/> (00ca9a70, left = vf 0xf4 − w2; mode 2 for node flag 8 not modelled); queue ties
+    /// step costs are <see cref="StepCost"/> (00ca9a70, left = vf 0xf4 − w2; mode 2 for node flag 8 outside flight not modelled); queue ties
     /// are taken in insertion order; the town's tile (town vf 0xc4) is taken as its entrance (<see cref="EntranceOf"/>).
     /// AI mode 1 (<paramref name="ai"/> set, the destination search 0086c010): the shipyard edge (provider vf 0,
     /// 0x1000002, + 250) and the guards on the way (<see cref="GuardsOnTheWay"/>) with the node tuple (node +0x20)
@@ -157,6 +162,7 @@ public sealed partial class Adventure
         int landDay = DayMove(h, false), seaDay = DayMove(h, true);
         bool snatch = h.HasPerk(SnatchPerk);
         bool freeShip = dd.SummonBoat && NearestEmptyBoat(h) != null;
+        bool levitates = WaterWalks(h), flies = Flies(h);
         if (f == null) return Collect(res, order, Main, h.MovePoints);
         var memo = new TileMemo(this, h, f);
 
@@ -276,7 +282,14 @@ public sealed partial class Adventure
                                       Portal = cur.Portal, Boat = true, Ship = true, Parent = cur.T, State = cur.State, Value = cur.Value, G18 = cur.G18 });
                     continue;
                 }
-                if (!memo.Enter(nx, boat))
+                bool crossed = (levitates || flies) && !boat && water && BoatAt(nx) == null && memo.Cross(nx, false);
+                bool onWater = !boat && cur.Air;
+                if (onWater && TownEntranceAt(nx)) continue;
+                // Flight (pf +0x76): a refused cell the flier may fly over (009d1c40) is crossed (flag 8).
+                bool flown = !crossed && flies && !boat && !memo.Enter(nx, boat) && FlyOver(nx);
+                if (flown) crossed = true;
+                if (onWater && flies && !crossed && ActiveCellAt(nx)) continue;
+                if (!crossed && !memo.Enter(nx, boat))
                 {
                     if (canStart)
                     {
@@ -287,10 +300,11 @@ public sealed partial class Adventure
                     continue;
                 }
                 // 009d1700 / 009d2070: garrison cells are entered and left by orthogonal steps, the step off one is free.
-                int gs = boat ? 0 : GarrisonStep(cur.T, nx, h, cur.Root ? cur.T : new Tile(-1, -1, -1));
+                int gs = boat || flown ? 0 : GarrisonStep(cur.T, nx, h, cur.Root ? cur.T : new Tile(-1, -1, -1));
                 if (gs < 0) continue;
-                int step = gs > 0 ? 0 : (boat ? memo.Sea : memo.Land).Cost(cur.T, nx, h.MovePoints - w2);
-                bool canStop = !action && (ai != null || !memo.Guarded(nx));
+                // 00ca9a70 mode 2 from a flag-8 node (flat); else the ground.
+                int step = onWater && flies ? FlatStep(cur.T, nx) : gs > 0 ? 0 : (boat ? memo.Sea : memo.Land).Cost(cur.T, nx, h.MovePoints - w2);
+                bool canStop = !action && !crossed && (ai != null || !memo.Guarded(nx));
                 int ns = cur.State;
                 long nv = cur.Value;
                 var g18 = cur.G18;
@@ -311,6 +325,8 @@ public sealed partial class Adventure
                     n4 = boat ? seaDay : landDay;
                 }
                 else n4 = w4 - step;
+                // 00c07f80: flag 0x10 set (levitation onto water) or flag 8 onto a refused cell (00c08522): w4 = pf +0x48 − the step.
+                if (!onWater && (flown || crossed && levitates)) n4 = landDay - step;
                 bool nBoat = boat;
                 // A sea node landing on a tile that may end a move: the rest of the day (or a day more).
                 if (boat && !water && canStop)
@@ -320,7 +336,8 @@ public sealed partial class Adventure
                     nBoat = false;
                 }
                 Relax(new FNode { T = nx, Origin = nx, W2 = w2 + step, W3 = cur.W3 + step, W4 = n4, Casts = cur.Casts, Portal = cur.Portal,
-                                  CanStop = canStop, Action = action, Boat = nBoat, Parent = cur.T, Ship = cur.Ship, State = ns, Value = nv, G18 = g18 });
+                                  CanStop = canStop, Action = action, Boat = nBoat, Parent = cur.T, Ship = cur.Ship, State = ns, Value = nv, G18 = g18,
+                                  Air = crossed && !nBoat });
             }
         }
     }

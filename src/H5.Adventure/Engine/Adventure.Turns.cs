@@ -514,7 +514,9 @@ public sealed partial class Adventure
     /// 00ca6680) · 0.25f + 1.0f) · L), + ForWeekStablesMaxLandMovementBonus (+0x80) while the stables flag is set
     /// (vf 0x210). Sea (+0x150): Navigation (vf 0x174(0x15) ≠ 0) chop(S · 1.5f), chop((worn GOLDEN_SEXTANT (10) ·
     /// 0.25f + 1.0f) · S), + LighthouseMaxSeaMovementBonus (+0x84) × the player's lighthouses (player vf 0x130 =
-    /// 004fb750, +0x13c; 00bca4f0 counts captures ±1). The third value (+0x154, movement type 2) is not used here.
+    /// 004fb750, +0x13c; 00bca4f0 counts captures ±1). The third value (+0x154, movement types 2 and 4: 00bcdc30 with
+    /// type 2, so the WEEK_OF_FLAME only; no Logistics, no boots, no stables) is the day's movement of a levitating hero
+    /// and of a flying one (<see cref="Flies"/> / <see cref="WaterWalks"/>, vf 0xf8(2 / 4) = 00b4bc50).
     /// </summary>
     public int ComputeMaxMovePoints(HeroState h)
     {
@@ -548,6 +550,7 @@ public sealed partial class Adventure
             return sea + lighthouses * adv.Int("LighthouseMaxSeaMovementBonus", 500);
         }
         int land = Week(start, false);
+        if (Flies(h) || WaterWalks(h)) return land;   // 00b4e063..: +0x154
         // 00b4defb..00b4df28 / 00b4df3d..00b4df69: FILD n · k (FMUL), FADD, FIMUL L — each chopped (x87 _PC_24 | _RC_CHOP).
         land = (int)X87.Mul(X87.Add(X87.Mul((int)EffectiveMastery(h, "HERO_SKILL_LOGISTICS"), 0.1f), Eps), land);
         land = (int)X87.Mul(X87.Add(X87.Mul(h.Artifacts.Count(a => a == "BOOTS_OF_SPEED"), 0.25f), 1.0f), land);

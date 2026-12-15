@@ -280,8 +280,8 @@ public sealed class CombatScripting : IBattleScriptSession
             if (side is < 0 or > 1) throw c.Error($"Invalid side #{side}");
             c.Return(S.AiControlled[side] ? 1 : 0);   // HUMAN 0 / COMPUTER 1; no player → 1
         });
-        Reg("EnableAutoFinish", c => AutoFinish = c.Bool(0));
-        Reg("combatEnableFinish", c => AutoFinish = c.Bool(0));
+        Reg("EnableAutoFinish", c => Battle.AutoFinish = AutoFinish = c.Bool(0));
+        Reg("combatEnableFinish", c => Battle.AutoFinish = AutoFinish = c.Bool(0));
         Reg("Finish", c =>
         {
             int side = c.Int(0);
@@ -295,7 +295,11 @@ public sealed class CombatScripting : IBattleScriptSession
             }
             Emit("finish", ("winner", FinishedBy));
         });
-        Reg("Break", c => Emit("break_combat"));
+        Reg("Break", c =>
+        {
+            Battle.Break();
+            Emit("break_combat");
+        });
 
         Reg("GetUnitSide", c => c.Return(SideOf(Resolve(c, 0))));
         Reg("GetUnitType", c => c.Return(UnitType(Resolve(c, 0))));

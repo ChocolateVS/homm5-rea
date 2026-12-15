@@ -389,7 +389,16 @@ public sealed partial class Adventure
         if (!StaticallyEnterable(f, t)) return false;
         if (ScriptHooks != null && ScriptHooks.IsTileBlocked(h.Owner, t)) return false;
         bool water = f.IsWater(t.X, t.Y);
-        if (water != h.InBoat && (t != target || !CanCrossShoreTo(h, t))) return false;
+        if (water != h.InBoat)
+        {
+            if (water && (WaterWalks(h) || Flies(h)))
+            {
+                // 00ceb710 (movement types 2 and 4): no route to a hero in a ship, nor to a water cell without an object.
+                if (t == target && (HeroAt(t, h.Id) is { } sailor ? sailor.InBoat : BoatAt(t) == null && CaravanAt(t) == null && !AnyObjectAt(t)))
+                    return false;
+            }
+            else if (t != target || !CanCrossShoreTo(h, t)) return false;
+        }
         if (t == target) return true;
         // Ships block the way like heroes do (boarding one is only possible as the final step).
         if (BoatAt(t) != null) return false;
@@ -424,6 +433,12 @@ public sealed partial class Adventure
             int w = f.Width, fl = target.Floor;
             var cost = new StepCoster(this, h);
             int start = h.Pos.Y * w + h.Pos.X, goal = target.Y * w + target.X;
+            // Levitation / flight (00c07f80, pf +0x77 / +0x76; Adventure.WaterWalk.cs): the movement left (node w4) of
+            // the nodes that may not end a move (air: on water, or flown over).
+            bool flies = Flies(h) && !h.InBoat;
+            int[]? wb = Lifted(h) ? new int[f.Width * f.Height] : null;
+            bool[]? air = wb != null ? new bool[f.Width * f.Height] : null;
+            int wbDay = wb != null ? LevitationDayMove(h) : 0;
             fs.Set(start, 0);
             var pq = fs.Queue;
             int seq = 0;
@@ -442,13 +457,35 @@ public sealed partial class Adventure
                     if (guarded && nx != target) continue;
                     if (!f.InBounds(nx.X, nx.Y)) continue;
                     int ni = nx.Y * w + nx.X;
-                    if (!fs.Enter(ni, this, h, nx, target)) continue;
-                    int gs = GarrisonStep(cur, nx, h, h.Pos);
+                    // A flier crosses a refused cell it may fly over (009d1c40) as a node that may not end a move.
+                    bool flown = false;
+                    if (!fs.Enter(ni, this, h, nx, target))
+                    {
+                        if (!flies || nx == target || !FlyOver(nx)) continue;
+                        flown = true;
+                    }
+                    int gs = flown ? 0 : GarrisonStep(cur, nx, h, h.Pos);
                     if (gs < 0) continue;
-                    int nd = gs > 0 ? pri.Item1 : pri.Item1 + cost.Cost(cur, nx, h.MovePoints - pri.Item1);
+                    bool fromAir = air != null && air[ci];
+                    int step = fromAir && flies ? FlatStep(cur, nx) : gs > 0 ? 0 : cost.Cost(cur, nx, h.MovePoints - pri.Item1);
+                    int nd = pri.Item1 + step;
+                    int left = 0;
+                    bool toAir = flown || wb != null && f.IsWater(nx.X, nx.Y) && BoatAt(nx) == null;
+                    if (wb != null)
+                    {
+                        if (fromAir)
+                        {
+                            // From a node that may not end a move: the step is paid from w4, no new day; not onto a town's
+                            // entrance, and a flier lands on no object's active cell.
+                            if (wb[ci] < step || TownEntranceAt(nx) || flies && !toAir && ActiveCellAt(nx)) continue;
+                            left = wb[ci] - step;
+                        }
+                        else if (toAir) left = wbDay - step;
+                    }
                     if (fs.Has(ni) && fs.Dist[ni] <= nd) continue;
                     fs.Set(ni, nd);
                     fs.Prev[ni] = ci;
+                    if (wb != null) { wb[ni] = left; air![ni] = toAir; }
                     pq.Enqueue(ni, (nd, seq++));
                 }
             }
@@ -642,10 +679,13 @@ public sealed partial class Adventure
         if (c.To == h.Pos) return VisitTile(h, h.Pos) ? null : "nothing to do here";
         var path = c.Route is { } given ? GivenRoute(h, c.To, given) : FindPath(h, c.To);
         if (path == null) return "no path";
+        // 00ceb000 → 00ceadc0 (movement type 4): the route ends where the day's points let a move end.
+        int routeEnd = MoveType(h) is 2 or 4 ? LevitationRouteEnd(h, path) : path.Count - 1;
 
         var walked = new List<Tile> { h.Pos };
         for (int i = 1; i < path.Count; i++)
         {
+            if (i > routeEnd) break;
             var next = path[i];
             bool isTarget = i == path.Count - 1;
             // 008da460: the route's last step is free (no cost, no affordability test) when 00b4ec00 says so (Snatch).
@@ -722,15 +762,33 @@ public sealed partial class Adventure
     {
         if (route.Count < 2 || route[0] != h.Pos || route[^1] != target) return null;
         var path = new List<Tile> { route[0] };
+        bool lifted = Lifted(h), flies = Flies(h) && !h.InBoat;
+        var coster = new StepCoster(this, h);
+        int left = 0;
+        bool inAir = false;
         for (int i = 1; i < route.Count; i++)
         {
             var a = route[i - 1];
             var b = route[i];
             if (a.Floor != b.Floor || Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) != 1) return null;
             path.Add(b);
-            if (GarrisonStep(a, b, h, route[0]) < 0) return null;
-            if (IsWaterTile(b) != h.InBoat) return Passable(h, b, b) ? path : null;
-            if (i < route.Count - 1 && !Passable(h, b, target)) return null;
+            // A flier's cell over a refused cell it may fly over (009d1c40), as FindPath.
+            bool flown = flies && b != target && !Passable(h, b, b) && FlyOver(b);
+            if (!flown && GarrisonStep(a, b, h, route[0]) < 0) return null;
+            if (!flown && IsWaterTile(b) != h.InBoat && !(lifted && BoatAt(b) == null)) return Passable(h, b, b) ? path : null;
+            if (!flown && i < route.Count - 1 && !Passable(h, b, target)) return null;
+            if (lifted)
+            {
+                // 00c07f80: a crossing is paid from one full day of the type (FindPath).
+                bool toAir = flown || IsWaterTile(b) && BoatAt(b) == null;
+                if (inAir || toAir)
+                {
+                    int step = inAir && flies ? FlatStep(a, b) : coster.Cost(a, b, int.MaxValue);
+                    if (inAir) { if (left < step || TownEntranceAt(b) || flies && !toAir && ActiveCellAt(b)) return null; left -= step; }
+                    else left = LevitationDayMove(h) - step;
+                }
+                inAir = toAir;
+            }
         }
         return Passable(h, target, target) ? path : null;
     }
