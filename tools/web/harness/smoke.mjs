@@ -222,7 +222,23 @@ async function run(name, page, { pick = true, query, marker, then = [], settle, 
   if (opt('--record-shaders')) await page.addInitScript(() => { globalThis.H5_RECORD_SHADERS = true; });
   // --query <a&b>: extra page flags for every scenario (e.g. noshaderwarm, nodecoded).
   const extraQ = opt('--query');
-  await page.goto(pageBase + (extraQ ? query.replace('?', '?' + extraQ + '&') : query));
+  // The browser itself sometimes gives up on the first navigation of a new context on a loaded machine (net::ERR_ABORTED
+  // with no request ever reaching the local server, or no connection at all): the page never ran, so it is opened again
+  // (twice at most). A navigation that still fails is this scenario's error in results.json, not a crash of the harness.
+  const url = pageBase + (extraQ ? query.replace('?', '?' + extraQ + '&') : query);
+  for (let attempt = 0; ; attempt++) {
+    try { await page.goto(url); break; } catch (e) {
+      const why = String(e.message).split('\n')[0];
+      if (attempt < 2 && /net::ERR_(ABORTED|CONNECTION_|TIMED_OUT|EMPTY_RESPONSE)|Timeout .* exceeded/.test(why)) {
+        log.push(`[${stamp()}] navigation failed (${why}) - opening the page again`); console.log(`${name}: navigation failed (${why}) - opening the page again`);
+        (environment.navRetries ??= []).push(name); continue;
+      }
+      results[name] = { result: 'error', error: why, seconds: +((Date.now() - t0) / 1000).toFixed(1) };
+      fs.writeFileSync(path.join(outDir, `${name}.log`), log.join('\n') + '\n');
+      console.log(`${name}: error: ${why}`);
+      return;
+    }
+  }
   // Memory timeline: the wasm heap (linear memory, never shrinks) every 2 s, next to the game's log lines.
   let peakMB = 0;
   const memTimer = setInterval(() => page.evaluate(() => globalThis.h5WasmHeapBytes?.()).then((b) => {
