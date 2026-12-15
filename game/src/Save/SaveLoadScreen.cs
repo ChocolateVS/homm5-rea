@@ -172,8 +172,8 @@ public partial class SaveLoadScreen : UiScreen
         }
         else if (e == null && _thumbnail != null) _shot.Texture = Png(_thumbnail);
         ShowDefinition(h);
-        // Load Campaign: Delete stays disabled (its tooltip TTDelete: "User campaigns can't be deleted"; the handler is
-        // not traced).
+        // Load Campaign: Delete stays disabled (00803060 enables it only with the screen's +0x270, which 007f9480 → 007ffa10 →
+        // 008061a0 → 007f9bb0 leave 0 for this screen; its tooltip TTDelete: "User campaigns can't be deleted").
         if (Find("delete") is { } del) del.Enabled = e != null && _mode != Mode.LoadCampaign && (ExternalCanDelete?.Invoke(e) ?? true);
         if (Find("load") is { } load) load.Enabled = e != null;
     }
