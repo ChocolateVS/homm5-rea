@@ -20,6 +20,9 @@ public sealed class PakFileSystem : IDisposable
 
     public IReadOnlyCollection<string> Paths => _index.Keys;
 
+    /// <summary>The mounted archives in mount order (each with its central-directory entries in file order).</summary>
+    public IReadOnlyList<PakArchive> Archives => _archives;
+
     public static PakFileSystem OpenInstall(GameInstall install)
     {
         var fs = new PakFileSystem();

@@ -536,7 +536,35 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
     {
         var file = InstallPath.ResolveFile(GameInstall.Locate().Root, "Maps", name + ".h5m");
         Assert.True(file != null, $"{name}.h5m not in the install's Maps folder");
-        using var zip = System.IO.Compression.ZipFile.OpenRead(file!);
+        ReproducesObjectForObject(name, file!);
+    }
+
+    /// <summary>
+    /// The island maps (WaterAmount WATER_ISLAND_MAP) the stock exe generated from the stock template S1-2P2-8Z8K2S, kept
+    /// in the user's MMH 5.5 install's Maps folder (made before MMH 5.5 replaced the templates): Largemap5playertest1..3
+    /// with True Random Towns, all five with the Grail. The settings come from the map's own sRMGProps
+    /// (<see cref="RmgReference.FromMapXdb"/>). They pin the zone defaults of 0x004a3c60 (no stock template writes
+    /// &lt;Shipyard&gt;, so its water zones build shipyards) and the random-town return of 0x00923e50 (no over-town object,
+    /// no specialization draw). Looked up in every known install's Maps folder; skipped where none holds them.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData("6playerlargetest2")]
+    [InlineData("Largemap5playertest1")]
+    [InlineData("Largemap5playertest2")]
+    [InlineData("Largemap5playertest3")]
+    [InlineData("Largemap5playertest4")]
+    public void ReproducesTheIslandMapsObjectForObject(string name)
+    {
+        Require.That(!DataFixture.SkipStockOnly, DataFixture.StockOnlyReason("generates from a stock RMG template that the MMH 5.5 template set does not have"));
+        var file = new[] { GameInstall.Locate().Root }.Concat(GameInstall.DefaultLocations())
+            .Select(root => InstallPath.ResolveFile(root, "Maps", name + ".h5m")).FirstOrDefault(f => f != null);
+        Require.That(file != null, $"{name}.h5m (an island map the stock exe generated) is in no known install's Maps folder");
+        ReproducesObjectForObject(name, file);
+    }
+
+    void ReproducesObjectForObject(string name, string file)
+    {
+        using var zip = System.IO.Compression.ZipFile.OpenRead(file);
         string Read(string suffix)
         {
             var e = zip.Entries.First(x => x.FullName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
@@ -573,6 +601,13 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
             ExpLevel = Level("ExpMultiplier", "EXP_"),
         };
         o.PlayerRaces.AddRange(races);
+        // The map's own sRMGProps (0x0090a980) give the same settings, and the only record of the random-town maps' races.
+        if (RmgReference.FromMapXdb(xml) is { } saved)
+        {
+            Assert.Equal((o.Size, o.Seed, o.Players, o.MonsterLevel, o.ResourceLevel, o.ExpLevel), (saved.Size, saved.Seed, saved.Players, saved.MonsterLevel, saved.ResourceLevel, saved.ExpLevel));
+            Assert.Same(f.Db.Find(o.Template), f.Db.Find(saved.Template));
+            o = saved;
+        }
         var gen = new RmgGenerator(f.Db, o);
         var r = gen.Generate();
         var ours = r.Objects.Select(x => (Norm(x.Shared), x.X, x.Y, x.Floor)).ToList();
@@ -705,5 +740,47 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
             Assert.Same(t, f.Db.Find(path));
             Assert.Same(t, f.Db.Find(f.Db.KeyOf(t)));
         }
+    }
+}
+
+/// <summary>
+/// The RMG screen's template order (0x0090c880 keeps the RMG/Templates listing order of the combiner VFS 0x00b24fe0 and
+/// the data archives' VFS 0x009e02b0: string hash maps, hash 0x009eae90 over the folded bytes of 0x00dce640). Expected
+/// lists from an independent model of those maps over the install's data/*.pak (scratch script, every entry inserted).
+/// </summary>
+public class TemplateListingTests(RmgFixture f) : IClassFixture<RmgFixture>
+{
+    [Fact]
+    public void HashFoldsCaseAndSeparators()
+    {
+        Assert.Equal(872648992u, RmgTemplateListing.Hash(@"RMG\Templates\S3-4P2-4Z4K1M.xdb"));
+        Assert.Equal(RmgTemplateListing.Hash("rmg/templates/s3-4p2-4z4k1m.XDB"), RmgTemplateListing.Hash(@"RMG\Templates\S3-4P2-4Z4K1M.xdb"));
+    }
+
+    [Fact]
+    public void ListingGrowsAndRelinksLikeTheExeMap()
+    {
+        // 14 keys in one child: the combiner map grows from 13 to 29 buckets; each key's bucket is its hash mod 29.
+        var keys = Enumerable.Range(0, 14).Select(i => "F/k" + i).ToList();
+        var listed = RmgTemplateListing.List(new[] { (IEnumerable<string>)keys }, "F");
+        Assert.Equal(keys.Order(), listed.Order());
+        var buckets = listed.Select(k => RmgTemplateListing.Hash(k) % 29).ToList();
+        Assert.Equal(buckets.Order(), buckets);
+        Assert.DoesNotContain("G/x", RmgTemplateListing.List(new[] { (IEnumerable<string>)new[] { "G/x" } }, "F"));
+    }
+
+    [StockFact("the stock template files")]
+    public void StockTemplatesInTheExeOrder()
+    {
+        string[] expected = { "S6-11P2-8Z8K2.4a", "S3-5P4Z12B4", "S1P2Z3K5.1", "S2-4P2Z7B2", "S0-1P2Z2K3.2T", "S1-2P2-4Z4K1S", "S6-11P2-8Z8K2XL", "S0-1P2Z2K3.1T", "S2-3P2Z7N2", "S3-5P2Z7N2.2", "S7-15P2-8Z9K2.4b", "S1-2P2-8Z8K2S", "S3-4P2-4Z4K1M", "S1P2Z2M1", "S1-3P2-4Z5V", "S1-2P2Z7V2", "S7-22P2-8Z15K2.4c", "S3-6P2-4Z9B3", "S0-1P2Z2K3T", "S4-6P2-8Z8K2L", "S1-3P2Z7V3", "S3-5P2-8Z8K2M" };
+        Assert.Equal(expected, f.Db.Listing.Select(t => Path.GetFileNameWithoutExtension(t.Path)));
+    }
+
+    [SkippableFact]
+    public void Mmh55TemplatesInTheExeOrder()
+    {
+        Require.Mmh55("the MMH 5.5 template files");
+        string[] expected = { "4P-Jebus-XL", "4P-Square-H.Lu-(All)", "8P-Window-XLu-(All)", "5P-Box-H.Lu-(All)", "4P-Diamond-XL-(All#)", "5P-Collar-L-(All)", "S0-1P2Z2K3T", "S0-1P2Z2K3.1T", "8P-Collar-XL-(All)", "4P-Jebus-H", "6P-Ultima-Hu-(All)", "2P-Ladder-Mu" };
+        Assert.Equal(expected, f.Db.Listing.Take(expected.Length).Select(t => Path.GetFileNameWithoutExtension(t.Path)));
     }
 }

@@ -335,9 +335,13 @@ public sealed partial class RmgGenerator
             else
                 // 0x00918b60 → 0x00ba6b10: a neutral town's guard is its garrison (TownGuardStrenght x BasicLevelGuardPower).
                 TownGarrison(town, GuardPower(z.Def.TownGuardStrength), z.Race is >= 3 and <= 10 ? z.Race : 1);
+            // 0x009246ff: with RandomTowns (CMP byte [ESP+0xc0], the third argument) 0x00923e50 returns here, after the
+            // garrison: no OverTownCenterObjects entry and no specialization draw (the exe's island maps with random
+            // towns on this PC: the towns follow each other in map.xdb). Its result is then the property writes' (true).
+            bool randomTown = _o.RandomTowns;
             // 0x009228e0 (no random towns): one of the preset's OverTownCenterObjects at the town's centre, the point
             // (1, −1) turned with the town (0x00923e50's second 0x00b0be60 call) added to its position.
-            if (objects.OverTownCenterObjects.Count > 0)
+            if (!randomTown && objects.OverTownCenterObjects.Count > 0)
             {
                 float a = QuarterAngle(Rng.Next(4));
                 var shared = objects.OverTownCenterObjects[Rng.Next(objects.OverTownCenterObjects.Count)];
@@ -347,9 +351,12 @@ public sealed partial class RmgGenerator
             // 0x00923e50 after 0x009228e0: the specializations of RMG/TownRandomSpecGroup (0x00926510, link +0x44) whose
             // TownType (+0x6c) is the town's (+0xfc) and RandomTown (+0x70) TOWN_RANDOM; Next(n) picks the town's
             // "Specialization". None: no draw, and 0x00923e50 returns false.
-            var specs = _db.TownSpecs.Where(sp => sp.TownType == town.Def.TownType && sp.RandomTown is "" or "TOWN_RANDOM").ToList();
-            if (specs.Count == 0) continue;
-            town.Specialization = specs[Rng.Next(specs.Count)].Path;
+            if (!randomTown)
+            {
+                var specs = _db.TownSpecs.Where(sp => sp.TownType == town.Def.TownType && sp.RandomTown is "" or "TOWN_RANDOM").ToList();
+                if (specs.Count == 0) continue;
+                town.Specialization = specs[Rng.Next(specs.Count)].Path;
+            }
             // The underground classes' vf 0x20 (0x00bac3d0 / 0x0092abe0 / 0x00928a00) call 0x00923e50 and, when it returns
             // true, the town's point lights (0x00babbf0 / 0x0092a400 / 0x00928220, the same code): z = 5 + Next(3), radius
             // = 12 + Next(10), four lights at (0, −5), (0, 5), (−5, 0), (5, 0) in the colour of preset[TownType]

@@ -212,12 +212,12 @@ public partial class RmgDialog : UiScreen
     }
 
     /// <summary>
-    /// 0x0090c880 for the screen's options: every template file whose limits admit them. TODO(exe): the exe keeps the
-    /// resource enumeration order of RMG/Templates (IDb vf 0x24 via 0x009b1000, not traced); ours sorts by Name.
+    /// 0x0090c880 for the screen's options: every template file whose limits admit them, in the resource listing order
+    /// of RMG/Templates (<see cref="RmgDatabase.Listing"/>, IDb vf 0x24 = 0x00c6d200 over the combiner VFS).
     /// </summary>
-    static List<RmgTemplate> Listed(RmgOptions o) => AdvNetGame.Maps.Rmg.Templates.Values
+    static List<RmgTemplate> Listed(RmgOptions o) => AdvNetGame.Maps.Rmg.Listing
         .Where(t => t.ListedFor(o.RandomSize ? null : o.Size, o.RandomUnderground ? null : o.Underground, o.WaterAmount != 0, o.RandomPlayers ? null : o.Players))
-        .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        .ToList();
 
     internal void GenerateForTest()
     {

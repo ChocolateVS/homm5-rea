@@ -162,6 +162,12 @@ public sealed class RmgDatabase
     public Dictionary<string, RmgTemplate> Templates { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The template a key names: a resource path, else the first file (path order) with that Name.</summary>
+    /// <summary>
+    /// The template files in the order the RMG screen lists them (0x0090c880 keeps the resource listing order of
+    /// RMG/Templates, <see cref="RmgTemplateListing"/>); files the listing does not hold follow by path.
+    /// </summary>
+    public List<RmgTemplate> Listing { get; private set; } = new();
+
     public RmgTemplate? Find(string? key)
     {
         if (string.IsNullOrEmpty(key)) return null;
@@ -219,6 +225,11 @@ public sealed class RmgDatabase
             var t = ParseTemplate(xdb.Load(p).Root!, p);
             if (t != null) db.Templates[p] = t;
         }
+        var order = RmgTemplateListing.List(xdb.FileSystem, "RMG/Templates");
+        var rank = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < order.Count; i++) rank.TryAdd(order[i], i);
+        db.Listing = db.Templates.OrderBy(kv => rank.TryGetValue(kv.Key, out var r) ? r : int.MaxValue)
+            .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Value).ToList();
         db.Params = ParseParams(xdb.Load(ParamsPath).Root!, ParamsPath);
         db.LoadRaces();
         db.LoadCreatures();
@@ -242,6 +253,10 @@ public sealed class RmgDatabase
         int.TryParse(e?.Element(n)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
     static bool B(XElement? e, string n) => string.Equals(e?.Element(n)?.Value?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
     static string S(XElement? e, string n) => e?.Element(n)?.Value?.Trim() ?? "";
+    /// <summary>A field the file may leave out: the reader (0x004149b0 / 0x004a3d50) then keeps the constructor's value.</summary>
+    static int I(XElement? e, string n, int missing) =>
+        e?.Element(n) is { } x ? (int.TryParse(x.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0) : missing;
+    static bool B(XElement? e, string n, bool missing) => e?.Element(n) is null ? missing : B(e, n);
     static string Ref(XElement? e, string current) =>
         XdbRef.Parse((string?)e?.Attribute("href"), current).Path ?? "";
     static List<string> Refs(XElement? list, string current) =>
@@ -275,9 +290,12 @@ public sealed class RmgDatabase
         foreach (var z in r.Element("Zones")?.Elements("Item") ?? Enumerable.Empty<XElement>())
             t.Zones.Add(new RmgZoneDef
             {
-                Index = I(z, "Index"), Setting = S(z, "Setting"), CanBeWater = B(z, "CanBeWater"), Size = I(z, "Size"),
-                CanBePlayerStart = B(z, "CanBePlayerStart"), Town = B(z, "Town"), TownGuardStrength = I(z, "TownGuardStrenght"),
-                Shipyard = B(z, "Shipyard"), Mines = Ints(z.Element("Mines"), 7), AbandonedMines = I(z, "AbandonedMines"),
+                // Zone constructor 0x004a3c60 (inlined default of the vector resize 0x004a7f80): Size 10, CanBePlayerStart,
+                // Town and Shipyard true, TownGuardStrenght 1, the rest 0. No stock data.pak template writes
+                // <Shipyard>, so its water zones build shipyards (the exe's island maps on this PC: 2 per zone).
+                Index = I(z, "Index"), Setting = S(z, "Setting"), CanBeWater = B(z, "CanBeWater"), Size = I(z, "Size", 10),
+                CanBePlayerStart = B(z, "CanBePlayerStart", true), Town = B(z, "Town", true), TownGuardStrength = I(z, "TownGuardStrenght", 1),
+                Shipyard = B(z, "Shipyard", true), Mines = Ints(z.Element("Mines"), 7), AbandonedMines = I(z, "AbandonedMines"),
                 Dwellings = Ints(z.Element("Dwellings"), 7), UpgBuildingsDensity = I(z, "UpgBuildingsDensity"),
                 TreasureDensity = I(z, "TreasureDensity"), TreasureChestDensity = I(z, "TreasureChestDensity"),
                 Prisons = I(z, "Prisons"), LandCartographer = I(z, "LandCartographer"), ShopPoints = I(z, "ShopPoints"),

@@ -298,14 +298,18 @@ sealed class RmgStatsCommand : ICommand
 sealed class RmgRefCommand : ICommand
 {
     public string Name => "rmg-ref";
-    public string Help => "rmg-ref [--only=name] [--diverge] [--trace] [--near=x,y,d] [--reach] [--terrain [--window=x0,y0,x1,y1] [--roadtiles=x0,y0,x1,y1] [--hpoint=x,y] [--hdump=dir]] [--detail]  - the RMG maps in the install's Maps folder next to our generator on the same template/size/seed";
+    public string Help => "rmg-ref [--all] [--maps=dir] [--only=name] [--diverge] [--trace] [--near=x,y,d] [--reach] [--terrain [--window=x0,y0,x1,y1] [--roadtiles=x0,y0,x1,y1] [--hpoint=x,y] [--hdump=dir]] [--detail]  - the RMG maps in the install's Maps folder next to our generator on the same template/size/seed";
 
     public int Run(ToolContext ctx, string[] args)
     {
         var db = RmgDatabase.Load(new H5.Core.Xdb.XdbLoader(ctx.Fs));
-        var mapsDir = Path.Combine(ctx.Install.Root, "Maps");
+        // --maps=dir: another folder of maps (the user's second install keeps maps the stock exe generated).
+        var mapsDir = args.FirstOrDefault(a => a.StartsWith("--maps="))?.Substring(7) ?? Path.Combine(ctx.Install.Root, "Maps");
         var only = args.FirstOrDefault(a => a.StartsWith("--only="))?.Substring(7);
-        foreach (var file in Directory.EnumerateFiles(mapsDir, "*RMG*.h5m").Order())
+        // --all: every map of the folder whose sRMGProps still say RMGmap (maps the editor saved again do not), each seed once.
+        bool all = args.Contains("--all");
+        var seen = new HashSet<string>();
+        foreach (var file in Directory.EnumerateFiles(mapsDir, all ? "*.h5m" : "*RMG*.h5m").Order())
         {
             if (only != null && !Path.GetFileName(file).Contains(only, StringComparison.OrdinalIgnoreCase)) continue;
             using var z = ZipFile.OpenRead(file);
@@ -320,13 +324,15 @@ sealed class RmgRefCommand : ICommand
             }
             var desc = Read("mapdesc-text-0.txt");
             var xml = Read("/map.xdb");
+            var saved = RmgReference.FromMapXdb(xml);
+            if (all && (saved == null || !seen.Add(saved.Template + saved.Seed + saved.Size))) continue;
             var tmpl = Regex.Match(desc, @"template (\S+)").Groups[1].Value;
             var seed = Regex.Match(desc, @"seed is (\d+)").Groups[1].Value;
             var size = int.Parse(Regex.Match(xml, @"<TileX>(\d+)").Groups[1].Value);
             var refCounts = Regex.Matches(xml, @"<Item href=""#n:inline\((\w+)\)").GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => g.Count());
             Console.WriteLine($"{Path.GetFileName(file)}  {tmpl} {size}x{size} seed {seed}");
             int sizeIndex = Array.IndexOf(RmgSizes.Tiles, size);
-            if (db.Find(tmpl) == null || sizeIndex < 0) continue;
+            if (db.Find(tmpl) == null || sizeIndex < 0) { Console.WriteLine($"    no template {tmpl} / size {size} ({db.Templates.Count} templates: {string.Join(" ", db.Templates.Values.Take(5).Select(t => t.Name))})"); continue; }
             int players = int.Parse(Regex.Match(desc, @"for (\d+) players").Groups[1].Value);
             int monsters = desc.Contains("weak") ? 0 : desc.Contains("impossible") ? 4 : desc.Contains("very strong") ? 3 : desc.Contains("strong") ? 2 : 1;
             // Player races as on the reference (the setup screen may have fixed them; random and fixed
@@ -346,6 +352,7 @@ sealed class RmgRefCommand : ICommand
                 ResourceLevel = Level("ResourceMultiplier", "RESOURCE_"), ExpLevel = Level("ExpMultiplier", "EXP_"),
             };
             opts.PlayerRaces.AddRange(refTowns.Select(t => t.Race));
+            if (saved != null) opts = saved;
             var gen = new RmgGenerator(db, opts);
             if (args.Contains("--trace")) gen.Trace = s => Console.WriteLine("    trace " + s);
             var r = gen.Generate();
