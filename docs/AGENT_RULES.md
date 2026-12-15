@@ -20,7 +20,9 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
   (stock via `-s tests/stock.runsettings`, MMH55 via `H5_GAME_DIR="G:/HoMM 5 - Tribes of the East (5.5)"`).
 - Explicit paths only; never `git add -A`; never stage in the main index; never rewrite or reset other commits.
 - If HEAD moved since your test run, re-apply your patch on the new HEAD (3-way) and re-check. Verify with
-  `git show --stat` that the commit only touches your files. Other helpers' WIP may be in the tree — never commit it.
+  `git show --stat` that the commit only touches your files. The full suite does NOT need to run again when the new main
+  commits touch none of your files: re-apply, run `tools/dev/quick.sh --both --base <new main>` on the result, and CAS at
+  once (repeat if it moves again). Only re-run the full suite when a new main commit touches a file you also changed. Other helpers' WIP may be in the tree — never commit it.
 - Before each code commit: `tools/dev/quick.sh --both` passes in your worktree (see "Build & test loop"); a change to
   shared engine code also needs the full suite on both data sets.
 - Do not push (the coordinator pushes) unless your task says so.
