@@ -285,6 +285,8 @@ public sealed partial class OriginalAdventureAI
                 if (h.Alive && h.InTown != -1 && g.S.Town(h.InTown) is { } shop && shop.Owner == me)
                 {
                     InOwnTown(g, st, diff, h, shop);
+                    // The exchanges there may change the hero's role (a supplier that left its army becomes a collector).
+                    if (h.AiRole != 0) roles[h.Id] = (HeroRole)h.AiRole;
                     if (h.Garrisoned) break;
                 }
                 else if (h.Alive && DwellingAt(g, h.Pos) is { } dw
@@ -302,24 +304,68 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>
     /// The AI's part of a hero's stay in an own town (exe FUN_009c4710, run by the enter-town command 0042ce30 for a
-    /// computer player (player vf 0x18c) and by CAIRevisitTownCmd 00428640): the garrison exchange (skipped for the
-    /// garrison hero itself and, BlockTownGarrisonForAI, for a blocked town: exe reader 0x008687a0), the creature
-    /// favoured enemies at an Avenger's Guild (009c3930, <see cref="ChooseFavoriteEnemies"/>), the creature purchase
-    /// (00cde4c0), the Talisman of Adventure, the garrison move (009c3f20, not for the garrison hero).
-    /// GAP-detail: the exchange is our <see cref="TakeGarrison"/> (009c3080 / 00cdef70 / 00cde140 / 00c5ad90 not
-    /// decoded); 009c41c0 / 009c4130 / 009c3b00 are not ported; 009c4710 also runs in an allied town (00a85030), ours
-    /// only in an own one.
+    /// computer player (player vf 0x18c) and by CAIRevisitTownCmd 00428640), in the exe's order: the creature favoured
+    /// enemies at an Avenger's Guild (009c3930, <see cref="ChooseFavoriteEnemies"/>); the garrison exchange
+    /// (<see cref="GarrisonExchange"/>); a dwelling built for the hero (009c41c0, <see cref="BuildDwellingForHero"/>);
+    /// the creature upgrades (009c4130, <see cref="UpgradeInTown"/>); the creature purchase (00cde4c0); the Blacksmith
+    /// and war machines (009c3b00, <see cref="BuyWarMachines"/>); the Talisman of Adventure; the town's
+    /// artifact merchant (009c3130); the garrison move (009c3f20, not for the garrison hero).
+    /// GAP-details: 009c3080 (the grail building), 00cdef70 (the four-entry town provider town vf 0x90, read as the
+    /// Haven training), and 00bc4e80 (Arcane Forge) are not ported;
+    /// 009c4710 also runs in an allied town (00a85030), ours only in an own one.
     /// </summary>
     void InOwnTown(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
     {
-        if (!h.Garrisoned && !t.AiGarrisonBlocked) TakeGarrison(g, h, t);
-        if (!h.Alive) return;
         ChooseFavoriteEnemies(g, st, diff, h, t);
+        var gh = TownHeroes(g, t).Garrison;
+        bool exchanged = !h.Garrisoned && !t.AiGarrisonBlocked && t.Owner == h.Owner;
+        GarrisonExchange(g, st, h, t);
+        if (!h.Alive) return;
+        // 0x009c4a17: the dwelling build while the flag [ESP+0x1c] holds — always in a real stay; in a simulation not for
+        // a commander (vf 0x2bc = 1) with a valid partner the player owns (0x009c47a3..0x009c47ec).
+        bool flag = !(g.IsSimulation && RoleOf(h) == HeroRole.Commander && h.AiPartner >= 0
+                      && g.S.Hero(h.AiPartner) is { Alive: true } pa && pa.Owner == h.Owner);
+        if (t.Owner == h.Owner && flag) BuildDwellingForHero(g, st, diff, h, t);
+        // 009c4130 for the hero, then (0x009c4a3b..0x009c4a60) for the garrison hero the exchange met.
+        UpgradeInTown(g, st, h, t);
+        if (exchanged && gh is { Alive: true } && gh.Id != h.Id) UpgradeInTown(g, st, gh, t);
         Purchase(g, st, t.Object, h, false);
+        BuyWarMachines(g, st, h, t, flag);
         BuyTalismanLevel(g, h, t);
         // 009c3130: the town's artifact merchant (town vf 0x10c, alive) → FUN_00bc45a0(world, hero, market, town).
         if (h.Alive && Engine.Adventure.TownHasArtifactMerchant(t) && g.MerchantStock(t.Object).Count > 0) BuyArtifacts(g, st, h, t.Object);
         if (!h.Garrisoned) GarrisonHeroInTown(g, st, diff, h, t);
+    }
+
+    /// <summary>
+    /// 009c4710's garrison exchange (0x009c491b..0x009c4a17), own town only (player vf 0x2c = town vf 0xbc), not for the
+    /// garrison hero itself and not when the town is blocked for the AI (town vf 0x114, BlockTownGarrisonForAI):
+    /// with a garrison hero (town vf 0x18(1)) the hero meeting 00c5ad90(hero, garrison hero) (<see cref="HeroesMeet"/>);
+    /// without one, a collector / supplier (vf 0x2bc 2 / 3) whose partner (vf 0x2c0, valid) has this town as its link
+    /// town (vf 0x2c8): a supplier hands its army to the garrison (00cde140(world, garrison army, no hero, hero army,
+    /// hero, 0)) and becomes a collector of the same partner (vf 0x2c4(2, partner)), a collector does nothing; any other
+    /// hero takes from the garrison army (00cde140(world, hero army, hero, garrison army, no hero, 0)).
+    /// The supplier branch's second merge (0x009c49d4: the partner, wherever it stands, takes from the garrison) runs only
+    /// while world vf 0x138 is set (a simulation: the visit values). GAP-detail: the garrison hero's role mode 2 (vf 0x2d4, which
+    /// also skips the exchange) is not modelled.
+    /// </summary>
+    void GarrisonExchange(Engine.Adventure g, AdventureAiStats st, HeroState h, TownState t)
+    {
+        if (h.Garrisoned || t.AiGarrisonBlocked || t.Owner != h.Owner) return;
+        var (gh, _) = TownHeroes(g, t);
+        if (gh != null) { HeroesMeet(g, st, h, gh); return; }
+        var role = RoleOf(h);
+        if (role is HeroRole.Collector or HeroRole.Supplier && h.AiPartner >= 0
+            && g.S.Hero(h.AiPartner) is { Alive: true } partner && LinkTown(partner.Id) == t.Object)
+        {
+            if (role != HeroRole.Supplier) return;
+            GreedyMerge(g, st, ArmySide.Of(t), h, real: true);
+            h.AiRole = (int)HeroRole.Collector;
+            // In a simulation (world vf 0x138) the partner takes from the garrison at once (its army is credited).
+            if (g.IsSimulation) GreedyMerge(g, st, partner, ArmySide.Of(t), real: false);
+            return;
+        }
+        GreedyMerge(g, st, h, ArmySide.Of(t), real: true);
     }
 
     /// <summary>
@@ -448,6 +494,37 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>The hero's link town (town object), or −1.</summary>
     public int LinkTown(int hero) => _linkTown.GetValueOrDefault(hero, -1);
+
+    /// <summary>Test hook: sets a hero's link town (vf 0x2cc).</summary>
+    public void SetLinkTownForTest(int hero, int town) => _linkTown[hero] = town;
+
+    /// <summary>Test hook: <see cref="BuildDwellingForHero"/>.</summary>
+    public void BuildDwellingForHeroForTest(Engine.Adventure g, HeroState h, TownState t)
+    {
+        _stats ??= AdventureAiStats.Load(g.Core);
+        BuildDwellingForHero(g, _stats, _stats.Difficulty[Math.Clamp(g.S.Difficulty, 0, 3)], h, t);
+    }
+
+    /// <summary>Test hook: <see cref="BuyWarMachines"/>.</summary>
+    public void BuyWarMachinesForTest(Engine.Adventure g, HeroState h, TownState t, bool flag)
+    {
+        _stats ??= AdventureAiStats.Load(g.Core);
+        BuyWarMachines(g, _stats, h, t, flag);
+    }
+
+    /// <summary>Test hook: <see cref="UpgradeInTown"/>.</summary>
+    public void UpgradeInTownForTest(Engine.Adventure g, HeroState h, TownState t)
+    {
+        _stats ??= AdventureAiStats.Load(g.Core);
+        UpgradeInTown(g, _stats, h, t);
+    }
+
+    /// <summary>Test hook: <see cref="GarrisonExchange"/>.</summary>
+    public void GarrisonExchangeForTest(Engine.Adventure g, HeroState h, TownState t)
+    {
+        _stats ??= AdventureAiStats.Load(g.Core);
+        GarrisonExchange(g, _stats, h, t);
+    }
 
     /// <summary>
     /// A hero ends its turn (exe FUN_00868640 after the search gave up, 0086c010): a collector / supplier hands its
@@ -760,18 +837,6 @@ public sealed partial class OriginalAdventureAI
     {
         var computers = g.S.Players.Where(p => p.Alive && !p.Human).Select(p => p.Index).ToHashSet();
         return g.S.Heroes.Count(h => h.Alive && h.Owner >= 0 && computers.Contains(h.Owner));
-    }
-
-    static void TakeGarrison(Engine.Adventure g, HeroState h, TownState t)
-    {
-        for (int from = 0; from < Army.Slots; from++)
-        {
-            if (t.Garrison[from] is not { Count: > 0 } s) continue;
-            int to = Array.FindIndex(h.Army, x => x is { Count: > 0 } && x.Creature == s.Creature);
-            if (to < 0) to = Array.FindIndex(h.Army, x => x is not { Count: > 0 });
-            if (to < 0) break;
-            Send(g, new TransferStackCmd(-1, t.Object, from, h.Id, -1, to, s.Count) { Player = h.Owner });
-        }
     }
 
     /// <summary>

@@ -8,6 +8,9 @@ public sealed partial class Adventure
     /// <summary>Set on the AI's simulation copies: they share <see cref="Map"/>, so they never add map objects.</summary>
     bool _simulation;
 
+    /// <summary>An AI simulation engine (<see cref="Simulation"/>; the exe's world in simulation mode, world vf 0x138).</summary>
+    public bool IsSimulation => _simulation;
+
     /// <summary>
     /// The creature-week spawn, H5_Game.exe 009919a0 at the end of the weekly update 00993bf0 (the new week 00993cd0 →
     /// 00993bf0(1) and a week bought for days 2..7, 009949d0 → 00993bf0(0)): only in a creature week (00bcd640 of world

@@ -91,11 +91,19 @@ public class AiRouteTests(Fixture f)
                     .Select(dy => new Tile(m.Pos.X + dx, m.Pos.Y + dy, m.Pos.Floor)))))
                 .Distinct().Take(400)
                 .Any(t => g.FindPath(h, t, ratio) is { } p && p.Skip(1).Take(p.Count - 3).Any(x => g.GuardingMonster(x) != null));
-        foreach (var m in g.Map.Objects.Where(o => o.Kind == ObjectKind.Monster)) g.S.Obj(m.Index).Army = new Stack?[] { new Stack("CREATURE_PEASANT", 100000), null, null, null, null, null, null };
+        foreach (var m in g.Map.Objects.Where(o => o.Kind == ObjectKind.Monster)) SetGuards(g, m, 100000);
         Assert.False(Through(true));
-        foreach (var m in g.Map.Objects.Where(o => o.Kind == ObjectKind.Monster)) g.S.Obj(m.Index).Army = new Stack?[] { new Stack("CREATURE_PEASANT", 1), null, null, null, null, null, null };
+        foreach (var m in g.Map.Objects.Where(o => o.Kind == ObjectKind.Monster)) SetGuards(g, m, 1);
         Assert.False(Through(false));
         Assert.True(Through(true));
+    }
+
+    /// <summary>A map monster's army is its Guards list; its state Army stays empty (an empty army must not pass as weak).</summary>
+    static void SetGuards(Engine.Adventure g, MapObject m, int count)
+    {
+        var os = g.S.Obj(m.Index);
+        os.Guards = new List<Stack> { new("CREATURE_PEASANT", count) };
+        os.Army = new Stack?[7];
     }
 
     [Fact]

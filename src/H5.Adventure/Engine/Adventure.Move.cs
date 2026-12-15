@@ -373,7 +373,7 @@ public sealed partial class Adventure
         foreach (var o in S.Heroes)
             if (OnMap(o) && o.Id != mover.Id && o.Owner != mover.Owner && o.Pos != t && HeroGuardRadius(o, mover.Owner) >= 1 && InGuardZone(o.Pos, 1, t))
                 return false;
-        return GuardingMonster(t) is { } m && S.Objects.TryGetValue(m.Index, out var ms) && ArmyPowerRatio(mover, ms.Army) >= 1.0f;
+        return GuardingMonster(t) is { } m && S.Objects.TryGetValue(m.Index, out var ms) && ArmyPowerRatio(mover, ms.Guards.Concat(ms.Army.Live())) >= 1.0f;
     }
 
     /// <summary>An enemy hero of the mover's whose guard zone of radius ≥ 1 holds <paramref name="zone"/>, standing on <paramref name="t"/>.</summary>

@@ -51,18 +51,37 @@ public sealed partial class OriginalAdventureAI
     }
 
     /// <summary>
-    /// FUN_00cde140 (hero to hero): first the offload FUN_00cdcfd0; then repeat — V0 = the taker's estimate
-    /// (FUN_004eb050); every giver stack is tried (FUN_00cdd180, slot by FUN_00cdacd0 — see <see cref="PlanMove"/>) and
-    /// undone; the stack with the largest gain V1 − V0 &gt; 0 (strict, the first on ties) is moved for good; stop when
-    /// none gains; last the taker's arrangement FUN_00cddfd0. <paramref name="real"/>: through commands (else directly,
-    /// on a simulation).
+    /// One side of FUN_00cde140: an army with its hero (the hero's army, vf 0x48) or a heroless army (a town garrison;
+    /// the hero argument is null). The estimate of a side is the hero's (FUN_004eb050), or without a hero the army value
+    /// FUN_004eaaa0 with the player (0x00cde20e..0x00cde22a).
     /// </summary>
-    void GreedyMerge(Engine.Adventure g, AdventureAiStats st, HeroState taker, HeroState giver, bool real)
+    public readonly record struct ArmySide(HeroState? Hero, TownState? Town)
+    {
+        public Stack?[] Army => Hero?.Army ?? Town!.Garrison;
+        public int HeroId => Hero?.Id ?? -1;
+        public int TownId => Hero == null ? Town!.Object : -1;
+        public static implicit operator ArmySide(HeroState h) => new(h, null);
+        public static ArmySide Of(TownState t) => new(null, t);
+    }
+
+    long SideEstimate(Engine.Adventure g, AdventureAiStats st, ArmySide s) =>
+        s.Hero != null ? HeroEstimate(g, st, s.Hero) : ArmyValue(g, st, s.Army, null);
+
+    /// <summary>
+    /// FUN_00cde140(world, taker army, taker hero, giver army, giver hero, summon = 0): first the offload FUN_00cdcfd0;
+    /// then repeat — V0 = the taker's estimate (<see cref="SideEstimate"/>); every giver stack is tried (FUN_00cdd180,
+    /// slot by FUN_00cdacd0 — see <see cref="PlanMove"/>) and undone; the stack with the largest gain V1 − V0 &gt; 0
+    /// (strict, the first on ties) is moved for good; stop when none gains; last the taker's arrangement FUN_00cddfd0.
+    /// <paramref name="real"/>: through commands (else directly, on a simulation). Callers: the hero meeting
+    /// 00c5ad90 (hero to hero), the town stay 009c4710 (a hero takes from the garrison army; a supplier gives its army
+    /// to the garrison).
+    /// </summary>
+    void GreedyMerge(Engine.Adventure g, AdventureAiStats st, ArmySide taker, ArmySide giver, bool real)
     {
         Offload(g, st, taker, giver, real);
         for (int round = 0; round < 64; round++)
         {
-            double v0 = HeroEstimate(g, st, taker);
+            double v0 = SideEstimate(g, st, taker);
             int best = -1;
             double bestD = 0.0;
             for (int i = 0; i < Army.Slots; i++)
@@ -70,17 +89,18 @@ public sealed partial class OriginalAdventureAI
                 if (PlanMove(g, st, taker, giver, i) is not { } m) continue;
                 var saveT = Snapshot(taker.Army);
                 var saveG = Snapshot(giver.Army);
-                ApplyMove(taker, giver, i, m);
-                double d = (double)HeroEstimate(g, st, taker) - v0;
+                ApplyMove(taker.Army, giver.Army, i, m);
+                double d = (double)SideEstimate(g, st, taker) - v0;
                 Restore(taker.Army, saveT);
                 Restore(giver.Army, saveG);
                 if (bestD < d) { bestD = d; best = i; }
             }
             if (best < 0 || PlanMove(g, st, taker, giver, best) is not { } bm) break;
-            if (!real) ApplyMove(taker, giver, best, bm);
+            int player = (taker.Hero ?? giver.Hero)?.Owner ?? taker.Town!.Owner;
+            if (!real) ApplyMove(taker.Army, giver.Army, best, bm);
             else if (!(bm.Swap
-                ? Send(g, new SwapStacksCmd(giver.Id, -1, best, taker.Id, -1, bm.To) { Player = taker.Owner })
-                : Send(g, new TransferStackCmd(giver.Id, -1, best, taker.Id, -1, bm.To, bm.Count) { Player = taker.Owner })).Ok) break;
+                ? Send(g, new SwapStacksCmd(giver.HeroId, giver.TownId, best, taker.HeroId, taker.TownId, bm.To) { Player = player })
+                : Send(g, new TransferStackCmd(giver.HeroId, giver.TownId, best, taker.HeroId, taker.TownId, bm.To, bm.Count) { Player = player })).Ok) break;
         }
         Arrange(g, taker, real);
     }
@@ -95,15 +115,21 @@ public sealed partial class OriginalAdventureAI
     /// creature when the giver hero has at most one stack (0 → no move); a slot of another creature (FUN_00cdab70) takes
     /// the whole stack and the displaced stack goes into the giver's slot (giver army vf 0x10).
     /// </summary>
-    public static MovePlan? PlanMove(Engine.Adventure g, AdventureAiStats st, HeroState taker, HeroState giver, int from)
+    public static MovePlan? PlanMove(Engine.Adventure g, AdventureAiStats st, HeroState taker, HeroState giver, int from) =>
+        PlanMove(g, st, (ArmySide)taker, (ArmySide)giver, from);
+
+    /// <summary><see cref="PlanMove(Engine.Adventure, AdventureAiStats, HeroState, HeroState, int)"/> for any two sides:
+    /// the keep-one rule needs a giver hero (00cdd180: no hero → the whole stack).</summary>
+    public static MovePlan? PlanMove(Engine.Adventure g, AdventureAiStats st, ArmySide taker, ArmySide giver, int from)
     {
+        var ta = taker.Army;
         if (giver.Army[from] is not { Count: > 0 } s) return null;
-        int to = Array.FindIndex(taker.Army, x => x is { Count: > 0 } && x.Creature == s.Creature);
-        if (to < 0 && taker.Army.StackCount() < 6) to = Array.FindIndex(taker.Army, x => x is not { Count: > 0 });
-        if (to < 0) to = WeakestSlot(g, st, taker, IsShooter(g, s));
+        int to = Array.FindIndex(ta, x => x is { Count: > 0 } && x.Creature == s.Creature);
+        if (to < 0 && ta.StackCount() < 6) to = Array.FindIndex(ta, x => x is not { Count: > 0 });
+        if (to < 0) to = WeakestSlot(g, st, ta, taker.Hero, IsShooter(g, s));
         if (to < 0) return null;
-        if (taker.Army[to] is { Count: > 0 } t && t.Creature != s.Creature) return new MovePlan(to, s.Count, true);
-        int n = giver.Army.StackCount() <= 1 ? s.Count - 1 : s.Count;
+        if (ta[to] is { Count: > 0 } t && t.Creature != s.Creature) return new MovePlan(to, s.Count, true);
+        int n = giver.Hero != null && giver.Army.StackCount() <= 1 ? s.Count - 1 : s.Count;
         return n > 0 ? new MovePlan(to, n, false) : null;
     }
 
@@ -115,33 +141,36 @@ public sealed partial class OriginalAdventureAI
     /// taker hero; strict &lt;, the first on ties); an incoming shooter replaces only shooters when the army has 4 or
     /// more, an incoming non-shooter only non-shooters when the army has exactly one shooter. −1 when none.
     /// </summary>
-    public static int WeakestSlot(Engine.Adventure g, AdventureAiStats st, HeroState taker, bool shooter)
+    public static int WeakestSlot(Engine.Adventure g, AdventureAiStats st, HeroState taker, bool shooter) =>
+        WeakestSlot(g, st, taker.Army, taker, shooter);
+
+    static int WeakestSlot(Engine.Adventure g, AdventureAiStats st, Stack?[] army, HeroState? hero, bool shooter)
     {
-        int shooters = taker.Army.Count(x => x is { Count: > 0 } && IsShooter(g, x));
+        int shooters = army.Count(x => x is { Count: > 0 } && IsShooter(g, x));
         bool onlyShooters = shooter && shooters >= 4, keepShooter = !shooter && shooters == 1;
         int best = -1;
         double bestV = 0.0;
-        for (int i = 0; i < taker.Army.Length; i++)
+        for (int i = 0; i < army.Length; i++)
         {
-            if (taker.Army[i] is not { Count: > 0 } x) continue;
+            if (army[i] is not { Count: > 0 } x) continue;
             if (onlyShooters && !IsShooter(g, x)) continue;
             if (keepShooter && IsShooter(g, x)) continue;
-            double v = StackValue(g, st, x, taker);
+            double v = StackValue(g, st, x, hero);
             if (best == -1 || v < bestV) { best = i; bestV = v; }
         }
         return best;
     }
 
-    static void ApplyMove(HeroState taker, HeroState giver, int from, MovePlan m)
+    static void ApplyMove(Stack?[] taker, Stack?[] giver, int from, MovePlan m)
     {
-        var s = giver.Army[from]!;
-        if (m.Swap) { (giver.Army[from], taker.Army[m.To]) = (taker.Army[m.To], s); return; }
+        var s = giver[from]!;
+        if (m.Swap) { (giver[from], taker[m.To]) = (taker[m.To], s); return; }
         int n = m.Count;
-        if (taker.Army[m.To] is { Count: > 0 } t) t.Count += n;
-        else if (n == s.Count) { taker.Army[m.To] = s; giver.Army[from] = null; return; }   // the whole stack: the same object (CTransferCreaturesCmd 0042ae70)
-        else taker.Army[m.To] = new Stack(s.Creature, n);
+        if (taker[m.To] is { Count: > 0 } t) t.Count += n;
+        else if (n == s.Count) { taker[m.To] = s; giver[from] = null; return; }   // the whole stack: the same object (CTransferCreaturesCmd 0042ae70)
+        else taker[m.To] = new Stack(s.Creature, n);
         s.Count -= n;
-        if (s.Count <= 0) giver.Army[from] = null;
+        if (s.Count <= 0) giver[from] = null;
     }
 
     /// <summary>
@@ -151,29 +180,32 @@ public sealed partial class OriginalAdventureAI
     /// vf 0xc(stack, −1), 004ef7e4..004ef881: the giver's slot of that creature, else its first free one) and the scan
     /// goes on while the two counts still allow it (FUN_00cd9c90); else it goes back into its slot.
     /// </summary>
-    void Offload(Engine.Adventure g, AdventureAiStats st, HeroState taker, HeroState giver, bool real)
+    void Offload(Engine.Adventure g, AdventureAiStats st, ArmySide taker, ArmySide giver, bool real)
     {
-        static bool Allowed(HeroState t, HeroState gv) => gv.Army.StackCount() < 7 && t.Army.StackCount() > 1;
-        if (!Allowed(taker, giver)) return;
-        long v = HeroEstimate(g, st, taker);
+        var ta = taker.Army;
+        var ga = giver.Army;
+        bool Allowed() => ga.StackCount() < 7 && ta.StackCount() > 1;
+        if (!Allowed()) return;
+        long v = SideEstimate(g, st, taker);
+        int player = (taker.Hero ?? giver.Hero)?.Owner ?? taker.Town!.Owner;
         for (int i = 0; i < Army.Slots; i++)
         {
-            if (taker.Army[i] is not { Count: > 0 } s) continue;
-            if (!Allowed(taker, giver)) return;
-            taker.Army[i] = null;
-            double d = (double)unchecked((int)HeroEstimate(g, st, taker)) - (double)v;
-            taker.Army[i] = s;
+            if (ta[i] is not { Count: > 0 } s) continue;
+            if (!Allowed()) return;
+            ta[i] = null;
+            double d = (double)unchecked((int)SideEstimate(g, st, taker)) - (double)v;
+            ta[i] = s;
             if (!(d > 0.0)) continue;
-            int to = Array.FindIndex(giver.Army, x => x is { Count: > 0 } && x.Creature == s.Creature);
-            if (to < 0) to = Array.FindIndex(giver.Army, x => x is not { Count: > 0 });
+            int to = Array.FindIndex(ga, x => x is { Count: > 0 } && x.Creature == s.Creature);
+            if (to < 0) to = Array.FindIndex(ga, x => x is not { Count: > 0 });
             if (to < 0) return;
             if (!real)
             {
-                if (giver.Army[to] is { Count: > 0 } x) x.Count += s.Count; else giver.Army[to] = s;
-                taker.Army[i] = null;
+                if (ga[to] is { Count: > 0 } x) x.Count += s.Count; else ga[to] = s;
+                ta[i] = null;
             }
-            else if (!Send(g, new TransferStackCmd(taker.Id, -1, i, giver.Id, -1, to, s.Count) { Player = taker.Owner }).Ok) return;
-            if (!Allowed(taker, giver)) return;
+            else if (!Send(g, new TransferStackCmd(taker.HeroId, taker.TownId, i, giver.HeroId, giver.TownId, to, s.Count) { Player = player }).Ok) return;
+            if (!Allowed()) return;
         }
     }
 
@@ -206,18 +238,20 @@ public sealed partial class OriginalAdventureAI
     }
 
     /// <summary>Applies <see cref="Arrangement"/> by swaps inside the army (SwapStacksCmd when real).</summary>
-    void Arrange(Engine.Adventure g, HeroState h, bool real)
+    void Arrange(Engine.Adventure g, ArmySide side, bool real)
     {
-        var target = Arrangement(g, h.Army);
-        var cur = Enumerable.Range(0, h.Army.Length).ToArray();
+        var army = side.Army;
+        var target = Arrangement(g, army);
+        var cur = Enumerable.Range(0, army.Length).ToArray();
+        int player = side.Hero?.Owner ?? side.Town!.Owner;
         for (int p = 0; p < target.Length; p++)
         {
             if (target[p] < 0) continue;
             int q = Array.IndexOf(cur, target[p]);
             if (q == p) continue;
             (cur[p], cur[q]) = (cur[q], cur[p]);
-            if (!real) (h.Army[p], h.Army[q]) = (h.Army[q], h.Army[p]);
-            else if (!Send(g, new SwapStacksCmd(h.Id, -1, p, h.Id, -1, q) { Player = h.Owner }).Ok) return;
+            if (!real) (army[p], army[q]) = (army[q], army[p]);
+            else if (!Send(g, new SwapStacksCmd(side.HeroId, side.TownId, p, side.HeroId, side.TownId, q) { Player = player }).Ok) return;
         }
     }
 

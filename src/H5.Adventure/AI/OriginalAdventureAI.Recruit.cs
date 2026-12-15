@@ -83,7 +83,7 @@ public sealed partial class OriginalAdventureAI
                 if (n <= 0) continue;
                 var ids = new List<string>();
                 for (int v = 0; v <= 2; v++) if (g.DwellingCreature(t, tier, v) is { } c && !ids.Contains(c)) ids.Add(c);
-                int idx = ids.Count switch { 0 => -1, 1 => 0, 2 => 1, _ => UpgradeChoice(army, ids[1], ids[2]) };
+                int idx = ids.Count switch { 0 => -1, 1 => 0, 2 => 1, _ => UpgradeChoice(g, hero, army, ids[1], ids[2]) };
                 if (idx < 0) continue;
                 yield return (new RecruitCmd(t.Object, tier, n, idx, hero?.Id ?? -1) { Player = p.Index }, ids[idx]);
             }
@@ -96,12 +96,65 @@ public sealed partial class OriginalAdventureAI
         }
     }
 
-    static int UpgradeChoice(Stack?[] army, string up1, string up2)
+    /// <summary>
+    /// FUN_00cdbcc0's count rule (variants 1 / 2 of a creature with two upgrades): the counts are taken from the army of
+    /// the buyer, or — a collector / supplier (hero vf 0x2bc 2 / 3) with a valid partner (vf 0x2c0) — the partner's army
+    /// (0x00cdbd9c..0x00cdbdf2); c1 &gt; 0, c2 ≤ c1 / 2 → 1; c2 &gt; 0, c1 ≤ c2 / 2 → 2. GAP-details: the creature id
+    /// 0x29 / 0x41 rule before it, the per-creature cases after it and the default random pick (rand(0..99) / 50, the
+    /// world generator 008e7840) are not decoded: the first upgrade is taken.
+    /// </summary>
+    static int UpgradeChoice(Engine.Adventure g, HeroState? hero, Stack?[] army, string up1, string up2)
     {
+        if (hero != null && RoleOf(hero) is HeroRole.Collector or HeroRole.Supplier && hero.AiPartner >= 0
+            && g.S.Hero(hero.AiPartner) is { Alive: true } partner)
+            army = partner.Army;
         int c1 = army.Live().Where(s => s.Creature == up1).Sum(s => s.Count), c2 = army.Live().Where(s => s.Creature == up2).Sum(s => s.Count);
         if (c1 > 0 && c2 <= c1 / 2) return 1;
         if (c2 > 0 && c1 <= c2 / 2) return 2;
         return 1;
+    }
+
+    /// <summary>
+    /// The creature upgrades of a town stay (exe FUN_009c4130(town, army, hero), called by 009c4710 for the visiting hero
+    /// and, when the exchange ran with a garrison hero, for that one): FUN_0045ba60 first rates every stack's upgrade
+    /// variants with the purse of that moment — the town can upgrade it now (provider vf 0; our TownCanUpgrade): 0
+    /// when the cost (vf 4) is affordable (009d0500 ≥ 1.0f, 00e0a7e4), else 2; a regrade (vf 8 / 0xc) 1 or 2; else 3.
+    /// Then FUN_00cdeaf0 walks the stacks by stack value 004e9b90 (004eb340: merge sort 004eba00 / 004eb8a0, largest
+    /// first, equal values in reverse slot order): variants 1 and 2 both rated 0 → <see cref="UpgradeChoice"/>
+    /// (00cdbcc0); one of them → that one; the market trade 008e70d0 for the rated cost, then the upgrade command
+    /// (00660680). After any upgrade the arrangement 00cddfd0. GAP-detail: a stack with no variant rated 0 goes to the
+    /// per-creature regrade rule 00cdc8a0 (default: none) and its regrade command 00662890 — not ported (no regrades).
+    /// </summary>
+    void UpgradeInTown(Engine.Adventure g, AdventureAiStats st, HeroState h, TownState t)
+    {
+        if (!h.Alive || t.Owner != h.Owner || g.Player(h.Owner) is not { } p) return;
+        var rated = new List<(int Slot, long Value, int[] Status, int[][] Cost, string[] Ups)>();
+        for (int slot = 0; slot < h.Army.Length; slot++)
+        {
+            if (h.Army[slot] is not { Count: > 0 } s || !g.Core.Creatures.TryGetValue(s.Creature, out var cd) || cd.Upgrade) continue;
+            int n = Math.Min(2, cd.Upgrades.Count);
+            var status = new[] { 3, 3 };
+            var cost = new int[2][];
+            for (int i = 1; i <= n; i++)
+            {
+                if (!g.TownCanUpgrade(t, s.Creature, i)) continue;
+                var (target, c) = g.UpgradeQuote(s.Creature, i, s.Count, false);
+                if (target == null) continue;
+                cost[i - 1] = new Purse(c).R;
+                status[i - 1] = Affordable(p.Purse, new Purse(c)) >= 1.0f ? 0 : 2;
+            }
+            rated.Add((slot, StackValue(g, st, s, h), status, cost, cd.Upgrades.Take(2).ToArray()));
+        }
+        bool any = false;
+        foreach (var r in rated.OrderByDescending(x => x.Value).ThenByDescending(x => x.Slot))
+        {
+            bool v1 = r.Status[0] == 0, v2 = r.Status[1] == 0;
+            if (!v1 && !v2) continue;
+            int pick = v1 && v2 ? UpgradeChoice(g, h, h.Army, r.Ups[0], r.Ups[1]) : v1 ? 1 : 2;
+            if (!MarketTrade(g, h.Owner, r.Cost[pick - 1])) continue;
+            if (Send(g, new UpgradeCreatureCmd(h.Id, t.Object, r.Slot, pick) { Player = h.Owner }).Ok) any = true;
+        }
+        if (any) Arrange(g, h, real: true);
     }
 
     static int? Count(Engine.Adventure g, PlayerState p, string creature, int available)

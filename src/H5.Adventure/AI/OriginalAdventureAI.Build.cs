@@ -233,4 +233,92 @@ public sealed partial class OriginalAdventureAI
     /// </summary>
     static bool BuildBlocked(Engine.Adventure g, TownState t, AdventureDifficulty diff) =>
         t.BuiltToday || g.BuildPeriodRunning(t);
+
+    /// <summary>
+    /// A dwelling built for the visiting hero (exe FUN_009c41c0, from the town stay 009c4710 at 0x009c4a1e while its
+    /// flag holds): nothing while the town's build period runs (town vf 0x9c); V0 = the resource value of the purse
+    /// (004ea050) + the hero's estimate (004eb050); for each dwelling 7..13 (TB_DWELLING_1..7) that the build check
+    /// (town vf 0xac with the purse) passes, on a simulation (world vf 0x13c(1), rolled back): the market trade for its
+    /// cost (008e70d0), the build (CUpgradeTownBuildingCmd 005e91f0), then the hero's upgrades (009c4130) and purchase
+    /// (00cde4c0) — V1 the same sum after; the largest V1 − V0 &gt; 0 (strict, 00e0be18 = 0.0; the first on ties) is
+    /// built for real (the trade, then the build).
+    /// GAP-details: the simulated purchase goes to the town's visiting hero (town vf 0x18(1)) unless town vf 0x114 or
+    /// that hero's vf 0x2d4 == 2 sends it to the garrison (both unidentified; we always use the hero).
+    /// </summary>
+    void BuildDwellingForHero(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
+    {
+        if (BuildBlocked(g, t, diff) || g.Player(h.Owner) is not { } p) return;
+        int me = h.Owner;
+        double v0 = (double)(ResourceValue(g, me, p.Purse) + HeroEstimate(g, st, h));
+        string? best = null;
+        double bestD = 0.0;
+        for (int b = 7; b <= 13; b++)
+        {
+            string key = BuildingName(b)!;
+            if (g.BuildCheck(t, key, p.Purse) != BuildDenial.CanBuild) continue;
+            var sim = Simulation(g);
+            if (sim.S.Hero(h.Id) is not { } sh || sim.S.Town(t.Object) is not { } stn) continue;
+            if (!MarketTrade(sim, me, NextLevelCost(sim, stn, key))) continue;
+            if (!sim.Apply(new BuildCmd(t.Object, key) { Player = me }).Ok) continue;
+            UpgradeInTown(sim, st, sh, stn);
+            Purchase(sim, st, t.Object, sh, false);
+            double d = (double)(ResourceValue(sim, me, sim.Player(me)!.Purse) + HeroEstimate(sim, st, sh)) - v0;
+            if (bestD < d) { bestD = d; best = key; }
+        }
+        if (best == null) return;
+        if (!MarketTrade(g, me, NextLevelCost(g, t, best))) return;
+        Send(g, new BuildCmd(t.Object, best) { Player = me });
+    }
+
+    static readonly string[] BlacksmithMachines = { "WAR_MACHINE_BALLISTA", "WAR_MACHINE_FIRST_AID_TENT", "WAR_MACHINE_AMMO_CART" };
+
+    static bool HasMachine(HeroState h, string m) => m switch
+    {
+        "WAR_MACHINE_BALLISTA" => h.Ballista, "WAR_MACHINE_FIRST_AID_TENT" => h.FirstAidTent, "WAR_MACHINE_AMMO_CART" => h.AmmoCart, _ => true,
+    };
+
+    /// <summary>
+    /// The Blacksmith of a town stay (exe FUN_009c3b00(world, hero, town, flag), from 009c4710 at 0x009c4ab8 after the
+    /// purchase): without a Blacksmith (town vf 0x34(5) &lt; 1) and with the flag set, it is built first — the market
+    /// trade for its cost (008e70d0), CUpgradeTownBuildingCmd (005e91f0); it fails → nothing ("AI builds blacksmith to buy
+    /// war machine in town"); then the purchase FUN_00cddaf0 over the town's machine list (00cd3f50, gold prices):
+    /// repeat — V0 = resource value (004ea050) + hero estimate (004eb050); each machine the hero lacks (hero vf 0x70) is
+    /// bought on a simulation (trade, the buy command, vtable 00e19748) and V1 taken; the largest V1 − V0 &gt; 0 (strict,
+    /// first on ties) is bought for real; stop when none gains.
+    /// GAP-details: the machine list is taken as ballista, first aid tent, ammo cart (00cd3f50 not decoded); the build
+    /// test before the trade (town vf 0x60) is taken as our build check without the money test.
+    /// </summary>
+    void BuyWarMachines(Engine.Adventure g, AdventureAiStats st, HeroState h, TownState t, bool flag)
+    {
+        if (!h.Alive || t.Owner != h.Owner || g.Player(h.Owner) is not { } p) return;
+        int me = h.Owner;
+        if (t.Level("TB_BLACKSMITH") < 1)
+        {
+            if (!flag || g.BuildCheck(t, "TB_BLACKSMITH", null) != BuildDenial.CanBuild) return;
+            if (!MarketTrade(g, me, NextLevelCost(g, t, "TB_BLACKSMITH"))) return;
+            if (!Send(g, new BuildCmd(t.Object, "TB_BLACKSMITH") { Player = me }).Ok) return;
+        }
+        for (int round = 0; round < BlacksmithMachines.Length; round++)
+        {
+            double v0 = (double)(ResourceValue(g, me, p.Purse) + HeroEstimate(g, st, h));
+            string? best = null;
+            double bestD = 0.0;
+            foreach (var m in BlacksmithMachines)
+            {
+                if (HasMachine(h, m)) continue;
+                var sim = Simulation(g);
+                if (sim.S.Hero(h.Id) is not { } sh || sim.S.Town(t.Object) is not { } stn) continue;
+                var cost = new int[7];
+                cost[Purse.Gold] = sim.WarMachinePrice(stn, m);
+                if (!MarketTrade(sim, me, cost)) continue;
+                if (!sim.Apply(new BuyWarMachineCmd(t.Object, h.Id, m) { Player = me }).Ok) continue;
+                double d = (double)(ResourceValue(sim, me, sim.Player(me)!.Purse) + HeroEstimate(sim, st, sh)) - v0;
+                if (bestD < d) { bestD = d; best = m; }
+            }
+            if (best == null) return;
+            var c = new int[7];
+            c[Purse.Gold] = g.WarMachinePrice(t, best);
+            if (!MarketTrade(g, me, c) || !Send(g, new BuyWarMachineCmd(t.Object, h.Id, best) { Player = me }).Ok) return;
+        }
+    }
 }

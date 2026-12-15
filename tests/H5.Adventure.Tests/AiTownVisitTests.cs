@@ -122,4 +122,137 @@ public class AiTownVisitTests(Fixture f)
         new OriginalAdventureAI().PlayTurn(g, 5);
         Assert.True(t.DevLevel > dev);
     }
+
+    [Fact]
+    public void A_hero_in_town_takes_the_garrison_stacks_that_raise_its_estimate()
+    {
+        // 009c4710 → 00cde140(world, hero army, hero, garrison army, no hero, 0): the greedy merge, a heroless giver gives
+        // whole stacks (00cdd180 keeps one creature only for a giver hero with one stack).
+        var (g, h, t) = HeroOutsideOwnTown(f);
+        int me = g.Current.Index;
+        Assert.True(g.Apply(new MoveHeroCmd(h.Id, g.EntranceOf(t)) { Player = me }).Ok);
+        Assert.Equal(t.Object, h.InTown);
+        Assert.Null(g.S.Heroes.FirstOrDefault(x => x.Alive && x.InTown == t.Object && x.Garrisoned));
+        string creature = g.DwellingCreature(t, 1, 0)!;
+        for (int i = 0; i < 7; i++) t.Garrison[i] = null;
+        t.Garrison[3] = new Stack(creature, 12) { Id = 9001 };
+        int before = h.Army.Live().Where(s => s.Creature == creature).Sum(s => s.Count);
+        var ai = new OriginalAdventureAI();
+        ai.GarrisonExchangeForTest(g, h, t);
+        Assert.Equal(before + 12, h.Army.Live().Where(s => s.Creature == creature).Sum(s => s.Count));
+        Assert.Empty(t.Garrison.Live());
+        // A town blocked for the AI (BlockTownGarrisonForAI) keeps its garrison.
+        t.Garrison[0] = new Stack(creature, 5) { Id = 9002 };
+        t.AiGarrisonBlocked = true;
+        ai.GarrisonExchangeForTest(g, h, t);
+        Assert.Equal(5, t.Garrison.Live().Sum(s => s.Count));
+    }
+
+    [Fact]
+    public void A_supplier_in_its_partners_link_town_leaves_its_army_there_and_becomes_a_collector()
+    {
+        // 009c4710 0x009c4950..0x009c49d4: role 3, partner valid with this town as link town → 00cde140(world, garrison
+        // army, no hero, hero army, hero, 0) and vf 0x2c4(2, partner); role 2 there does nothing.
+        var (g, h, t) = HeroOutsideOwnTown(f);
+        int me = g.Current.Index;
+        Assert.True(g.Apply(new MoveHeroCmd(h.Id, g.EntranceOf(t)) { Player = me }).Ok);
+        var partner = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Owner == me && x.Id != h.Id);
+        if (partner == null)
+        {
+            Assert.True(g.Apply(new HireHeroCmd(t.Object, 0) { Player = me }).Ok);
+            partner = g.S.Heroes.Last(x => x.Alive && x.Owner == me && x.Id != h.Id);
+        }
+        // The partner stands elsewhere (a garrison hero would make the stay a hero meeting instead).
+        if (partner.InTown == t.Object) { partner.InTown = -1; partner.Garrisoned = false; }
+        Assert.Null(g.S.Heroes.FirstOrDefault(x => x.Alive && x.InTown == t.Object && x.Garrisoned));
+        for (int i = 0; i < 7; i++) t.Garrison[i] = null;
+        var ai = new OriginalAdventureAI();
+        ai.SetLinkTownForTest(partner.Id, t.Object);
+        OriginalAdventureAI.SetRole(h, HeroRole.Collector, partner.Id);
+        int army = h.Army.Live().Sum(s => s.Count);
+        ai.GarrisonExchangeForTest(g, h, t);
+        Assert.Equal(army, h.Army.Live().Sum(s => s.Count));
+        Assert.Equal(HeroRole.Collector, OriginalAdventureAI.Role(h));
+        OriginalAdventureAI.SetRole(h, HeroRole.Supplier, partner.Id);
+        ai.GarrisonExchangeForTest(g, h, t);
+        Assert.Equal(HeroRole.Collector, OriginalAdventureAI.Role(h));
+        Assert.Equal(partner.Id, h.AiPartner);
+        Assert.True(h.Army.StackCount() >= 1);
+        Assert.NotEmpty(t.Garrison.Live());
+        Assert.Equal(army, h.Army.Live().Sum(s => s.Count) + t.Garrison.Live().Sum(s => s.Count));
+    }
+
+    [SkippableFact]
+    public void A_hero_in_town_upgrades_its_stacks_the_town_can_upgrade_and_the_purse_pays()
+    {
+        // 009c4130 → 0045ba60 (rated with the purse of that moment) → 00cdeaf0 (by stack value, the upgrade command).
+        var (g, h, t) = HeroOutsideOwnTown(f);
+        int me = g.Current.Index;
+        Assert.True(g.Apply(new MoveHeroCmd(h.Id, g.EntranceOf(t)) { Player = me }).Ok);
+        string basic = Require.Found(g.DwellingCreature(t, 1, 0), "a tier-1 dwelling creature");
+        t.Built["TB_DWELLING_1"] = 2;
+        var up = Enumerable.Range(1, 2).Where(i => g.TownCanUpgrade(t, basic, i)).ToList();
+        Require.That(up.Count > 0, "a town that upgrades its tier-1 creature");
+        for (int i = 0; i < 7; i++) h.Army[i] = null;
+        h.Army[0] = new Stack(basic, 10) { Id = 9101 };
+        h.Army[1] = new Stack(basic, 1) { Id = 9102 };
+        var ai = new OriginalAdventureAI();
+        // No money: nothing is upgraded (every variant rated 2).
+        for (int i = 0; i < 7; i++) g.Current.Purse[i] = 0;
+        ai.UpgradeInTownForTest(g, h, t);
+        Assert.All(h.Army.Live(), s => Assert.Equal(basic, s.Creature));
+        for (int i = 0; i < 7; i++) g.Current.Purse[i] = 100000;
+        ai.UpgradeInTownForTest(g, h, t);
+        Assert.All(h.Army.Live(), s => Assert.NotEqual(basic, s.Creature));
+        Assert.Equal(11, h.Army.Live().Sum(s => s.Count));
+    }
+
+    [SkippableFact]
+    public void A_hero_in_town_gets_the_dwelling_whose_purchase_raises_its_value_most()
+    {
+        // 009c41c0: each dwelling the build check passes is built on a simulation, then the hero's upgrades and purchase
+        // run; the best gain of resource value + hero estimate (> 0) is built for real; nothing while the build period runs.
+        var (g, h, t) = HeroOutsideOwnTown(f);
+        int me = g.Current.Index;
+        Assert.True(g.Apply(new MoveHeroCmd(h.Id, g.EntranceOf(t)) { Player = me }).Ok);
+        for (int i = 0; i < 7; i++) g.Current.Purse[i] = 200000;
+        var open = Enumerable.Range(1, 7).Select(k => $"TB_DWELLING_{k}").Where(k => g.BuildCheck(t, k, g.Current.Purse) == BuildDenial.CanBuild).ToList();
+        Require.That(open.Count > 0, "a buildable dwelling");
+        var ai = new OriginalAdventureAI();
+        t.BuildCounter = 0;
+        bool running = g.BuildPeriodRunning(t);
+        var before = open.ToDictionary(k => k, k => t.Level(k));
+        if (running)
+        {
+            ai.BuildDwellingForHeroForTest(g, h, t);
+            Assert.All(open, k => Assert.Equal(before[k], t.Level(k)));
+        }
+        t.BuildCounter = 100;
+        Require.That(!g.BuildPeriodRunning(t) && !t.BuiltToday, "a town free to build");
+        ai.BuildDwellingForHeroForTest(g, h, t);
+        Assert.Equal(1, open.Count(k => t.Level(k) == before[k] + 1));
+    }
+
+    [SkippableFact]
+    public void The_stay_builds_a_missing_blacksmith_only_with_its_flag_and_buys_machines_that_gain()
+    {
+        // 009c3b00: no Blacksmith and the flag → trade + build it first; then 00cddaf0 buys the machines whose purchase
+        // raises resource value + hero estimate.
+        var (g, h, t) = HeroOutsideOwnTown(f);
+        int me = g.Current.Index;
+        Assert.True(g.Apply(new MoveHeroCmd(h.Id, g.EntranceOf(t)) { Player = me }).Ok);
+        t.Built.Remove("TB_BLACKSMITH");
+        t.BuildCounter = 100;
+        for (int i = 0; i < 7; i++) g.Current.Purse[i] = 200000;
+        Require.That(g.BuildCheck(t, "TB_BLACKSMITH", g.Current.Purse) == BuildDenial.CanBuild, "a town that can build a Blacksmith");
+        var ai = new OriginalAdventureAI();
+        ai.BuyWarMachinesForTest(g, h, t, flag: false);
+        Assert.Equal(0, t.Level("TB_BLACKSMITH"));
+        h.Ballista = h.FirstAidTent = h.AmmoCart = false;
+        int gold = g.Current.Purse[Purse.Gold];
+        ai.BuyWarMachinesForTest(g, h, t, flag: true);
+        Assert.Equal(1, t.Level("TB_BLACKSMITH"));
+        int machines = (h.Ballista ? 1 : 0) + (h.FirstAidTent ? 1 : 0) + (h.AmmoCart ? 1 : 0);
+        Assert.Equal(machines > 0, g.Current.Purse[Purse.Gold] < gold - g.Db.Building(t.Type, "TB_BLACKSMITH", 1)!.Cost.Gold);
+    }
 }
