@@ -95,6 +95,34 @@ public class DdsTests
     }
 
     [Fact]
+    public void FindsAlphaZeroTexelsOfDxt1AndDecodesTheStoredMipLevels()
+    {
+        // 8x8 with 3 levels (8, 4, 2): 4 + 1 + 1 blocks. Only the last level's block is three-colour with an index 3.
+        var dds = new byte[128 + 8 * 6];
+        BitConverter.GetBytes(0x20534444u).CopyTo(dds, 0);
+        BitConverter.GetBytes(8).CopyTo(dds, 12); BitConverter.GetBytes(8).CopyTo(dds, 16);
+        BitConverter.GetBytes(3).CopyTo(dds, 28);
+        BitConverter.GetBytes(4u).CopyTo(dds, 80);
+        "DXT1"u8.ToArray().CopyTo(dds, 84);
+        for (int b = 0; b < 6; b++)
+        {
+            BitConverter.GetBytes((ushort)0xF800).CopyTo(dds, 128 + b * 8);       // c0 red > c1: four colours
+            BitConverter.GetBytes(0xFFFFFFFFu).CopyTo(dds, 128 + b * 8 + 4);       // index 3 everywhere: opaque here
+        }
+        Assert.False(DdsDecoder.Dxt1HasTransparentTexels(dds));
+        BitConverter.GetBytes((ushort)0).CopyTo(dds, 128 + 5 * 8);                // c0 = 0 <= c1 = 0xF800: three colours
+        BitConverter.GetBytes((ushort)0xF800).CopyTo(dds, 128 + 5 * 8 + 2);
+        BitConverter.GetBytes(0x00000003u).CopyTo(dds, 128 + 5 * 8 + 4);          // texel 0 = index 3, the rest index 0
+        Assert.True(DdsDecoder.Dxt1HasTransparentTexels(dds));
+        var levels = DdsDecoder.DecodeMipChain(dds);
+        Assert.Equal(new[] { 8, 4, 2 }, levels.Select(l => l.Width));
+        Assert.Equal(255, levels[0].Pixels[3]);
+        Assert.Equal(new byte[] { 0, 0, 0, 0 }, levels[2].Pixels[..4]);           // transparent black, as Direct3D samples it
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, levels[2].Pixels[4..8]);
+        Assert.Equal(2, DdsDecoder.DecodeMipChain(dds.AsSpan(0, 128 + 8 * 5)).Count); // a level the data lacks is left out
+    }
+
+    [Fact]
     public void PngRoundTripHeader()
     {
         var png = PngWriter.Encode(new RgbaImage(2, 2));
@@ -214,6 +242,22 @@ public class GameDataTextureTests : IClassFixture<InstallFixture>
 {
     readonly PakFileSystem? _fs;
     public GameDataTextureTests(InstallFixture f) => _fs = f.Fs;
+
+    [SkippableFact]
+    public void TheGrassStumpTextureHasAlphaZeroTexels()
+    {
+        // Stump1x1_*: AM_ALPHA_TEST root planes on a DXT1 texture; the black polygons under the stumps when alpha is lost.
+        Require.Install(_fs);
+        const string path = "Textures/auto-imported_______320/Grass/Stuff/Stump/Stump.dds";
+        Skip.IfNot(_fs!.Exists(path), "no stump texture in this install");
+        var bytes = _fs.ReadAllBytes(path);
+        Assert.True(DdsDecoder.Dxt1HasTransparentTexels(bytes));
+        var top = DdsDecoder.DecodeMipChain(bytes)[0];
+        Assert.Equal(128, top.Width);
+        int clear = 0;
+        for (int i = 3; i < top.Pixels.Length; i += 4) if (top.Pixels[i] == 0) clear++;
+        Assert.InRange(clear, top.Width * top.Height / 20, top.Width * top.Height);
+    }
 
     [SkippableFact]
     public void EveryStockTextureDecodes()

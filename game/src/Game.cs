@@ -248,7 +248,30 @@ public partial class Game : Node
     internal static Image? LoadDds(byte[] bytes, string path)
     {
         var image = new Image();
-        if (bytes.Length >= 128 && PadMipChain(ref bytes) && image.LoadDdsFromBuffer(bytes) == Error.Ok)
+        bool padded = bytes.Length >= 128 && PadMipChain(ref bytes);
+        // DXT1 with alpha-0 texels (three-colour blocks, index 3): Direct3D samples them as transparent black, Godot's
+        // DXT1 is RGB only and would show them opaque black (the black polygons under the grass stumps, whose
+        // AM_ALPHA_TEST root planes rely on it). Such files are decoded to RGBA8, with the file's own mip levels.
+        if (padded && H5.Assets.Textures.DdsDecoder.Dxt1HasTransparentTexels(bytes))
+        {
+            try
+            {
+                var levels = H5.Assets.Textures.DdsDecoder.DecodeMipChain(bytes);
+                int w = levels[0].Width, h = levels[0].Height;
+                int full = 1 + (int)Math.Floor(Math.Log2(Math.Max(w, h)));
+                if (levels.Count == 1)
+                    return Image.CreateFromData(w, h, false, Image.Format.Rgba8, levels[0].Pixels);
+                if (levels.Count == full)
+                {
+                    var data = new byte[levels.Sum(l => l.Pixels.Length)];
+                    int o = 0;
+                    foreach (var l in levels) { Buffer.BlockCopy(l.Pixels, 0, data, o, l.Pixels.Length); o += l.Pixels.Length; }
+                    return Image.CreateFromData(w, h, true, Image.Format.Rgba8, data);
+                }
+            }
+            catch (Exception e) { GD.PushWarning($"[H5] DXT1 alpha decode failed: {path}: {e.Message}"); }
+        }
+        if (padded && image.LoadDdsFromBuffer(bytes) == Error.Ok)
             return image;
         try
         {

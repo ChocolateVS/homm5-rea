@@ -432,7 +432,7 @@ public static class GeneratedMaps
 /// `--adventure-script-clock=N` (map scripts get N segments per command instead of real time: reproducible runs),
 /// `--adventure-floor=1` (view the underground), `--adventure-look=x,y` (camera target tile),
 /// `--adventure-yaw=deg`, `--adventure-pitch=deg`, `--adventure-close-boxes`, `--adventure-click=x,y` (simulated click), `--adventure-fake-mouse=x,y`,
-/// `--adventure-shots=DIR:COUNT:INTERVAL`, `--adventure-test-attack`, `--adventure-verbose`,
+/// `--adventure-shots=DIR:COUNT:INTERVAL`, `--adventure-tour=DIR|x,y[,floor[,zoom[,yaw[,pitch]]]];…` (two screenshots per camera stop; negative x / y = percent of the map), `--adventure-test-attack`, `--adventure-verbose`,
 /// `--adventure-no-point-lights` (the map without its objects' point lights, to compare).
 /// </summary>
 public static partial class AdventureLauncher
@@ -539,6 +539,15 @@ public static partial class AdventureLauncher
             _look = new Vector2I(int.Parse(p[0]), int.Parse(p[1]));
             return true;
         }
+        // `--adventure-tour=DIR|x,y[,floor[,zoom[,yaw[,pitch]]]];x,y…`: the camera visits each stop and saves two
+        // screenshots of it (stop_NN_a / stop_NN_b, 0.6 s apart: a difference between them is flicker), 2 s a stop.
+        if (arg.StartsWith("--adventure-tour="))
+        {
+            var parts = arg["--adventure-tour=".Length..].Split('|');
+            _tour = (parts[0], parts[1].Split(';', StringSplitOptions.RemoveEmptyEntries)
+                .Select(st => st.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray()).ToArray());
+            return true;
+        }
         if (arg.StartsWith("--adventure-pitch=")) { _pitch = float.Parse(arg["--adventure-pitch=".Length..], System.Globalization.CultureInfo.InvariantCulture); return true; }
         if (arg == "--adventure-close-boxes") { AdventureScreen.DevAutoCloseBoxes = true; return true; }
         if (arg.StartsWith("--adventure-zoom=")) { _zoom = float.Parse(arg["--adventure-zoom=".Length..], System.Globalization.CultureInfo.InvariantCulture); return true; }
@@ -546,6 +555,7 @@ public static partial class AdventureLauncher
     }
 
     static float? _zoom, _pitch;
+    static (string Dir, float[][] Stops)? _tour;
     static int _timeLimit;
 
     static void ScheduleTests(AdventureScreen screen)
@@ -611,6 +621,33 @@ public static partial class AdventureLauncher
                 if (_go) After(1.0).Timeout += () => screen.SimulateClick(click);
             }
             After(0.3).Timeout += Click;
+        }
+        if (_tour is { } tour)
+        {
+            Directory.CreateDirectory(tour.Dir);
+            for (int i = 0; i < tour.Stops.Length; i++)
+            {
+                int n = i;
+                var st = tour.Stops[i];
+                After(3.0 + 2.0 * i).Timeout += () =>
+                {
+                    int floor = st.Length > 2 ? (int)st[2] : screen.World.Floor;
+                    if (floor != screen.World.Floor) screen.World.SetFloor(floor);
+                    // A negative coordinate is a percentage of the map's size (-50,-50 = the middle).
+                    int tx = st[0] < 0 ? (int)(-st[0] / 100f * screen.World.Map.Floors[0].Width) : (int)st[0];
+                    int ty = st[1] < 0 ? (int)(-st[1] / 100f * screen.World.Map.Floors[0].Height) : (int)st[1];
+                    screen.World.Camera.CenterOn(new Tile(tx, ty, floor));
+                    if (st.Length > 3) screen.World.Camera.SetDistance(st[3]);
+                    if (st.Length > 4) screen.World.Camera.SetYaw(st[4]);
+                    if (st.Length > 5) screen.World.Camera.SetPitch(st[5]);
+                };
+                foreach (var (suffix, when) in new[] { ("a", 1.2), ("b", 1.8) })
+                    After(3.0 + 2.0 * i + when).Timeout += () =>
+                    {
+                        tree.Root.GetViewport().GetTexture().GetImage().SavePng(Path.Combine(tour.Dir, $"stop_{n:00}_{suffix}.png"));
+                        if (suffix == "b" && n == tour.Stops.Length - 1 && _quitWhenDone) tree.CreateTimer(0.5).Timeout += () => tree.Quit();
+                    };
+            }
         }
         if (_shots is { } shots)
         {

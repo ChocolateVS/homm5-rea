@@ -49,6 +49,58 @@ public static class DdsDecoder
         return true;
     }
 
+    /// <summary>
+    /// True when a DXT1 file holds a texel with alpha 0: a block with color0 &lt;= color1 (three colours) and an index 3.
+    /// Direct3D samples such a texel as (0, 0, 0, 0), so an alpha-tested or blended surface drops it. Godot's DXT1
+    /// format is RGB only (the texel comes out opaque black), so these files are decoded here instead
+    /// (<see cref="DecodeMipChain"/>). All block data of the file is scanned (every stored mip level).
+    /// </summary>
+    public static bool Dxt1HasTransparentTexels(ReadOnlySpan<byte> d)
+    {
+        if (d.Length < 128 || BitConverter.ToUInt32(d) != 0x20534444) return false;
+        if ((BitConverter.ToUInt32(d[80..]) & 4) == 0 || BitConverter.ToUInt32(d[84..]) != 0x31545844) return false;
+        for (int o = 128; o + 8 <= d.Length; o += 8)
+        {
+            if (BitConverter.ToUInt16(d[o..]) > BitConverter.ToUInt16(d[(o + 2)..])) continue;
+            uint bits = BitConverter.ToUInt32(d[(o + 4)..]);
+            if ((bits & (bits >> 1) & 0x55555555u) != 0) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Decodes the mip levels a block-compressed (DXT1..5) file stores, top level first, as many as the header counts
+    /// (at least one) and the data holds.
+    /// </summary>
+    public static List<RgbaImage> DecodeMipChain(ReadOnlySpan<byte> d)
+    {
+        if (d.Length < 128 || BitConverter.ToUInt32(d) != 0x20534444) throw new InvalidDataException("not a DDS file");
+        if ((BitConverter.ToUInt32(d[80..]) & 4) == 0) throw new NotSupportedException("DDS mip chain: not block-compressed");
+        uint fourCC = BitConverter.ToUInt32(d[84..]);
+        (int blockSize, BlockDecoder dec) = fourCC switch
+        {
+            0x31545844 => (8, (BlockDecoder)DecodeDxt1Block),
+            0x32545844 or 0x33545844 => (16, (BlockDecoder)DecodeDxt3Block),
+            0x34545844 or 0x35545844 => (16, (BlockDecoder)DecodeDxt5Block),
+            _ => throw new NotSupportedException($"DDS fourCC 0x{fourCC:x}"),
+        };
+        int h = BitConverter.ToInt32(d[12..]), w = BitConverter.ToInt32(d[16..]);
+        int mips = Math.Max(1, BitConverter.ToInt32(d[28..]));
+        var levels = new List<RgbaImage>();
+        int off = 128;
+        for (int level = 0; level < mips; level++, w = Math.Max(1, w / 2), h = Math.Max(1, h / 2))
+        {
+            int size = Math.Max(1, (w + 3) / 4) * Math.Max(1, (h + 3) / 4) * blockSize;
+            if (off + size > d.Length) break;
+            var img = new RgbaImage(w, h);
+            DecodeBlocks(d.Slice(off, size), img, blockSize, dec);
+            levels.Add(img);
+            off += size;
+        }
+        if (levels.Count == 0) throw new InvalidDataException("DDS: no complete mip level");
+        return levels;
+    }
+
     public static RgbaImage Decode(ReadOnlySpan<byte> d)
     {
         if (d.Length < 128 || BitConverter.ToUInt32(d) != 0x20534444) throw new InvalidDataException("not a DDS file");
