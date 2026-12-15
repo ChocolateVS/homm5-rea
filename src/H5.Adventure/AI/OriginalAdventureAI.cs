@@ -304,7 +304,9 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>
     /// The AI's part of a hero's stay in an own town (exe FUN_009c4710, run by the enter-town command 0042ce30 for a
-    /// computer player (player vf 0x18c) and by CAIRevisitTownCmd 00428640), in the exe's order: the creature favoured
+    /// computer player (player vf 0x18c) and by CAIRevisitTownCmd 00428640), in the exe's order: the town's creature
+    /// transformer (00cdef70, <see cref="TownCreatureTransforms"/>); the Arcane Forge (00bc4e80,
+    /// <see cref="ForgeMicroArtifacts"/>); the creature favoured
     /// enemies at an Avenger's Guild (009c3930, <see cref="ChooseFavoriteEnemies"/>); the garrison exchange
     /// (<see cref="GarrisonExchange"/>); a dwelling built for the hero (009c41c0, <see cref="BuildDwellingForHero"/>);
     /// the creature upgrades (009c4130, <see cref="UpgradeInTown"/>); the creature purchase (00cde4c0); the Blacksmith
@@ -313,17 +315,21 @@ public sealed partial class OriginalAdventureAI
     /// town, the grail building (009c3080): not while the build period runs (town vf 0x9c), TB_GRAIL (0xe) not built
     /// (vf 0x34) → the town's build (vf 0x6c = 00cd4a40), which itself needs the garrison hero or the visitor to carry
     /// the Tear of Asha (hero vf 0xa4) and takes it (vf 0xa8) — our <see cref="Engine.BuildCmd"/> with the same checks.
-    /// GAP-details: 00cdef70 (the four-entry town provider town vf 0x90: per entry and stack the trial 00cdad20,
-    /// kept by the player value 004eb790 — read as the Haven training) and 00bc4e80 (Arcane Forge: town building 0x16
-    /// and Artificer, hero vf 0x174(0x11); its body is not decoded) are not ported; 009c4710 also runs in an allied
-    /// town (00a85030: there 00cdef70, 00bc4e80, the Avenger choice, the upgrades 009c4130, the Blacksmith 009c3b00,
-    /// the artifact merchant), ours only in an own one.
+    /// The flag [ESP+0x1c] (0x009c47a3..0x009c47ec) goes to 00cdef70, 00bc4e80 and the dwelling build.
+    /// GAP-details: 009c4710 also runs in an allied town (00a85030: there 00cdef70, 00bc4e80, the Avenger choice, the
+    /// upgrades 009c4130, the Blacksmith 009c3b00, the artifact merchant), ours only in an own one.
     /// </summary>
     void InOwnTown(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
     {
         if (t.Owner == h.Owner && !BuildBlocked(g, t, diff) && t.Level("TB_GRAIL") < 1
             && g.BuildCheck(t, "TB_GRAIL", g.Current.Purse) == BuildDenial.CanBuild)
             Send(g, new BuildCmd(t.Object, "TB_GRAIL") { Player = h.Owner });
+        // The flag [ESP+0x1c]: always in a real stay; in a simulation not for a commander (vf 0x2bc = 1) with a valid
+        // partner the player owns (0x009c47a3..0x009c47ec).
+        bool flag = !(g.IsSimulation && RoleOf(h) == HeroRole.Commander && h.AiPartner >= 0
+                      && g.S.Hero(h.AiPartner) is { Alive: true } pa && pa.Owner == h.Owner);
+        TownCreatureTransforms(g, st, diff, h, t);
+        ForgeMicroArtifacts(g, st, h, t, flag);
         ChooseFavoriteEnemies(g, st, diff, h, t);
         var gh = TownHeroes(g, t).Garrison;
         // 0x009c4838..0x009c4862: no exchange and no second upgrade pass when the town is blocked (vf 0x114) or its
@@ -331,10 +337,7 @@ public sealed partial class OriginalAdventureAI
         bool exchanged = !h.Garrisoned && !t.AiGarrisonBlocked && t.Owner == h.Owner && gh?.AiRoleMode != 2;
         GarrisonExchange(g, st, h, t);
         if (!h.Alive) return;
-        // 0x009c4a17: the dwelling build while the flag [ESP+0x1c] holds — always in a real stay; in a simulation not for
-        // a commander (vf 0x2bc = 1) with a valid partner the player owns (0x009c47a3..0x009c47ec).
-        bool flag = !(g.IsSimulation && RoleOf(h) == HeroRole.Commander && h.AiPartner >= 0
-                      && g.S.Hero(h.AiPartner) is { Alive: true } pa && pa.Owner == h.Owner);
+        // 0x009c4a17: the dwelling build while the flag holds.
         if (t.Owner == h.Owner && flag) BuildDwellingForHero(g, st, diff, h, t);
         // 009c4130 for the hero, then (0x009c4a3b..0x009c4a60) for the garrison hero the exchange met.
         UpgradeInTown(g, st, h, t);
