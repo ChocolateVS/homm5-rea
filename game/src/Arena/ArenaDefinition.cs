@@ -77,6 +77,9 @@ public sealed class ArenaDefinition
 
     public static ArenaDefinition Load(string nameOrPath)
     {
+        // An inline scene of the arena table, named by its table key (H5.Core.Data.CombatArenaTable.KeyOf).
+        if (H5.Core.Data.CombatArenaTable.InlineScene(Game.Instance.Xdb.Load(CombatArenaTable.Path).Root!, nameOrPath) is { } inline)
+            return Load(inline, CombatArenaTable.Path);
         var path = ResolveScenePath(nameOrPath);
         return Load(Game.Instance.Xdb.Load(path).Root!, path);
     }

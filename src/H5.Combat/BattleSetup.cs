@@ -42,9 +42,8 @@ public static class BattleSetup
         }
         else
         {
-            // An adventure battle draws from its ground type's table entry; a drawn arena the database does not hold (the
-            // Orkish_Medium* scenes of entries 8 / 9 live under GameMechanics/CombatArenaTypes, not Scenes/CombatArenas)
-            // stays unset (GAP: not loaded), without a second draw.
+            // An adventure battle draws from its ground type's table entry (every entry the table names is in db.Arenas, the
+            // Orkish_Medium* scenes of entries 8 / 9 under GameMechanics/CombatArenaTypes included).
             s.Arena = arena ?? (ground is { } g ? TableArena(db, s.Rng, g) is { } ta && db.Arenas.ContainsKey(ta) ? ta : null : PickArena(db, s.Rng));
             var group = s.Arena != null && db.Arenas.TryGetValue(s.Arena, out var def) ? def.Obstacles : null;
             s.ObstaclePlacements = ObstacleGenerator.Generate(db, s.Rng, group, s.Width, s.Height);

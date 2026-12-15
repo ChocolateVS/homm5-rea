@@ -289,6 +289,18 @@ public static class TerrainPassability
     }
 
     /// <summary>
+    /// 00c0ec20, the passability record byte +0x1c (x, y clamped to the last tile): the second float grid (chunk 13,
+    /// <see cref="TerrainData.Heights2"/>) not above 0.0 (DAT_00e0be10) at vertex (x, y), and 00c0e540: the levels of the
+    /// tile's four corners all 0.
+    /// </summary>
+    public static bool DeepWater(TerrainData t, bool ug, int x, int y)
+    {
+        int cx = Math.Max(0, Math.Min(x, t.TilesX - 1)), cy = Math.Max(0, Math.Min(y, t.TilesY - 1));
+        if (t.Heights2 is { } g && cx < g.Width && cy < g.Height && g[cx, cy] > 0f) return false;
+        return Level(t, ug, cx, cy) == 0 && Level(t, ug, cx + 1, cy) == 0 && Level(t, ug, cx, cy + 1) == 0 && Level(t, ug, cx + 1, cy + 1) == 0;
+    }
+
+    /// <summary>
     /// 00c0f720 (x, y clamped to the last tile): <see cref="IsWater"/> there, unless the terrain's second float grid
     /// (STerrainInfo +0x58 with its sizes +0x5c / +0x60 — chunk 13; the load 00c0faa0 makes a zero grid when the file
     /// has none) holds a value above 0 at vertex (x, y). The ship pattern test 00c59c00 asks it for the ship tile

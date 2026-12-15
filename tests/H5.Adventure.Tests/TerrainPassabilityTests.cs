@@ -114,6 +114,24 @@ public class TerrainPassabilityTests(Fixture f)
     }
 
     [Fact]
+    public void DeepWaterIsLevelZeroWithTheSecondFloatGridNotAboveZero()
+    {
+        // 00c0ec20 (record byte +0x1c): chunk 13 at vertex (x, y) not above 0.0, then 00c0e540: the four levels 0.
+        var m = Flat(level: 0);
+        Assert.True(TerrainPassability.DeepWater(m.Data!, false, 2, 2));
+        Assert.True(TerrainPassability.DeepWater(m.Data!, false, 9, 9));          // clamped to the last tile
+        var g = new float[7 * 7];
+        g[2 * 7 + 2] = 0.5f; g[3 * 7 + 3] = -1f;
+        m.Data!.Heights2 = new Grid<float>(7, 7, g);
+        Assert.False(TerrainPassability.DeepWater(m.Data!, false, 2, 2));
+        Assert.True(TerrainPassability.DeepWater(m.Data!, false, 3, 3));
+        SetLevel(m, 5, 4, 1);
+        Assert.False(TerrainPassability.DeepWater(m.Data!, false, 4, 4));
+        Assert.False(TerrainPassability.DeepWater(m.Data!, false, 4, 3));
+        Assert.False(TerrainPassability.DeepWater(Flat().Data!, false, 2, 2));
+    }
+
+    [Fact]
     public void ObjectPassableTilesOpenTheirTile()
     {
         // 00990800: a tile listed by an object's passable tiles (vf 0xbc) becomes kind 4 before the terrain tests.

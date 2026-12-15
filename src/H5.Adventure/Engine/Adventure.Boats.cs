@@ -378,33 +378,53 @@ public sealed partial class Adventure
 public sealed partial class Adventure
 {
     /// <summary>
-    /// The arena inputs of an adventure battle (00433440, the struct it hands 00432d30 and the combat's vf 0x2c): the ground
-    /// type of the battle tile (passability tile +0; <see cref="H5.Combat.BattleSetup.TableArena"/> maps it to the arena
-    /// table's terrain — big water 0xb to the boat arenas) and the water kind of 00426790, which scans the tiles within 3
-    /// of it (each bound clamped to the floor, the lower ones then at 0): 2 at once for a tile whose byte +0x1c is set,
-    /// else 1 when any tile is water-covered (+0xc) or of kind Water (+8 = 2), else 0. GAP-details: no writer of the
-    /// tile byte +0x1c besides its constructor (00bcc5d0, 0) was found, so kind 2 is never given; the exe reads the
-    /// position of its battle object (vf 0xa4; here the battle tile) and, for big water with a world vf 0x100 object,
-    /// that object's tile — not ported.
+    /// The arena inputs of an adventure battle (00433440, the struct it hands 00432d30 and the combat's vf 0x2c), both read
+    /// at the battle object's position (vf 0xa4 of the attack command's target: the defending hero, the monster or the
+    /// guarded object — its anchor tile, not the tile the hero fights from — else the battle tile):
+    /// <list type="bullet">
+    /// <item>the ground type of that tile (passability tile +0; <see cref="H5.Combat.BattleSetup.TableArena"/> maps it to
+    /// the arena table's terrain). When it is big water (0xb) and the attacking hero has a map object (world vf 0x100 =
+    /// 0098dae0), the ground type of the hero's tile is taken instead;</item>
+    /// <item>the water kind of 00426790, which scans the tiles within 3 of it (each bound clamped to the floor, the lower
+    /// ones then at 0), rows outer: 2 at once for a tile whose byte +0x1c is set (<see cref="DeepWaterTile"/>), else 1
+    /// when any tile is water-covered (+0xc) or of kind Water (+8 = 2), else 0. The map's border frame keeps the record
+    /// defaults (00bcc5d0: +0xc and +0x1c 0, kind 1).</item>
+    /// </list>
     /// </summary>
     H5.Combat.ArenaGround ArenaGroundOf(PendingBattle pb)
     {
-        var w = pb.Where;
+        var w = pb.DefenderHero >= 0 && S.Hero(pb.DefenderHero) is { } dh ? dh.Pos
+            : pb.DefenderObject >= 0 ? O(pb.DefenderObject).Pos : pb.Where;
         var f = Map.Floor(w.Floor);
         if (f == null || !f.InBounds(w.X, w.Y)) return new H5.Combat.ArenaGround(1, 0);
         int ground = GroundAndRoad(f, w.X, w.Y).Ground;
+        if (ground == TerrainPassability.TypeBigWater && S.Hero(pb.AttackerHero) is { } att
+            && Map.Floor(att.Pos.Floor) is { } af && af.InBounds(att.Pos.X, att.Pos.Y))
+            ground = GroundAndRoad(af, att.Pos.X, att.Pos.Y).Ground;
         int x0 = Math.Max(0, Math.Min(w.X - 3, f.Width - 1)), x1 = Math.Min(w.X + 3, f.Width - 1);
         int y0 = Math.Max(0, Math.Min(w.Y - 3, f.Height - 1)), y1 = Math.Min(w.Y + 3, f.Height - 1);
+        int b = CreatureWeekSpawn.Border(f, Map.BorderSize);
         int water = 0;
-        for (int y = y0; y <= y1 && water == 0; y++)
+        for (int y = y0; y <= y1; y++)
         for (int x = x0; x <= x1; x++)
         {
+            bool border = f.Data is { } t0 && (x < b || y < b || t0.TilesX - b <= x || t0.TilesY - b <= y);
+            if (border) continue;
+            if (DeepWaterTile(f, x, y)) return new H5.Combat.ArenaGround(ground, 2);
             bool covered = f.Data != null && TerrainPassability.WaterCovered(f.Data, f.LayerTypes, x, y);
             bool sea = f.Kind.Length == f.Width * f.Height ? f.Kind[y * f.Width + x] == TileKind.Water : f.IsWater(x, y);
-            if (covered || sea) { water = 1; break; }
+            if (covered || sea) water = 1;
         }
         return new H5.Combat.ArenaGround(ground, water);
     }
+
+    /// <summary>
+    /// The passability record byte +0x1c of a tile inside the border (00990800 → 00c0ec20, fixed at world set-up): the
+    /// terrain's second float grid (chunk 13) is not above 0 at vertex (x, y) and the four levels of the tile are 0
+    /// (00c0e540; both with x, y clamped to the last tile).
+    /// </summary>
+    static bool DeepWaterTile(MapFloor f, int x, int y) =>
+        f.Data is { } t && TerrainPassability.DeepWater(t, f.Index != 0, x, y);
 }
 
 public sealed partial class Adventure

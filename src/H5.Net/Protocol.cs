@@ -38,8 +38,10 @@ public static class ProtocolInfo
     /// 19: heroes carry the script's role mode (<c>HeroState.AiRoleMode</c>, hero vf 0x2d0); the computer player's upgrade
     /// choice and regrades follow 00cdbcc0 / 00cdc8a0, and alternative upgrades regrade (004bbb10 goes by BaseCreature).
     /// 20: an adventure battle's arena is drawn from its ground type's CombatArenaTypes entry (008547a0); Fast and Furious
-    /// counts inside the speed clamp (004bc0b0).</summary>
-    public const int Version = 20;
+    /// counts inside the speed clamp (004bc0b0).
+    /// 21: every CombatArenaTypes entry is an arena (the orc ground's Orkish_Medium* scenes, keyed by pak path); the arena
+    /// ground and water kind are read at the battle object's tile, deep water (tile byte +0x1c, 00c0ec20) gives kind 2.</summary>
+    public const int Version = 21;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

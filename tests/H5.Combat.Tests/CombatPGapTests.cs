@@ -350,10 +350,30 @@ public class CombatPGapTests(GameDataFixture f)
                 Assert.Equal(copy.NextU64(), rng.NextU64());
             }
         }
-        // entries 0..7 name only arenas the database holds (8 / 9: the Orkish_Medium* scenes are not loaded, GAP)
-        for (int t = 0; t < Math.Min(8, table.TerrainCount); t++)
+        // every non-null entry of the table (96: 18 inline scenes, the rest scene files under
+        // Scenes/CombatArenas and GameMechanics/CombatArenaTypes) names an arena the database holds, with its terrain heights
+        int entries = 0;
+        for (int t = 0; t < table.TerrainCount; t++)
+        foreach (var size in new[] { CombatArenaTable.Size.Small, CombatArenaTable.Size.Average, CombatArenaTable.Size.Large })
         foreach (var k in new[] { CombatArenaTable.Kind.New, CombatArenaTable.Kind.Water, CombatArenaTable.Kind.DeepWater })
-            foreach (var a in table.Arenas(t, CombatArenaTable.Size.Average, k)) Assert.True(f.Db.Arenas.ContainsKey(a), a);
+            foreach (var a in table.Arenas(t, size, k))
+            {
+                entries++;
+                Assert.True(f.Db.Arenas.TryGetValue(a, out var def), a);
+                Assert.NotNull(def!.Heights);
+            }
+        // (the stock 3.1 data lacks the Grass_Small_01 / _02 and RMG_Dwarf_01 / _02 scene files: 92 there)
+        Assert.Equal(f.Db.Arenas.ContainsKey("RMG_Dwarf_01") ? 96 : 92, entries);
+        // the orc entries draw their GameMechanics/CombatArenaTypes scenes (Lava_Big_01 there is not Scenes' Lava_Big_01)
+        Assert.Equal(new[] { "Orkish_Medium1", "Orkish_Medium2", "Orkish_Medium3" }.Select(n => $"GameMechanics/CombatArenaTypes/{n}.xdb"),
+            table.Arenas(8, CombatArenaTable.Size.Average));
+        Assert.Contains("GameMechanics/CombatArenaTypes/Lava_Big_01.xdb", table.Arenas(4, CombatArenaTable.Size.Large));
+        Assert.Contains("Lava_Big_01", table.Arenas(4, CombatArenaTable.Size.Average));
+        Assert.Contains("Subterra_big_02", table.Arenas(5, CombatArenaTable.Size.Average));
+        var orc = BattleSetup.Create(f.Db, new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 5) } },
+            new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 5) } }, 9, skipTactics: true, ground: new ArenaGround(0xd, 0));
+        Assert.Contains(orc.Arena, table.Arenas(8, CombatArenaTable.Size.Average));
+        Assert.Equal(8, orc.Terrain);
         var s = BattleSetup.Create(f.Db, new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 5) } },
             new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 5) } }, 9, skipTactics: true, ground: new ArenaGround(4, 0));
         Assert.Contains(s.Arena, table.Arenas(4, CombatArenaTable.Size.Average));
