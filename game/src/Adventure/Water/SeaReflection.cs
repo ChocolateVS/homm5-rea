@@ -6,8 +6,9 @@ namespace H5Reborn.Adventure.Water;
 /// The water's reflection target. H5_Game.exe (frame draw 00c465c0, with gfx_water_reflection on — the default,
 /// global 0x0103fe68) creates a second render target and, in 00c45680, when water draws are visible: averages the
 /// height of the visible water vertices (1.5 for the sea), builds the mirror about that height (z → 2h − z), clips to
-/// the water's screen region, clears the target and draws the scene's material groups into it with the mirrored
-/// view (00c44c70, opaque and transparent groups); the water's pass 0x65 then samples it at screen coordinates.
+/// the water's screen region, clears the target with the distance-fog colour and draws the scene's material groups
+/// into it with the mirrored view (00c44c70, every group: the sky dome too, a scene object added by its ctor
+/// 00b24d50); the water's pass 0x65 then samples it at screen coordinates.
 /// Here: a SubViewport on the same world with a camera mirrored about the water height. A proper (det +1) camera
 /// gives the mirror image flipped left-right; the sea shader samples it with x flipped back. Geometry below the
 /// water is left out of the mirrored view by <c>h5_reflect_clipped</c> (H5Lit.gdshaderinc: only a camera below the
@@ -50,6 +51,27 @@ public partial class SeaReflection : Node3D
         if (--_active == 0) RenderingServer.GlobalShaderParameterSet("h5_reflect_clip", -1e9f);
     }
 
+    Godot.Environment? _envSrc, _env;
+    Vector3 _envFog;
+
+    /// <summary>The main view's environment with its background replaced by the fog colour: 00c45680 copies the draw
+    /// context's fog block (+0x9c, 7 dwords: colour, MinDist, MaxDist, MinZ, MaxZ) into the reflection's context
+    /// (009aeb10) and clears the target with that colour (00464dd0 → 009af860: Clear(target | z, colour, 1.0)).</summary>
+    Godot.Environment? MirrorEnvironment(Camera3D main)
+    {
+        var src = main.Environment ?? GetWorld3D()?.Environment;
+        if (src == null) return null;
+        var fog = Render.H5Lighting.FogColor;
+        if (_env == null || _envSrc != src || _envFog != fog)
+        {
+            _env = (Godot.Environment)src.Duplicate();
+            _env.BackgroundMode = Godot.Environment.BGMode.Color;
+            _env.BackgroundColor = new Color(fog.X, fog.Y, fog.Z);
+            _envSrc = src; _envFog = fog;
+        }
+        return _env;
+    }
+
     public override void _Process(double delta)
     {
         if (_vp == null || _cam == null) return;
@@ -74,7 +96,7 @@ public partial class SeaReflection : Node3D
         _cam.Far = main.Far;
         _cam.HOffset = -main.HOffset;
         _cam.VOffset = main.VOffset;
-        _cam.Environment = main.Environment;
+        _cam.Environment = MirrorEnvironment(main);
         _cam.Attributes = main.Attributes;
         _cam.CullMask = main.CullMask & ~SeaSurface.SeaLayer;
     }

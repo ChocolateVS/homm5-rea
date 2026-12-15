@@ -47,6 +47,11 @@ vec3 h5_srgb_to_linear(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
 
+vec3 h5_linear_to_srgb(vec3 l) {
+	l = clamp(l, 0.0, 1.0);
+	return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l));
+}
+
 void h5_vertex_colors(vec3 world_normal, out vec3 lit, out vec3 shadowed) {
 	float d = dot(normalize(world_normal), normalize(h5_sun_dir));
 	float pos = max(d, 0.0), neg = max(-d, 0.0);

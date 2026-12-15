@@ -213,9 +213,14 @@ public static class H5Lighting
         RenderingServer.GlobalShaderParameterSet("h5_warfog", Vector4.Zero);
     }
 
+    /// <summary>Colour of the distance fog last set (black when the light has none): the exe's draw-context fog block,
+    /// which the water reflection target is also cleared with (00c45680, see SeaReflection).</summary>
+    public static Vector3 FogColor { get; private set; }
+
     public static void SetFog(Fog fog)
     {
         Register();
+        FogColor = fog.Color;
         RenderingServer.GlobalShaderParameterSet("h5_fog_enabled", fog.Enabled ? 1f : 0f);
         RenderingServer.GlobalShaderParameterSet("h5_fog_color", fog.Color);
         RenderingServer.GlobalShaderParameterSet("h5_fog_params", new Vector4(fog.MinDist, fog.MaxDist, fog.MinZ, fog.MaxZ));

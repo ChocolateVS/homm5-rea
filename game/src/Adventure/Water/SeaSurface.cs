@@ -16,13 +16,14 @@ namespace H5Reborn.Adventure.Water;
 /// v = sy · (0.1·ny + nz), sx, sy = 0.5 · ndc + 0.5;</item>
 /// <item>colour = lerp(Water.rgb, reflection, Water.a) × the fog-of-war w, then distance fog as the lit geometry;
 /// opacity = vertex byte / 255 × c34.z, c34.z = description +0x1c = desc +0x34 = the material's DielMirror
-/// (SMaterial +0x6c, copied by 00b83010): 0.6.</item>
+/// (SMaterial +0x6c, copied by 00b83010): 0.9 in the stock data, 0.6 in MMH 5.5 (MMH55-HDTex.pak overrides the file);</item>
+/// <item>blended (AM_TRANSPARENT) on the 8-bit target in gamma space: done here through the screen texture, since
+/// Godot blends in linear space.</item>
 /// </list>
 /// The reflection target is the scene mirrored about the water (<see cref="SeaReflection"/>).
-/// Not traced (GAP rows): c6.x (1 here: one atlas frame per patch, the only value that keeps a lookup inside its
-/// 0.25 cell), the patches' per-tile flag grid, the Surf pieces (M_SURF, 00c15bc0), the rivers (17×17 mask pieces),
-/// the pass without a reflection target (pass 100, gfx_water_reflection = 0).
-/// Shader is Compatibility-renderer safe (docs/WEB_PORT.md): 3 samplers.
+/// Not traced (GAP rows): the patches' per-tile flag grid, the Surf pieces (M_SURF, 00c15bc0), the rivers (17×17 mask
+/// pieces), the pass without a reflection target (pass 100, gfx_water_reflection = 0).
+/// Shader is Compatibility-renderer safe (docs/WEB_PORT.md): 4 samplers.
 /// </summary>
 public static class SeaSurface
 {
@@ -33,7 +34,9 @@ public static class SeaSurface
     /// <summary>Render layer of the sea surface (left out of the reflection camera's view).</summary>
     public const uint SeaLayer = 1u << 3;
 
-    /// <summary>c6.x of the water vertex shader. GAP: not traced (see the class summary).</summary>
+    /// <summary>c6.x of the water vertex shader: c6 is the shared TexCoordScale constant (CTAB name), (1/2048, 1/65536,
+    /// 0.5, 0) loaded once at device set-up (009b01f0), the factor every model vertex shader applies to its packed
+    /// (×2048) texcoords; the water's uv taken as packed the same way gives a net 1 (the packer itself not traced).</summary>
     const float UvScale = 1f;
 
     /// <summary>The material's DielMirror (ReflectiveWater.xdb), c34.z.</summary>
@@ -96,6 +99,7 @@ public static class SeaSurface
                 uniform sampler2D bump : filter_linear_mipmap, repeat_enable;      // raw texels, read as bx2 normals
                 uniform sampler2D water_tex : filter_linear_mipmap, repeat_enable; // raw (gamma-space) texels
                 uniform sampler2D reflection : filter_linear, repeat_disable;     // the mirrored scene (SeaReflection)
+                uniform sampler2D screen_tex : hint_screen_texture, filter_nearest; // the opaque scene under the water (linear)
                 uniform bool has_reflection = false;
                 uniform float uv_scale = 1.0;     // c6.x
                 uniform float diel_mirror = 0.6;  // c34.z
@@ -118,12 +122,26 @@ public static class SeaSurface
                         float sx = SCREEN_UV.x, sy = 1.0 - SCREEN_UV.y;
                         vec2 r = vec2(sx * (0.1 * n.x + n.z), sy * (0.1 * n.y + n.z));
                         // SeaReflection renders the mirror image flipped left-right (a proper camera); y down in Godot.
-                        c = mix(w.rgb, texture(reflection, vec2(1.0 - r.x, 1.0 - r.y)).rgb, w.a);   // lrp r0.rgb, t3.a, t2, t3
+                        vec3 refl = texture(reflection, vec2(1.0 - r.x, 1.0 - r.y)).rgb;
+                    #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+                        // The Compatibility renderer leaves a SubViewport's 3D image in linear values (Forward+ stores
+                        // it sRGB-encoded): back to the gamma-space texel the exe's target holds.
+                        refl = h5_linear_to_srgb(refl);
+                    #endif
+                        c = mix(w.rgb, refl, w.a);                   // lrp r0.rgb, t3.a, t2, t3
                     }
                     c *= v_war;                                      // mul r0.rgb, r0, v1.a
                     c = mix(h5_fog_color, c, clamp(v_fog + 1.0 - v_war, 0.0, 1.0));
-                    ALBEDO = h5_srgb_to_linear(clamp(c, 0.0, 1.0));
-                    ALPHA = COLOR.a * diel_mirror;                   // mov r0.a, v0.a (oD0.w = normal.w · c34.z)
+                    float a = COLOR.a * diel_mirror;                 // mov r0.a, v0.a (oD0.w = normal.w · c34.z)
+                    // AM_TRANSPARENT: D3D9 blends lerp(dst, src, a) on the 8-bit target, in gamma space. Godot blends in
+                    // linear space, where the bright sea bed outweighs the dark water (at a = 0.6 a sand bed came out
+                    // about a third brighter). As the blended cards in ModelBuilder: read the opaque scene and write the
+                    // linear value whose blend gives the gamma-space result.
+                    vec3 dst_l = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
+                    vec3 dst_g = h5_linear_to_srgb(dst_l);
+                    vec3 target = h5_srgb_to_linear(mix(dst_g, clamp(c, 0.0, 1.0), a));
+                    ALBEDO = a > 0.001 ? max((target - dst_l * (1.0 - a)) / a, vec3(0.0)) : vec3(0.0);
+                    ALPHA = a;
                 }
                 """,
         };
@@ -137,7 +155,7 @@ public static class SeaSurface
         return m;
     }
 
-    /// <summary>DielMirror of /_(Material)/dev/ReflectiveWater (0.6 in both data sets).</summary>
+    /// <summary>DielMirror of /_(Material)/dev/ReflectiveWater (0.9 stock, 0.6 MMH 5.5).</summary>
     static float DielMirror()
     {
         try
