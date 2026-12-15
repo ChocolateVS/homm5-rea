@@ -309,5 +309,53 @@ public class CombatPGapTests(GameDataFixture f)
         Assert.Equal(plain - 2, Speed(0, "ARTIFACT_WISPERING_RING", "ARTIFACT_WISPERING_RING"));
         Assert.Equal(plain, Speed(1, "ARTIFACT_WISPERING_RING"));   // the wearer's own army only
         Assert.Equal(0, Speed(0, Enumerable.Repeat("ARTIFACT_WISPERING_RING", plain + 3).ToArray()));
+        // perk 0x8d adds its point inside the clamp: with the sum below 0 the speed stays 0
+        int Fast(params string[] worn)
+        {
+            var s = BattleSetup.Create(f.Db,
+                new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = { new ArmySlot("CREATURE_PEASANT", 10) } },
+                new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 10) } }, 3, skipTactics: true, arena: "Grass_Big_01");
+            s.Heroes[0].Perks.Clear();
+            s.Heroes[0].Perks.Add("HERO_SKILL_FAST_AND_FURIOUS");
+            s.Heroes[0].Artifacts.Clear();
+            s.Heroes[0].Artifacts.AddRange(worn);
+            var u = BattleSetup.AddCreature(f.Db, s, 0, "CREATURE_FOOTMAN", 10, new Cell(5, 5), summoned: false);
+            return new Battle(f.Db, s).SpeedOf(u);
+        }
+        Assert.Equal(plain + 1, Fast());
+        Assert.Equal(0, Fast(Enumerable.Repeat("ARTIFACT_WISPERING_RING", plain + 3).ToArray()));
+        Assert.Equal(1, Fast(Enumerable.Repeat("ARTIFACT_WISPERING_RING", plain).ToArray()));
+    }
+
+    // exe 008547a0 / 00856a80: an adventure battle's arena comes from the average block of its ground type's
+    // CombatArenaTypes entry (0xb → 6, 0xc → 7, 0xd → 8, 0xe → 9, else → 1 outside 0..9), the water list when the water
+    // kind asks for it and it has entries, one battle-RNG draw over the entries (none for a single entry).
+    [Fact]
+    public void AdventureArenaComesFromTheGroundTypesTableEntry()
+    {
+        var table = f.Db.ArenaTable;
+        foreach (var (ground, entry) in new[] { (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (9, 9), (10, 1), (0xb, 6), (0xc, 7), (0xd, 8), (0xe, 9), (0xf, 1), (-1, 1) })
+        {
+            if (entry >= table.TerrainCount) continue;
+            foreach (int water in new[] { 0, 1, 2 })
+            {
+                var kind = water == 1 ? CombatArenaTable.Kind.Water : water == 2 ? CombatArenaTable.Kind.DeepWater : CombatArenaTable.Kind.New;
+                var list = table.Arenas(entry, CombatArenaTable.Size.Average, kind);
+                if (list.Count == 0) list = table.Arenas(entry, CombatArenaTable.Size.Average);
+                var rng = new Rng(17);
+                var copy = new Rng(17);
+                var got = BattleSetup.TableArena(f.Db, rng, new ArenaGround(ground, water));
+                if (list.Count == 0) { Assert.Null(got); continue; }
+                Assert.Equal(list[copy.Next(list.Count)], got);
+                Assert.Equal(copy.NextU64(), rng.NextU64());
+            }
+        }
+        // entries 0..7 name only arenas the database holds (8 / 9: the Orkish_Medium* scenes are not loaded, GAP)
+        for (int t = 0; t < Math.Min(8, table.TerrainCount); t++)
+        foreach (var k in new[] { CombatArenaTable.Kind.New, CombatArenaTable.Kind.Water, CombatArenaTable.Kind.DeepWater })
+            foreach (var a in table.Arenas(t, CombatArenaTable.Size.Average, k)) Assert.True(f.Db.Arenas.ContainsKey(a), a);
+        var s = BattleSetup.Create(f.Db, new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 5) } },
+            new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 5) } }, 9, skipTactics: true, ground: new ArenaGround(4, 0));
+        Assert.Contains(s.Arena, table.Arenas(4, CombatArenaTable.Size.Average));
     }
 }

@@ -384,7 +384,7 @@ public sealed partial class Adventure
             }
         }
         var state = BattleSetup.Create(Core, attackerSetup, defenderSetup, seed, siege: town != null ? SiegeFor(town) : null,
-            arena: town == null ? SeaBattleArena(att, pb, seed) : null, week: S.MoonWeek, humanSides: QuickCombat.HumanSides(this));
+            ground: town == null ? ArenaGroundOf(pb) : null, week: S.MoonWeek, humanSides: QuickCombat.HumanSides(this));
         state.Simulated = simulated;
         state.Heroes[0].Morale += att.NextBattleMorale; state.Heroes[0].Luck += att.NextBattleLuck;
         // Runes are paid from the owner's resources (exe FUN_00419f00 / FUN_00419ad0: the combat hero is the adventure hero).

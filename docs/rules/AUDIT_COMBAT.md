@@ -12,9 +12,9 @@ compared line by line · **N/A** unused by shipped data / test content.
 
 | Status | Count |
 |---|---|
-| FIXED | 428 |
+| FIXED | 429 |
 | MATCH | 211 |
-| GAP | 2 |
+| GAP | 1 |
 | UNVERIFIED | 0 |
 | N/A | 63 |
 
@@ -54,7 +54,7 @@ compared line by line · **N/A** unused by shipped data / test content.
 | Battle set-up constructor draws | FIXED | 00a73e70, 00c56b90, 00c551f0, 00a760b0, 00b571d0, 00853e70, 00854aa0, 00854c30, 00854e10, 00855b60, 00856460, 00855d70, 008556a0, 00855790, 00855730, 00855080, 008543c0, 00bfe590, 00853f90, 00853dd0, 004db990, 004d95b0, 004d9400, 004dc0d0, 008abe00 | combatP: the ATB draws in the exe's creation order — attacker hero, its war machines by type, defender hero, its machines (in a town: buildings, defender, Guard Post, then the attacker), then the attacker's and the defender's stacks from the last slot to the first; the triple duel keeps its own pair-by-pair order (132f1295). Was: units in list order, then the heroes (combat_heroes_skills_h.md) | CombatPGapTests.SetUpDrawsFollowTheCreationOrder |
 | Instant combat killed lists | FIXED | 00b39870, 008a6e20 (008a775a), 004d9710, 00a61530, 00a613c0, 004db020 | combatP: the fake damage and the wipe go through the creature damage routine, so the armies' killed lists are filled (unit list order, last slot first); InstantCombat left them empty and Spoils of War / Necromancy fell back to start − survivors | InstantCombatTests.The_stronger_army_wins_at_once_and_keeps_its_stack_objects |
 | Creature speed: Boots of Swiftness / Whispering Ring | FIXED | 004bc0b0, 00ca6680, 00b61ba0, 00c0a2c0 | combatP: + worn ARTIFACT_BOOTS_OF_SWIFTNESS (0x39) − worn ARTIFACT_WISPERING_RING (0x41), one per copy, inside the clamp at 0; the other terms (record, micro artifact, March of the Machines on MECHANICAL, perk 0x8d, next-battle bonus) were there. Was missing | CombatPGapTests.BootsOfSwiftnessAndTheWhisperingRingChangeTheArmysSpeed |
-| Land battle arena pick | GAP | 008547a0, 00856a80, 00856a40, 007d42a0, 004b3860 | combatP: the exe draws battle RNG vf 0x10(n) over the terrain list's n non-null arenas (only for n > 1) and then generates the obstacles; the engine draws at the same place but over every open arena (BattleSetup.PickArena(db, rng)) — the terrain / size / water-kind list choice is not ported for land battles | — |
+| Land battle arena pick | FIXED | 008547a0, 00856a80, 00856a40, 007d42a0, 00854200, 00af7e50, 00af4980, 00433440, 00432d30, 00426790, 00c93e60, 00c93f40 | combatP: an adventure battle's arena comes from NDb::SCombatArenaTypes: the battle tile's ground type (00433440: passability tile +0 → combat vf 0x2c → +0xb8) picks the terrain entry (0..9 as is, 0xb→6, 0xc→7, 0xd→8, 0xe→9, else 1); the block is the average one (00854200 returns 4 while combat_force_average_arena is set — profiles/autoexec_a2.cfg sets 1 in both installs; struct order small +4 / large +0x34 / average +0x64, readers 00c93f40 / 00c93e60); the water kind of 00426790 (tiles within 3: +0x1c → 2, water-covered or kind Water → 1) selects waterArenas / deepWaterArenas when non-empty; one battle-RNG vf 0x10(n) draw over the n non-null entries (n > 1). Was: any open arena of the whole set. GAP-details: the tile byte +0x1c has no writer besides its ctor (kind 2 never given); the big-water / world vf 0x100 object exception and the battle object (vf 0xa4) vs our battle tile; the Orkish_Medium* scenes (entries 8 / 9, under GameMechanics/CombatArenaTypes) are not in the arena database, so such a draw leaves the arena unset | CombatPGapTests.AdventureArenaComesFromTheGroundTypesTableEntry |
 | Battle-end experience (winner) | FIXED | 00af3430, 004d9c60, 004d99b0, 00b4bbb0, 00bcdc60 | AuditBattleExpTests (combat_heroes_skills_h.md) |
 | Tactics phase columns (third column only when exactly one side has Tactics, Flagbearer of Darkness cancels) | FIXED | 004d8c10 | AuditHeroTests.TacticsColumnsFollowTheOriginalRule (combat_heroes.md); deploy zones DeploymentAxisTests |
 

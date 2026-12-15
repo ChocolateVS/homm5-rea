@@ -240,8 +240,7 @@ lists", "Creature speed: Boots of Swiftness / Whispering Ring", "Land battle are
   creature ability 9 MECHANICAL, 00b61ba0) + 1 (perk 0x8d HERO_SKILL_FAST_AND_FURIOUS) + count of worn artifact 0x39
   ARTIFACT_BOOTS_OF_SWIFTNESS − count of worn 0x41 ARTIFACT_WISPERING_RING (00ca6680 over hero vf 0x74) + the
   next-battle bonus (vf 0x330 +0x18), clamped at 0; without a hero only record + micro artifact. The two artifacts were
-  missing. GAP-detail: the engine adds the perk-0x8d point in Battle.SpeedOf after the clamp (differs only when the
-  sum without it is below 0).
+  missing. The perk-0x8d point is now inside the clamp (BattleSetup; was added in Battle.SpeedOf after it).
 - The always / never-miss mode (CCombat +0xa8, setter vf 0x154 = 00af7f10): the function is referenced only by its
   vtable slot 00e79e90; no JMP [reg + 0x154] exists, and the eleven CALL [reg + 0x154] sites take other receivers
   (004e092f: the army command of vtable 00e17f68 calling its army's vf 0x154; 00af4dcd: the elements of a unit list;
@@ -254,4 +253,7 @@ lists", "Creature speed: Boots of Swiftness / Whispering Ring", "Land battle are
   combat (vf 8 → vf 0x100) a 0x48-byte object made by 00c4eb30 (vtable 00e8de64, a generic combat event) and logs
   " receive … rage points"; a whole-program scan for CALL / JMP [reg + 0x84] with an operand 0x9c in the ten
   instructions before (the unit + 0x9c receiver) finds only 00af2442, whose receiver comes from a vf 0x9c call. The
-  caller is still not found.
+  caller is still not found. Further searches (follow-up): the rage interface is reached through unit vf 0x6c (e.g. the attack gain at
+  00a6770e → 00a6773a vf 0x7c); a scan for CALL [reg + 0x6c] followed within 20 instructions by CALL / JMP
+  [reg + 0x84] finds only 00567be7, 0098784e and 00af564d, none with the rage interface as receiver; the slot
+  functions of vtable 00e4fe9c that are defined in the analysed program contain no [reg + 0x84] call.

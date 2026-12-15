@@ -378,15 +378,32 @@ public sealed partial class Adventure
 public sealed partial class Adventure
 {
     /// <summary>
-    /// Battles fought at sea (a sailing attacker against something on water) use the water terrain's
-    /// arenas in CombatArenaTypes (terrain 6: Scenes/CombatArenas/Boat_Arena). Other battles keep the
-    /// combat engine's default arena choice. TODO(exe): shore battles (boat vs land) and the land
-    /// terrain → arena mapping are not traced.
+    /// The arena inputs of an adventure battle (00433440, the struct it hands 00432d30 and the combat's vf 0x2c): the ground
+    /// type of the battle tile (passability tile +0; <see cref="H5.Combat.BattleSetup.TableArena"/> maps it to the arena
+    /// table's terrain — big water 0xb to the boat arenas) and the water kind of 00426790, which scans the tiles within 3
+    /// of it (each bound clamped to the floor, the lower ones then at 0): 2 at once for a tile whose byte +0x1c is set,
+    /// else 1 when any tile is water-covered (+0xc) or of kind Water (+8 = 2), else 0. GAP-details: no writer of the
+    /// tile byte +0x1c besides its constructor (00bcc5d0, 0) was found, so kind 2 is never given; the exe reads the
+    /// position of its battle object (vf 0xa4; here the battle tile) and, for big water with a world vf 0x100 object,
+    /// that object's tile — not ported.
     /// </summary>
-    string? SeaBattleArena(HeroState attacker, PendingBattle pb, ulong seed)
+    H5.Combat.ArenaGround ArenaGroundOf(PendingBattle pb)
     {
-        if (!attacker.InBoat || !IsWaterTile(pb.Where)) return null;
-        return H5.Combat.BattleSetup.PickArena(Core, new H5.Combat.Rng(seed ^ 0x5EA5EA5EUL), H5.Core.Data.CombatArenaTable.TerrainWater);
+        var w = pb.Where;
+        var f = Map.Floor(w.Floor);
+        if (f == null || !f.InBounds(w.X, w.Y)) return new H5.Combat.ArenaGround(1, 0);
+        int ground = GroundAndRoad(f, w.X, w.Y).Ground;
+        int x0 = Math.Max(0, Math.Min(w.X - 3, f.Width - 1)), x1 = Math.Min(w.X + 3, f.Width - 1);
+        int y0 = Math.Max(0, Math.Min(w.Y - 3, f.Height - 1)), y1 = Math.Min(w.Y + 3, f.Height - 1);
+        int water = 0;
+        for (int y = y0; y <= y1 && water == 0; y++)
+        for (int x = x0; x <= x1; x++)
+        {
+            bool covered = f.Data != null && TerrainPassability.WaterCovered(f.Data, f.LayerTypes, x, y);
+            bool sea = f.Kind.Length == f.Width * f.Height ? f.Kind[y * f.Width + x] == TileKind.Water : f.IsWater(x, y);
+            if (covered || sea) { water = 1; break; }
+        }
+        return new H5.Combat.ArenaGround(ground, water);
     }
 }
 

@@ -28,7 +28,7 @@ public static class BattleSetup
     /// </summary>
     public static BattleState Create(GameDatabase db, ArmySetup attacker, ArmySetup defender, ulong seed,
         IEnumerable<Cell>? obstacles = null, bool skipTactics = false, string? arena = null, SiegeSetup? siege = null,
-        string? week = null, bool[]? humanSides = null)
+        string? week = null, bool[]? humanSides = null, ArenaGround? ground = null)
     {
         var s = new BattleState { Rng = new Rng(seed), Week = week ?? MoonWeek.Nothing };
         var sides = new[] { attacker, defender };
@@ -42,7 +42,10 @@ public static class BattleSetup
         }
         else
         {
-            s.Arena = arena ?? PickArena(db, s.Rng);
+            // An adventure battle draws from its ground type's table entry; a drawn arena the database does not hold (the
+            // Orkish_Medium* scenes of entries 8 / 9 live under GameMechanics/CombatArenaTypes, not Scenes/CombatArenas)
+            // stays unset (GAP: not loaded), without a second draw.
+            s.Arena = arena ?? (ground is { } g ? TableArena(db, s.Rng, g) is { } ta && db.Arenas.ContainsKey(ta) ? ta : null : PickArena(db, s.Rng));
             var group = s.Arena != null && db.Arenas.TryGetValue(s.Arena, out var def) ? def.Obstacles : null;
             s.ObstaclePlacements = ObstacleGenerator.Generate(db, s.Rng, group, s.Width, s.Height);
             s.Obstacles = s.ObstaclePlacements.SelectMany(p => p.Cells).Distinct().ToList();
@@ -190,6 +193,25 @@ public static class BattleSetup
     {
         var list = db.ArenaTable.ForBattle(terrain, size, kind).Where(db.Arenas.ContainsKey).ToList();
         return list.Count == 0 ? PickArena(db, rng) : list[rng.Next(list.Count)];
+    }
+
+    /// <summary>
+    /// The arena pick of the battle loaders' 008547a0 when no arena is given: the battle's ground type (combat +0xb8, vf
+    /// 0x60) picks the terrain entry of NDb::SCombatArenaTypes — 0..9 as they are, 0xb → 6, 0xc → 7, 0xd → 8, 0xe → 9,
+    /// anything else → 1 — and the battle size (vf 0x40) its block: 1 small, 2 large, otherwise average. The adventure
+    /// loaders take the size from 00854200, which gives 4 (average) whenever the console variable
+    /// combat_force_average_arena is set — profiles/autoexec_a2.cfg sets it to 1 in both installs — so the average block
+    /// is used. Its waterArenas (water kind 1, combat +0x130, vf 0x134) or deepWaterArenas (kind 2) list replaces
+    /// newArenas when it has a non-null entry; then 00856a80 draws the battle RNG's vf 0x10(n) over the n non-null
+    /// entries (only for n &gt; 1). With none, the block's OldArena (empty in the data) is taken: null here.
+    /// </summary>
+    public static string? TableArena(GameDatabase db, Rng rng, ArenaGround ground)
+    {
+        int t = ground.GroundType switch { >= 0 and <= 9 => ground.GroundType, 0xb => 6, 0xc => 7, 0xd => 8, 0xe => 9, _ => 1 };
+        var kind = ground.WaterKind switch { 1 => CombatArenaTable.Kind.Water, 2 => CombatArenaTable.Kind.DeepWater, _ => CombatArenaTable.Kind.New };
+        var list = db.ArenaTable.Arenas(t, CombatArenaTable.Size.Average, kind);
+        if (kind != CombatArenaTable.Kind.New && list.Count == 0) list = db.ArenaTable.Arenas(t, CombatArenaTable.Size.Average);
+        return list.Count == 0 ? null : list[rng.Next(list.Count)];
     }
 
     /// <summary>The terrain type whose arena lists contain the given arena, if any.</summary>
@@ -364,11 +386,12 @@ public static class BattleSetup
             u.BaseAttack = Math.Max(0, u.BaseAttack + h.BattleBonus[2]);
             u.BaseDefence = Math.Max(0, u.BaseDefence + h.BattleBonus[3]);
             // Speed getter 004bc0b0 (with a hero): record speed + the micro artifact's (00c0a2c0) + 2 for March of the
-            // Machines (perk 0x7d) on an ABILITY_MECHANICAL (9) creature + 1 for perk 0x8d (Battle.SpeedOf) + the worn
+            // Machines (perk 0x7d) on an ABILITY_MECHANICAL (9) creature + 1 for perk 0x8d HERO_SKILL_FAST_AND_FURIOUS + the worn
             // ARTIFACT_BOOTS_OF_SWIFTNESS (0x39) − the worn ARTIFACT_WISPERING_RING (0x41), each counted by 00ca6680
             // over the hero's vf 0x74 list, + the next-battle bonus [6]; the sum clamped at 0.
             int boots = h.Artifacts.Count(a => a == "ARTIFACT_BOOTS_OF_SWIFTNESS"), ring = h.Artifacts.Count(a => a == "ARTIFACT_WISPERING_RING");
-            u.BaseSpeed = Math.Max(0, u.BaseSpeed + h.BattleBonus[6] + boots - ring);
+            int fast = h.HasPerk(Sk.AuraOfSwiftness) ? 1 : 0;
+            u.BaseSpeed = Math.Max(0, u.BaseSpeed + fast + h.BattleBonus[6] + boots - ring);
             int hpPercent = Math.Clamp(100 + h.BattleBonus[4], 0, 1000);
             u.BaseHealth = (hpPercent * u.BaseHealth + 50) / 100;
         }
@@ -538,3 +561,7 @@ public static class BattleSetup
         return list;
     }
 }
+
+/// <summary>What the adventure hands the combat for its arena pick (00433440 → 00432d30 → combat vf 0x2c): the ground
+/// type of the battle tile (passability tile +0) and the water kind of the 7×7 tiles around it (00426790).</summary>
+public readonly record struct ArenaGround(int GroundType, int WaterKind);
