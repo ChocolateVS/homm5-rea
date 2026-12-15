@@ -43,8 +43,8 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
   ProjectReference graph, in parallel; one line per assembly and data set. docs/tools-only changes run nothing.
   Do not wrap it in heavy.sh: a big run takes a slot by itself.
 - Before a commit: `tools/dev/quick.sh --both`. A change to shared engine code (src/H5.Core, H5.Combat, H5.Adventure: DetMath,
-  state, rules) also needs the full suite on both data sets: `tools/remote/test.sh` when it exists, else
-  `tools/dev/quick.sh --both --all`. After the commit, `tools/dev/wt.sh <your-name>` again: it lists what you forgot to
+  state, rules) also needs the full suite on both data sets: `tools/remote/test.sh` (server or this PC, see
+  "Remote verification"). After the commit, `tools/dev/wt.sh <your-name>` again: it lists what you forgot to
   commit, and main must still build there (`dotnet build H5Reborn.sln`).
 - Tests: the classes of the `adv` / `game` / `save` collections run in PARALLEL, one fixture instance per class
   (`[ClassesRunInParallel]`, tests/Shared/ParallelFixtureCollections.cs). `adv` / `save` classes own their databases and maps;
@@ -66,6 +66,9 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
   on stderr; shader/pipeline caches shared), never the user's real %APPDATA%/Godot/app_userdata/H5Reborn. Launch Godot only through
   run.sh (not hidden-desktop.exe or Godot directly). `H5_USERDATA=<dir>` reuses one profile across runs (e.g. save, then load).
   `H5_REAL_PROFILE=1` is for the user's own requests only.
+- Godot runs at the same time are fine: each launcher takes its own hidden desktop (`H5Test`, `H5Test-2`, ...) and
+  waits (up to `H5_DESKTOP_WAIT` s, default 300) when none can be had; no retry by hand. Old test profiles are removed
+  in the background (at most once an hour), never inside your run.
 - Never launch H5_Game.exe or any mod exe; never capture the user's screen.
 - Kill only processes you started (no `taskkill /IM`).
 - Portable code (Linux too): use the InstallPath helper for game-folder files, no backslash paths.
@@ -91,20 +94,34 @@ Final report: commits, ledger counts, remaining gaps — concise.
 
 ## Remote verification (build server)
 The user's PC is short on resources; the home server (`ssh server`: 12 cores, capped containers) does the heavy runs.
-- **Full suites run on the server, not on the PC**: `tools/remote/test.sh [REV|--dirty] [--stock|--mmh|--both] [--filter X]`
-  (default: `HEAD` of your worktree, both data sets, one after the other). It sends `git archive` of the commit (it need not
-  be pushed; `--dirty` = HEAD + your uncommitted tracked changes, new files after `git add -N`), builds `H5Reborn.sln` and
-  `game/H5Reborn.csproj` and runs `dotnet test H5Reborn.sln` per data set in a container with the Windows PCs' toolchain
-  (.NET SDK 8.0.415, runtime 8.0.21), prints build errors, each assembly's totals, the failed tests and a `RESULT` line,
-  exits non-zero on a failure and cleans up. **One build runs on the server at a time** (the CI's, yours, every other
-  helper's: first come, first served; yours prints "waiting for the build slot" and starts by itself), so prefer a
-  `--filter` run and do not start a second one to "get ahead". This is the full suite on both data sets that "Build & test loop" asks for
-  after a change to shared engine code, determinism goldens included (they are the Windows goldens: DetMath is managed
-  code, and the suite passes there unchanged). Measured on main 0b84910c, 2026-12-10: stock 1928 passed in 8 min,
-  MMH 5.5 1774 passed + 136 stock-only skipped in 11 min; a filtered run about 1.5 min. `--results DIR` fetches the
-  per-test outcomes and logs; `--mem MB` lowers the container's cap when the server is short (a filtered run fits 2500).
+- **Full suite of an exact commit**: `tools/remote/test.sh [REV|--dirty] [--stock|--mmh|--both] [--filter X]`
+  (default: `HEAD` of your worktree, both data sets). It need not be pushed; `--dirty` = HEAD + your uncommitted tracked
+  changes (new files after `git add -N`). The run goes to the server or to this PC, **whichever has room first**
+  (`--where auto`, the default: it joins the server's line and asks the PC every 20 s; the server wins a tie;
+  `--where server` / `--where local` or `H5_TEST_WHERE` pin it). Same steps on both (`tools/remote/server/in-test.sh`):
+  `dotnet build H5Reborn.sln` + `game/H5Reborn.csproj` once, then every test project of the solution on each data set
+  from that one build (3 test processes at a time on the server, 5 on the PC, over both sets, the long assemblies first), build errors, each
+  assembly's totals, the failed tests, a `[set] RESULT` line per data set; exit 0 / 1, 75 = no machine had room in time.
+  This is the full suite on both data sets that "Build & test loop" asks for after a change to shared engine code,
+  determinism goldens included (DetMath is managed code: the Linux container and the Windows PCs give the same goldens).
+  `--results DIR` fetches the per-test outcomes and logs.
+  - **Server**: `git archive` of the commit (without `beta/`) in a container with the Windows PCs' toolchain (.NET SDK
+    8.0.415, runtime 8.0.21). **One run on the server at a time** (the CI's, yours, every other helper's: first come,
+    first served; yours prints "waiting for the build slot" and starts by itself); `--mem MB` lowers the container's cap
+    (a filtered run fits 2500). Two at once do not fit its memory (8 - 9 GB to spare, 4.5 GB a run, 3 GB kept free).
+  - **This PC**: `tools/dev/full.sh` (same arguments; `--status` says whether it has room): a clean checkout of the
+    commit in the pool worktree `G:/H5Reborn-wt/_full1` (bin/obj kept between runs: incremental build), one full run
+    at a time, only with 7 GB of RAM free and a free heavy.sh slot (it takes one itself: do not wrap it).
+  - Do not start a second run to "get ahead", and prefer a `--filter` run while iterating. Runs in the server's line
+    whose commit yours contains (or the other way round) are named when yours joins; none is skipped: a pass of a
+    later commit is not a pass of an earlier one.
+  - Measured 2026-12-15 (main 2b1c8486: stock 2061 passed, MMH 5.5 1987 passed on the server; 2100 / 1982 on the PC,
+    whose installs are complete): before, 12 - 14 min a run, server only (per data set 63 s build + 250 s tests, 17 s
+    upload). Now 7 min on the server (50 s build + 360 s tests for both sets) or 5 - 6 min on the PC (warm: 22 s build
+    + 260 s tests; the pool worktree's first build ever 4 min), the two machines working at the same time. The floor
+    is H5.AdvNet.Tests (3 min whatever the CPUs: its SoakTests class runs 160 s of tests one after the other).
 - **Local runs** are `tools/dev/quick.sh` (the affected tests) and Godot / screenshot work (the hidden-desktop launcher);
-  whole suites go to the server.
+  whole suites go through `tools/remote/test.sh`.
 - A test that fails in the full run is run once more alone; "passed only when rerun alone" is reported and does not fail
   the run. Today that is two lobby tests of H5.AdvNet.Tests (`NetworkedGameAndReconnectReplay`,
   `RequestsGoThroughTheHostAndReachTheStartedGame`: a client never gets connected while the whole assembly starts on
@@ -125,6 +142,6 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
 - **On the server** everything of ours lives in `~/h5ci` and in `h5ci-*` containers / images / volumes; the game data of
   the h5reborn-web app is mounted read-only (plus `~/h5ci/testdata`: the music and video folders two tests read,
   `tools/remote/sync-testdata.sh`). Do not touch other containers or `/opt/containers/config`; keep the caps
-  (6 CPUs at low CPU priority, 4.5 GB a test container, 6 GB the web build, no swap, one build at a time; a run starts only while 3 GB of the host's memory stay free, waits otherwise, and is
+  (9 CPUs for a test container while the Ghidra container is idle, else 6, at low CPU priority; 4.5 GB a test container; 6 CPUs / 6 GB the web build; no swap; one build at a time; a run starts only while 3 GB of the host's memory stay free, waits otherwise, and is
   stopped if the host gets low all the same). Never print the app's `.env` / basic-auth secrets; never copy game data
   anywhere else.

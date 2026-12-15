@@ -43,7 +43,9 @@ h5r_begin() {
     echo \$RUN")" || { echo "error: could not prepare the run on $H5R_HOST" >&2; return 1; }
   trap h5r_end EXIT
   trap 'exit 130' INT TERM HUP
-  git archive --format=tar "$H5R_REV" | gzip -1 | "${H5R_SSH[@]}" "cat > $H5R_RUN/src.tgz" \
+  # H5R_EXCLUDE: top-level folders a run does not read (beta/ = the 75 MB packaged build: 17 s of upload against 4 s).
+  local ex=() e; for e in ${H5R_EXCLUDE:-}; do ex+=(":(exclude)$e"); done
+  git archive --format=tar "$H5R_REV" ${ex:+. "${ex[@]}"} | gzip -1 | "${H5R_SSH[@]}" "cat > $H5R_RUN/src.tgz" \
     || { echo "error: could not send the sources" >&2; return 1; }
 }
 
@@ -57,6 +59,24 @@ h5r_run() {
 
 h5r_end() {
   [ -n "${H5R_RUN:-}" ] || return 0
-  "${H5R_SSH[@]}" "bash $H5R_RUN/ctl/h5ci.sh clean $H5R_RUN" </dev/null >/dev/null 2>&1 || true
+  "${H5R_SSH[@]}" "bash $H5R_RUN/ctl/h5ci.sh cancel $H5R_RUN" </dev/null >/dev/null 2>&1 || true
   H5R_RUN=""
+}
+
+# h5r_queue_note: the server's line, and the runs in it whose commit H5R_REV (or HEAD, for --dirty) contains or is
+# contained in. Nothing is skipped on that account: a pass of a later commit is not a pass of an earlier one.
+h5r_queue_note() {
+  local mine id st sha ahead=0 full
+  mine=$(git rev-parse -q --verify "$H5R_REV^{commit}" 2>/dev/null || git rev-parse HEAD)
+  while read -r id st; do
+    [ -n "$id" ] && [ "$id" != "$(basename "$H5R_RUN")" ] || continue
+    ahead=$((ahead + 1))
+    sha=$(printf '%s\n' "$id" | sed -n 's/^[0-9]\{8\}-[0-9]\{6\}-\([0-9a-f]\{7,40\}\)-[0-9]*$/\1/p; s/^ci-.*-\([0-9a-f]\{7,40\}\)$/\1/p')
+    full=$(git rev-parse -q --verify "$sha^{commit}" 2>/dev/null) || continue
+    if [ "$full" = "$mine" ]; then echo "note: $id in the server's line ($st) tests this same commit"
+    elif git merge-base --is-ancestor "$full" "$mine" 2>/dev/null; then echo "note: $id in the server's line ($st) tests $sha, which this commit contains (both run)"
+    elif git merge-base --is-ancestor "$mine" "$full" 2>/dev/null; then echo "note: $id in the server's line ($st) tests $sha, which contains this commit (both run)"; fi
+  done < <("${H5R_SSH[@]}" "bash $H5R_RUN/ctl/h5ci.sh queue" </dev/null 2>/dev/null)
+  [ $ahead -gt 0 ] && echo "server: $ahead run(s) in line before this one"
+  return 0
 }

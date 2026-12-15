@@ -76,13 +76,54 @@ internal static unsafe class Program
         return error == null ? 0 : ExitUsage;
     }
 
+    // A desktop that another launcher holds cannot be opened from here (OpenDesktop / CreateDesktop: error 5), so two
+    // runs at once used to fail with "CreateDesktop failed". Each launcher now takes the first free one of NAME,
+    // NAME-2 ... NAME-32 (one launcher at a time looks, under a named mutex); when none can be had (all taken, or the
+    // desktop heap is full) it waits and looks again, for up to H5_DESKTOP_WAIT seconds (default 300).
+    private static IntPtr OpenOrCreateDesktop(ref string desktopName)
+    {
+        double waitSec = 300;
+        string? w = Environment.GetEnvironmentVariable("H5_DESKTOP_WAIT");
+        if (w != null && double.TryParse(w, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double v) && v >= 0) waitSec = v;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        bool said = false;
+        int err = 0;
+        using var gate = new System.Threading.Mutex(false, "H5RebornHiddenDesktop-" + desktopName);
+        while (true)
+        {
+            bool held = false;
+            try { held = gate.WaitOne(TimeSpan.FromSeconds(30)); }
+            catch (System.Threading.AbandonedMutexException) { held = true; }
+            try
+            {
+                for (int n = 1; n <= 32; n++)
+                {
+                    string name = n == 1 ? desktopName : desktopName + "-" + n;
+                    IntPtr hDesk = OpenDesktopW(name, 0, false, DESKTOP_ALL);
+                    if (hDesk == IntPtr.Zero)
+                        hDesk = CreateDesktopW(name, null, IntPtr.Zero, 0, DESKTOP_ALL, IntPtr.Zero);
+                    if (hDesk != IntPtr.Zero) { desktopName = name; return hDesk; }
+                    err = Marshal.GetLastWin32Error();
+                    if (err != 5) break;   // not "in use by another launcher": more names will not help
+                }
+            }
+            finally { if (held) gate.ReleaseMutex(); }
+            if (sw.Elapsed.TotalSeconds >= waitSec)
+                throw new Win32Exception(err, $"CreateDesktop failed for {desktopName} (error {err}) after {(int)sw.Elapsed.TotalSeconds} s");
+            if (!said)
+            {
+                Console.Error.WriteLine($"hidden-desktop: no desktop {desktopName}[-N] to be had yet (error {err}), waiting");
+                said = true;
+            }
+            System.Threading.Thread.Sleep(500 + Random.Shared.Next(1000));
+        }
+    }
+
     private static int Run(string desktopName, double timeoutSec, string[] command)
     {
         // Keep our own handle open for the whole run: a desktop lives as long as someone holds it.
-        IntPtr hDesk = OpenDesktopW(desktopName, 0, false, DESKTOP_ALL);
-        if (hDesk == IntPtr.Zero)
-            hDesk = CreateDesktopW(desktopName, null, IntPtr.Zero, 0, DESKTOP_ALL, IntPtr.Zero);
-        if (hDesk == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateDesktop failed");
+        IntPtr hDesk = OpenOrCreateDesktop(ref desktopName);
 
         string lpDesktop = WindowStationName() + "\\" + desktopName;
 

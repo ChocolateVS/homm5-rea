@@ -14,6 +14,9 @@ tools/hidden-desktop/run.sh [--desktop NAME] [--timeout SECONDS] [--] COMMAND [A
 `hidden-desktop.exe` with the same arguments; from PowerShell call that exe directly.
 
 - The desktop is opened if it exists, otherwise created; it is never switched to and lives while a run holds it.
+  A desktop held by another run cannot be shared, so runs at the same time each take the first free one of `H5Test`,
+  `H5Test-2` ... `H5Test-32` by themselves (no "CreateDesktop failed", no retry by hand); when none can be had the
+  launcher waits up to `H5_DESKTOP_WAIT` seconds (default 300), then exits 125.
 - stdin/stdout/stderr are passed through; the exit code is the command's (124 on `--timeout`, 130 on Ctrl+C,
   125 on launcher errors such as a command that cannot be started).
 - The command and everything it starts run in a kill-on-close job: Ctrl+C, the timeout, the command exiting, or
@@ -44,7 +47,7 @@ it has no command-line switch for it. `run.sh` sets that variable for the Godot 
 
 - default: a fresh folder per run, `%LOCALAPPDATA%/H5Reborn/test-userdata/run-<date>-<time>-<pid>/`
   (Linux: `~/.cache/h5reborn/test-userdata/`); the `user://` path is printed on stderr
-  (`hidden-desktop: user:// = …`). Run folders older than a day are deleted by later runs.
+  (`hidden-desktop: user:// = …`). Run folders older than a day are deleted by later runs (in the background, at most once an hour).
 - `user://shader_cache` and `user://vulkan` (Godot's shader and pipeline caches) are junctions (Linux: symlinks) to
   `test-userdata/cache/`, shared by all runs, so start-up stays fast.
 - `H5_USERDATA=DIR`: use DIR instead (kept; for a save in one run and a load in the next).
