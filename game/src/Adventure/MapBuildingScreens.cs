@@ -361,6 +361,26 @@ public static class SeerHutBox
         var game = adv.Session.Game;
         var o = adv.Session.Map.Objects[hut];
         var q = o.Quest!;
+        int human = adv.Session.Human.Index;
+        if (game.SeerHutAlternateBox(human, hut))
+        {
+            // A failed quest (hut vf 0x1c = 4): the alternate window 006f0d20 / 006ef3f0 — the common message box (Box0p,
+            // 00676290(2)) with ID_SEER_HUT's TITLE_TEXT, the hero's picture (vf 0x294(3)), QUEST_FORMAT with the quest's
+            // caption and description, OK enabled; OK (or Enter / Esc, the button's reactions) runs the box mode's
+            // callback (006ef1b0): accept in mode 1, Complete in modes 2 / 3.
+            string text = (UiGameRoot.RelatedText(Texts, "QUEST_FORMAT") ?? "")
+                .Replace("<value=caption>", q.Objective.Caption ?? "").Replace("<value=desc>", q.Description ?? "");
+            AdvDialogs.Message(layer, UiGameRoot.RelatedText(Texts, "TITLE_TEXT") ?? "", text, TownUi.HeroFace(hero), () =>
+            {
+                var r = offer
+                    ? adv.Session.Apply(new AcceptSeerQuestCmd(hero.Id, hut) { Player = human })
+                    : adv.Session.Apply(new CompleteSeerQuestCmd(hero.Id, hut) { Player = human });
+                if (!r.Ok) GD.PushWarning($"[H5] seer hut (failed quest): {r.Error}");
+                adv.Hud.Refresh();
+                closed();
+            });
+            return;
+        }
         // Centred over a modal blocker, like the stock message boxes (AdvDialogs).
         var dim = new ColorRect { Color = new Color(0, 0, 0, 0.35f), AnchorRight = 1, AnchorBottom = 1, MouseFilter = Control.MouseFilterEnum.Stop };
         var box = new UiScreen("UI/SeerHut/Main.(WindowSimple).xdb");

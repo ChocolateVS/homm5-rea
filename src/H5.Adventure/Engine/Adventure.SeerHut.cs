@@ -183,6 +183,15 @@ public sealed partial class Adventure
     public bool SeerQuestFailed(int player, int hut) => S.Obj(hut).QuestFailedBy.Contains(player);
 
     /// <summary>
+    /// Whether the visit opens the hut's alternate window (005a5d90 case 0x1d: hut vf 0x1c = 004f2660, the player's hidden
+    /// quest objective's state (+0x14, objective vf 0x54), is 4 → 006f0ee0 with param 6 set → 006f0d20 / 006ef3f0) instead of
+    /// the quest screen: a quest failed by a ban. The window is the common message box (00676290(2), Box0p) and its only
+    /// result (vf 0x3c = 006ef1b0, which the box's confirm 00675e60 calls) is the hut callback of the box mode: mode 1
+    /// accept (callback vf 0), modes 2 / 3 Complete (vf 4) — for a failed quest the hand-in that ends it without the award.
+    /// </summary>
+    public bool SeerHutAlternateBox(int player, int hut) => SeerQuestFailed(player, hut) && !S.Obj(hut).QuestDoneBy.Contains(player);
+
+    /// <summary>
     /// The common objective's state listener (00afb410) for a player's quest objective entering state 2 (taken) with
     /// AllowMultipleActivations off, or state 3 (completed) with AllowMultipleCompletions off: the player is recorded (+0x16c)
     /// and every other player whose objective is still active (state 2) is checked again (vf 0x60(…, 1, 0) → 00c603f0),

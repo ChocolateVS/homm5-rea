@@ -646,7 +646,7 @@ public sealed partial class Adventure
     /// <summary>
     /// Hut of Magi (00b02740 case 0x21): the eyes are the buildings of type 0x22 (BUILDING_EYE_OF_MAGI) in the hut's
     /// group (player vfunc 0x40 → vfunc 8(0x22, hut +0x9c GroupID)); radius 10 is revealed around each (0098f4e0).
-    /// For a human player (player vfunc 0x138 false, hero vfunc 0x190) the eye tiles go into a CEventShowMapAreas
+    /// For a human player (world vfunc 0x138 false, player vfunc 0x190 = 004fb8c0: human, debug byte 00fd5c9c clear) the eye tiles go into a CEventShowMapAreas
     /// (009c8e20 → 00c5c5e0) and the client tours them (<see cref="MissionCameraTour"/>). No text.
     /// </summary>
     void HutOfMagi(HeroState h, PlayerState p, MapObject o)

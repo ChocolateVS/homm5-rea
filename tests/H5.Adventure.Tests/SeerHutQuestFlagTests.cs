@@ -75,12 +75,16 @@ public class SeerHutQuestFlagTests(Fixture f)
             Assert.Equal(a.Owner, g.S.Obj(hut.Index).QuestBanPlayer);
             // B's active quest is failed (state 4): the box counts it as fulfilled (004f25f0), Complete gives nothing.
             Assert.True(g.SeerQuestFailed(b.Owner, hut.Index));
+            // A failed quest opens the alternate window (hut vf 0x1c = 4 → 006f0d20), a's completed one does not.
+            Assert.True(g.SeerHutAlternateBox(b.Owner, hut.Index));
+            Assert.False(g.SeerHutAlternateBox(a.Owner, hut.Index));
             b.Artifacts.Remove(art);
             Assert.True(g.SeerQuestMet(b, hut.Index));
             var before = (b.Experience, b.Artifacts.Count, g.S.Players.First(p => p.Index == b.Owner).Purse[Purse.Gold]);
             Assert.True(As(g, b, new CompleteSeerQuestCmd(b.Id, hut.Index)));
             Assert.Equal(before, (b.Experience, b.Artifacts.Count, g.S.Players.First(p => p.Index == b.Owner).Purse[Purse.Gold]));
             Assert.Contains(b.Owner, g.S.Obj(hut.Index).QuestDoneBy);
+            Assert.False(g.SeerHutAlternateBox(b.Owner, hut.Index));   // handed in: no box at all
         }
         finally { q.AllowMultipleActivations = ama; q.AllowMultipleCompletions = amc; }
     }
