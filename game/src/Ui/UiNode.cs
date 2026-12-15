@@ -277,13 +277,17 @@ public partial class UiNode : Control
     public bool ResizesOnText => (bool?)Window.RawInstance?.Element("ResizeOnTextSet") == true;
     public bool ResizesWidthOnText => (bool?)Window.RawInstance?.Element("ResizeWidthOnTextSet") == true;
 
+    /// <summary>The text is tokenized under ml_force_split_words = 1 (see UiMarkup.Tokenize): set by the screens that set the
+    /// variable around their text (save info 007f7bb0 / 007f7540).</summary>
+    public bool ForceSplitWords { get; set; }
+
     /// <summary>Size of the laid-out text when wrapped to <paramref name="width"/> (0 = no wrapping).</summary>
     public Vector2 MeasureText(float width)
     {
         var markup = CurrentMarkup(CurrentVisual());
         if (markup.Length == 0) return Vector2.Zero;
-        if (width > 0) return BitmapTextLayout.Block(markup, _values, width, scale: Screen?.UiScale).Size;
-        var line = BitmapTextLayout.Block(markup, _values, 100000, wrap: false, scale: Screen?.UiScale);
+        if (width > 0) return BitmapTextLayout.Block(markup, _values, width, scale: Screen?.UiScale, forceSplitWords: ForceSplitWords).Size;
+        var line = BitmapTextLayout.Block(markup, _values, 100000, wrap: false, scale: Screen?.UiScale, forceSplitWords: ForceSplitWords);
         return new Vector2(line.MaxLineWidth, line.Size.Y);
     }
 
@@ -298,7 +302,7 @@ public partial class UiNode : Control
         {
             // The exe wraps the text at the full window width and places the block by the text placement's
             // set alignments only (UiLayout.PlaceText, H5_Game.exe 00a4d7b0), in window-local space.
-            _textLayout = BitmapTextLayout.Block(markup, _values, Size.X, scale: Screen?.UiScale);
+            _textLayout = BitmapTextLayout.Block(markup, _values, Size.X, scale: Screen?.UiScale, forceSplitWords: ForceSplitWords);
             var (tx, ty) = UiLayout.PlaceText(placement, new UiRect(0, 0, (int)Size.X, (int)Size.Y),
                 (int)_textLayout.Size.X, (int)_textLayout.Size.Y);
             _textLayout.At(new Vector2(tx, ty));

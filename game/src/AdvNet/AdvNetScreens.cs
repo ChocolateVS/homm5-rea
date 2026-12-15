@@ -46,7 +46,9 @@ public static class AdvNetScreens
 }
 
 /// <summary>One map entry of the create screens (stock, user or a generated random map).</summary>
-sealed record MapEntry(string Id, string Name, int Humans, int Size, string Description, RmgSettings? Rmg);
+/// <summary>Rich: the entry the custom game's list shows for the same map — the three create screens (custom 00774f80,
+/// network 007034b0, hot seat 0077a9c0) build the same map list (007060b0, rows 00706380) and map info (00707900 / 00707920).</summary>
+sealed record MapEntry(string Id, string Name, int Humans, int Size, string Description, RmgSettings? Rmg, H5Reborn.Adventure.CustomGameScreen.MapEntry? Rich = null);
 
 /// <summary>
 /// UI/MPCreate ("Create Standard game", network) and UI/HotSeat ("Hot-Seat: Create game"):
@@ -204,7 +206,8 @@ public partial class AdvSetupScreen : UiScreen
                 var desc = files.ReadText((string?)x.Element("DescriptionFileRef")?.Attribute("href"), files.MapXdbPath)?.Trim() ?? "";
                 if (_network && humans < 2) continue;
                 if (!_network && humans < 2) continue;
-                _maps.Add(new MapEntry(r.Id, string.IsNullOrEmpty(name) ? r.Id[(r.Id.LastIndexOfAny(new[] { '/', ':' }) + 1)..] : name, humans, size, desc, null));
+                _maps.Add(new MapEntry(r.Id, string.IsNullOrEmpty(name) ? r.Id[(r.Id.LastIndexOfAny(new[] { '/', ':' }) + 1)..] : name, humans, size, desc, null,
+                    H5Reborn.Adventure.CustomGameScreen.EntryOf(r, listedOnly: false)));
             }
             catch (Exception e) { GD.Print($"[advnet] skipping map {r.Id}: {e.Message}"); }
         }
@@ -218,20 +221,23 @@ public partial class AdvSetupScreen : UiScreen
         for (int i = 0; i < bars.Length; i++) SetVisible(bars[i], i == column);
         _maps.Sort((a, b) => column switch
         {
-            2 => a.Humans.CompareTo(b.Humans),
+            1 => string.CompareOrdinal(a.Rich?.GoalKey, b.Rich?.GoalKey),
+            2 => a.Rich != null && b.Rich != null
+                ? CustomMapList.ComparePlayers(CustomMapList.TeamSizes(a.Rich.Teams), CustomMapList.TeamSizes(b.Rich.Teams))
+                : a.Humans.CompareTo(b.Humans),
             3 => a.Size.CompareTo(b.Size),
             _ => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase),
         });
         _list.SetRows(_maps.Select(m => new[]
         {
-            $"<body>{ChatLogView.Escape(m.Name)}", "<body>Standard", $"<body>{m.Humans}", $"<body>{SizeName(m.Size)}",
+            $"<body>{ChatLogView.Escape(m.Name)}", $"<body>{GoalOf(m)}", $"<body>{PlayersOf(m)}", $"<body>{SizeName(m.Size)}",
         }).ToList());
     }
 
-    static string SizeName(int tiles) => tiles switch
-    {
-        <= 72 => "Tiny", <= 96 => "Small", <= 136 => "Medium", <= 176 => "Large", <= 216 => "XL", <= 256 => "Huge", _ => "Impossible",
-    };
+    /// <summary>The list columns and the info values (00706380 / 00707920): goal 00704ff0, players 00707330, size 007f6410.</summary>
+    static string SizeName(int tiles) => H5Reborn.Adventure.CustomGameScreen.SizeName(tiles);
+    static string GoalOf(MapEntry m) => m.Rich != null ? H5Reborn.Adventure.CustomGameScreen.GoalText(m.Rich) : "";
+    static string PlayersOf(MapEntry m) => m.Rich != null ? H5Reborn.Adventure.CustomGameScreen.PlayersText(m.Rich) : m.Humans.ToString();
 
     void Select(int i)
     {
@@ -246,16 +252,14 @@ public partial class AdvSetupScreen : UiScreen
     {
         var sel = _selected;
         // The catalogue entry the custom game screen shows for the same map (underground flag, thumbnails).
-        H5Reborn.Adventure.CustomGameScreen.MapEntry? rich = sel == null ? null
-            : sel.Rmg != null ? H5Reborn.Adventure.CustomGameScreen.Generated(new H5Reborn.Adventure.GeneratedMaps.Record(sel.Name, sel.Rmg))
-            : MapCatalog.Find(Game.Instance.Fs, Game.Instance.Install, sel.Id) is { } r ? H5Reborn.Adventure.CustomGameScreen.EntryOf(r, listedOnly: false) : null;
+        var rich = sel?.Rich;
         Find("mapinfo/mapname")?.SetValue("value", sel != null ? ChatLogView.Escape(sel.Name) : "");
         Find("mapinfo/mapdesc")?.SetValue("value", sel != null ? ChatLogView.Escape(sel.Description) : "");
         if (Find("mapinfo/mapinfo/values") is { } v)
         {
-            v.SetValue("players", sel != null ? sel.Humans.ToString() : "");
+            v.SetValue("players", sel != null ? PlayersOf(sel) : "");
             v.SetValue("size", sel != null ? SizeName(sel.Size) : "");
-            v.SetValue("goal", sel != null ? "Standard" : "");
+            v.SetValue("goal", sel != null ? GoalOf(sel) : "");
             string under = "";
             if (rich != null && Find("mapinfo") is { } panel
                 && panel.Window.RelatedTexts.TryGetValue(rich.Underground ? "underground_yes" : "underground_no", out var path))
@@ -269,7 +273,8 @@ public partial class AdvSetupScreen : UiScreen
 
     void Generated(RmgSettings rmg, string name)
     {
-        var entry = new MapEntry("rmg:" + rmg.Seed, name, rmg.Players, RmgSizeTiles(rmg.Size), $"{rmg.Template}", rmg);
+        var entry = new MapEntry("rmg:" + rmg.Seed, name, rmg.Players, RmgSizeTiles(rmg.Size), $"{rmg.Template}", rmg,
+            H5Reborn.Adventure.CustomGameScreen.Generated(new H5Reborn.Adventure.GeneratedMaps.Record(name, rmg)));
         _maps.Insert(0, entry);
         Sort(_sort);
         Select(_maps.IndexOf(entry));

@@ -34,6 +34,9 @@ public class TextLayoutTests(InstallFixture install) : IClassFixture<InstallFixt
         Assert.Equal("W:a,B,B,W:b,B", Kinds(m.Tokenize("a\r\n\r\nb")));
         // A CR LF right after a tag is swallowed: <br> then CR LF breaks once.
         Assert.Equal("W:a,B,W:b,B", Kinds(m.Tokenize("a<br>\r\nb")));
+        // ml_force_split_words (00cc09c2): a word of two or more characters ends before the next non-digit.
+        Assert.Equal("W:ca,W:mp,W:ai,W:gn,S,W:a1234,W:b,B", Kinds(m.Tokenize("campaign a1234b", forceSplitWords: true)));
+        Assert.Equal("W:campaign,B", Kinds(m.Tokenize("campaign")));
         // A tag splits a word; the stream always ends with a break; <br> at the end adds an empty line.
         Assert.Equal("W:ab,W:cd,B", Kinds(m.Tokenize("ab<color=FFFF0000>cd")));
         Assert.Equal("W:a,B,B", Kinds(m.Tokenize("a<br>")));

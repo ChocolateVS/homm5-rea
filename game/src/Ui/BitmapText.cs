@@ -26,12 +26,12 @@ public sealed class BitmapTextLayout
     public Vector2 Origin { get; private set; }
 
     /// <summary>Lays out <paramref name="markup"/> wrapped at <paramref name="width"/> UI units (no placement).</summary>
-    public static BitmapTextLayout Block(string markup, IReadOnlyDictionary<string, string>? values, float width, bool wrap = true, float? scale = null)
+    public static BitmapTextLayout Block(string markup, IReadOnlyDictionary<string, string>? values, float width, bool wrap = true, float? scale = null, bool forceSplitWords = false)
     {
         var res = UiResources.Instance;
         float s = scale ?? Settings.VideoSettings.UiScale;
         if (s <= 0) s = 1;
-        var stream = res.Markup.Tokenize(markup, null, values);
+        var stream = res.Markup.Tokenize(markup, null, values, forceSplitWords);
         var block = UiTextLayout.Layout(stream, res.Fonts, width * s, s, wrap);
         var layout = new BitmapTextLayout
         {

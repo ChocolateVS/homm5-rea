@@ -179,7 +179,7 @@ public partial class CustomGameScreen : UiScreen
     }
 
     /// <summary>The size text of the list column and info panel (00706380 / 00707920 → 007f6410, map_sizes "size%d").</summary>
-    static string SizeName(int tiles) => MapDescriptionPanel.MapSizeText(tiles);
+    internal static string SizeName(int tiles) => MapDescriptionPanel.MapSizeText(tiles);
 
     internal static string GoalText(MapEntry m) => m.CustomGoal ?? Text($"UI/MPCreate/Maps/Goals/{m.GoalKey}.txt", m.GoalKey);
 

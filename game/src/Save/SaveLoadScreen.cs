@@ -207,6 +207,8 @@ public partial class SaveLoadScreen : UiScreen
         if (campaign)
         {
             Row("count", "missionscount", h.MissionsCount.ToString());
+            // 007f7bb0 sets ml_force_split_words (and the unread ml_force_split_digits_sequence) to 1 around this text.
+            if (Part("campaigndescr", "value") is { } descr) descr.ForceSplitWords = true;
             Row("campaigndescr", "campaigndescription", h.CampaignDescription ?? "");
         }
         else

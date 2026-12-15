@@ -199,8 +199,12 @@ public sealed class UiMarkup
     /// start, or after another '\r') is dropped together with the character after it, so "&lt;br&gt;\r\n"
     /// breaks once. Tags take effect between tokens: a tag inside a word splits it. Macro tags, &lt;value=..&gt;
     /// and &lt;hotkey=..&gt; are spliced into the stream at the tag (00cbf0d0). The stream always ends with a break.
+    /// <paramref name="forceSplitWords"/> is the console variable ml_force_split_words (00cbef40: 1 when the file
+    /// widechar.chk exists, which no install ships; the save screens set it around the campaign / combat description,
+    /// 007f7bb0 / 007f7540): a word of more than one character ends before the next character unless that is a digit
+    /// (00cc09c2), so the layout may break it there.
     /// </summary>
-    public UiMlStream Tokenize(string text, UiMlState? initial = null, IReadOnlyDictionary<string, string>? values = null)
+    public UiMlStream Tokenize(string text, UiMlState? initial = null, IReadOnlyDictionary<string, string>? values = null, bool forceSplitWords = false)
     {
         var result = new UiMlStream();
         var items = result.Items;
@@ -251,7 +255,12 @@ public sealed class UiMarkup
                 continue;
             }
             int cat = c switch { '<' => 7, '>' => 6, ' ' => 1, '\n' => 4, '\r' => 5, _ => 2 };
-            if (cat == prev && cat is 1 or 2 or 4) { tok.Append(c); continue; }
+            if (cat == prev && cat is 1 or 2 or 4)
+            {
+                if (cat == 2 && forceSplitWords && tok.Length > 1 && c is < '0' or > '9') Emit();
+                tok.Append(c);
+                continue;
+            }
             if (prev is 1 or 2 or 4) Emit();
             else if (cat == 5) { Next(out _); prev = 5; continue; }
             tok.Clear();
