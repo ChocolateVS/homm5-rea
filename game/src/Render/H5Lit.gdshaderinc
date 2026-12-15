@@ -70,6 +70,30 @@ void h5_point_lights_add(vec3 world_pos, vec3 world_normal, inout vec3 lit, inou
 	shadowed = pow(min(shadowed * shadowed * shadowed + acc, 1.0), vec3(1.0 / 3.0));
 }
 
+// A skinned object (H5_Game.exe 00cf9880, the branch for objects drawn through 00c6b0b0): one light vector per light for
+// the whole object. With C, r the centre and half diagonal of the object's box (00c6b4a0: 00465750 on the object's
+// +0x7c / +0x88 corners), t = |L - C|^2 + 0.25 r^2 and strength = max(0, R^2 - t) / R^2 / (64 t / R^2 + 0.25), each vertex
+// gets max(N . normalize(L - C), 0) * strength * colour^3 (kernel 00cf8d80; the vector is stored * 8191 in 16 bits, so the
+// strength tops out at 4 as in the per-vertex kernel).
+void h5_point_lights_object(vec3 center, float radius, vec3 world_normal, inout vec3 lit, inout vec3 shadowed) {
+	int n = int(h5_point_light_count + 0.5);
+	if (n <= 0) return;
+	vec3 nn = normalize(world_normal);
+	vec3 acc = vec3(0.0);
+	for (int i = 0; i < n; i++) {
+		vec4 pr = texelFetch(h5_point_lights, ivec2(i, 0), 0);
+		vec3 d = pr.xyz - center;
+		float d2 = dot(d, d), r2 = pr.w * pr.w;
+		float t = d2 + 0.25 * radius * radius;
+		if (t >= r2 || d2 <= 0.0) continue;
+		float q = t / r2;
+		float s = min((1.0 - q) / (64.0 * q + 0.25), 4.0) * max(dot(nn, d) * inversesqrt(d2), 0.0);
+		acc = min(acc + min(s * texelFetch(h5_point_lights, ivec2(i, 1), 0).rgb, 1.0), 1.0);
+	}
+	lit = pow(min(lit * lit * lit + acc, 1.0), vec3(1.0 / 3.0));
+	shadowed = pow(min(shadowed * shadowed * shadowed + acc, 1.0), vec3(1.0 / 3.0));
+}
+
 float h5_fog_factor(float view_depth, float world_height) {
 	if (h5_fog_enabled < 0.5) return 1.0;
 	float dd = h5_fog_params.y - h5_fog_params.x;

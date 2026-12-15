@@ -73,8 +73,10 @@ public static class H5Lighting
     /// <summary>A point light in Godot world space (2 units per map tile): position, Radius and Color as authored.</summary>
     public readonly record struct PointLight(Vector3 Position, float Radius, Vector3 Color);
 
-    /// <summary>Lights the shaders loop over per vertex (the largest stock / MMH 5.5 arena map has 52).</summary>
-    public const int MaxPointLights = 64;
+    /// <summary>Most lights one frame can carry: the light texture's largest width. The original keeps the lights in
+    /// growable lists and has no limit (00cfa830 walks the whole lists at state +0x68 and +0x74); this many are never
+    /// in one view (the largest stock / MMH 5.5 arena map has 52, the adventure map publishes those in the view only).</summary>
+    public const int MaxPointLights = 2048;
 
     /// <summary>
     /// The scene's static point lights (map objects' "pointLights") for the H5Lit shaders; <see cref="Apply"/> clears them,
@@ -104,20 +106,23 @@ public static class H5Lighting
 
     static ImageTexture? _pointLights;   // kept alive: the global parameter holds no reference of its own
 
-    /// <summary>MaxPointLights × 2 float texels: row 0 = position and radius, row 1 = (modification · colour)³.</summary>
+    /// <summary>Width × 2 float texels (width: a power of two from 64 that holds the lights): row 0 = position and
+    /// radius, row 1 = (modification · colour)³.</summary>
     static ImageTexture PointLightTexture(IReadOnlyList<PointLight> lights, Vector3 mod)
     {
-        var data = new float[MaxPointLights * 2 * 4];
+        int width = 64;
+        while (width < Math.Min(lights.Count, MaxPointLights)) width *= 2;
+        var data = new float[width * 2 * 4];
         for (int i = 0; i < Math.Min(lights.Count, MaxPointLights); i++)
         {
             var l = lights[i];
             data[i * 4] = l.Position.X; data[i * 4 + 1] = l.Position.Y; data[i * 4 + 2] = l.Position.Z; data[i * 4 + 3] = l.Radius;
-            int c = (MaxPointLights + i) * 4;
+            int c = (width + i) * 4;
             for (int k = 0; k < 3; k++) { float v = mod[k] * l.Color[k]; data[c + k] = v * v * v; }
         }
         var bytes = new byte[data.Length * 4];
         Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length);
-        return ImageTexture.CreateFromImage(Image.CreateFromData(MaxPointLights, 2, false, Image.Format.Rgbaf, bytes));
+        return ImageTexture.CreateFromImage(Image.CreateFromData(width, 2, false, Image.Format.Rgbaf, bytes));
     }
 
     public readonly record struct Fog(bool Enabled, Vector3 Color, float MinDist, float MaxDist, float MinZ, float MaxZ);

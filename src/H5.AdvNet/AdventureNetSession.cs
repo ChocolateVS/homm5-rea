@@ -691,7 +691,12 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         var rb = new RunningBattle(net, pb, atk, def, _turnStamp, forAi);
         _battles.Add(rb);
         _g.S.Battle = null;
-        foreach (var (side, start) in net.Start()) Out(side).Add(start);
+        foreach (var (side, start) in net.Start())
+        {
+            // The two sides' owners (-1: no player), for the turn bar's icon backgrounds (005630e0: the army's player's colour).
+            ((JsonObject)start["start"]!)["owners"] = new JsonArray(atk, def);
+            Out(side).Add(start);
+        }
         var updates = new List<JsonObject>();
         net.RunAi(updates, now);
         PublishBattle(rb, updates);
@@ -985,6 +990,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
                     ["resync"] = new JsonObject
                     {
                         ["state"] = JsonNode.Parse(rb.Net.Battle.State.Serialize()), ["hash"] = rb.Net.Battle.State.ComputeHash(), ["mySide"] = bs,
+                        ["owners"] = new JsonArray(rb.AtkOwner, rb.DefOwner),
                     },
                 });
             if (battle.Count > 0) payload["battle"] = new JsonArray(battle.ToArray());

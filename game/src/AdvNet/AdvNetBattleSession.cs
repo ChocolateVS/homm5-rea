@@ -38,9 +38,14 @@ public sealed class AdvNetBattleSession : CombatSession
     public override string DesyncText => "Desync detected: this client's game differs from the host's; getting the whole state from the host again.";
 
     /// <summary>The surrender box's gold check (00570cf0): my player's gold in the replicated adventure state.</summary>
-    /// <summary>Own side: this player's colour; the other side's player is not in the battle start message (null).</summary>
-    public override string? PlayerColour(int side) => side == _replica.MySide
-        ? _net.Replica.View.Players.FirstOrDefault(p => p.Index == _net.Replica.MyPlayer)?.Colour : null;
+    /// <summary>The side's owner's colour (the battle start message's owners; PCOLOR_NEUTRAL without a player), as in a
+    /// local adventure battle; without owners in the message only the own side's is known.</summary>
+    public override string? PlayerColour(int side)
+    {
+        int owner = _replica.Owners is { } o && side is 0 or 1 ? o[side] : side == _replica.MySide ? _net.Replica.MyPlayer : -2;
+        if (owner == -2) return null;
+        return owner < 0 ? "PCOLOR_NEUTRAL" : _net.Replica.View.Players.FirstOrDefault(p => p.Index == owner)?.Colour;
+    }
     public override long Gold(int side) => side == _replica.MySide
         ? _net.Replica.View.Players.FirstOrDefault(p => p.Index == _net.Replica.MyPlayer)?.Purse[H5.Adventure.State.Purse.Gold] ?? 0 : 0;
 

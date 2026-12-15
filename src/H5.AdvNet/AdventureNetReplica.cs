@@ -36,6 +36,8 @@ public sealed class BattleReplica
 {
     public Battle Battle { get; }
     public int MySide { get; }
+    /// <summary>The map players owning the two sides (-1: none), when the host sent them (adventure battles).</summary>
+    public int[]? Owners { get; private set; }
     public bool Desynced { get; private set; }
     public bool Ended { get; private set; }
     public int? Winner { get; private set; }
@@ -44,6 +46,7 @@ public sealed class BattleReplica
     public BattleReplica(H5.Core.Data.GameDatabase core, JsonObject start)
     {
         MySide = (int)start["mySide"]!;
+        if (start["owners"] is JsonArray { Count: 2 } owners) Owners = new[] { (int)owners[0]!, (int)owners[1]! };
         Battle = new Battle(core, BattleState.Deserialize(start["state"]!.ToJsonString()));
         Opening = Battle.Begin();
     }

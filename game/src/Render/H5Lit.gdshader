@@ -10,6 +10,8 @@ uniform float receive_shadow = 1.0;   // material ReceiveShadow
 uniform float self_illum = 0.0;       // L_SELFILLUM: texture shown as is
 uniform float opacity = 1.0;
 uniform bool use_fog = true;          // material AffectedByFog
+// A skinned model's rest box, centre and half diagonal in model space (ModelBuilder); w < 0: lit per vertex.
+uniform vec4 skin_bounds = vec4(0.0, 0.0, 0.0, -1.0);
 uniform bool static_lights = true;    // false: a lightmapped part, the static point lights skip it (FUN_00cfa830)
 #ifdef H5_LIGHTMAP
 // A town part's baked lightmap page (H5LitMaterials.Lightmapped), linear, no mips, clamped (sampler preset 3, texture
@@ -42,7 +44,11 @@ void vertex() {
 		wp.y += lift;
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
 	}
-	if (static_lights) h5_point_lights_add(wp, wn, lit_c, shadow_c);
+	if (static_lights) {
+		if (skin_bounds.w >= 0.0)
+			h5_point_lights_object((MODEL_MATRIX * vec4(skin_bounds.xyz, 1.0)).xyz, skin_bounds.w * length(MODEL_MATRIX[0].xyz), wn, lit_c, shadow_c);
+		else h5_point_lights_add(wp, wn, lit_c, shadow_c);
+	}
 	v_lit = lit_c;
 	v_shadow = shadow_c;
 	float depth = -(VIEW_MATRIX * vec4(wp, 1.0)).z;

@@ -965,6 +965,9 @@ public sealed class CombatLog
 
     readonly UiScrollableContainer? _container;
 
+    /// <summary>Lines the log window's text holds (0055a870: 0x28).</summary>
+    const int ShownLines = 40;
+
     /// <summary>
     /// exe 0055a570: LogWindow's TextContainer (IScrollableContainer) is emptied (slot 0x2c) and gets the TextLog text
     /// view as its one item (slot 8), so the whole log scrolls under CombatLog/ScrollBar.
@@ -985,11 +988,15 @@ public sealed class CombatLog
         if (string.IsNullOrWhiteSpace(markup)) return;
         _lines.Add(markup);
         GD.Print("[combat] " + UiResources.StripMarkup(markup));
-        // Every entry of the battle stays in the log (0055a710 inserts into the entry list, nothing is dropped).
+        // 0055a870 (every frame, 0054ad10): the entries whose time has come move to the shown list (+0x28), the text is
+        // rebuilt from that list's last 40 lines ((count - 0x28, at least 0) .. count, each after a "<br>"), the container
+        // is emptied and gets the text view again (slots 0x2c, 8) and is scrolled to it (slot 0x1c = 00887ab0 →
+        // 00887910: an item whose bottom is below the view is put with its bottom at the view's bottom): the newest
+        // line is in view after every entry.
         if (_container != null)
         {
-            _screen.Find("TextLog")?.SetText(string.Join("<br>", _lines));
-            _container.RestorePosition(float.MaxValue);   // the newest line in view (inferred; the exe's scroll on a new entry is not traced)
+            _screen.Find("TextLog")?.SetText(string.Join("<br>", _lines.TakeLast(ShownLines)));
+            _container.RestorePosition(float.MaxValue);
         }
         else _screen.Find("TextLog")?.SetText(string.Join("<br>", _lines.TakeLast(6)));
         _screen.Find("PredictionText")?.SetText(markup);

@@ -140,6 +140,19 @@ public static class ModelBuilder
             pages.Add(part.Skin == null ? part.LightmapPage : -1);
         }
         mesh.SetMeta(LightmapPagesMeta, pages.ToArray());
+        // A skinned object takes one point light vector for the whole object, from its box's centre and half diagonal
+        // (H5_Game.exe 00c6b4a0 → 00465750 → 00cf9880). Ours: the model's rest box, carried by the instance transform.
+        // Dev: H5_SKIN_LIGHT=vertex lights skinned models per vertex like scenery (to compare).
+        if (skinned && System.Environment.GetEnvironmentVariable("H5_SKIN_LIGHT") != "vertex" && model.Mesh.Parts.Any(p => p.Skin != null && p.Positions.Length > 0))
+        {
+            var pts = model.Mesh.Parts.Where(p => p.Indices.Length > 0).SelectMany(p => p.Positions).Select(ToGodot).ToArray();
+            var lo = pts.Aggregate((a, c) => new Vector3(Math.Min(a.X, c.X), Math.Min(a.Y, c.Y), Math.Min(a.Z, c.Z)));
+            var hi = pts.Aggregate((a, c) => new Vector3(Math.Max(a.X, c.X), Math.Max(a.Y, c.Y), Math.Max(a.Z, c.Z)));
+            var centre = (lo + hi) * 0.5f;
+            var bounds = new Vector4(centre.X, centre.Y, centre.Z, ((hi - lo) * 0.5f).Length());
+            foreach (var m in materials)
+                if (H5LitMaterials.IsH5Lit(m)) ((ShaderMaterial)m).SetShaderParameter("skin_bounds", bounds);
+        }
         return mesh;
     }
 
