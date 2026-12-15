@@ -25,6 +25,36 @@ public class MapStartTests(Fixture f)
     }
 
     /// <summary>
+    /// The exe reaches a mission only through a campaign's MissionTag (a map-tag.xdb → its AdvMapDesc). No campaign of
+    /// the data set (Campaigns/CampaignsSets and UserCampaigns) lists A2C3M5 — campaign A2C3 ends at A2C3M4 — and the
+    /// folder has no map-tag.xdb a MissionTag could name; MMH 5.5 only names the folder in a script table
+    /// (H55-Tables.lua). So the refusal above cuts off no campaign start: every mission a campaign does list has an
+    /// active player a human can take, and the campaign set-up (GameSetup.SinglePlayer) seats exactly one human on it.
+    /// </summary>
+    [Fact]
+    public void EveryCampaignMissionHasAPlayerToStartAndNoneIsThePlaceholder()
+    {
+        var xdb = new H5.Core.Xdb.XdbLoader(f.Fs);
+        var campaigns = H5.Assets.Scenes.CampaignLoader.LoadStandardSet(xdb).Concat(H5.Assets.Scenes.CampaignLoader.LoadUserCampaigns(xdb)).ToList();
+        Assert.NotEmpty(campaigns);
+        Assert.False(f.Fs.Exists("Maps/Scenario/A2C3M5/map-tag.xdb"));
+        int started = 0;
+        foreach (var c in campaigns)
+            foreach (var m in c.Missions)
+            {
+                Assert.DoesNotContain("A2C3M5", m.MapTag, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("A2C3M5", m.MapPath, StringComparison.OrdinalIgnoreCase);
+                if (m.MapPath.Length == 0 || !f.Fs.Exists(m.MapPath)) continue;   // a mission whose map this data set lacks
+                var map = f.Loader.Load(Map.MapCatalog.Find(f.Fs, f.Install, m.MapPath)!);   // as the campaign start: the tag's AdvMapDesc
+                Assert.True(map.Players.Any(p => p.Active && p.CanBeHuman), $"{c.Path} mission {m.Index} ({m.MapPath}) has no active human-capable player");
+                var s = GameSetup.SinglePlayer(map, 1, campaign: true);
+                Assert.Single(s.Players, p => p.Human);
+                started++;
+            }
+        Assert.True(started > 0, "no campaign mission map was found");
+    }
+
+    /// <summary>
     /// A new game of every map of the catalog (campaign missions, single missions, multiplayer and user maps) with every
     /// active player in (the set-up of most engine tests, <see cref="GameSetup.AllPlayers"/>) starts, and its world-id
     /// replay ran; only a map without an active player is refused, with MapNotPlayableException. A2C3M5 threw an
