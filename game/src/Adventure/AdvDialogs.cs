@@ -60,11 +60,14 @@ public static partial class AdvDialogs
         UiResources.Instance.Texture(UiGameRoot.Texture(question ? "ID_CONFIRM_ICO" : warning ? "ID_WARNING_ICO" : "ID_MESSAGE_ICO"));
 
     /// <summary>A message with an OK button; with no <paramref name="face"/> it shows the standard message (or warning) icon.</summary>
-    public static void Message(Control parent, string title, string text, Texture2D? face, Action? onClose = null, bool warning = false)
+    public static void Message(Control parent, string title, string text, Texture2D? face, Action? onClose = null, bool warning = false,
+        string? header = null)
     {
         Control? blocker = null;
         var s = Open(parent, Box0p, b => blocker = b);
         s.Find("Title")?.SetText($"<h3_header><center>{title}");
+        // 00675960(1, …): the header goes to the box's header element when it has one (+0x124).
+        if (header != null) s.Find("HeaderMain")?.SetText($"<center>{header}");
         s.Find("MsgText")?.SetValue("text", text);
         SetFace(s, "Face", face ?? DefaultIcon(false, warning));
         EnableButtons(s, "ButtonOk");

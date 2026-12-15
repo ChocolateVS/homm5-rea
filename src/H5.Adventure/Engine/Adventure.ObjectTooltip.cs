@@ -151,9 +151,14 @@ public sealed partial class Adventure
                     int count = os.Available.Sum();
                     t.Mark = count > 0 ? "ADVENTURE_DWELLING_TOOLTIP_CREATURES_AVAILABLE" : "ADVENTURE_DWELLING_TOOLTIP_CREATURES_NOT_AVAILABLE";
                     t.DwellingCount = count;
-                    // TODO(exe): 009a6210 sums eight fields of each 0x2c-byte record of the dwelling's vf 0x10 list for
-                    // the max; the weekly growth of its creatures stands in.
-                    t.DwellingMax = sh.DwellingCreatures.Sum(c => Core.Creatures.TryGetValue(c, out var cd) ? cd.WeeklyGrowth : 0);
+                    // Max: 009a6210 sums the eight parts of each growth record of the dwelling's vf 0x10 = 009a64c0 (no
+                    // moon week: 00bce140 is not called here) — one record per entry of the dwelling's list (only the
+                    // offered creatures, 009a6040), weekly = the creature's WeeklyGrowth (+0xa8), the other parts 0.
+                    int max = 0;
+                    for (int i = 0; i < sh.DwellingCreatures.Count; i++)
+                        if (!(os.DwellingOff is { } off && i < off.Length && off[i]) && Core.Creatures.TryGetValue(sh.DwellingCreatures[i], out var cd))
+                            max += cd.WeeklyGrowth;
+                    t.DwellingMax = max;
                     t.DwellingLine = t.DwellingMax > 0;
                 }
                 return t;
@@ -239,8 +244,9 @@ public sealed partial class Adventure
                     t.ShrineHeroVisited = selected.VisitedOnce.Contains(o.Index);
                     return t;
                 }
-                // TODO(exe): vf 0x158 (00b526f0, the book entry test) is taken as true for a known spell.
-                t.ShrineLearnt = spell != null && KnowsSpell(selected, spell);
+                // vf 0x158 = 00b526f0 on a stack entry {no artifact, the spell, no sources} (00a80c7d..00a80c9d): a known
+                // spell the hero could not learn (vf 0xe4) shows as not learnt — and then +0x32, cannot learn.
+                t.ShrineLearnt = spell != null && KnowsSpell(selected, spell) && BookEntryFollows(selected, spell, false);
                 if (!t.ShrineLearnt) t.ShrineCantLearn = spell == null || !CanLearnSpell(selected, spell);
                 return t;
             }

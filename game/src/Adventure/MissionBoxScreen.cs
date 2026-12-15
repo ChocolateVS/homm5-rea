@@ -379,9 +379,33 @@ public sealed partial class MissionBoxScreen : Control
         if (slot == null) return;
         F(slot, "TownSlotHeader")?.SetValue("SlotHeader", header);
         TownUi.SetPicture(F(slot, "TownSlotHero"), hero != null ? TownUi.HeroFace(hero, large: false) : null);
+        if (F(slot, "TownSlotHero") is { } face) face.SetTooltip(hero != null ? BioSpecTooltip(hero) : null);
         if (F(slot, "Cast") is { } cast) cast.Visible = hero != null && hero.Spells.Count > 0;
         // BlockCreatures lays the seven stacks out with the first one beside the hero picture.
         SetCreatures(F(slot, "BlockCreatures"), army?.Select(st => (st?.Creature, st?.Count ?? 0)).ToList() ?? new List<(string?, int)>());
+    }
+
+    /// <summary>
+    /// The hero face tooltip of both views (005b57c0, from 005b64c0 TownSlotHero and 005b8510 HeroFace):
+    /// Common/BioSpec TooltipFmt with bio = hero vf 0x26c (+0x78, the biography) followed by biosuffix = LineBreak when it
+    /// is not empty, spec = vf 0x27c (the shared's SpecializationDescFileRef, +0x118) — its suffix goes to
+    /// specsuffix, which the stock format leaves out (specsuffix_disabled) — under the hero's name (vf 0x268, +0x6c).
+    /// </summary>
+    static string BioSpecTooltip(HeroState h)
+    {
+        string bio = "", spec = "";
+        if (Game.Instance.Heroes.TryGetValue(h.DefId, out var hd))
+        {
+            spec = hd.SpecializationDescription ?? "";
+            if (Game.Instance.Fs.Exists(hd.SourcePath))
+                bio = Game.Instance.Xdb.ReadText((string?)Game.Instance.Xdb.Load(hd.SourcePath).Root?.Element("BiographyFileRef")?.Attribute("href"), hd.SourcePath) ?? "";
+        }
+        string brk = T("Common/BioSpec_LineBreak.txt", "<br><br>");
+        string text = T("Common/BioSpec_TooltipFmt.txt", "<value=bio><value=biosuffix><value=spec><value=specsuffix_disabled>")
+            .Replace("<value=bio>", bio).Replace("<value=biosuffix>", bio.Length > 0 ? brk : "")
+            .Replace("<value=spec>", spec).Replace("<value=specsuffix>", spec.Length > 0 ? brk : "");
+        text = System.Text.RegularExpressions.Regex.Replace(text, "<value=[^>]*>", "");
+        return $"{h.Name}\n{text}";
     }
 
     UiNode HeroView(UiNode area, HeroState h, int row)
@@ -394,6 +418,7 @@ public sealed partial class MissionBoxScreen : Control
         name?.SetValue("HeroOwnerPrefix", "");
         name?.SetValue("HeroOwner", "");
         TownUi.SetPicture(F(v, "HeroFace"), TownUi.HeroFace(h));
+        F(v, "HeroFace")?.SetTooltip(BioSpecTooltip(h));
         var game = _adv.Session.Game;
         var attrs = new (string Name, string Value)[]
         {

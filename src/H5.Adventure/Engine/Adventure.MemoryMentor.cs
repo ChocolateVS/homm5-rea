@@ -113,6 +113,8 @@ public sealed partial class Adventure
         else h.Perks.Remove(skill);
         RevertOnUnlearn(h, skill);
         Emit(new SkillLearned(h.Id, skill, def.IsSkill ? h.MasteryOf(skill) : Mastery.None));
+        // 00b56050 rebuilds the book (00b53b10) after the revert, the perk clean-up and its event, before the relearn offer.
+        RebuildBook(h);
         h.UnlearnedPoints++;
         h.RelearnOffer = new LevelUpOffer { NewLevel = h.Level };
         BuildOffer(h, h.RelearnOffer);

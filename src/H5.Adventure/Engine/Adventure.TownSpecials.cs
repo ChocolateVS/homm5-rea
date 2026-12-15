@@ -217,8 +217,9 @@ public sealed partial class Adventure
     /// <summary>
     /// Hit points of one creature of the stack with the hero's bonuses (FUN_004bc470, as in H5.Combat.BattleSetup):
     /// base HP (Week of Toughness), Toughness perk +2, 2 per Ring of Life, Wyvern Tamer / Defender specialisations
-    /// on the base creature, Ogres 2 and Dragonish 4 (tier) set bonuses. TODO(exe): the final percentage
-    /// (hero +0x330 → +0x10, (p·hp + 50) / 100 with p clamped 0..1000) is not decoded and not applied.
+    /// on the base creature, Ogres 2 and Dragonish 4 (tier) set bonuses; last, the hero's next-battle bonus struct
+    /// (vf 0x330) field +0x10 — creature hit points percent (Bodybuilding, Mother Earth Shrine, script bonuses) —
+    /// as (p·hp + 50) / 100 with p = 100 + it clamped to 0..1000, the same step BattleSetup applies.
     /// </summary>
     public int CreatureHitPoints(HeroState? h, string creature)
     {
@@ -239,7 +240,8 @@ public sealed partial class Adventure
         if (Pieces("ARTFSET_EFFECT_OGRES") >= 2) hp += (int)Core.Stats.Get("ArtifactsSetsEffectsConsts/Ogres_2_Creature_HitPoints", 2);
         if (Pieces("ARTFSET_EFFECT_DRAGONISH") >= 4 && c.Tier == (int)Core.Stats.Get("ArtifactsSetsEffectsConsts/Dragonish_4_Creature_Tier", 7))
             hp += (int)Core.Stats.Get("ArtifactsSetsEffectsConsts/Dragonish_4_Creature_HitPoints", 20);
-        return hp;
+        int percent = Math.Clamp(100 + h.NextBattleHitPoints, 0, 1000);
+        return (percent * hp + 50) / 100;
     }
 
     /// <summary>

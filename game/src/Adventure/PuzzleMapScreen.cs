@@ -11,7 +11,9 @@ namespace H5Reborn.Adventure;
 /// The puzzle map (UI/PuzzleMap): a top-down view of the land around the Tear of Asha under the 36 pieces of the
 /// player's faction puzzle (UI/PuzzleMap/&lt;Faction&gt;.(PuzzleDesc).xdb); one share of the pieces is lifted per
 /// obelisk visited and the Tear of Asha mark sits in the middle. Esc / P or the close button return to the map.
-/// TODO(exe): the order the pieces come off is not traced (list order), nor the exact zoom of the view.
+/// The pieces come off in the PuzzleDesc list order (0076d7b0: piece i is hidden when i &lt; the open count of the
+/// puzzle's vf 0 = 00a7f8c0 less its third argument, which with the +0x184 queue is taken to be the lift of the pieces
+/// just opened — not ported). TODO(exe): the exact zoom of the view.
 /// </summary>
 public sealed partial class PuzzleMapScreen : Control
 {

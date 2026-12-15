@@ -184,6 +184,14 @@ public class ObjectTooltipTests(Fixture f)
         t = g.ObjectTooltip(h.Owner, h, o)!;
         Assert.Equal("ADVENTURE_DWELLING_TOOLTIP_CREATURES_AVAILABLE", t.Mark);
         Assert.Equal(7, t.DwellingCount);
+        // Max (009a6210 over 009a64c0's records): the weekly growth of the creatures the dwelling offers only.
+        int peasant = g.Core.Creatures["CREATURE_PEASANT"].WeeklyGrowth, archer = g.Core.Creatures["CREATURE_ARCHER"].WeeklyGrowth;
+        Assert.Equal(peasant, t.DwellingMax);
+        o.Shared.DwellingCreatures.Add("CREATURE_ARCHER");
+        os.Available = new[] { 7, 0 };
+        Assert.Equal(peasant + archer, g.ObjectTooltip(h.Owner, h, o)!.DwellingMax);
+        os.DwellingOff = new[] { false, true };
+        Assert.Equal(peasant, g.ObjectTooltip(h.Owner, h, o)!.DwellingMax);
         // Refugee camp (type 0x5e) uses the default tooltip.
         Assert.Equal(ObjTooltipKind.Common, g.ObjectTooltip(h.Owner, h, Obj(ObjectKind.Dwelling, "BUILDING_REFUGEE_CAMP", 900002))!.Kind);
     }
@@ -225,6 +233,13 @@ public class ObjectTooltipTests(Fixture f)
         Assert.False(t.ShrineCantLearn);            // a circle-1 spell
         h.Spells.Add(os.SpellId);
         Assert.True(g.ObjectTooltip(h.Owner, h, o)!.ShrineLearnt);
+        // +0x30 also asks vf 0x158 (00b526f0 → can-learn vf 0xe4): with Blood Rage the known spell shows as not
+        // learnt, and so +0x32 cannot learn.
+        h.Perks.Add("HERO_SKILL_DEMONIC_RAGE");
+        t = g.ObjectTooltip(h.Owner, h, o)!;
+        Assert.False(t.ShrineLearnt);
+        Assert.True(t.ShrineCantLearn);
+        h.Perks.Remove("HERO_SKILL_DEMONIC_RAGE");
         h.Class = "HERO_CLASS_BARBARIAN";
         t = g.ObjectTooltip(h.Owner, h, o)!;
         Assert.False(t.ShrineLearnt);

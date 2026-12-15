@@ -289,16 +289,18 @@ public sealed partial class Adventure
 
     /// <summary>
     /// Hero vf 0x158 = FUN_00b526f0 on a book entry: a valid spell (FUN_00a349f0) without artifact, not a custom ability
-    /// (FUN_00a34220: 0x15c..0x15f), without sources and whose base is not in the list FUN_00b59640 checks (taken as the
-    /// known list) answers the can-learn test vf 0xe4 for the base; anything else yes.
+    /// (FUN_00a34220: 0x15c..0x15f), without sources and whose base is not in the hero's talisman list (+0x2f4, FUN_00b59640;
+    /// filled only by the talisman grant 00b56b50) answers the can-learn test vf 0xe4 (00b4b890 → vf 0xe0 = 00b4b8c0, which
+    /// does not ask whether the spell is known) for the base; anything else yes. The talisman list holds only the
+    /// TalismanOfAdventure spells (adventure spells: no mass / empowered versions, so 00b4bb40 adds nothing for them),
+    /// which is why it is not modelled. A known spell the hero could not learn gets no follow-ups.
     /// </summary>
     bool BookEntryFollows(HeroState h, string spell, bool hasArtifact)
     {
         if (hasArtifact || Core.Spell(spell) is not { } def || !SpellValid(def)) return true;
         if (spell.StartsWith("SPELL_ABILITY_CUSTOM", StringComparison.Ordinal)) return true;
         if (h.SpellSources.TryGetValue(spell, out var src) && src.Count > 0) return true;
-        var bas = BaseSpell(spell);
-        return KnowsSpell(h, bas) || CanLearnSpell(h, bas);
+        return CanLearnSpell(h, BaseSpell(spell));
     }
 
     /// <summary>

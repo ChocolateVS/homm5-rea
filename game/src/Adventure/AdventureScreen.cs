@@ -1014,10 +1014,11 @@ public partial class AdventureScreen : Control
                 break;
             case ObjectVisited { What: "border_guard_closed" } bc when HumanCaused(player) && !Autoplay:
             {
-                // BorderguardBox without the key: ID_TITLE_TEXT_n / ID_DESCRIPTION_NEG_n, no Accept button (006ab6f0).
+                // BorderguardBox without the key (006ab6f0): box type 2 (00676290 → N_BOX0P_WINDOW_ID), ID_TITLE_TEXT_n /
+                // ID_DESCRIPTION_NEG_n, the face BORDERGUARD_FACE1_TEXTURE and the header ID_HEADER_TEXT as with the key.
                 int col = Session.Map.Objects[bc.Object].Shared.Color;
                 await Dialog(done => AdvDialogs.Message(_dialogLayer, BorderGuardText($"ID_TITLE_TEXT_{col}"), BorderGuardText($"ID_DESCRIPTION_NEG_{col}"),
-                    Game.Instance.LoadTexture("Textures/Interface/Borderguard/Face_Texture.xdb"), done));
+                    Game.Instance.LoadTexture("Textures/Interface/Borderguard/Face_Texture.xdb"), done, header: BorderGuardText("ID_HEADER_TEXT")));
                 break;
             }
             case ObjectVisited fv when fv.What.StartsWith("fly:") && int.TryParse(fv.What[4..], out int flyMsg) && HumanCaused(player) && !Autoplay && s.Hero(fv.HeroId) is { } flier:

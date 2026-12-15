@@ -56,6 +56,44 @@ public class ArtifactInstanceTests(Fixture f)
     }
 
     [Fact]
+    public void AKnownSpellTheHeroCouldNotLearnGetsNoFollowUps()
+    {
+        // 00b526f0: an entry without artifact or sources answers vf 0xe4 = 00b4b890 → vf 0xe0 = 00b4b8c0 for its base
+        // (unless the base is in the talisman list +0x2f4); knowing the spell does not count. With Blood Rage
+        // (00b4b810) Bless cannot be learned, so the rebuild gives it no mass version.
+        var g = Game("SPELL_BLESS");
+        var h = Hero(g);
+        h.Perks.Add("HERO_SKILL_MASTER_OF_BLESSING");
+        h.Spells.Add("SPELL_BLESS");
+        h.Perks.Add("HERO_SKILL_DEMONIC_RAGE");
+        Assert.False(g.CanLearnSpell(h, "SPELL_BLESS"));
+        g.RebuildBook(h);
+        Assert.Equal(new[] { "SPELL_BLESS" }, g.BookSpells(h));
+        h.Perks.Remove("HERO_SKILL_DEMONIC_RAGE");
+        g.RebuildBook(h);
+        Assert.Equal(new[] { "SPELL_BLESS", "SPELL_MASS_BLESS" }, g.BookSpells(h));
+    }
+
+    [Fact]
+    public void ForgettingASkillRebuildsTheBook()
+    {
+        // 00b56050 (the Memory Mentor's vf 0x340) ends with the rebuild 00b53b10: here it adds the mass version of a
+        // known base whose Master perk the hero already has.
+        var g = Game("SPELL_BLESS");
+        var h = Hero(g);
+        h.Perks.Add("HERO_SKILL_MASTER_OF_BLESSING");
+        h.Spells.Add("SPELL_BLESS");
+        h.Skills.RemoveAll(s => s.SkillId == "HERO_SKILL_LOGISTICS");
+        h.Skills.Add(new SkillEntry("HERO_SKILL_LOGISTICS", Mastery.Basic));
+        h.Perks.RemoveAll(x => g.Db.Perks.TryGetValue(x, out var d) && d.BasicSkill == "HERO_SKILL_LOGISTICS");
+        var p = g.Current;
+        p.Purse = new Purse(new Resources(0, 0, 0, 0, 0, 0, 100000));
+        Assert.Equal(new[] { "SPELL_BLESS" }, g.BookSpells(h));
+        Assert.True(g.Apply(new UnlearnHeroSkillCmd(h.Id, "HERO_SKILL_LOGISTICS") { Player = p.Index }).Ok);
+        Assert.Equal(new[] { "SPELL_BLESS", "SPELL_MASS_BLESS" }, g.BookSpells(h));
+    }
+
+    [Fact]
     public void AMassVersionOfAKnownBaseStaysWhenTheArtifactGoes()
     {
         // 00b53b10: a version without artifact stays while its base (00a34110) is in the known list (+0x204).

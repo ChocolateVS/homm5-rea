@@ -151,6 +151,12 @@ public class TownSpecialTests(Fixture f)
         var (status, exp) = g.SacrificeQuote(t, h, 0, growth: false);
         Assert.Equal(TrainStatus.Ok, status);
         Assert.Equal(10L * hp, exp);
+        // FUN_004bc470 ends with the next-battle hit points percent (hero vf 0x330 +0x10): (p·hp + 50) / 100.
+        h.NextBattleHitPoints = 15;
+        Assert.Equal(10L * ((115 * hp + 50) / 100), g.SacrificeQuote(t, h, 0, growth: false).Value);
+        h.NextBattleHitPoints = -200;
+        Assert.Equal(0L, g.SacrificeQuote(t, h, 0, growth: false).Value);
+        h.NextBattleHitPoints = 0;
         Assert.Equal(TrainStatus.NoHero, g.SacrificeQuote(t, null, 0, growth: false).Status);
         // FUN_00cd07f0 mode 1 adds the value through hero +0x198 without the +0x19c modifiers: Learning adds nothing.
         h.Skills.Add(new SkillEntry("HERO_SKILL_LEARNING", Mastery.Expert));
