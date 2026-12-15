@@ -28,7 +28,7 @@ public partial class CustomGameScreen : UiScreen
     readonly CustomMapList.SortState _sort = new();
     // 00774f80: the difficulty bar (+0x19c) gets SetRange(0, 100, 1), the difficulty count (008478d0) as special
     // positions and the current difficulty (00a33770) as index.
-    readonly UiScrollerView _timeBar = new(), _diffBar = new() { RangeHigh = 100 };
+    readonly UiScrollerView _timeBar = new() { Range = (CustomGameOptions.TimeLimitMin, CustomGameOptions.TimeLimitMax + 1) }, _diffBar = new() { RangeHigh = 100 };
     readonly UiScrollableContainer? _maps, _info;
     List<MapEntry> _visible = new();
     readonly ThumbnailSlideshow _slides;
@@ -59,7 +59,7 @@ public partial class CustomGameScreen : UiScreen
         _list = new Control { Name = "Rows", MouseFilter = MouseFilterEnum.Pass };
         if (_maps != null) _maps.Content.AddChild(_list); else Find("maps/container")?.AddChild(_list);
         _list.GuiInput += OnListInput;
-        // TimeLimitBar 1..46 starting at 46 (unlimited); DifficultyBar 4 positions at 1 (00774f80).
+        // TimeLimitBar SetRange(1, 47, 1) + SetPos(46) (unlimited), no special positions; DifficultyBar 4 positions at 1 (00774f80).
         Find("TimeLimitBar")?.AddChild(_timeBar);
         _timeBar.Setup(CustomGameOptions.TimeLimitMax - CustomGameOptions.TimeLimitMin + 1, CustomGameOptions.TimeLimitDefault - CustomGameOptions.TimeLimitMin);
         _timeBar.PositionChanged += _ => ShowOptions();

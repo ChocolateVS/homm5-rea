@@ -12,7 +12,7 @@ namespace H5Reborn.Combat;
 /// <list type="bullet">
 /// <item>The dial (+0x2c, −1 = the storage's current army) puts army (k + dial) % count on icon_k with the hero's portrait
 /// (hero vf 0x28c; 0057eb20); icon 0 is unfaded, the others take the console value triple_heroes_fade_value (150) unless
-/// highlighted (vf 0x40), an army that is not alive triple_heroes_dead_fade_value (63) (0057f3e0, vf 0x11c with the value
+/// enabled (IButton vf 0x40 = 0048e880, the getter beside the setter vf 0x3c), an army that is not alive triple_heroes_dead_fade_value (63) (0057f3e0, vf 0x11c with the value
 /// four times: the button's backgrounds' colour = ARGB(v, v, v, v) (00b94f80 → 00b91a70 → 00a4ca60 per CBackground, +0x20); a
 /// colour of 0 is redrawn with the data colour (00cb83d0 → 00cb8850), so 0 = unchanged).</item>
 /// <item>Messages (0057f190), only for a side this client controls (+0x30) that may switch (storage vf 0x40) or has a
@@ -20,6 +20,10 @@ namespace H5Reborn.Combat;
 /// choose that army (0057f110: CSetCurDuelArmy); triple_start_flee (0057ef80): with a pending choice, the first living
 /// army from the dial is chosen and accepted (CSetCurDuelArmy + CAcceptCurDuelArmy, dial back to −1); without one, the
 /// current army is chosen again (the dial = current), which makes the choice pending.</item>
+/// <item>Icons (0057e720): icon_k is enabled (vf 0x3c) only while the side's choice is pending on its own dial (state 1:
+/// 0057e6c0 ≠ 0 and the rotator's vf 0x10 = 0057e5b0, flee_start in its state 0 and enabled) and its army is alive — so
+/// the dial turns only between the first press of flee_start and the accepting one, and the two side portraits are
+/// dimmed outside it.</item>
 /// <item>flee_start is enabled with state ≠ 0 and its tooltip (0057e6c0 / 0057ec60) is the related text
 /// FLEE_START_NOT_YOUR_JOG_DIAL (0: not ours or no switch now), FLEE_START_PRESS_TO_ACCEPT_CHANGE (1: pending) or
 /// FLEE_START_PRESS_TO_CHANGE (2).</item>
@@ -71,7 +75,8 @@ public partial class TripleRotator : Control
 
     void Rotate(bool left)
     {
-        if (!Allowed) return;
+        // The messages come from icon_2 / icon_1, which 0057e720 enables only in state 1.
+        if (!Allowed || State != 1) return;
         _dial = (Dial + (left ? 2 : 4)) % 3;
         _screen.Session.Submit(new SetDuelArmyCmd(_dial) { Side = _side });
         Refresh();
@@ -102,17 +107,19 @@ public partial class TripleRotator : Control
         int n = B.DuelArmyCount(_side);
         if (n == 0) { Visible = false; return; }
         if (!B.DuelArmyPending(_side) && !B.CanSwitchDuelArmy(_side)) _dial = -1;
+        int state = State;
         for (int k = 0; k < 3; k++)
         {
             int i = (k + Dial) % n;
             var hero = B.DuelArmyHero(_side, i);
             _faces[k].Texture = hero != null && CombatIcons.Hero(hero.HeroId, large: false) is { } p ? UiResources.Instance.Texture(p) : null;
-            float v = k == 0 ? 0 : FadeValue;
-            if (!B.DuelArmyAlive(_side, i)) v = DeadFadeValue;
+            bool alive = B.DuelArmyAlive(_side, i), on = state == 1 && alive;
+            if (_ui.Find($"icon_{k}") is { } icon) icon.Enabled = on;
+            float v = k == 0 || on ? 0 : FadeValue;
+            if (!alive) v = DeadFadeValue;
             float m = v > 0 ? v / 255f : 1f;
             _faces[k].Modulate = new Color(m, m, m, m);
         }
-        int state = State;
         if (_ui.Find("flee_start") is { } button)
         {
             button.Enabled = state != 0;

@@ -98,10 +98,16 @@ public partial class AdvSetupScreen : UiScreen
         if (Find("password") is UiEditLine pw) pw.Password = true;
         foreach (var t in new[] { "ghostmode", "quick_combat", "realtime" })
             if (Find(t) is { } box) { box.SetState(t == "realtime" ? 0 : 1); box.Clicked += _ => Read(); }
-        // 0070862c: timelimitscroll 1..46 starting at 46 (above 45 = no limit) and difficultyscroll's 4 positions
-        // starting at 1, as on the custom game screen (CustomGameOptions).
-        Bar("timelimitscroll", CustomGameOptions.TimeLimitMax - CustomGameOptions.TimeLimitMin + 1, CustomGameOptions.TimeLimitDefault - CustomGameOptions.TimeLimitMin,
-            p => _set.TimeLimitMinutes = CustomGameOptions.Minutes(p + CustomGameOptions.TimeLimitMin));
+        // 0070862c (network create, +0x24): timelimitscroll SetRange(1, 47, 1) + SetPos(46) without special positions, as
+        // the custom game's TimeLimitBar (00774f80): above 45 = no limit, the arrows step by the bar's ClickScrollDist.
+        if (_network)
+            Bar("timelimitscroll", CustomGameOptions.TimeLimitMax - CustomGameOptions.TimeLimitMin + 1, CustomGameOptions.TimeLimitDefault - CustomGameOptions.TimeLimitMin,
+                p => _set.TimeLimitMinutes = CustomGameOptions.Minutes(p + CustomGameOptions.TimeLimitMin),
+                range: (CustomGameOptions.TimeLimitMin, CustomGameOptions.TimeLimitMax + 1));
+        // 0077a010 (hot-seat create, +0xc): SetRange(0, 61, 1), 61 special positions, SetIndex(60). Read by 00779d90:
+        // the index kept in 1..60; 60 = no limit (related text no_limit), else that many minutes.
+        else
+            Bar("timelimitscroll", 61, 60, p => _set.TimeLimitMinutes = p >= 60 ? 0 : Math.Max(1, p), 61);
         // 0070862c (+0x28) / 0077a010 (+0x14): the difficulty bar is SetRange(0, 100, 1) with the difficulty count as
         // special positions.
         Bar("difficultyscroll", CustomGameOptions.DifficultyCount, CustomGameOptions.DifficultyDefault, p => _set.Difficulty = p, 100);
@@ -133,10 +139,10 @@ public partial class AdvSetupScreen : UiScreen
         }
     }
 
-    void Bar(string bar, int count, int start, Action<int> changed, float? rangeHigh = null)
+    void Bar(string bar, int count, int start, Action<int> changed, float? rangeHigh = null, (float Min, float Max)? range = null)
     {
         if (Find(bar) is not { } node) return;
-        var view = new H5Reborn.Options.UiScrollerView { RangeHigh = rangeHigh };
+        var view = new H5Reborn.Options.UiScrollerView { RangeHigh = rangeHigh, Range = range };
         node.AddChild(view);
         view.Setup(count, start);
         changed(start);

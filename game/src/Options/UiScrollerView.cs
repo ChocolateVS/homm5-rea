@@ -20,17 +20,32 @@ public partial class UiScrollerView : Control
     public event Action<int>? PositionChanged;
     /// <summary>The slider range's upper end when the exe sets one (SetRange(0, high, 1)); null = 0..count.</summary>
     public float? RangeHigh { get; init; }
-    public int Position => _bar?.Position ?? _pos;
+    /// <summary>
+    /// A bar the exe leaves without special positions (the custom game's TimeLimitBar, 00774f80: SetRange(1, 47, 1) and
+    /// SetPos(46)): the slider range (page 1); positions are then the bar's float value read as the exe reads it
+    /// (007747a0: GetPos through FISTP under the game's chop rounding = truncated) less the range's start, and the
+    /// arrows step by the bar's ClickScrollDist.
+    /// </summary>
+    public (float Min, float Max)? Range { get; init; }
+    public int Position => _bar == null ? _pos : Range is { } r ? (int)_bar.Value - (int)r.Min : _bar.Position;
     UiScrollBar? _bar;
+
+    void SetupBar(UiScrollBar bar)
+    {
+        if (Range is not { } r) { bar.Setup(_count, _pos, RangeHigh); return; }
+        bar.SetRange(r.Min, r.Max, 1);
+        bar.SetValue(r.Min + _pos);
+    }
 
     public override void _EnterTree()
     {
         if (_bar != null || GetParent() is not UiScrollBar bar) return;
         _bar = bar;
         MouseFilter = MouseFilterEnum.Ignore;
-        bar.Setup(_count, _pos, RangeHigh);
+        SetupBar(bar);
         bar.Enabled = _enabled;
-        bar.PositionChanged += p => { _pos = p; PositionChanged?.Invoke(p); };
+        if (Range == null) bar.PositionChanged += p => { _pos = p; PositionChanged?.Invoke(p); };
+        else bar.ValueChanged += _ => { _pos = Position; PositionChanged?.Invoke(_pos); };
         QueueRedraw();
     }
 
@@ -56,7 +71,7 @@ public partial class UiScrollerView : Control
     {
         _count = Math.Max(1, count);
         _pos = Math.Clamp(position, 0, _count - 1);
-        _bar?.Setup(_count, _pos, RangeHigh);
+        if (_bar != null) SetupBar(_bar);
         QueueRedraw();
     }
 

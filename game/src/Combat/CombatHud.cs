@@ -115,6 +115,10 @@ public partial class CombatHud : Control
         }
     }
 
+    /// <summary>The spell book page of a battle's own heroes (no adventure hero behind them): bookmark and first-spell
+    /// indices by "side:hero", as the exe keeps them on the combat hero's IHero for the battle (00683040 → 0067fc80).</summary>
+    readonly Dictionary<string, (int Bookmark, IReadOnlyList<int> First)> _duelBookPages = new();
+
     void OnUnhandled(UiCommand cmd)
     {
         // OnJog-Wait sends "input_Combat_Wait0" through UISSendGameMessage.
@@ -701,13 +705,16 @@ public partial class CombatHud : Control
         int mana, maxMana;
         bool warcries;
         H5.Adventure.State.HeroState? advHero = null;
+        string? duelKey = null;
         IReadOnlyList<string>? wands = null;
         if (la.IsHero)
         {
             var h = b.State.Heroes[Actor.HeroSide(la.Actor)];
             wands = h.Wands.Select(w => w.Spell).ToList();
-            // The book state is the world hero's (00683040: ICombatHero vf 0 → CSetHeroPageCmd); a battle without an
-            // adventure map behind it (duels, network battles: GAP) has none to keep it.
+            // The book state is the world hero's (00683040: ICombatHero vf 0 → IHero → the page command 0067fc80). A battle
+            // without an adventure map behind it (duels, network battles) keeps it on the battle's own hero object, i.e.
+            // for this battle: _duelBookPages.
+            duelKey = $"{Actor.HeroSide(la.Actor)}:{h.HeroId}";
             if (CombatScreen.AdventureHost is { } host && h.HeroId is { Length: > 0 } hid)
                 advHero = host.Session.S.Heroes.Find(x => x.DefId == hid && x.Alive);
             known = h.Spells;
@@ -726,8 +733,10 @@ public partial class CombatHud : Control
         var abilities = la.Abilities.Where(a => AbilityBook.IsBookAbility(a.Ability) && AbilityBook.EntryFor(a.Ability) != null).ToList();
         if (known.Count == 0 && abilities.Count == 0 && (wands?.Count ?? 0) == 0) { Log.AddLine("<body>No spells can be cast now."); return; }
         var book = new SpellBook3D(known, la.Spells, mana, maxMana, warcries,
-            heroPage: advHero != null ? (advHero.SpellBookmark, advHero.SpellBookFirst ?? new List<int>()) : null,
+            heroPage: advHero != null ? (advHero.SpellBookmark, advHero.SpellBookFirst ?? new List<int>())
+                : duelKey != null ? (_duelBookPages.TryGetValue(duelKey, out var kept) ? kept : (0, (IReadOnlyList<int>)Array.Empty<int>())) : null,
             heroCaster: la.IsHero, abilities: abilities, wandSpells: wands);
+        if (advHero == null && duelKey != null) book.PageSaved += (bm, first) => _duelBookPages[duelKey] = (bm, first);
         if (advHero != null && CombatScreen.AdventureHost is { } adv)
         {
             int heroId = advHero.Id;
