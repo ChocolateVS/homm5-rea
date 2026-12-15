@@ -145,7 +145,8 @@ public static class WorldIds
     /// <summary>
     /// The registrations of one seer-hut CObjective (00c60eb0) of the given kind, in the constructor's order: the common
     /// objective's factory vf 0 = 00afbe20 makes a conditions factory (00b45b30, dies), its condition (00b45b70: one object
-    /// for kinds 2..0x16, none for 0 and 1; kind 9 is not handled here) and the common wrapper around it (00afbba0, only
+    /// for kinds 2..0x16, none for 0 and 1; kind 9 CAPTURE_ANY_TOWN_IN_WEEK is two: 00b45b70(0x13 CAPTURE_ANY_TOWN) wrapped in
+    /// 00b45810(condition, 7), the 7-day time limit, at 00b45e22) and the common wrapper around it (00afbba0, only
     /// with a condition); with a condition one more each for Timeout / Holdout / CheckDelay ≥ 0 (00b45810 / 00b45900 /
     /// 00b459f0); the award effect (00a7e910); with TakeContribution a composite effect (00a7ea50) when the condition has
     /// a contribution (vf 0x18: kinds 6, 7 and 0xe; the others return 0 and the award effect is kept); the comments object
@@ -156,7 +157,7 @@ public static class WorldIds
     {
         bool condition = kind >= 2;
         int n = 1;
-        if (condition) n += 2 + (q.Timeout >= 0 ? 1 : 0) + (q.Holdout >= 0 ? 1 : 0) + (q.CheckDelay >= 0 ? 1 : 0);
+        if (condition) n += 2 + (kind == 9 ? 1 : 0) + (q.Timeout >= 0 ? 1 : 0) + (q.Holdout >= 0 ? 1 : 0) + (q.CheckDelay >= 0 ? 1 : 0);
         n += 1;
         if (takeContribution && kind is 6 or 7 or 0xe) n += 1;
         return n + comments + 2;
@@ -252,8 +253,8 @@ public static class WorldIds
                 var q = o.Quest.Objective;
                 int kind = Array.IndexOf(ObjectiveKinds, q.Kind);
                 if (kind < 0) return (0, 0, "00c60eb0", $"a seer hut quest of an unknown kind ({q.Kind})");
-                if (kind == 9) return (0, 0, "00b45b70 / 00b45810", "a seer hut quest of kind CAPTURE_ANY_TOWN_IN_WEEK: its condition (00b45810 on the parameters) is not traced");
-                if (!q.TimesGiven) return (0, 0, "00c60eb0", "a seer hut quest without Timeout / Holdout / CheckDelay in the map: the record's defaults are not traced");
+                // A Timeout / Holdout / CheckDelay the map leaves out keeps the record's default: -1 (the SAdvMapSeerHut constructor
+                // 00a19a40 → 00a18e10: record +0x50 / +0x54 / +0x58 = -1, Kind +0x40 = 1; the reader 00adae90 only writes what is there).
                 int comments = q.ProgressComments > 0 ? 1 : 0;
                 int manual = ObjectiveParts(1, q, true, comments), own = ObjectiveParts(kind, q, true, comments);
                 return (Interactive + 2 + 8 * (manual + own), 0, "004f2b50 / 004f22e0 / 00c60eb0", null);

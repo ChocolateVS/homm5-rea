@@ -137,9 +137,8 @@ public sealed class MapObjective
     public string Name = "";
     public string Kind = "";
     public List<string> Parameters = new();
+    /// <summary>-1 when the map leaves them out: the record's defaults (00a18e10, a seer hut's Quest; record +0x50 / +0x54 / +0x58).</summary>
     public int Timeout = -1, Holdout = -1, CheckDelay = -1;
-    /// <summary>Whether the map gives Timeout, Holdout and CheckDelay all three (the record's own defaults are not traced).</summary>
-    public bool TimesGiven;
     /// <summary>The items of ProgressCommentsFileRef (SObjective +0x34; the CObjective's comments object, 00c60c00).</summary>
     public int ProgressComments;
     public bool InstantVictory;

@@ -110,15 +110,31 @@ public class WorldIdsTests(Fixture f)
         Assert.NotNull(g.S.WorldIds);
     }
 
+    /// <summary>
+    /// Maps traced to their last object once these inits' visual starts are replayed: A1M2 (a lighthouse / den of thieves,
+    /// init 00bca440 → 00451c90) and A1C1M1 (MMH 5.5 only: a seer hut quest without Timeout / Holdout / CheckDelay, which
+    /// keep the record's -1 from 00a18e10).
+    /// </summary>
+    [SkippableTheory]
+    [InlineData("A1M2")]
+    [InlineData("A1C1M1")]
+    public void MapIsTracedToTheEnd(string id)
+    {
+        Require.That(f.HasMap(id), "map " + id);
+        var g = f.NewGame(id);
+        Assert.Null(g.WorldIdTrace!.Gap);
+        Assert.NotNull(g.S.WorldIds);
+    }
+
     /// <summary>A seer hut with an award: 5 + 2 CCommonObjective + 8 players x (the MANUAL copy's CObjective + the quest's own),
     /// each counted part by part (00c60eb0; WORLD_IDS.md "Seer huts").</summary>
     [Fact]
     public void ASeerHutCountsItsObjectivesPerPlayer()
     {
-        MapObject Hut(string kind, string award = "AWARD_RESOURCES", int comments = 0, int timeout = -1, bool times = true) => new()
+        MapObject Hut(string kind, string award = "AWARD_RESOURCES", int comments = 0, int timeout = -1) => new()
         {
             Kind = ObjectKind.SeerHut, Shared = new SharedDef { Path = "hut" },
-            Quest = new SeerQuest { AwardType = award, Objective = new MapObjective { Kind = kind, ProgressComments = comments, Timeout = timeout, TimesGiven = times } },
+            Quest = new SeerQuest { AwardType = award, Objective = new MapObjective { Kind = kind, ProgressComments = comments, Timeout = timeout } },
         };
         Assert.Equal(5, WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_MANUAL", "AWARD_NONE")).Count);
         // MANUAL copy: factory, award effect, trigger, objective = 4; DEFEAT_HERO: + condition + wrapper = 6
@@ -130,8 +146,9 @@ public class WorldIdsTests(Fixture f)
         Assert.Equal(5 + 2 + 8 * (5 + 8), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_COLLECT_RESOURCES", comments: 1)).Count);
         Assert.Equal(5 + 2 + 8 * (4 + 7), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_DEFEAT_HERO", timeout: 3)).Count);
         Assert.Equal(5 + 2 + 8 * (4 + 4), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_MANUAL")).Count);
-        Assert.NotNull(WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_CAPTURE_ANY_TOWN_IN_WEEK")).Gap);
-        Assert.NotNull(WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_DEFEAT_HERO", times: false)).Gap);
+        // CAPTURE_ANY_TOWN_IN_WEEK: the CAPTURE_ANY_TOWN condition inside a 7-day time limit (00b45e22): one more than it
+        Assert.Equal(WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_CAPTURE_ANY_TOWN")).Count + 8, WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_CAPTURE_ANY_TOWN_IN_WEEK")).Count);
+        Assert.Equal(5 + 2 + 8 * (4 + 7), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_CAPTURE_ANY_TOWN_IN_WEEK")).Count);
     }
 
     /// <summary>A dwelling's init rebuilds its guard list (009a71f0 full): one stack per shared guard (the military posts).</summary>

@@ -197,7 +197,6 @@ public sealed class MapLoader
         Primary = primary, Player = player, Name = o.Str("Name"), Kind = o.Str("Kind"),
         Parameters = o.StrItems("Parameters"), Timeout = o.Int("Timeout", -1), Holdout = o.Int("Holdout", -1),
         CheckDelay = o.Int("CheckDelay", -1),
-        TimesGiven = o.Element("Timeout") != null && o.Element("Holdout") != null && o.Element("CheckDelay") != null,
         ProgressComments = o.Element("ProgressCommentsFileRef")?.Elements("Item").Count() ?? 0,
         InstantVictory = o.Bool("InstantVictory"), InitiallyActive = o.Bool("IsInitialyActive", true),
         NeedComplete = o.Bool("NeedComplete", true),

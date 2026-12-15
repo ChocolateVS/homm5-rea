@@ -56,10 +56,7 @@ public sealed partial class Adventure
         if (o.ScalePercent != 100) BaseVisual(o.Shared);
     }
 
-    /// <summary>
-    /// A monster's visual source (004ef190): the creature's MonsterShared (creature +0xd4: Model +0x44, AnimSet +0x4c).
-    /// The fallback to its Visual character (+0x88: Model, AdvMapAnimSet +0x54) for a creature without one is not replayed.
-    /// </summary>
+    /// <summary>A monster's visual source (004ef190): the creature's MonsterShared (creature +0xd4: Model +0x44, AnimSet +0x4c).</summary>
     SharedDef? MonsterShared(string creature) =>
         Core.Creatures.TryGetValue(creature, out var c) && c.MonsterSharedPath is { } p && Db.Catalog.Get(p) is { Raw: not null } sh ? sh : null;
 
@@ -68,13 +65,45 @@ public sealed partial class Adventure
     void MonsterBaseVisual(MapObject o, string creature) =>
         BaseVisual(o.Creature != null ? o.Shared : Db.MonsterGroupShared.TryGetValue(creature, out var p) ? Db.Catalog.Get(p) : SharedDef.Empty);
 
-    /// <summary>004ef190 (004f06c9, after the stacks): 00ce1160 with the creature's model → vf 0x110 (00ce08b0), then
-    /// vf 0x110 again (004ef3f2).</summary>
+    /// <summary>
+    /// 004ef190 (004f06c9, after the stacks): 00ce1160 → vf 0x110 (00ce08b0), then vf 0x110 again (004ef3f2), with the
+    /// MonsterShared's Model (+0x44) and AnimSet (+0x4c); each one the shared leaves empty (or all of them without a
+    /// MonsterShared) is taken from the creature's CreatureVisual (004bcbc0) AnimCharacter (+0x88, reader 00ad7580; an
+    /// SCharacter, 004f0dc0): Model +0x44, AdvMapAnimSet +0x54 (004ef2d1..004ef331).
+    /// </summary>
     void MonsterPairVisuals(string creature)
     {
-        if (MonsterShared(creature) is not { } sh) return;
-        BaseVisual(sh);
-        BaseVisual(sh);
+        var sh = MonsterShared(creature);
+        XElement? model = sh?.Raw?.Element("Model"), set = sh?.Raw?.Element("AnimSet");
+        string file = sh?.Path ?? "";
+        if (!HasRef(model) || !HasRef(set))
+        {
+            if (CreatureCharacter(creature) is var (ch, chFile))
+            {
+                if (!HasRef(model)) model = ch.Element("Model");
+                if (!HasRef(set)) (set, file) = (ch.Element("AdvMapAnimSet"), chFile);
+            }
+        }
+        // Only the AnimSet decides the draw (a model that does not load gives the 2000 ms default length), so the AnimSet's
+        // file resolves both references.
+        StartVisual(model, set, file);
+        StartVisual(model, set, file);
+    }
+
+    static bool HasRef(XElement? e) => e != null && (!string.IsNullOrEmpty((string?)e.Attribute("href")) || e.HasElements);
+
+    /// <summary>The creature's CreatureVisual AnimCharacter (an SCharacter), with the file its references resolve in.</summary>
+    (XElement Character, string File)? CreatureCharacter(string creature)
+    {
+        var xdb = Db.Catalog.Xdb;
+        if (!Core.Creatures.TryGetValue(creature, out var c) || c.VisualPath is not { } vp || !xdb.FileSystem.Exists(vp)) return null;
+        var reference = xdb.Load(vp).Root?.Element("AnimCharacter");
+        var href = (string?)reference?.Attribute("href");
+        if (string.IsNullOrEmpty(href)) return null;
+        if (href.StartsWith("#n:inline", StringComparison.Ordinal))
+            return reference!.Elements().FirstOrDefault() is { } inl ? (inl, vp) : null;
+        var file = XdbRef.Parse(href, vp).Path;
+        return file.Length > 0 && xdb.FileSystem.Exists(file) && xdb.Load(file).Root is { } root ? (root, file) : null;
     }
 
     /// <summary>
@@ -140,6 +169,18 @@ public sealed partial class Adventure
         StartVisual(ch.Element("Model"), ch.Element("AdvMapAnimSet"), file);
     }
 
+    /// <summary>
+    /// A stand's states (008b28d0 after the base constructor): per StandShared <c>States</c> item 008b2550 builds a render
+    /// object from the item's Model (+4), Effect (+0x14) and AnimSet (+0xc) (008bb580, as 00ce1160 does), attaches it to a
+    /// new visual (004b7370, 004539f0) and starts it (004b6400, "idle00"); then 008b23e0 the same with no model or AnimSet
+    /// (008bb580(…, 0, 0, 0, 0, 1)): no draw.
+    /// </summary>
+    void StandStateVisuals(SharedDef sh)
+    {
+        foreach (var item in sh.Raw?.Element("States")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+            StartVisual(item.Element("Model"), item.Element("AnimSet"), sh.Path);
+    }
+
     /// <summary>An artifact's map shared (Artifacts.xdb obj ArtifactShared; the generator's 009cf8a0 for a random pick).</summary>
     SharedDef? ArtifactShared(string artifactId)
     {
@@ -158,18 +199,14 @@ public sealed partial class Adventure
     /// </summary>
     string? VisualGap(MapObject o) => o.Kind switch
     {
-        ObjectKind.Stand => "a stand: its states' visuals (008b2550) are not replayed",
-        ObjectKind.Building when o.Shared.Type is "BUILDING_LIGHTHOUSE" or "BUILDING_DEN_OF_THIEVES" => "a lighthouse / den of thieves: its init's visual starts are not traced",
-        ObjectKind.Building when o.Shared.Type == "BUILDING_SHIP_GALEON" && new WorldFacts(this).OnWater(o) != false => "a ship: its init's visual starts are not traced",
-        ObjectKind.Monster when o.Creature != null && MonsterShared(o.Creature) == null => "a monster whose creature has no MonsterShared: the Visual fallback is not replayed",
-        ObjectKind.Monster when o.Creature == null && !RandomMonsterVisualsTraced => "a random monster: a group creature without MonsterShared (or of two group files) may be picked",
+        ObjectKind.Monster when o.Creature == null && !RandomMonsterVisualsTraced => "a random monster: a group creature of two group files may be picked",
         ObjectKind.Hero when PlayerByIndex(o.Owner) != null && (o.Hero == null || o.Hero.Class is "" or "HERO_CLASS_NONE") => "a placeholder hero (0041cc60)",
         _ => null,
     };
 
-    /// <summary>Every creature a random monster can be (the MONSTER_* groups) has one group file and a MonsterShared.</summary>
+    /// <summary>Every creature a random monster can be (the MONSTER_* groups) has one group file.</summary>
     bool RandomMonsterVisualsTraced => _randomMonsterVisuals ??= Db.MonsterGroups.Count > 0 && Db.MonsterGroupSharedAmbiguous.Count == 0
-        && Db.MonsterGroups.Values.All(g => g.Count > 0 && g.All(c => MonsterShared(c) != null));
+        && Db.MonsterGroups.Values.All(g => g.Count > 0);
     bool? _randomMonsterVisuals;
 
     /// <summary>The first object (pass 3, list order) whose visual starts are not replayed; int.MaxValue when none.</summary>
@@ -204,17 +241,26 @@ public sealed partial class Adventure
                 if (new WorldFacts(this).OnWater(o) == false) break;   // "Remove ship on land": no object
                 BaseVisual(o.Shared);
                 FlaggedVisuals(o.Shared);
+                // init 008da1d0 (IInit vf 0 of 008e3130): the owner set-up 00451c90 (vf 0x110 = 00451f30), then world vf 0x50
+                // (00995400: the ship list, no draw).
+                OwnedVisuals(o.Shared);
                 break;
             case ObjectKind.Building when o.Shared.Type is "BUILDING_LIGHTHOUSE" or "BUILDING_DEN_OF_THIEVES":
                 BaseVisual(o.Shared);
                 FlaggedVisuals(o.Shared);
+                // init 00bca440 (IInit vf 0 of 00bca960): the owner set-up 00451c90 (vf 0x110 = 00451f30), then for an owned
+                // lighthouse / den the owner's counter (player vf 0x12c = 004fb720 / vf 0x134 = 004fb760, no draw).
+                OwnedVisuals(o.Shared);
+                break;
+            case ObjectKind.Stand:
+                BaseVisual(o.Shared);
+                StandStateVisuals(o.Shared);
                 break;
             case ObjectKind.Hero:
                 if (PlayerByIndex(o.Owner) != null && o.Hero is { } hi && hi.Class is not ("" or "HERO_CLASS_NONE")) HeroObjectVisuals(o.Shared);
                 break;
             case ObjectKind.Building: case ObjectKind.Shrine: case ObjectKind.Prison: case ObjectKind.Shipyard: case ObjectKind.Tent:
             case ObjectKind.Sign: case ObjectKind.HillFort: case ObjectKind.SeerHut: case ObjectKind.Cartographer: case ObjectKind.Sphinx:
-            case ObjectKind.Stand:
                 BaseVisual(o.Shared);
                 break;
         }
