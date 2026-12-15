@@ -138,6 +138,10 @@ public sealed class MapObjective
     public string Kind = "";
     public List<string> Parameters = new();
     public int Timeout = -1, Holdout = -1, CheckDelay = -1;
+    /// <summary>Whether the map gives Timeout, Holdout and CheckDelay all three (the record's own defaults are not traced).</summary>
+    public bool TimesGiven;
+    /// <summary>The items of ProgressCommentsFileRef (SObjective +0x34; the CObjective's comments object, 00c60c00).</summary>
+    public int ProgressComments;
     public bool InstantVictory;
     public bool InitiallyActive = true, NeedComplete = true;
     /// <summary>SObjective (reader 00adae90) IsInitialyVisible, IsHidden, Ignore, ShowCompleted, CanUncomplete.</summary>
@@ -164,6 +168,9 @@ public sealed class MapObject
     public Tile Pos;
     /// <summary>The record's Pos x / y as stored (floats; <see cref="Pos"/> is rounded).</summary>
     public float RawX, RawY, RawZ;
+    /// <summary>AdvMapStatic ScalePercent (desc +0x88; 100 when the map has none): a static with another value sets its
+    /// visual's scale and starts it once more (00a80000 → 004b6dd0, 004b6400).</summary>
+    public int ScalePercent = 100;
     public float Rot;
     /// <summary>Script name (the "Name" field), empty if none.</summary>
     public string Name = "";

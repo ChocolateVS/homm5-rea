@@ -163,6 +163,8 @@ public sealed class MapLoader
         Primary = primary, Player = player, Name = o.Str("Name"), Kind = o.Str("Kind"),
         Parameters = o.StrItems("Parameters"), Timeout = o.Int("Timeout", -1), Holdout = o.Int("Holdout", -1),
         CheckDelay = o.Int("CheckDelay", -1),
+        TimesGiven = o.Element("Timeout") != null && o.Element("Holdout") != null && o.Element("CheckDelay") != null,
+        ProgressComments = o.Element("ProgressCommentsFileRef")?.Elements("Item").Count() ?? 0,
         InstantVictory = o.Bool("InstantVictory"), InitiallyActive = o.Bool("IsInitialyActive", true),
         NeedComplete = o.Bool("NeedComplete", true),
         InitiallyVisible = o.Bool("IsInitialyVisible", true), Hidden = o.Bool("IsHidden"), Ignore = o.Bool("Ignore"),
@@ -368,6 +370,7 @@ public sealed class MapLoader
             Rot = (float)e.Dbl("Rot"),
             Owner = PlayerIndex(e.Str("PlayerID")),
         };
+        if (e.Element("ScalePercent") is { } scale && int.TryParse(scale.Value.Trim(), out var scalePct)) o.ScalePercent = scalePct;
         var sharedHref = e.Href("Shared");
         if (sharedHref != null)
         {

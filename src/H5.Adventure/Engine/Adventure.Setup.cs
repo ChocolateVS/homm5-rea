@@ -16,6 +16,10 @@ public sealed partial class Adventure
     /// <summary>Creates the initial state for a map and returns the engine plus the opening events.</summary>
     public static (Adventure Game, List<AdvEvent> Opening) NewGame(AdventureDb db, AdvMap map, GameSetup setup)
     {
+        // A set-up without a player (a map without an active player, GameSetup.AllPlayers of the placeholder
+        // Maps/Scenario/A2C3M5) has no turn to start: refused like GameSetup.SinglePlayer does, instead of an index
+        // error at the first turn (the exe never offers such a map: 00705de0 → 00705800 → 007c2ce0).
+        if (setup.Players.Count == 0) throw new MapNotPlayableException(map.Id, map.Players.Any(p => p.Active) ? "the set-up has no player" : "it has no active player");
         var s = new AdvState { MapId = map.Id, Rng = new Rng(setup.Seed), Tracker = unchecked((int)setup.Seed), Difficulty = Math.Clamp(setup.Difficulty, 0, 3), Campaign = setup.Campaign, Networked = setup.Networked };
         // 00c9faff..00c9fb12, 00997be9: the version tracker is seeded with the game seed; its first draw is the world seed.
         s.WorldSeed = unchecked((int)ExeHashRandom.TrackerNext(ref s.Tracker));
@@ -206,6 +210,7 @@ public sealed partial class Adventure
             DrawTownSpecialization(o, TownRace(o, 0));
             o.Specialization = S.RandomTownSpecs.GetValueOrDefault(o.Index);
         }
+        TownCtorVisuals(o);   // 00cd6bc0: the constructor's visual starts, before the init
         {
             var type = o.TownType ?? "TOWN_HEAVEN";
             var owner = PlayerByIndex(o.Owner) != null ? o.Owner : -1;
@@ -264,6 +269,8 @@ public sealed partial class Adventure
         // spellIDs (AdvMapTown +0xf4) are copied by FUN_00cd1650 into the init record but FUN_00cd5be0 never reads them.
         // 00cd79d0: with a live owner the garrison hero is made (009aae90) and, when his army is empty, given the generated
         // army (009a96d0 → vf 0x1f0(1)) before the spells are rolled: his tracker draws come first.
+        // 00cd79d0: the owner set-up 00451c90 (after 00cd6460's start levels) starts the town's visuals before the hero.
+        if (mapLoad && _newGamePass) TownInitVisuals(o);
         if (mapLoad && owner >= 0 && o.GarrisonHero != null) PreRollArmy(o.GarrisonHero);
         RollTownSpells(t);
         RollTradeGuild(t);   // the start levels go through 00cd4a40 (00cd6460), which draws for ability 0x1d
@@ -286,6 +293,10 @@ public sealed partial class Adventure
             next = ids.Next;
         }
         var facts = new WorldFacts(this);
+        // Passes 1 and 2 (0041e600): the statics, those with passableTiles first; their visual starts draw on the tracker.
+        foreach (bool passable in new[] { true, false })
+            foreach (var o in Map.Objects)
+                if (o.Kind == ObjectKind.Static && (o.Shared.Passable.Count > 0) == passable) StaticVisuals(o);
         foreach (var o in Map.Objects)
         {
             // The artifact generator's counts (+4 of its records, 009cf5f0) rise for every artifact made through it, in the
@@ -307,6 +318,15 @@ public sealed partial class Adventure
     void SetupPassObject(MapObject o)
     {
         if (o.Kind == ObjectKind.Town) SetupMapTown(o);
+        else
+        {
+            // 0041cf10 → 0041c4b0 → 009aaed0: the CHero's second army pass (009aa440 with its flag set, 009aaf14) ends in
+            // 009a96d0 — an empty army ("Hero … without army. Generated standard full army for this hero.") is generated
+            // there, vf 0x1f0(1), on the tracker — before the hero's map object (008e23a0) and its visuals.
+            if (o.Kind == ObjectKind.Hero && PlayerByIndex(o.Owner) != null && o.Hero is { Shared: not null } mh && mh.Class is not ("" or "HERO_CLASS_NONE"))
+                PreRollArmy(mh);
+            PassCtorVisuals(o);   // the kinds whose visual starts all come before their own draws
+        }
         // 00455ea0: a prison's editor hero is made in the constructor; an empty army is generated at once (0045a320 < 1 →
         // vf 0x1f0(1), its rolls on the tracker). Kept for the hero made in SetupHeroes.
         if (o.Kind == ObjectKind.Prison && !o.RandomHero && o.Hero?.Shared != null) PreRollArmy(o.Hero);
@@ -315,10 +335,15 @@ public sealed partial class Adventure
 
     /// <summary>Generated armies the object pass rolled for heroes made later in <see cref="SetupHeroes"/> (by map instance).</summary>
     readonly Dictionary<HeroInstance, Stack?[]> _preRolledArmies = new(ReferenceEqualityComparer.Instance);
+    /// <summary>The CCreatures of each army <see cref="PreRollArmy"/> generated (world ids).</summary>
+    readonly Dictionary<HeroInstance, int> _generatedCreatures = new(ReferenceEqualityComparer.Instance);
+    /// <summary>The guard variant each abandoned mine of the pass drew (world ids).</summary>
+    readonly Dictionary<int, int> _mineVariants = new();
 
     /// <summary>
     /// The generated army (vf 0x1f0(1) = 00b57de0) of a hero the exe builds during the object pass with an empty editor army
-    /// (a prison's hero, a town's garrison hero), rolled at that point of the tracker stream.
+    /// (a map hero, a prison's hero: 009aaed0 → 009aa440(…, 1) → 009a96d0, where 0045a320 counts no filled slot; a town's
+    /// garrison hero: 00cd79d0 → 009a96d0), rolled at that point of the tracker stream.
     /// </summary>
     void PreRollArmy(HeroInstance hi)
     {
@@ -326,6 +351,7 @@ public sealed partial class Adventure
         var tmp = new HeroState { DefId = hi.Shared.Id, Town = hi.Town, Specialization = hi.Shared.Specialization ?? "" };
         GiveStartingArmy(tmp);
         _preRolledArmies[hi] = tmp.Army;
+        _generatedCreatures[hi] = tmp.Army.Count(s => s != null);   // 0045a290: one CCreature per stack, never merged
     }
 
     /// <summary>The hero 0041d360 makes with this object at a new game: a map hero of a player in the game (0041ce20),
@@ -362,6 +388,7 @@ public sealed partial class Adventure
                     // 0041ca20 returns 0 when the races filter leaves no candidate: no monster is created.
                     if (creature == null) { os.Removed = true; break; }
                     os.Creature = creature;
+                    if (_newGamePass) MonsterBaseVisual(o, creature);   // 004effd0's base part, before the stack sizes
                     os.Guards.Add(new Stack(creature, MonsterStackCount(creature, o.CustomAmount, o.Amount, o.Amount2, mult)));
                     for (int i = 0; i < o.AdditionalStacks.Count; i++)
                     {
@@ -369,11 +396,13 @@ public sealed partial class Adventure
                         var (custom, amount2) = i < o.AdditionalStackRolls.Count ? o.AdditionalStackRolls[i] : (true, 0);
                         os.Guards.Add(new Stack(a.Creature, MonsterStackCount(a.Creature, custom, a.Count, amount2, 0)));
                     }
+                    if (_newGamePass) MonsterPairVisuals(creature);   // 004ef190 at 004f06c9, after the stacks
                     ApplyNeutralCountCoef(o, os);   // map load, and CreateMonster's command (0042e790 → 0041aad0) alike
                     break;
                 }
                 case ObjectKind.Treasure:
                     RollTreasure(o);
+                    if (_newGamePass) BaseVisual(o.Shared);   // 00a83690 on the picked treasure's shared (0041b350)
                     break;
                 case ObjectKind.Artifact:
                 {
@@ -395,6 +424,8 @@ public sealed partial class Adventure
                         os.ArtifactId = GenerateArtifact(lo, hi, false, null,
                             ExeHashRandom.Hash(S.WorldSeed, (int)o.RawX, (int)o.RawY, (int)o.RawZ));
                     }
+                    // 004ece90 on the map's shared, a random pick on its artifact's own (0041bc30 → 009cf8a0); no pick, no object.
+                    if (_newGamePass && os.ArtifactId != null) BaseVisual(o.ArtifactId != null ? o.Shared : ArtifactShared(os.ArtifactId) ?? SharedDef.Empty);
                     // 004ec660 -> 00ca8300 -> 00ca7e40: a wand / scroll keeps the map's spellID, else rolls one; a Rune of
                     // Flame always rolls (NewArtifactInstance); other artifacts carry none.
                     os.SpellId = os.ArtifactId != null && HasInstanceSpell(os.ArtifactId)
@@ -419,6 +450,7 @@ public sealed partial class Adventure
                 {
                     var os = S.Obj(o.Index);
                     var v = AbandonedMineVariant(o.Shared.GuardVariants.Select(gv => gv.Chance).ToList());
+                    if (_newGamePass) _mineVariants[o.Index] = v;
                     if (v >= 0) foreach (var g in o.Shared.GuardVariants[v].Guards) os.Guards.Add(new Stack(g.Creature, g.Count));
                     break;
                 }
@@ -428,9 +460,19 @@ public sealed partial class Adventure
                     os.Owner = PlayerByIndex(o.Owner) != null ? o.Owner : -1;
                     var creatures = o.Shared.DwellingCreatures;
                     os.Available = new int[creatures.Count];
-                    // 009a6950 / 009a7700: the single-creature dwellings skip 009a6040 and draw at the set-up.
-                    if (IsSingleCreatureDwelling(o)) { RedrawSingleCreatureDwelling(o, os, 0); break; }
+                    // 009a6a00 = the flagged constructor (a random dwelling without a pick makes no object, 0041b9f0).
+                    bool visuals = _newGamePass && (RandomDwellingType(o) <= 0 || S.RandomObjects.ContainsKey(o.Index));
+                    if (visuals) { BaseVisual(o.Shared); FlaggedVisuals(o.Shared); }
+                    // 009a6950 / 009a7700: the single-creature dwellings skip 009a6040 and draw at the set-up — the init calls
+                    // vf 0x110 (009a5b90 → 00ce08b0 for these types: the main visual only) before 009a71f0's draw.
+                    if (IsSingleCreatureDwelling(o))
+                    {
+                        if (visuals) BaseVisual(o.Shared);
+                        RedrawSingleCreatureDwelling(o, os, 0);
+                        break;
+                    }
                     var on = DwellingOffer(o);
+                    if (visuals) OwnedVisuals(o.Shared);   // init 009a7700: 009a71f0 (no guards at load), then 00451c90
                     os.DwellingOff = on.Select(x => !x).ToArray();
                     for (int i = 0; i < creatures.Count; i++)
                         if (on[i])
@@ -705,9 +747,9 @@ public sealed partial class Adventure
             FavoriteEnemies = hi.FavoriteEnemies.ToList(),
         };
         foreach (var a in hi.Army) h.Army.TryAdd(a.Creature, a.Count);
-        // A prison's or town's hero got his generated army during the object pass (PreRollArmy). A map hero's empty army is
-        // not generated on the exe's path (0041cf10 / 009aaed0 call no vf 0x1f0): GAP — ours still fills it, on the game
-        // RNG so that the tracker stream stays the exe's.
+        // A map, prison or town hero got his generated army during the object pass (PreRollArmy: 009aaed0's second army
+        // pass → 009a96d0, or the town's 00cd7ca1). A hero built outside the pass (a script's, a reserve hero) is filled
+        // here, on the game RNG (its place in the tracker stream is not traced).
         if (h.Army.StackCount() == 0)
         {
             if (_preRolledArmies.Remove(hi, out var pre)) h.Army = pre;

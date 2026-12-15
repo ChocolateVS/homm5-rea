@@ -762,7 +762,7 @@ public class SphinxTests(Fixture f)
             return;   // hygiene: the wrong-answer case (a theory argument) ends with the checks above
         }
         if (reward == 0) Assert.Equal(gold + riddle.Gold, p.Purse[Purse.Gold]);
-        else if (reward == 1) Assert.Contains(riddle.Artifact!, h.Artifacts);
+        else if (reward == 1) Assert.Contains(riddle.Artifact!, h.Artifacts.Concat(h.Backpack));   // worn, or in the bag without a free position
         else Assert.True(h.Experience > exp);
         // After a right answer the next visit poses the next riddle from the pool.
         g.InteractWithObject(h, sx.Index);

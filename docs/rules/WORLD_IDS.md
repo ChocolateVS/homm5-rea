@@ -6,18 +6,20 @@ world id, `object +8`. This file is the trace of how those ids are given at a ne
 same code serves MMH 5.5, which patches no part of it). The model is `src/H5.Adventure/Engine/WorldIds.cs` (one rule
 per construction, each with its exe address); tests `tests/H5.Adventure.Tests/WorldIdsTests.cs`.
 
-**Status: wired for the maps traced to the end** (worldid3, 2026-12-11; ships worldid4). Every map-object class is now traced; the
-replay `WorldIds.Compute(map, facts)` takes the game's random picks (random towns, dwellings, monsters, artifacts)
-from the set-up and stops only at a construction whose count is still open: a stock abandoned mine (its guard variant
-is a tracker draw), a seer hut with an award, a ship (the water test), a hero with an empty army whose generated
-stack count depends on its draw, a HERO_CLASS_NONE placeholder hero. A new game of a map traced to the end hands
+**Status: wired for the maps traced to the end** (worldid3, 2026-12-11; ships worldid4; render starts, seer huts,
+map heroes' armies worldid5, 2026-12-15). Every map-object class is traced; the replay `WorldIds.Compute(map, facts)`
+takes the game's random picks (random towns, dwellings, monsters, artifacts, an abandoned mine's variant, a generated
+army's stacks) from the set-up and stops only at a construction whose count is still open: a count that hangs on a
+tracker draw (abandoned mine variant, generated army) AFTER an object whose visual starts are not replayed (a
+lighthouse / den of thieves, a ship, a stand, a placeholder hero — see "Render-side tracker draws"), a seer hut of kind
+9 or without its timers in the map, a HERO_CLASS_NONE placeholder hero. A new game of a map traced to the end hands
 each object its id before the object's own set-up (`Adventure.SetupObjects`, `AdvState.WorldIds`), and every
 per-object hashed stream keys on it (`Adventure.WorldId`); other maps (and older saves) keep the map index.
-Coverage at a new game (all players, seed 7; worldid4): MMH 5.5 54 of 70 maps traced to the end (every multiplayer map,
-A2C2M2 and SM5 now too: ships); stock 3.1 18 of 41 (A2M1, A2M7, A1M4, A1M9, A1S1, A2M2, A2M4, A2M5, A2M8, A2M10, A2M12,
-A2M13, A2C2M2, …). The others stop at an abandoned mine (stock 15: its guard variant is a tracker draw), a town or
-prison hero with an empty army (stock 6, MMH 11: the generated counts are tracker draws), a seer hut with an award
-(stock 4, MMH 7) — both blocked as below — and A2C3M5 does not start a new game (an index error in the set-up).
+Coverage at a new game (every catalogue map that starts, all players, seed 7): MMH 5.5 106 of 115 maps traced to the
+end (worldid4: 97), stock 3.1 65 of 73 (worldid4: 48). The others stop at a generated army (MMH 8, stock 4) or an
+abandoned mine variant (stock 4) behind a lighthouse / den / ship, and one MMH seer hut without timers. A map without
+an active player (A2C3M5) is refused at the set-up (`MapNotPlayableException`; the exe's 00705de0 → 00705800 → 007c2ce0)
+instead of the index error it gave.
 
 ## The registry
 
@@ -100,11 +102,11 @@ Layers (ids, in order):
 | Artifact, random (0041bc30) | the generator's pick (009cf1e0: Type 0..2 one class, 3 any; seed 008e7a40(world seed, trunc x, trunc y, trunc z of the position, FISTP chop)) is a CArtifact of its own (009cf5ba, never set up: no casting source; released by vf 0x14, its id dies), then the object 004ece90 (5) and its init's CArtifact (+1, +1 for WAND_OF_X — stock ARTF_CLASS_MAJOR, MMH ARTF_CLASS_MINOR, CanBeGeneratedToSell); no candidate = nothing. Own id = the second. Generator counts: the pick +1, the release −1, the init +1 (009cf5f0: every artifact made through the generator counts, a placed hero's included, in pass order) | TRACED; ours picks on that seed (`Adventure.SetupObject`) |
 | Stand 008b28d0 | 4 + 3 × (StandShared States + 1) (008b2550, 008b23e0) | TRACED |
 | Prison 00455ea0 | 5; + when RandomHero is 0 and a PrisonedHero is set: the CHero chain with two army passes (009aaed0), then hero set-up vf 0x2c = 00b56f40 (00456185): a casting source per WAND_OF_X + 4 CTriggers (hero +0x210's 4 slots), + a creature for perks 0x73 / 0xb5 (Skills.xdb index; day-dependent: GAP), then the generated army when the army is empty (009a96d0 → vf 0x1f0(1)) | TRACED (perk creature, generated counts that depend on the draw: GAP) |
-| Seer hut 004f2b50 | 5; with an award: + 2 CCommonObjective, then IInit 004f22e0: per CCommonObjective, per live player set 1..8, a new CObjective (00afba60 → 00afb270 → 00afb530 → 00c61460 → 00c60eb0) | TRACED without an award; with one GAP (the CObjective's parts: condition factory, conditions by SObjective +0x54 / +0x58 / +0x100 ≥ 0, award effect, composite if +0x52, comments if +0x5c list, CTrigger, itself — field mapping open, as the map objectives) |
-| Dwelling 009a6a00 (random 0041b9f0) | 11: world +0x58 is 0 during the passes (written only by the world constructors, the game start 00997f60 and the new week 00993bf0 / 009949d0, all needing the moons made after the passes), so init 009a7700 → 009a71f0(0, 1) makes no guards; FIRE_LAKE / REFUGEE_CAMP / ELEMENTAL_CONFLUX: vf 0x110 (no ids) and one raw tracker draw. Random: one dwelling or none (RandomType 1/2/3 → list index 0/1/2, 4..7 and 8 → index 3; race by RndSource, else a world-seed hash) | TRACED |
-| Abandoned mine 008b5d60 | 11 + (W = Σ max(weight, 0) > 0: r = T() % W unsigned, the first variant with r < the running sum; its filled slots k < 7, 00b08450) | TRACED; MMH 5.5's shared has no variants (no draw); stock: GAP while the tracker stream is not replayed |
+| Seer hut 004f2b50 | 5; with an award (argument +0xa4 ≠ 0): + 2 CCommonObjective (00afbea0: the first on a copy of the quest with Kind 1 = MANUAL, the second on the quest's Kind with IsHidden; both with TakeContribution forced to 1), then IInit 004f22e0 hands both to the common set (vf 0xc = 00afba60 → 00afb270): per CCommonObjective one CObjective per player object (the set's 8 pairs, 00aff680; 00afb530 → 00c61460 → 00c60eb0), counted as in "Seer huts / map objectives" below: 5 + 2 + 8 × (parts(MANUAL) + parts(Kind)) | TRACED (`WorldIds.ObjectiveParts`); GAP: Kind 9 (CAPTURE_ANY_TOWN_IN_WEEK, condition 00b45810), a quest whose map leaves out Timeout / Holdout / CheckDelay (the record's defaults are not traced); UNVERIFIED: that every player object is still live at the hut's init |
+| Dwelling 009a6a00 (random 0041b9f0) | 11 + one stack per entry of the shared's guards: init 009a7700 → 009a71f0(week, full = 1) rebuilds the guard list (004bd4d0 → 004bd2f0 → 00450480; the military posts — the earlier "no guards during the passes" reading was wrong, town helper 0355406e); FIRE_LAKE / REFUGEE_CAMP / ELEMENTAL_CONFLUX: vf 0x110 (no ids; one visual start) and one raw tracker draw. Random: one dwelling or none (RandomType 1/2/3 → list index 0/1/2, 4..7 and 8 → index 3; race by RndSource, else a world-seed hash) | TRACED |
+| Abandoned mine 008b5d60 | 11 + (W = Σ max(weight, 0) > 0: r = T() % W unsigned, the first variant with r < the running sum; its filled slots k < 7, 00b08450) | TRACED; MMH 5.5's shared has no variants (no draw); stock: the set-up's own draw (worldid5: the render starts are replayed), GAP only after an object whose visual starts are not replayed |
 | Town 00cd6bc0 (random 0041b5e0: one or none) | Flagged + (Type ≠ 0 with an Exterior) 3 per Exterior `upgrades` item (stock / MMH: 10, RandomTown 1) + CArmyPlacement + CTrigger + CHeroesFilter; init 00cd79d0: with a live owner the garrison hero (009aae90: the CHero chain with ONE army pass, then set-up vf 0x30: wands + 4 CTriggers), one CCreature per garrison slot with a creature and count > 0 (no cap), the generated army when the hero's army is empty, and when no garrison creature was made in a neutral town one CCreature of TownTypesInfo NeutralCreature (00413550 = table 00f912a0 + 8 + type·0x10c, +0xa0; count 2 × growth — now also in our towns). Tracker draws at the init: mage guild, runes, warcries | TRACED |
-| Hero 0041cf10 | nothing when the owner is PLAYER_NONE (the world's list has no player 0) or not in the game (vf 0x6c == 4); else CHero, CRandomGenerator, CKillsCounter, (CKillsCounter + CAvenger with HERO_SKILL_AVENGER), CArmyPlacement, war machines (catapult, then ballista, tent, cart by flag), a CArtifact per artifact, 2 × the army's CCreatures (009aa440 twice), then the map object 008e2640 (base 4 + render pair 008df730); own id = the map object's. No set-up and no generated army on this path (0041cf10 / 0041ce20 / 0041c4b0 / 009aaed0 call neither) | TRACED (HERO_CLASS_NONE placeholders 0041cc60: GAP; "unused slot = vf 0x6c 4" UNVERIFIED) |
+| Hero 0041cf10 | nothing when the owner is PLAYER_NONE (the world's list has no player 0) or not in the game (vf 0x6c == 4); else CHero, CRandomGenerator, CKillsCounter, (CKillsCounter + CAvenger with HERO_SKILL_AVENGER), CArmyPlacement, war machines (catapult, then ballista, tent, cart by flag), a CArtifact per artifact, 2 × the army's CCreatures (009aa440 twice), then the map object 008e2640 (base 4 + render pair 008df730); own id = the map object's. No set-up on this path; an EMPTY army is generated in the chain: 009aaed0's second army pass 009aa440(…, 1) ends in 009a96d0 (0045a320 counts no filled slot → "Hero … without army. Generated standard full army for this hero." → vf 0x1f0(1), its draws on the tracker), + one CCreature per generated stack, before the map object (worldid5; the earlier "no generated army" reading missed the flag of the second pass) | TRACED (HERO_CLASS_NONE placeholders 0041cc60: GAP; "unused slot = vf 0x6c 4" UNVERIFIED) |
 | other types | none | — |
 | Ghost mode only | a companion object per map object (00c64020), CGhostEnchanted per monster / mine / warren | N/A outside ghost mode |
 
@@ -167,32 +169,95 @@ a random monster's two draws and every stack's size (004ee750), a random treasur
 dwelling's creature, a prison hero's generated army; after the passes the reserve heroes' armies, the start heroes
 (pass 0 the chosen ones, pass 1 one raw draw each → Range(draw, 0, n − 1) over the race's heroes in the pool's list order:
 AvailableHeroes or HEROES_ANY order; UNVERIFIED: the map-made pool heroes ahead of them are left out), the random
-prisoners' armies, the tavern refill's player picks and the Grail (floor 0 first). A map hero's empty army is not
-generated on the exe's path (GAP; ours still fills it from the game RNG, off the tracker).
+prisoners' armies, the tavern refill's player picks and the Grail (floor 0 first). A map hero's empty army is generated
+at the hero's place in the pass (009a96d0), as a prison's.
 
-**Why the draw-dependent counts stay GAP: the render side draws on the tracker too.** 004b6400 → 008b96a0 → 008b8710
-(an animated visual's start): when the CAnimatedCreature (CRenderObject +0x2c, made by 008bb580 with the render
-object's +0x10 = the tracker) has a model (+0x24) whose animation list is not empty and +0x3c is clear, it draws
-T() % min(L, 10000), L = the animation length 008b7f10 (animation vf 0x3c(−1), adjusted by two named markers).
-Callers during the passes: the town's Exterior parts (00cd5be0 at 00cd5ff0, after each 00cd7f80 visual), the hero's
-render pair 008df730, stands 008b23e0 / 008b2550, statics with AnimSpeed ≠ 100 (00a80000, 00a80170), the ship part
-008da670, the special dwellings' vf 0x110 (00ce08b0 — not draw-free as assumed before), 00ce4530, 008dbfc0, 008dc9b0,
-008dffd0, 00ccf320, 00bc84c0. Replaying them needs each visual's animation (Granny) length and the exact conditions,
-not traced; until then the stream past the first animated visual is not the exe's, so `MineVariant` and the generated
-armies' counts are not taken from it. (A direct-call scan from 0041e600, 816 functions, found no other "object +0x10 →
-vf 0x20" site than 004ee750, 009a6040 and 008b8710; sites through world vf 0x94 / 0x98 or passed arguments are the known
-ones above.)
+**Render-side tracker draws (worldid5): every start of an animated visual draws once, and they are replayed.**
+008b8710(name) — reached by 004b6400(visual) = "idle00" and 004b6480(visual, name) through 008b96a0 — makes ONE raw
+draw (used as T() % min(L, 10000)) when all of these hold: the CAnimatedCreature (render object +0x2c, made by 008bb580
+with the tracker) has an AnimSet (+0x24); 00c84c10 finds in it the first `animations` Item whose Kind equals the name
+(strncmp, case-sensitive; SAnimSet +0x44, 0x18-byte items) and whose Anim is a BasicSkelAnim with a file; the length
+L ≠ 0; creature +0x3c is clear (0 at construction). L = 008b7f10(name, 0, 0) = trunc(fl32(control duration) × 1000 /
+speed): 2000 when 008b7cd0 fails (no model, the model's Skeleton missing, the animation file bin/animations/<uid>
+missing); the control duration is GrannyGetControlDuration = the animation's Duration / SpeedFactor (LoopCount 1;
+BasicSkelAnim +0x5c); speed 008b7830 is 1.0 for "idle00" and "idle01". Only L > 0 matters for the stream (one raw draw
+whatever L is). Ours: `VisualStart.Length` (the .gr2 Duration through H5.Granny, headless) and
+`Adventure.VisualDraws.cs`. Over the stock and MMH data no idle00 / idle01 of a map shared has L = 0 unless the Kind is
+missing (shortest: the catapult, 33 ms).
 
-**Seer huts / map objectives (open).** The 0x134-byte objective record (reader 00adf4f0; the seer hut's Quest reader
-00adae90 lists the same fields): Name +4, CaptionFileRef +0x10, ObscureCaptionFileRef +0x1c, DescriptionFileRef +0x28,
-ProgressCommentsFileRef +0x34, Kind +0x40, Parameters +0x44, Timeout +0x50, Holdout +0x54, CheckDelay +0x58,
-Dependencies +0x5c, InstantVictory +0x68, TargetGlance +0x6c, Award +0xa0 (0x60 bytes), TakeContribution +0x100,
-CanUncomplete, IsInitialyActive, IsInitialyVisible, IsHidden, Ignore, ShowCompleted, NeedComplete (+0x101..+0x107),
-StateChangeTrigger +0x108, SoundActivated / Complete / Failed +0x11c / +0x124 / +0x12c. The CObjective constructor
-00c60eb0 reads its argument as type = [0xc], parameters at +0x34 (factory vf 0(type, arg + 0x34)), conditions for
-[0x15] / [0x16] / [0x40] ≥ 0, composite for byte +0x52, the list [0x17]..[0x18], the award copy [0x28..0x3f]: the award
-matches the record at +0xa0 but the type does not (+0x30 lies in DescriptionFileRef), so its argument is another
-struct (built by 00a327a0 for the map objectives, by 00afb530 for the seer hut) — not mapped yet.
+Where the starts are (TRACED unless said):
+- **Every object's base constructor** 00ce1ac0 / 00ce1e10 → 00ce1160(object, shared Model +0x44, Effect, AnimSet
+  +0x4c): the render pair, then the object's vf 0x110, which is the base 00ce08b0 (004b6400 on the main visual) while the
+  base constructor runs: one idle00 start per object whose shared has an AnimSet with idle00 — statics, treasures,
+  artifacts, buildings, mines, … alike (the earlier "special dwellings only" reading was wrong).
+- **Statics** (passes 1 and 2, 00a80000): the base start; one more (004b6dd0 + 004b6400) when the map object's
+  ScalePercent (desc +0x88; called AnimSpeed here before) is not 100.
+- **Flagged objects** (00452ba0: mines, abandoned mines, garrisons, warrens, dwellings, towns, lighthouse / den,
+  ships): after the base start, 00452ad0 → 00452930 makes the second visual (+0xd4; same Model / AnimSet) and calls
+  00ce1160 again — vf 0x110 is now 00451f30: idle00 on the main visual, idle01 on the second — then vf 0x110 once more:
+  idle00 ×3 and idle01 ×2 in all. The owner set-up 00451c90 ends in vf 0x110 again (idle00, idle01): mine init
+  00b08a60, garrison 00ca4980, warren 004578b0, abandoned mine 008b59d0 (00b081d0, THEN the variant draw 008b5840),
+  dwelling init 009a7700 (after 009a71f0; the single-creature types: vf 0x110 = 00ce08b0, one idle00, BEFORE their
+  creature draw), town init 00cd79d0 (after 00cd6460's start levels, before the garrison hero and the guild).
+- **Towns** 00cd6bc0: the flagged starts, then 00cd5be0: one visual per Exterior `upgrades` item (its Model, the
+  Exterior's AnimSet), each started; the init's vf 0x110 = 00ccf320: 00451f30, then every Exterior visual again.
+- **Monsters** 004effd0: [the random pick's draws] → the base start on the map's shared (a random monster: on the
+  picked group entry's shared) → the stack sizes 004ee750 → 004ef190: 00ce1160 with the creature's MonsterShared
+  (creature +0xd4) Model / AnimSet → two starts. (A creature without MonsterShared falls back to its Visual
+  character's Model / AdvMapAnimSet: not replayed, GAP.)
+- **Random treasure** 0041b350: the pick's draw, then the object on the picked shared. **Random artifact** 0041bc30:
+  the object on the picked artifact's ArtifactShared (009cf8a0).
+- **Heroes on the map** 008e23a0: the base start on the AdvMapHeroShared, then 008df730: 00ce1160 with the
+  HeroCharacterAdventure character (ColourModels by owner, else Model; AdvMapAnimSet +0x54) → vf 0x110 = 008da670
+  (one start unless the hero's vf 0x138 holds — predicate not traced, taken as false: UNVERIFIED) and one more 004b6400.
+- GAP (the replay marks the stream untraced from the first such object on, `Adventure.VisualGap`): a stand's states
+  (008b2550: per state its own model / AnimSet), the lighthouse / den and ship inits, a monster whose creature has no
+  MonsterShared, a HERO_CLASS_NONE placeholder hero; after the passes: the start heroes' map objects (008e36c0), ships
+  made for them.
+A direct-call scan from 0041e600 finds no other start site (00a80000, 00ce1160, 008b2550 / 008b23e0, 00cd5be0,
+004ef190, 008df730, 00452930; virtual vf 0x110 sites 004ef3f2, 00ce12df, 00452a69, 00451d56, 009a7767).
+With the starts replayed, an abandoned mine's guard variant and a generated army's stack count are taken from the
+set-up's own draws (`WorldFacts.MineVariant` / `GeneratedArmy`) as long as no GAP object comes before them in the pass.
+
+**Seer huts / map objectives (worldid5: the argument struct is mapped).** The 0x134-byte record (reader 00adf4f0; the
+seer hut's Quest reader 00adae90 lists the same fields): Name +4, CaptionFileRef +0x10, ObscureCaptionFileRef +0x1c,
+DescriptionFileRef +0x28, ProgressCommentsFileRef +0x34, Kind +0x40, Parameters +0x44, Timeout +0x50, Holdout +0x54,
+CheckDelay +0x58, Dependencies +0x5c, InstantVictory +0x68, TargetGlance +0x6c, Award +0xa0 (0x60 bytes),
+TakeContribution +0x100, CanUncomplete, IsInitialyActive, IsInitialyVisible, IsHidden, Ignore, ShowCompleted,
+NeedComplete (+0x101..+0x107), StateChangeTrigger +0x108, SoundActivated / Complete / Failed +0x11c / +0x124 / +0x12c.
+The CObjective constructor 00c60eb0 does not take the record but the struct 00a32820 builds from it (destructor
+004f2ee0; 00a32a00 adds the quest's +0x138 / +0x139 at +0x128 / +0x129):
+
+| argument | record field |
+|---|---|
+| +0, +0xc, +0x18, +0x24 (strings) | Name, and three texts resolved through 004c7430 (the file refs) |
+| +0x30 type | Kind |
+| +0x34 (string list) | Parameters |
+| +0x40 (string list) | Dependencies |
+| +0x4c / +0x4d / +0x4e / +0x4f / +0x50 / +0x51 | InstantVictory / CanUncomplete / IsInitialyActive / IsInitialyVisible / IsHidden / Ignore |
+| +0x52 | TakeContribution |
+| +0x54 / +0x58 / +0x100 | Timeout / Holdout / CheckDelay |
+| +0x5c (list) | ProgressCommentsFileRef |
+| +0x68 .. +0x98 | TargetGlance (record +0x6c .. +0x9c) |
+| +0x9c / +0x9d | ShowCompleted / NeedComplete |
+| +0xa0 (0x60 bytes) | Award |
+| +0x104 / +0x10c / +0x114 (+ a byte each) | SoundActivated / SoundComplete / SoundFailed |
+| +0x11c (string) | StateChangeTrigger (00a7f120 on record +0x10c) |
+
+The constructor's registrations, in order: the condition = factory vf 0(type, parameters) — the real factory 00b45b30
+(vtable 00e7d318, vf 0 = 00b45f10 → 00b45b70: no object for types 0 and 1, one condition object (base 00b44560 → one
+registration) for each of 2..0x16; type 9 = 00b45810 on the parameters, not traced); with a condition, one more each for
+Timeout ≥ 0 (00b45810), Holdout ≥ 0 (00b45900), CheckDelay ≥ 0 (00b459f0); the award effect (00a7e910 → 00a7e820), always;
+with TakeContribution: 00a7ea50(condition vf 0x18, the award effect) — a composite (00a7e950, one registration) only
+when vf 0x18 is not null: types 6 (ASSEMBLE_ARMY), 7 (COLLECT_RESOURCES) and 0xe (OBTAIN_ARTIFACT) return themselves
+(00b47450), the others 0 (00c98940) and the award effect is kept; the comments: a non-empty ProgressComments list makes
+00c60c00 (one registration), an empty one takes the condition's own vf 0x14 (00b461f0: itself, no object); the CTrigger
+(00a7f360); the objective (00450480 last). A seer hut's factory is its CCommonObjective (+0x24, vf 0 = 00afbe20): it
+makes a real factory for every objective (one registration, dies), asks it for the condition and wraps a condition in a
+common one (00afbba0 → 00afbaa0, one registration, whose vf 0xc / 0x14 / 0x18 forward to the wrapped one). So a seer
+hut's CObjective is 1 + (type ≥ 2: 2 + the timers) + 1 + (types 6 / 7 / 0xe: 1) + (comments: 1) + 2. The map objectives
+(0041ae60 → 00a327a0: a factory of their own per objective) follow the same constructor; which XML list map +0x120 is
+remains GAP, and they are made after the passes (not modelled).
 
 ## What one save file of the original game would verify
 A save made by the original game (stock 3.1 or MMH 5.5) **on day 1, before any move**, of a known map (a stock

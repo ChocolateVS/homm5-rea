@@ -43,12 +43,21 @@ public sealed partial class Adventure
         public bool? RandomDwelling(MapObject o) => g.S.RandomObjects.ContainsKey(o.Index);
         public bool? RandomMonster(MapObject o) => optimistic || !g.S.Obj(o.Index).Removed;
         public string? RandomArtifact(MapObject o) => optimistic ? "ARTIFACT_NONE" : g.S.Obj(o.Index).ArtifactId ?? "";
-        // 008b5840 draws on the tracker (T() % W). Our set-up replays the tracker's gameplay draws in the exe's order
-        // (AdvState.Tracker), but the stream also carries the render side's animation start draws (008b8710, not modelled),
-        // so a draw-dependent count is still not known exactly.
-        public int? MineVariant(MapObject o) => null;
+        // 008b5840 draws on the tracker (T() % W): the set-up's pick, as long as every object before this one replays its
+        // visual starts (Adventure.VisualDraws) — else the stream at the draw is not the exe's and the count is not known.
+        public int? MineVariant(MapObject o) => !g.TrackerTracedAt(o) ? null
+            : optimistic ? 0 : g._mineVariants.TryGetValue(o.Index, out var v) ? v : null;
         public string? TownNeutralCreature(string? townType) => townType != null ? g.Db.TownNeutralCreature.GetValueOrDefault(townType) : null;
-        public int? GeneratedArmy(H5.Core.Data.HeroInstance h) => h.Shared == null ? null : g.StartingArmyCreatures(h.Town, h.Shared.Specialization);
+        // vf 0x1f0(1) at the hero's place in the pass: the rolled army's stacks while the stream is traced up to its
+        // object; else only a count that does not hang on the draw.
+        public int? GeneratedArmy(H5.Core.Data.HeroInstance h)
+        {
+            if (h.Shared == null) return null;
+            var known = g.StartingArmyCreatures(h.Town, h.Shared.Specialization);
+            var o = g.Map.Objects.FirstOrDefault(x => ReferenceEquals(x.Hero, h) || ReferenceEquals(x.GarrisonHero, h));
+            if (o == null || !g.TrackerTracedAt(o)) return known;
+            return optimistic ? known ?? 0 : g._generatedCreatures.TryGetValue(h, out var n) ? n : known;
+        }
         public int SkillIndex(string id) => g.Db.Perks.TryGetValue(id, out var p) ? p.Index : -1;
         public bool? OnWater(MapObject o) => g.Map.Floor(o.Pos.Floor) is { Data: { } t } f
             ? TerrainPassability.IsWater(t, f.Index != 0, f.LayerTypes, (int)o.RawX, (int)o.RawY) : null;

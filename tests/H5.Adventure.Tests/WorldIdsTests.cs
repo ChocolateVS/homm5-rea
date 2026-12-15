@@ -109,4 +109,53 @@ public class WorldIdsTests(Fixture f)
         Assert.Null(g.WorldIdTrace!.Gap);
         Assert.NotNull(g.S.WorldIds);
     }
+
+    /// <summary>A seer hut with an award: 5 + 2 CCommonObjective + 8 players x (the MANUAL copy's CObjective + the quest's own),
+    /// each counted part by part (00c60eb0; WORLD_IDS.md "Seer huts").</summary>
+    [Fact]
+    public void ASeerHutCountsItsObjectivesPerPlayer()
+    {
+        MapObject Hut(string kind, string award = "AWARD_RESOURCES", int comments = 0, int timeout = -1, bool times = true) => new()
+        {
+            Kind = ObjectKind.SeerHut, Shared = new SharedDef { Path = "hut" },
+            Quest = new SeerQuest { AwardType = award, Objective = new MapObjective { Kind = kind, ProgressComments = comments, Timeout = timeout, TimesGiven = times } },
+        };
+        Assert.Equal(5, WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_MANUAL", "AWARD_NONE")).Count);
+        // MANUAL copy: factory, award effect, trigger, objective = 4; DEFEAT_HERO: + condition + wrapper = 6
+        Assert.Equal(5 + 2 + 8 * (4 + 6), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_DEFEAT_HERO")).Count);
+        // a kind with a contribution (vf 0x18): + the composite effect
+        Assert.Equal(5 + 2 + 8 * (4 + 7), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_COLLECT_RESOURCES")).Count);
+        Assert.Equal(5 + 2 + 8 * (4 + 7), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_OBTAIN_ARTIFACT")).Count);
+        // progress comments: one object in both; a timeout: one more beside the quest's own condition only
+        Assert.Equal(5 + 2 + 8 * (5 + 8), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_COLLECT_RESOURCES", comments: 1)).Count);
+        Assert.Equal(5 + 2 + 8 * (4 + 7), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_DEFEAT_HERO", timeout: 3)).Count);
+        Assert.Equal(5 + 2 + 8 * (4 + 4), WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_MANUAL")).Count);
+        Assert.NotNull(WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_CAPTURE_ANY_TOWN_IN_WEEK")).Gap);
+        Assert.NotNull(WorldIds.ObjectRule(Hut("OBJECTIVE_KIND_DEFEAT_HERO", times: false)).Gap);
+    }
+
+    /// <summary>A dwelling's init rebuilds its guard list (009a71f0 full): one stack per shared guard (the military posts).</summary>
+    [Fact]
+    public void AMilitaryPostCountsItsGuardStacks()
+    {
+        var plain = new MapObject { Kind = ObjectKind.Dwelling, Shared = new SharedDef { Path = "d" } };
+        var post = new MapObject { Kind = ObjectKind.Dwelling, Shared = new SharedDef { Path = "p", DwellingGuards = { "CREATURE_ARCHER", "", "CREATURE_FOOTMAN" } } };
+        Assert.Equal(WorldIds.ObjectRule(plain).Count + 2, WorldIds.ObjectRule(post).Count);
+    }
+
+    /// <summary>008b8710's length: no draw without the animation kind; 2000 ms when the model is missing (008b7cd0 fails);
+    /// a real shared's idle00 has a length from its Granny animation.</summary>
+    [SkippableFact]
+    public void AVisualStartDrawsOnlyWithItsAnimation()
+    {
+        var xdb = f.Db.Catalog.Xdb;
+        Assert.Equal(0, VisualStart.Length(xdb, null, null, "x"));
+        const string mine = "MapObjects/Alchemist_Lab.(AdvMapMineShared).xdb";
+        Require.That(f.Fs.Exists(mine), "the alchemist lab");
+        var sh = f.Db.Catalog.Get(mine);
+        int idle = VisualStart.Length(xdb, sh.Raw!.Element("Model"), sh.Raw.Element("AnimSet"), sh.Path);
+        Assert.InRange(idle, 1, 10000);
+        Assert.Equal(0, VisualStart.Length(xdb, sh.Raw.Element("Model"), sh.Raw.Element("AnimSet"), sh.Path, "no_such_kind"));
+        Assert.Equal(2000, VisualStart.Length(xdb, null, sh.Raw.Element("AnimSet"), sh.Path));
+    }
 }

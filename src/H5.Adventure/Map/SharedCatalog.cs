@@ -107,6 +107,20 @@ public sealed class SharedCatalog(XdbLoader xdb)
         return root == null ? -1 : root.Element("upgrades")?.Elements("Item").Count() ?? 0;
     }
 
+    /// <summary>The town shared's SAdvMapTownExterior element and the file its hrefs are relative to (null without one).</summary>
+    public (XElement Root, string File)? TownExterior(SharedDef shared)
+    {
+        var ex = shared.Raw?.Element("Exterior");
+        if (ex == null) return null;
+        if (ex.Element("AdvMapTownExterior") is { } inline) return (inline, shared.Path);
+        if ((string?)ex.Attribute("href") is { Length: > 0 } href && !href.StartsWith("#", StringComparison.Ordinal))
+        {
+            var p = XdbRef.Parse(href, shared.Path).Path;
+            if (p.Length > 0 && xdb.FileSystem.Exists(p) && xdb.Load(p).Root is { } root) return (root, p);
+        }
+        return null;
+    }
+
     /// <summary>Tile type (TT_GRASS, TT_COBBLESTONE_ROAD…) of an (AdvMapTile) descriptor.</summary>
     public string TileType(string tilePath)
     {

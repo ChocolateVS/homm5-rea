@@ -130,6 +130,38 @@ public static class WorldIds
     /// <summary>Hero set-up vf 0x30 = 00b56cd0: a CArtifactCastingSource per WAND_OF_X (00ca7e40 type 3) and 4 CTriggers.</summary>
     static int SetUp30(HeroInstance h) => h.Artifacts.Count(a => a == "WAND_OF_X") + 4;
 
+    /// <summary>OBJECTIVE_KIND_* in enum order (types.xml ObjectiveKind; the argument's type, +0x30).</summary>
+    static readonly string[] ObjectiveKinds =
+    {
+        "OBJECTIVE_KIND_SCENARIO_INFO", "OBJECTIVE_KIND_MANUAL", "OBJECTIVE_KIND_STAY_UNDEFEATED", "OBJECTIVE_KIND_DEFEAT_ALL",
+        "OBJECTIVE_KIND_CAPTURE_ALL_TOWNS", "OBJECTIVE_KIND_BUILD_GRAAL", "OBJECTIVE_KIND_ASSEMBLE_ARMY", "OBJECTIVE_KIND_COLLECT_RESOURCES",
+        "OBJECTIVE_KIND_HERO_MUST_SURVIVE", "OBJECTIVE_KIND_CAPTURE_ANY_TOWN_IN_WEEK", "OBJECTIVE_KIND_CAPTURE_OBJECT",
+        "OBJECTIVE_KIND_DEFEAT_NEUTRALS", "OBJECTIVE_KIND_DEFEAT_HERO", "OBJECTIVE_KIND_BUILD_BUILDING_IN_TOWN",
+        "OBJECTIVE_KIND_OBTAIN_ARTIFACT", "OBJECTIVE_KIND_OPEN_BORDER_GUARD", "OBJECTIVE_KIND_ADVANCE_HEROES",
+        "OBJECTIVE_KIND_KILL_CREATURES", "OBJECTIVE_KIND_DEFEND_OBJECT", "OBJECTIVE_KIND_CAPTURE_ANY_TOWN",
+        "OBJECTIVE_KIND_CAPTURE_9_TOWNS", "OBJECTIVE_KIND_STAY_WITH_HEROES", "OBJECTIVE_KIND_BUILD_TOWN_LEVEL",
+    };
+
+    /// <summary>
+    /// The registrations of one seer-hut CObjective (00c60eb0) of the given kind, in the constructor's order: the common
+    /// objective's factory vf 0 = 00afbe20 makes a conditions factory (00b45b30, dies), its condition (00b45b70: one object
+    /// for kinds 2..0x16, none for 0 and 1; kind 9 is not handled here) and the common wrapper around it (00afbba0, only
+    /// with a condition); with a condition one more each for Timeout / Holdout / CheckDelay ≥ 0 (00b45810 / 00b45900 /
+    /// 00b459f0); the award effect (00a7e910); with TakeContribution a composite effect (00a7ea50) when the condition has
+    /// a contribution (vf 0x18: kinds 6, 7 and 0xe; the others return 0 and the award effect is kept); the comments object
+    /// (00c60c00) when ProgressCommentsFileRef has items (an empty list takes the condition's own vf 0x14, no object); the
+    /// CTrigger (00a7f360); the objective itself.
+    /// </summary>
+    static int ObjectiveParts(int kind, MapObjective q, bool takeContribution, int comments)
+    {
+        bool condition = kind >= 2;
+        int n = 1;
+        if (condition) n += 2 + (q.Timeout >= 0 ? 1 : 0) + (q.Holdout >= 0 ? 1 : 0) + (q.CheckDelay >= 0 ? 1 : 0);
+        n += 1;
+        if (takeContribution && kind is 6 or 7 or 0xe) n += 1;
+        return n + comments + 2;
+    }
+
     /// <summary>
     /// One map object of the passes (0041e570 → 0041d360, then 0041aad0 → 0041aa40 init): its registrations, the
     /// offset of its own id among them, and the rule's exe address; <c>Gap</c> set when the count is not traced.
@@ -210,19 +242,32 @@ public static class WorldIds
                 return (Base + 3 * (states.Elements("Item").Count() + 1), 0, "008b28d0 / 008b2550 / 008b23e0", null);
             }
             case ObjectKind.SeerHut:
-                // 004f2b50: 2 CCommonObjective when the award is not AWARD_NONE; then its IInit 004f22e0 makes a CObjective per
-                // live player set (00afb270 → 00c60eb0) per common objective, whose own parts are not traced.
-                return o.Quest?.AwardType is null or "" or "AWARD_NONE"
-                    ? (Interactive, 0, "004f2b50", null)
-                    : (0, 0, "004f2b50 / 004f22e0", "a seer hut with an award: the CObjectives of its init (00c60eb0) are not traced");
+            {
+                // 004f2b50: without an award (argument +0xa4 = 0) only the object.
+                if (o.Quest?.AwardType is null or "" or "AWARD_NONE") return (Interactive, 0, "004f2b50", null);
+                // With one: 2 CCommonObjective (00afbea0) — the first on a copy of the quest with Kind 1 (MANUAL), the second
+                // on the quest's own Kind with IsHidden set; both with TakeContribution (+0x52) forced to 1. Its IInit 004f22e0
+                // hands both to the common set (vf 0xc = 00afba60 → 00afb270), which makes one CObjective per player object
+                // (00afb530 → 00c61460 → 00c60eb0; all 8 players have a set, 00aff680).
+                var q = o.Quest.Objective;
+                int kind = Array.IndexOf(ObjectiveKinds, q.Kind);
+                if (kind < 0) return (0, 0, "00c60eb0", $"a seer hut quest of an unknown kind ({q.Kind})");
+                if (kind == 9) return (0, 0, "00b45b70 / 00b45810", "a seer hut quest of kind CAPTURE_ANY_TOWN_IN_WEEK: its condition (00b45810 on the parameters) is not traced");
+                if (!q.TimesGiven) return (0, 0, "00c60eb0", "a seer hut quest without Timeout / Holdout / CheckDelay in the map: the record's defaults are not traced");
+                int comments = q.ProgressComments > 0 ? 1 : 0;
+                int manual = ObjectiveParts(1, q, true, comments), own = ObjectiveParts(kind, q, true, comments);
+                return (Interactive + 2 + 8 * (manual + own), 0, "004f2b50 / 004f22e0 / 00c60eb0", null);
+            }
             case ObjectKind.Dwelling:
             {
-                // 009a6a00 = Flagged; init 009a7700 → 009a71f0(world +0x58 = 0 during the passes): no guards. A random dwelling
-                // (0041b9f0) is one dwelling or none.
+                // 009a6a00 = Flagged; init 009a7700 → 009a71f0(week, full = 1) rebuilds the guard list: one stack per entry of
+                // the shared's guards (004bd4d0 → 004bd2f0 → 00450480; the military posts). A random dwelling (0041b9f0) is one
+                // dwelling or none.
                 bool random = Adventure.RandomDwellingType(o) > 0;
                 if (random && facts?.RandomDwelling(o) is not { } made) return (0, 0, "0041b9f0", "a random dwelling: its pick is not known");
                 if (random && !facts!.RandomDwelling(o)!.Value) return (0, 0, "0041b9f0", null);
-                return (Flagged, 0, "009a6a00 / init 009a7700", null);
+                int guards = o.Shared.DwellingGuards.Count(c => c.Length > 0 && c != "CREATURE_UNKNOWN");
+                return (Flagged + guards, 0, "009a6a00 / init 009a7700 / 009a71f0", null);
             }
             case ObjectKind.AbandonedMine:
             {
@@ -239,12 +284,20 @@ public static class WorldIds
             case ObjectKind.Hero:
             {
                 // 0041cf10 → 0041ce20: nothing when the owner is not in the game; 0041c4b0(0) → 009aaed0 (two army passes, no
-                // set-up and no generated army on this path), then the map object 008e2640 (base 4) + its render pair 008df730.
+                // set-up on this path), then the map object 008e2640 (base 4) + its render pair 008df730.
                 if (facts?.PlayerInGame(o.Owner) is not { } inGame) return (0, 0, "0041ce20", "a map hero: whether its owner is in the game is not known");
                 if (!inGame) return (0, 0, "0041ce20", null);
                 if (o.Hero == null || HeroChain(o.Hero, 2) is not { } chain)
                     return (0, 0, "0041ce20 / 0041cc60", "a map hero: a HERO_CLASS_NONE placeholder (0041cc60) or an unread hero");
-                return (chain + Base + 2, chain, "009aaed0; 008e2640 / 008df730", null);
+                // 009aaed0's second army pass (009aa440 flag 1) → 009a96d0: an empty army is generated (vf 0x1f0(1)) in the chain.
+                int gen = 0;
+                if (o.Hero.ExeArmyCreatures == 0)
+                {
+                    if (facts.GeneratedArmy(o.Hero) is not { } ga)
+                        return (0, 0, "009aaf14 / 009a96d0", "a map hero with an empty army: a generated stack count depends on its tracker draw");
+                    gen = ga;
+                }
+                return (chain + gen + Base + 2, chain + gen, "009aaed0 (009a96d0); 008e2640 / 008df730", null);
             }
             default:
                 return (0, 0, "0041d360", null);   // other type ids: nothing created

@@ -14,6 +14,12 @@ public sealed partial class AdventureDb
     /// </summary>
     public Dictionary<string, List<string>> MonsterGroups { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The group's AdvMapMonsterShared file of each creature of <see cref="MonsterGroups"/> (0041ca20 builds the
+    /// random monster on the picked group entry); a creature that two groups give through different files is in
+    /// <see cref="MonsterGroupSharedAmbiguous"/>.</summary>
+    public Dictionary<string, string> MonsterGroupShared { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> MonsterGroupSharedAmbiguous { get; } = new(StringComparer.Ordinal);
+
     const string RpgRoot = "GameMechanics/RPGStats/RPGRoot.xdb";
 
     void LoadMonsterGroups(XdbLoader x)
@@ -34,6 +40,8 @@ public sealed partial class AdventureDb
                 if (creature is not { Length: > 0 } || creature == "CREATURE_UNKNOWN" || !Core.Creatures.TryGetValue(creature, out var cd)) continue;
                 if (!cd.Stock || !SubjectOfRandomGeneration(x, cd)) continue;
                 list.Add(creature);
+                if (MonsterGroupShared.TryGetValue(creature, out var seen) && !string.Equals(seen, shared, StringComparison.OrdinalIgnoreCase)) MonsterGroupSharedAmbiguous.Add(creature);
+                else MonsterGroupShared[creature] = shared;
             }
             MonsterGroups[id] = list;
         }

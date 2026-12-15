@@ -25,6 +25,37 @@ public class MapStartTests(Fixture f)
     }
 
     /// <summary>
+    /// A new game of every map of the catalog (campaign missions, single missions, multiplayer and user maps) with every
+    /// active player in (the set-up of most engine tests, <see cref="GameSetup.AllPlayers"/>) starts, and its world-id
+    /// replay ran; only a map without an active player is refused, with MapNotPlayableException. A2C3M5 threw an
+    /// ArgumentOutOfRangeException here (no player → the first turn indexed the empty player list).
+    /// </summary>
+    [Fact]
+    public void EveryMapStartsANewGameOrIsRefused()
+    {
+        var maps = H5.Adventure.Map.MapCatalog.All(f.Fs, f.Install);
+        Assert.True(maps.Count >= 40, $"only {maps.Count} maps found");
+        var bad = new List<string>();
+        int started = 0;
+        foreach (var r in maps)
+        {
+            var map = f.Loader.Load(r);
+            bool playable = map.Players.Any(p => p.Active);
+            try
+            {
+                var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.AllPlayers(map, 1, 7)).Game;
+                if (!playable) bad.Add($"{r.Id}: started without an active player");
+                else if (g.WorldIdTrace == null) bad.Add($"{r.Id}: no world-id replay");
+                else started++;
+            }
+            catch (MapNotPlayableException) when (!playable) { }
+            catch (Exception e) { bad.Add($"{r.Id}: {e.GetType().Name} {e.Message}"); }
+        }
+        Assert.True(bad.Count == 0, string.Join("\n", bad));
+        Assert.True(started >= 40, $"only {started} maps started");
+    }
+
+    /// <summary>
     /// A2C3M3 (both data sets) gives PLAYER_2 the reserve hero Bersy, which the map script deploys on day 2, and also lists
     /// her in AvailableHeroes. The hero pool was filled after the reserves without leaving them out, so player 2 hired
     /// Bersy from its tavern on day 1 and the script's DeployReserveHero failed ("Hero \"Bersy\" is already deployed").

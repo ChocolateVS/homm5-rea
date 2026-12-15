@@ -1,0 +1,222 @@
+using System.Xml.Linq;
+using H5.Adventure.Map;
+using H5.Core.Xdb;
+
+namespace H5.Adventure.Engine;
+
+// The render side's draws on the version tracker at a new game (docs/rules/WORLD_IDS.md "Render-side tracker draws"):
+// every start of an animated visual (008b8710) draws once when its AnimSet has the animation, and the map-object
+// constructors and inits start their visuals at fixed points. They are replayed here, without rendering, at the
+// object's place in the passes so the gameplay draws that follow them come off the same stream as in the exe.
+public sealed partial class Adventure
+{
+    /// <summary>008b8710: one raw tracker draw when the visual's AnimSet has the animation and its length is not 0.</summary>
+    void StartVisual(XElement? model, XElement? animSet, string file, string kind = "idle00")
+    {
+        if (VisualStart.Length(Db.Catalog.Xdb, model, animSet, file, kind) > 0) TrackerDraw();
+    }
+
+    /// <summary>
+    /// The main visual's start (004b6400, "idle00") with the shared's Model (+0x44) and AnimSet (+0x4c): the base
+    /// constructor 00ce1ac0 / 00ce1e10 → 00ce1160 (the render pair; AnimSet argument 0 = the shared's) → the object's
+    /// vf 0x110, which is the base's 00ce08b0 while the base constructor runs.
+    /// </summary>
+    void BaseVisual(SharedDef sh) => StartVisual(sh.Raw?.Element("Model"), sh.Raw?.Element("AnimSet"), sh.Path);
+
+    /// <summary>
+    /// A flagged object's vf 0x110 = 00451f30: 004b6480 "idle00" on the main visual (+0x50) and "idle01" on the second
+    /// one (+0xd4), both of the shared's Model and AnimSet (00452930: the second with Effect +0x8c, the main one with
+    /// EffectWhenOwned +0x94). Called by the owner set-up of the inits (00451c90: mine 00b08a60, garrison 00ca4980,
+    /// warren 004578b0, abandoned mine 008b59d0 → 00b081d0; dwelling 009a7700; town 00cd79d0).
+    /// </summary>
+    void OwnedVisuals(SharedDef sh)
+    {
+        var (model, set) = (sh.Raw?.Element("Model"), sh.Raw?.Element("AnimSet"));
+        StartVisual(model, set, sh.Path, "idle00");
+        StartVisual(model, set, sh.Path, "idle01");
+    }
+
+    /// <summary>
+    /// The flagged constructor 00452ba0 → 00452ad0 → 00452930 (only with a shared, vf 0x8c): the second visual's render
+    /// pair, then 00ce1160 for the main one — whose vf 0x110 call is already the flagged 00451f30 — and vf 0x110 once more.
+    /// </summary>
+    void FlaggedVisuals(SharedDef sh)
+    {
+        if (sh.Raw == null) return;
+        OwnedVisuals(sh);
+        OwnedVisuals(sh);
+    }
+
+    /// <summary>A static (passes 1 and 2, 00a80000): the base start, and one more when ScalePercent (desc +0x88) is not
+    /// 100 (004b6dd0 sets the scale, 004b6400 starts the visual again).</summary>
+    void StaticVisuals(MapObject o)
+    {
+        if (ReferenceEquals(o.Shared, SharedDef.Empty)) return;
+        BaseVisual(o.Shared);
+        if (o.ScalePercent != 100) BaseVisual(o.Shared);
+    }
+
+    /// <summary>
+    /// A monster's visual source (004ef190): the creature's MonsterShared (creature +0xd4: Model +0x44, AnimSet +0x4c).
+    /// The fallback to its Visual character (+0x88: Model, AdvMapAnimSet +0x54) for a creature without one is not replayed.
+    /// </summary>
+    SharedDef? MonsterShared(string creature) =>
+        Core.Creatures.TryGetValue(creature, out var c) && c.MonsterSharedPath is { } p && Db.Catalog.Get(p) is { Raw: not null } sh ? sh : null;
+
+    /// <summary>004effd0's base part: a placed monster is built on the map's shared, a random one on the picked group
+    /// entry (0041ca20 hands 004effd0 the SAdvMapMonsterShared it drew).</summary>
+    void MonsterBaseVisual(MapObject o, string creature) =>
+        BaseVisual(o.Creature != null ? o.Shared : Db.MonsterGroupShared.TryGetValue(creature, out var p) ? Db.Catalog.Get(p) : SharedDef.Empty);
+
+    /// <summary>004ef190 (004f06c9, after the stacks): 00ce1160 with the creature's model → vf 0x110 (00ce08b0), then
+    /// vf 0x110 again (004ef3f2).</summary>
+    void MonsterPairVisuals(string creature)
+    {
+        if (MonsterShared(creature) is not { } sh) return;
+        BaseVisual(sh);
+        BaseVisual(sh);
+    }
+
+    /// <summary>
+    /// A town's Exterior parts (00cd5be0: one render pair per <c>upgrades</c> item — Model item +4, the Exterior's
+    /// AnimSet +0x44 — each started by 004b6400), for a TownShared Type other than 0 (as the ids, WorldIds.TownRule).
+    /// </summary>
+    void TownExteriorVisuals(SharedDef sh)
+    {
+        if (sh.TownType == "TOWN_SPECIAL" || Db.Catalog.TownExterior(sh) is not var (ex, file)) return;
+        var set = ex.Element("AnimSet");
+        foreach (var item in ex.Element("upgrades")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+            StartVisual(item.Element("Model"), set, file);
+    }
+
+    /// <summary>The shared a map town is built from: the picked TOWN_ANY shared of a random town (0041b5e0), null when
+    /// no town is made.</summary>
+    SharedDef? TownVisualShared(MapObject o)
+    {
+        var shared = o.PlacedShared ?? o.Shared;
+        if (shared.TownType != "TOWN_RANDOM_TYPE") return shared;
+        var picked = new WorldFacts(this).RandomTown(o);
+        return picked == null || ReferenceEquals(picked, SharedDef.Empty) ? null : picked;
+    }
+
+    /// <summary>00cd6bc0: the flagged constructor, then the Exterior parts.</summary>
+    void TownCtorVisuals(MapObject o)
+    {
+        if (TownVisualShared(o) is not { } sh) return;
+        BaseVisual(sh);
+        FlaggedVisuals(sh);
+        TownExteriorVisuals(sh);
+    }
+
+    /// <summary>00cd79d0 → 00451c90 → the town's vf 0x110 = 00ccf320: 00451f30, then 004b6400 on every Exterior part.</summary>
+    void TownInitVisuals(MapObject o)
+    {
+        if (TownVisualShared(o) is not { } sh) return;
+        OwnedVisuals(sh);
+        TownExteriorVisuals(sh);
+    }
+
+    /// <summary>
+    /// A hero's map object (008e23a0 / 008e36c0): the base start on its AdvMapHeroShared, then 008df730 — 00ce1160 with
+    /// the HeroCharacterAdventure character's model (ColourModels +0x5c by the owner's colour, else Model +0x44) and
+    /// AdvMapAnimSet (+0x54), whose vf 0x110 = 008da670 starts the visual (unless the hero's vf 0x138 holds: taken as
+    /// false, UNVERIFIED), and one more 004b6400.
+    /// </summary>
+    void HeroObjectVisuals(SharedDef heroShared)
+    {
+        BaseVisual(heroShared);
+        var chRef = heroShared.Raw?.Element("HeroCharacterAdventure");
+        var href = (string?)chRef?.Attribute("href");
+        if (string.IsNullOrEmpty(href)) return;
+        XElement? ch; string file;
+        if (href.StartsWith("#n:inline", StringComparison.Ordinal)) (ch, file) = (chRef!.Elements().FirstOrDefault(), heroShared.Path);
+        else
+        {
+            file = XdbRef.Parse(href, heroShared.Path).Path;
+            ch = file.Length > 0 && Db.Catalog.Xdb.FileSystem.Exists(file) ? Db.Catalog.Xdb.Load(file).Root : null;
+        }
+        if (ch == null) return;
+        StartVisual(ch.Element("Model"), ch.Element("AdvMapAnimSet"), file);
+        StartVisual(ch.Element("Model"), ch.Element("AdvMapAnimSet"), file);
+    }
+
+    /// <summary>An artifact's map shared (Artifacts.xdb obj ArtifactShared; the generator's 009cf8a0 for a random pick).</summary>
+    SharedDef? ArtifactShared(string artifactId)
+    {
+        const string table = "GameMechanics/RefTables/Artifacts.xdb";
+        var xdb = Db.Catalog.Xdb;
+        if (!xdb.FileSystem.Exists(table)) return null;
+        var item = xdb.Load(table).Root?.Element("objects")?.Elements("Item").FirstOrDefault(i => ((string?)i.Element("ID"))?.Trim() == artifactId);
+        var path = XdbRef.Parse((string?)item?.Element("obj")?.Element("ArtifactShared")?.Attribute("href"), table).Path;
+        return path.Length > 0 && Db.Catalog.Get(path) is { Raw: not null } sh ? sh : null;
+    }
+
+    /// <summary>
+    /// Why the object's visual starts are not all replayed (null = traced): from the first such object of the passes on,
+    /// the tracker stream is not the exe's, and a count that hangs on a draw (an abandoned mine's variant, a generated
+    /// army) is not taken from it. Depends only on the map and the data, so it is known before the pass.
+    /// </summary>
+    string? VisualGap(MapObject o) => o.Kind switch
+    {
+        ObjectKind.Stand => "a stand: its states' visuals (008b2550) are not replayed",
+        ObjectKind.Building when o.Shared.Type is "BUILDING_LIGHTHOUSE" or "BUILDING_DEN_OF_THIEVES" => "a lighthouse / den of thieves: its init's visual starts are not traced",
+        ObjectKind.Building when o.Shared.Type == "BUILDING_SHIP_GALEON" && new WorldFacts(this).OnWater(o) != false => "a ship: its init's visual starts are not traced",
+        ObjectKind.Monster when o.Creature != null && MonsterShared(o.Creature) == null => "a monster whose creature has no MonsterShared: the Visual fallback is not replayed",
+        ObjectKind.Monster when o.Creature == null && !RandomMonsterVisualsTraced => "a random monster: a group creature without MonsterShared (or of two group files) may be picked",
+        ObjectKind.Hero when PlayerByIndex(o.Owner) != null && (o.Hero == null || o.Hero.Class is "" or "HERO_CLASS_NONE") => "a placeholder hero (0041cc60)",
+        _ => null,
+    };
+
+    /// <summary>Every creature a random monster can be (the MONSTER_* groups) has one group file and a MonsterShared.</summary>
+    bool RandomMonsterVisualsTraced => _randomMonsterVisuals ??= Db.MonsterGroups.Count > 0 && Db.MonsterGroupSharedAmbiguous.Count == 0
+        && Db.MonsterGroups.Values.All(g => g.Count > 0 && g.All(c => MonsterShared(c) != null));
+    bool? _randomMonsterVisuals;
+
+    /// <summary>The first object (pass 3, list order) whose visual starts are not replayed; int.MaxValue when none.</summary>
+    int FirstVisualGap => _firstVisualGap ??= Map.Objects.Where(o => o.Kind != ObjectKind.Static && VisualGap(o) != null).Select(o => o.Index).DefaultIfEmpty(int.MaxValue).First();
+    int? _firstVisualGap;
+
+    /// <summary>Whether the tracker stream is the exe's as far as traced when this pass-3 object is made (every object
+    /// before it in the list replays its visual starts).</summary>
+    bool TrackerTracedAt(MapObject o)
+    {
+        int gap = FirstVisualGap;
+        if (gap == int.MaxValue) return true;
+        foreach (var x in Map.Objects)
+        {
+            if (x.Index == gap) return false;
+            if (ReferenceEquals(x, o)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>The constructor's visual starts of a pass-3 object without a gameplay draw of its own inside them.</summary>
+    void PassCtorVisuals(MapObject o)
+    {
+        switch (o.Kind)
+        {
+            case ObjectKind.Mine: case ObjectKind.Garrison: case ObjectKind.DwarvenWarren: case ObjectKind.AbandonedMine:
+                BaseVisual(o.Shared);
+                FlaggedVisuals(o.Shared);
+                OwnedVisuals(o.Shared);   // the init's 00b081d0 → 00451c90, before the guards / the variant draw
+                break;
+            case ObjectKind.Building when o.Shared.Type == "BUILDING_SHIP_GALEON":
+                if (new WorldFacts(this).OnWater(o) == false) break;   // "Remove ship on land": no object
+                BaseVisual(o.Shared);
+                FlaggedVisuals(o.Shared);
+                break;
+            case ObjectKind.Building when o.Shared.Type is "BUILDING_LIGHTHOUSE" or "BUILDING_DEN_OF_THIEVES":
+                BaseVisual(o.Shared);
+                FlaggedVisuals(o.Shared);
+                break;
+            case ObjectKind.Hero:
+                if (PlayerByIndex(o.Owner) != null && o.Hero is { } hi && hi.Class is not ("" or "HERO_CLASS_NONE")) HeroObjectVisuals(o.Shared);
+                break;
+            case ObjectKind.Building: case ObjectKind.Shrine: case ObjectKind.Prison: case ObjectKind.Shipyard: case ObjectKind.Tent:
+            case ObjectKind.Sign: case ObjectKind.HillFort: case ObjectKind.SeerHut: case ObjectKind.Cartographer: case ObjectKind.Sphinx:
+            case ObjectKind.Stand:
+                BaseVisual(o.Shared);
+                break;
+        }
+    }
+}
