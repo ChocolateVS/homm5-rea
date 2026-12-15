@@ -295,6 +295,14 @@ public sealed partial class Adventure
         return (StackMoraleRaw(c, s.Artifact, hero, week, m), luck);
     }
 
+    /// <summary>
+    /// The record of a stack made outside any army (004bd550 / 004d89b0: the constructor 004bd2f0 zeroes the luck and
+    /// morale bases +0x24 / +0x28), e.g. the upgrade choice box's one-creature stacks (00787490 → 004bd5d0(stack, box,
+    /// hero, week)): +0x70 = 004ba9d0(hero, week) and +0x74 = 004ba970(week) on those zero bases, neither clamped.
+    /// </summary>
+    public static (int Morale, int Luck) FreshStackMoraleLuck(CreatureDef c, HeroState? hero, string week) =>
+        (StackMoraleRaw(c, null, hero, week, 0), MoonWeek.MoraleLuck(0, c.Town, week));
+
     /// <summary>004bb3c0 → 004ba970: week (00bcdcf0) on the stack's base luck (0 here) + the artifact's luck, clamped −5..5.</summary>
     static int StackLuck(CreatureDef c, MicroArtifact? art, string week) =>
         Math.Clamp(MoonWeek.MoraleLuck(0, c.Town, week) + (art?.Bonus(MicroEffect.Luck) ?? 0), -5, 5);

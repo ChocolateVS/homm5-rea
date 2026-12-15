@@ -17,8 +17,10 @@ namespace H5Reborn.Town;
 ///     caravan_info_definition with days_text + days_travel or caravan_cant_move (days −1, 006db6b0).
 /// Header T_CARAVANS_FROM_CASTLES / _FROM_DWELLINGS / _INFO (Header.(WindowRelatedTexts)); a tab with no rows is disabled
 /// with hire_towns_disabled_status / hire_dwellings_disable_status / caravans_info_disable_status (006d9a60).
-/// UNVERIFIED: the per-row split of a town source into its levels and the info row's creature columns (the first three
-/// stacks of the caravan); 006db6b0's row descriptor fill is not fully decompiled.
+/// Rows (006e1360 → 006dfe30 / 006dfff0 → 006de820): the hire tabs keep one row per source level (flags +0x74 = 1,
+/// +0x75 = 0; 006dc880 drops a level with no creatures); the caravans statistics flatten (+0x75 = 1): a caravan's
+/// descriptor (006dca70) has one entry per stack of its army (vf 8, empty slots skipped), packed three to a row in
+/// slot order, so a caravan of more than three stacks fills several rows, each with the caravan's picture and days.
 /// </summary>
 public sealed partial class TownHireScreen
 {
@@ -31,6 +33,8 @@ public sealed partial class TownHireScreen
     int _tab;
     readonly List<CaravanRow> _castles = new(), _dwellings = new();
     readonly List<CaravanState> _caravans = new();
+    /// <summary>The caravans statistics rows: (caravan, index of its first stack on the row) — 006de820's flat mode.</summary>
+    readonly List<(CaravanState Caravan, int First)> _infoRows = new();
     readonly List<UiNode> _rowNodes = new();
     int _crow, _ccol;
 
@@ -98,6 +102,9 @@ public sealed partial class TownHireScreen
         }
         var at = G.EntranceOf(town);
         _caravans.AddRange(G.S.Caravans.Where(c => c.Owner == town.Owner && c.Dest == at));
+        _infoRows.Clear();
+        foreach (var c in _caravans)
+            for (int k = 0, n = c.Army.Live().Count(); k < n; k += 3) _infoRows.Add((c, k));
     }
 
     /// <summary>The tab bar (006e0b70 collects "tabs/" dwellings, creature, hire_from_castles, hire_from_dwellings, caravans_info).</summary>
@@ -148,14 +155,14 @@ public sealed partial class TownHireScreen
         if (Ui.Find($"{CaravanWindow}/elements_container_template") is not UiScrollableContainer box) return;
         box.ClearItems();
         if (Ui.Find($"{CaravanWindow}/{(_tab == 4 ? "caravan_info_item_template" : "caravan_hire_item_template")}") is not { } template) return;
-        int count = _tab == 4 ? _caravans.Count : CaravanRows.Count;
+        int count = _tab == 4 ? _infoRows.Count : CaravanRows.Count;
         for (int i = 0; i < count; i++)
         {
             var node = Ui.Instantiate(template.Window, box.Window, new Int2(0, 0), $"caravan_row{i}");
             node.Window.Placement = template.Window.Placement;
             node.Visible = true;
             _rowNodes.Add(node);
-            if (_tab == 4) FillInfoRow(node, _caravans[i]); else FillHireRow(node, i);
+            if (_tab == 4) FillInfoRow(node, _infoRows[i].Caravan, _infoRows[i].First); else FillHireRow(node, i);
             box.AddItem(node);
         }
         UpdateCaravanSelection();
@@ -231,10 +238,10 @@ public sealed partial class TownHireScreen
         }
     }
 
-    void FillInfoRow(UiNode node, CaravanState c)
+    void FillInfoRow(UiNode node, CaravanState c, int first)
     {
         TownUi.SetPicture(Child(node, "dwelling"), c.Source >= 0 ? SourceIcon(new CaravanRow(c.Source, G.S.Town(c.Source) != null, 1, Array.Empty<string?>(), 0)) : null);
-        var stacks = c.Army.Live().ToList();
+        var stacks = c.Army.Live().Skip(first).Take(3).ToList();
         for (int k = 0; k < 3; k++)
         {
             var btn = Child(node, Columns[k]);

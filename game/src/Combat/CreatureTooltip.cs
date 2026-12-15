@@ -59,7 +59,8 @@ public partial class CreatureTooltip : Control
     /// creature's own attack, defence, damage, health, initiative and speed, coloured against the creature's own.
     /// </summary>
     public static CreatureTooltip? BuildStack(string creatureId, int count,
-        (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative, int Speed)? values)
+        (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative, int Speed)? values,
+        (int Morale, int Luck)? moraleLuck = null)
     {
         if (Game.Instance.Db.Creatures.GetValueOrDefault(creatureId) is not { } def) return null;
         var t = new CreatureTooltip(Dir + "CommonInfo.(WindowGathering).xdb");
@@ -78,8 +79,9 @@ public partial class CreatureTooltip : Control
         t.Row("Initiative", (int)def.Initiative, v.Initiative);
         if (def.Shots > 0) t.Row("ShootsLeft", def.Shots, def.Shots); else t.Row("ShootsLeft", -1, -1);
         if (def.SpellPoints > 0) t.Row("Mana", def.SpellPoints, def.SpellPoints, "Separator1", def.SpellPoints, def.SpellPoints); else t.Row("Mana", -1, -1);
-        t.Row("Morale", 0, 0);
-        t.Row("Luck", 0, 0);
+        // +0x70 / +0x74 (004ba9d0 / 004ba970) against the record's base +0x3c / +0x40, as the info screen's slots 6 / 7.
+        t.Row("Morale", 0, moraleLuck?.Morale ?? 0);
+        t.Row("Luck", 0, moraleLuck?.Luck ?? 0);
         t.Hide("Range");
         t.Hide("RagePointsInfo"); t.Hide("RagePointsInfoTextView");
         t.Hide("SkillChainInfo");

@@ -59,6 +59,23 @@ public class ArmyPowerTests(Fixture f)
         Assert.Equal(-2, Engine.Adventure.CreatureLuck(skeleton, MoonWeek.Light));
     }
 
+    /// <summary>
+    /// The upgrade choice box's tooltip record (00787490 → 004bd5d0 over a stack of one made outside any army,
+    /// 004d89b0 → 004bd550: the constructor 004bd2f0 zeroes the morale / luck bases +0x28 / +0x24): 004ba9d0(hero, week)
+    /// and 004ba970(week) on zero bases, not clamped; a mechanical creature without Artificial Glory has no morale.
+    /// </summary>
+    [Fact]
+    public void An_upgrade_choice_stack_takes_the_week_on_zero_bases()
+    {
+        var g = f.NewGame();
+        var footman = g.Core.Creatures["CREATURE_FOOTMAN"];
+        var golem = g.Core.Creatures["CREATURE_IRON_GOLEM"];
+        Assert.Equal((1, 1), Engine.Adventure.FreshStackMoraleLuck(footman, null, MoonWeek.Hope));
+        Assert.Equal((-2, -2), Engine.Adventure.FreshStackMoraleLuck(footman, null, MoonWeek.Sorrow));
+        Assert.Equal((0, 0), Engine.Adventure.FreshStackMoraleLuck(footman, null, MoonWeek.Nothing));
+        Assert.Equal((0, 1), Engine.Adventure.FreshStackMoraleLuck(golem, null, MoonWeek.Hope));
+    }
+
     [StockFact]
     public void Hero_bonuses_enter_through_the_hit_point_and_damage_getters_and_the_tavern_morale_cancels()
     {

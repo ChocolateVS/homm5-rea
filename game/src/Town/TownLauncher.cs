@@ -246,6 +246,15 @@ public static class TownLauncher
         {
             var r = adv.Session.Apply(new H5.Adventure.Engine.BuyToCaravanCmd(src, town.Object, g.Map.Objects[src].Shared.DwellingCreatures[rows[0]], 3) { Player = town.Owner });
             GD.Print($"[H5] --town-caravans: sources {g.CaravanSources(town).Count}, caravan {(r.Ok ? "sent" : r.Error)}");
+            // `--town-caravans=info5`: five stacks in that caravan, so the statistics tab shows its second row (006de820's
+            // flat mode packs three stacks to a row).
+            if (CaravanTab == "info5" && g.S.Caravans.LastOrDefault(c => c.Owner == town.Owner) is { } car5)
+            {
+                var more = Enumerable.Range(1, 7).Select(t => g.DwellingCreature(town, t, 0)).OfType<string>().Take(4).ToList();
+                for (int i = 0; i < more.Count && i + 1 < car5.Army.Length; i++)
+                    car5.Army[i + 1] ??= new H5.Adventure.State.Stack { Creature = more[i], Count = 10 * (i + 1) };
+                CaravanTab = "info";
+            }
         }
         TownHireScreen.DevTab = CaravanTab;
     }

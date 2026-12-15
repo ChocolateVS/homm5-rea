@@ -395,8 +395,13 @@ public static class CreatureInfoWindow
         {
             string up = def.Upgrades[i - 1];
             if (box.Find(i == 1 ? "ButtonLeft" : "ButtonRight") is not { } btn) continue;
-            H5Reborn.Adventure.AdvDialogs.HoldTooltip(btn, () => CreatureTooltip.BuildStack(up, 1,
-                a.Engine?.StackInfoValues(new H5.Adventure.State.Stack(up, 1), a.Hero >= 0 ? a.State.Hero(a.Hero) : null)));
+            H5Reborn.Adventure.AdvDialogs.HoldTooltip(btn, () =>
+            {
+                var hero = a.Hero >= 0 ? a.State.Hero(a.Hero) : null;
+                return CreatureTooltip.BuildStack(up, 1, a.Engine?.StackInfoValues(new H5.Adventure.State.Stack(up, 1), hero),
+                    a.Engine != null && Game.Instance.Db.Creatures.GetValueOrDefault(up) is { } ud
+                        ? H5.Adventure.Engine.Adventure.FreshStackMoraleLuck(ud, hero, a.State.MoonWeek) : null);
+            });
         }
     }
 
