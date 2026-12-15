@@ -1409,6 +1409,11 @@ public partial class AdventureScreen : Control
                 PostTeamAnnouncement("TEAM_RECEIVE_ARTIFACT", ArtifactIcon(ta.Artifact), ("hero", rh.Name), ("artifact", ArtifactName(ta.Artifact)),
                     ("meet_hero", gh.Name), ("player", TeamPlayerName(gh.Owner)));
                 break;
+            case TeamCreaturesReceived tcr when s.Hero(tcr.HeroId) is { } crh && crh.Owner == Session.Human.Index && s.Hero(tcr.FromHero) is { } cgh:
+                // 00431ab0: RPGRoot TEAM_RECEIVE_CREATURES (creature, amount, hero, meet_hero, player) with the creature's icon (004bcca0).
+                PostTeamAnnouncement("TEAM_RECEIVE_CREATURES", H5Reborn.Town.TownUi.CreatureIcon(tcr.Creature), ("creature", CreatureName(tcr.Creature)),
+                    ("amount", tcr.Count), ("hero", crh.Name), ("meet_hero", cgh.Name), ("player", TeamPlayerName(cgh.Owner)));
+                break;
             case TeamResourceReceived tr when tr.Player == Session.Human.Index:
                 // 00430a40: RPGRoot TEAM_RECEIVE_RESOURCE (amount, resource, player = the sender), per resource sent.
                 PostTeamAnnouncement("TEAM_RECEIVE_RESOURCE", Town.MarketController.BigIcon(tr.Resource), ("amount", tr.Amount),

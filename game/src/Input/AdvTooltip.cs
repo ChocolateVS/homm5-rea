@@ -586,8 +586,21 @@ public partial class AdvTooltip : Control
         var w = new StockWindow(Common + "MainWnd.(WindowGathering).xdb");
         w.Show("Info", true);
         w.Value("Info/Name", "name", Esc(name));
-        // 004ed5c0 → 00ca6f70: an artifact's name in its class colour (ARTIFACT_NAME_*).
-        if (tt.ArtifactId != null) w.Find("Info/Name")?.SetText(ArtifactTooltip.Texts(tt.ArtifactId, null).Title);
+        // 004ed5c0 → 00ca6f70: an artifact's name in its class colour (ARTIFACT_NAME_*), the description with the map
+        // instance's spell (00ca6d90) and the set lines of the viewer's world set manager with an empty tracker.
+        (string Title, string Info)? art = null;
+        if (tt.ArtifactId != null)
+        {
+            H5.Adventure.State.ArtifactInstance? inst = null;
+            if (tt.ArtifactSpell is { } sp)
+            {
+                inst = new H5.Adventure.State.ArtifactInstance { Artifact = tt.ArtifactId, Spell = sp };
+                if (tt.ArtifactId == H5.Adventure.Engine.Adventure.WandArtifact)
+                    inst.Charges = inst.MaxCharges = H5.Adventure.Engine.Adventure.WandCharges(sp);
+            }
+            art = ArtifactTooltip.Texts(tt.ArtifactId, inst, null, worldSets: true);
+            w.Find("Info/Name")?.SetText(art.Value.Title);
+        }
         w.Show("Info/HeroFace", false);
         string info;
         if (tt.Kind == H5.Adventure.Engine.ObjTooltipKind.Common)
@@ -596,6 +609,7 @@ public partial class AdvTooltip : Control
             var visited = mark.Length > 0 ? Fill(UiGameRoot.Text("TOOLTIP_VISITED_TEXT") ?? "", ("visited", mark)) : "";
             info = Fill(UiGameRoot.Text("TOOLTIP_COMMON_OBJ_INFO_TEXT") ?? "", ("object_info", desc), ("visited_text", visited));
             if (desc.Length == 0 && visited.Length == 0) info = "";
+            if (art != null) info = art.Value.Info;
         }
         else info = desc.Length > 0 ? Fill(T(Common + "object_info.txt"), ("object_info", desc)) : "";
         w.Show("Info/ObjectInfo", info.Length > 0);

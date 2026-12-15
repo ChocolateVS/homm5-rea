@@ -40,8 +40,9 @@ public static class ProtocolInfo
     /// 20: an adventure battle's arena is drawn from its ground type's CombatArenaTypes entry (008547a0); Fast and Furious
     /// counts inside the speed clamp (004bc0b0).
     /// 21: every CombatArenaTypes entry is an arena (the orc ground's Orkish_Medium* scenes, keyed by pak path); the arena
-    /// ground and water kind are read at the battle object's tile, deep water (tile byte +0x1c, 00c0ec20) gives kind 2.</summary>
-    public const int Version = 21;
+    /// ground and water kind are read at the battle object's tile, deep water (tile byte +0x1c, 00c0ec20) gives kind 2.
+    /// 22: the event <c>team_creatures</c> (TEAM_RECEIVE_CREATURES, 00431ab0).</summary>
+    public const int Version = 22;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

@@ -208,6 +208,19 @@ public class ObjectTooltipTests(Fixture f)
     }
 
     [Fact]
+    public void MapScrollTooltipCarriesItsInstanceSpell()
+    {
+        // 004ed5c0 → 00ca6f70 → 00ca6d90: spell_name from the instance the map object holds; none for a plain artifact.
+        var (g, h) = Setup(f);
+        var o = Obj(ObjectKind.Artifact, "ARTIFACT", 900003);
+        o.ArtifactId = Engine.Adventure.ScrollArtifact;
+        g.S.Obj(o.Index).SpellId = "SPELL_BLESS";
+        Assert.Equal("SPELL_BLESS", g.ObjectTooltip(h.Owner, h, o)!.ArtifactSpell);
+        o.ArtifactId = "SWORD_OF_RUINS";
+        Assert.Null(g.ObjectTooltip(h.Owner, h, o)!.ArtifactSpell);
+    }
+
+    [Fact]
     public void ShrineShowsItsSpellOnlyToAPlayerWhoVisited()
     {
         // 00a80a80: circle always; the spell (+0x31, +0x24) once the player's visited objects hold the shrine; then the

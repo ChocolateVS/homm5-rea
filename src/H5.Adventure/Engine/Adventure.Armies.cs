@@ -24,9 +24,24 @@ public sealed partial class Adventure
     /// teams; CMeetHeroCmd 004307a0 → CCreateHeroMeetScreen) and its exchange commands test no owner at all (CSwapCreaturesCmd
     /// 00431d10, CTransferCreaturesCmd 0042ae70, CSplitStackCmd 00432160, CJoinCreaturesCmd 00431e50, CSwapWarMachinesCmd
     /// 00430d10); ours still needs one of the two sides to be the commanding player's own (<see cref="OwnSide"/>).
-    /// The allied player's TEAM_RECEIVE_CREATURES notice (00431ab0, swap / join / split and war machines) is not modelled.
+    /// The allied player's notice is <see cref="TeamCreatures"/> (00431ab0).
     /// </summary>
     bool ExchangeHero(HeroState h) => h.Owner == Current.Index || Allied(h.Owner, Current.Index);
+
+    /// <summary>
+    /// 00431ab0 (giver hero in EAX, receiver hero in EBX, the moved stack): when both are heroes and their players (vf 0)
+    /// differ, the receiver's player gets RPGRoot TEAM_RECEIVE_CREATURES (creature, amount = the stack's count (+0x20),
+    /// hero = the receiver's name (vf 0x268), meet_hero = the giver's, player = the giver's player 004fdb60(…, 1)),
+    /// tooltip _TT, the creature's icon (004bcca0(…, 2)), kind 7 (009c8990 → 00a7d560). Called by CSwapCreaturesCmd
+    /// 00431d10 (the dragged stack, +0x20 → +0x24, after both armies pass vf 0), CJoinCreaturesCmd 00431e50 (the merged
+    /// stack, its count unchanged by 004bcad0) and CSplitStackCmd 00432160 (the new stack of the moved count, either
+    /// direction); not by CTransferCreaturesCmd 0042ae70.
+    /// </summary>
+    void TeamCreatures(int fromHero, int toHero, string creature, int count)
+    {
+        if (count <= 0 || S.Hero(fromHero) is not { } giver || S.Hero(toHero) is not { } receiver || giver.Owner == receiver.Owner) return;
+        Emit(new TeamCreaturesReceived(receiver.Id, giver.Id, creature, count));
+    }
 
     /// <summary>The command's army at this side is not an allied player's hero (a town, caravan or building is own-only).</summary>
     bool OwnSide(int hero) => hero < 0 || S.Hero(hero)?.Owner == Current.Index;
@@ -76,6 +91,7 @@ public sealed partial class Adventure
         to[c.ToSlot] = x is { Count: > 0 } ? x : null;
         Emit(new ArmyChanged(c.FromHero, c.FromTown));
         if (!ReferenceEquals(from, to)) Emit(new ArmyChanged(c.ToHero, c.ToTown));
+        if (x is { Count: > 0 }) TeamCreatures(c.FromHero, c.ToHero, x.Creature, x.Count);
         foreach (int id in new[] { c.FromCaravan, c.ToCaravan })
             if (Caravan(id) is { } car) Emit(new CaravanChanged(car.Id));
         return null;

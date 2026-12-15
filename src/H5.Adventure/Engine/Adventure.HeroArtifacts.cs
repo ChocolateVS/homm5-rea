@@ -21,6 +21,12 @@ public sealed record SwapMoveArtifactCmd(int FromHero, int ToHero, int FromSlot,
 public sealed record TeamArtifactReceived(int HeroId, int FromHero, string Artifact) : AdvEvent;
 
 /// <summary>
+/// A hero received creatures from an allied player's hero (00431ab0, TEAM_RECEIVE_CREATURES): <paramref name="Count"/> of
+/// <paramref name="Creature"/> from <paramref name="FromHero"/>'s army; posted to the receiving hero's player.
+/// </summary>
+public sealed record TeamCreaturesReceived(int HeroId, int FromHero, string Creature, int Count) : AdvEvent;
+
+/// <summary>
 /// An allied player's hero fought another hero (TEAM_COMBAT_WON / TEAM_COMBAT_LOST, CFinishCombat 00af64b0 → 00af5dd0 →
 /// 009c97a0): <paramref name="Player"/> is the recipient, an ally (00a85030) of the hero's player, still in the game
 /// (player vf 0x6c == 1) and not that player.

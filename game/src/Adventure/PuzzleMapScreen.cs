@@ -56,6 +56,10 @@ public sealed partial class PuzzleMapScreen : Control
         AddChild(ui);
         ui.Bus.On("close", Close);
         ui.SetVisible("UglyWindow", false);
+        // 0076db30, after the pieces are laid out (0076d7b0 true): UglyWindow hidden, then UIGameRoot HERO_FIND_GRAIL_MUSIC
+        // (007c46d0) played on the base screen's music player (0081af40: CBaseScreen +0xf4 → 0081b000 → 0066c820), the
+        // non-loop player 005a5d90 uses for the grail found — on every opening of the puzzle map.
+        H5Reborn.Audio.AudioSystem.PlayNamedMusicOnce("HERO_FIND_GRAIL_MUSIC");
         int open = adv.Session.Game.PuzzlePiecesOpen(me);
         _graal = ui.Find("GraalWindow");
         _pieces = AddPieces(this, me, open);

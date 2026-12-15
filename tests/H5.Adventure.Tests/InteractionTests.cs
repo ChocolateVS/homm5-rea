@@ -437,4 +437,40 @@ public class InteractionTests(Fixture f)
         Assert.True(g.Apply(new SwapWarMachinesCmd(h.Id, other.Id, "WAR_MACHINE_BALLISTA") { Player = h.Owner }).Ok);
         Assert.True(other.Ballista && !h.Ballista);
     }
+
+    [Fact]
+    public void AnAlliedPlayersHeroIsToldOfTheCreaturesItReceives()
+    {
+        // 00431ab0 (TEAM_RECEIVE_CREATURES) from CSplitStackCmd / CSwapCreaturesCmd / CJoinCreaturesCmd: giver → receiver,
+        // the moved count; not between one player's own heroes, not for a plain transfer into an empty slot.
+        var g = f.NewGame("A2M1");
+        var h = MyHero(g);
+        var other = g.S.Heroes.First(x => x.Alive && x.Owner != h.Owner);
+        g.S.Players.First(p => p.Index == other.Owner).Team = g.S.Players.First(p => p.Index == h.Owner).Team;
+        other.Pos = h.Pos.Offset(1, 0);
+        int slot = Array.FindIndex(h.Army, s => s is { Count: > 2 });
+        int free = Array.FindIndex(other.Army, s => s == null);
+        Assert.True(slot >= 0 && free >= 0);
+        var creature = h.Army[slot]!.Creature;
+        var r = g.Apply(new TransferStackCmd(h.Id, -1, slot, other.Id, -1, free, 2) { Player = h.Owner, Split = true });
+        Assert.True(r.Ok);
+        Assert.Equal(new TeamCreaturesReceived(other.Id, h.Id, creature, 2), r.Events.OfType<TeamCreaturesReceived>().Single());
+        // the join: the ally's 2 back onto the stack they came from
+        r = g.Apply(new TransferStackCmd(other.Id, -1, free, h.Id, -1, slot, 2) { Player = h.Owner });
+        Assert.True(r.Ok);
+        Assert.Equal(new TeamCreaturesReceived(h.Id, other.Id, creature, 2), r.Events.OfType<TeamCreaturesReceived>().Single());
+        // a plain transfer into an empty slot (CTransferCreaturesCmd): none
+        int myFree = Array.FindIndex(h.Army, s => s == null);
+        int theirs = Array.FindIndex(other.Army, s => s is { Count: > 0 });
+        if (myFree >= 0 && theirs >= 0 && other.Army.Count(s => s is { Count: > 0 }) > 1)
+        {
+            r = g.Apply(new TransferStackCmd(other.Id, -1, theirs, h.Id, -1, myFree, other.Army[theirs]!.Count) { Player = h.Owner });
+            Assert.True(r.Ok);
+            Assert.Empty(r.Events.OfType<TeamCreaturesReceived>());
+        }
+        // a swap: the dragged stack's move is told
+        r = g.Apply(new SwapStacksCmd(h.Id, -1, slot, other.Id, -1, free) { Player = h.Owner });
+        Assert.True(r.Ok);
+        Assert.Equal(h.Id, r.Events.OfType<TeamCreaturesReceived>().Single().FromHero);
+    }
 }

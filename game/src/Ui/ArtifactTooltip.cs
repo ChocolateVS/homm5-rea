@@ -19,7 +19,9 @@ public static class ArtifactTooltip
 {
     /// <param name="setHero">The hero whose set tracker (hero vf 0x32c, +0x24c) and class (vf 0x258) feed the set lines;
     /// null = no set manager in the tooltip context (006c2140 fills it only for a hero of the local player), no set lines.</param>
-    public static (string Title, string Info) Texts(string artifact, ArtifactInstance? inst, HeroState? setHero = null)
+    /// <param name="worldSets">The set manager without a hero (the map artifact's 004ed5c0: the viewing player's world
+    /// vf 0x1e8, an empty tracker): the set lines as for a hero carrying no piece.</param>
+    public static (string Title, string Info) Texts(string artifact, ArtifactInstance? inst, HeroState? setHero = null, bool worldSets = false)
     {
         var db = Game.Instance.Db;
         var a = db.Artifacts.GetValueOrDefault(artifact);
@@ -49,7 +51,7 @@ public static class ArtifactTooltip
         if (template.Length > 0) name = template.Replace("<value=name>", Esc(name));
         else name = Esc(name);
         var title = (UiResources.Instance.Text("UI/Tooltips/CommonAdvObjTooltip/name.txt") ?? "").Replace("<value=name>", name);
-        var sets = setHero != null ? SetText(artifact, setHero) : "";
+        var sets = setHero != null || worldSets ? SetText(artifact, setHero) : "";
 
         // 005f8ca0: visited_text = TOOLTIP_VISITED_TEXT (visited = the record's +0x24) when that text is not empty.
         var visited = sets.Length > 0 ? (UiGameRoot.Text("TOOLTIP_VISITED_TEXT") ?? "<value=visited>").Replace("<value=visited>", sets) : "";
@@ -76,7 +78,8 @@ public static class ArtifactTooltip
     /// The tracker (00b0a2a0): a worn piece that combines at put-on (a backpack piece that combines in the backpack) goes to
     /// the combined list unless its member index is there already; every other carried piece goes to the other lists.
     /// </summary>
-    public static string SetText(string artifact, HeroState hero)
+    /// A null <paramref name="hero"/> is the empty tracker of 004ed5c0's record (00ca8340): no piece carried, no class.
+    public static string SetText(string artifact, HeroState? hero)
     {
         var db = Game.Instance.Db;
         // 00bcb8a0: the RPGRoot text as stored (HEADER_COUNTS starts with a space).
@@ -98,8 +101,11 @@ public static class ArtifactTooltip
                     return;
                 }
             }
-            foreach (var a in hero.Artifacts) Track(a, true);
-            foreach (var a in hero.Backpack) Track(a, false);
+            if (hero != null)
+            {
+                foreach (var a in hero.Artifacts) Track(a, true);
+                foreach (var a in hero.Backpack) Track(a, false);
+            }
             int combined = combinedIdx.Count;
             var header = Rpg("ARTIFACTS_SET_TOOLTIP_HEADER").Replace("<value=set_name>", set.Name)
                 .Replace("<value=place_for_counts>", combined > 0 ? Rpg("ARTIFACTS_SET_TOOLTIP_HEADER_COUNTS")
@@ -131,7 +137,7 @@ public static class ArtifactTooltip
                 int n = Math.Min(combined, set.CombinedDescriptions.Count);
                 Desc(n > 0 ? set.CombinedDescriptions[n - 1] : "", true);
                 int c = Math.Min(combined, set.ClassBonuses.Count);
-                Desc(c > 0 && set.ClassBonuses[c - 1].HeroClass == hero.Class ? set.ClassBonuses[c - 1].Text : "", false);
+                Desc(c > 0 && set.ClassBonuses[c - 1].HeroClass == hero?.Class ? set.ClassBonuses[c - 1].Text : "", false);
             }
             else Desc(set.Description, false);
             first = false;

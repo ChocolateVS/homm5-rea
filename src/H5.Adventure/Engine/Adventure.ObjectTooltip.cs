@@ -41,6 +41,9 @@ public sealed class ObjTooltip
     public string? DescRpg;
     /// <summary>The artifact whose own name / description the tooltip shows (004ed5c0 → 00ca6f70).</summary>
     public string? ArtifactId;
+    /// <summary>The spell of the map artifact's instance (scroll / wand, ObjState.SpellId): 00ca6f70 → 00ca6d90 fills
+    /// spell_name (and a wand's charges) from the instance the map object holds.</summary>
+    public string? ArtifactSpell;
     /// <summary>The marker (SObjCommonTooltip +0x24 / STooltipFlaggedInfo +0x30) as an RPGRoot text id.</summary>
     public string? Mark;
     /// <summary>The owner shown (004fdb60), -1 for none.</summary>
@@ -199,6 +202,7 @@ public sealed partial class Adventure
                 if (ghostViewer) return null;
                 if ((os.ArtifactId ?? o.ArtifactId ?? sh.ArtifactId) is not { Length: > 0 } a) return null;
                 t.ArtifactId = a;
+                if (HasInstanceSpell(a)) t.ArtifactSpell = os.SpellId;
                 return t;
             case ObjectKind.Treasure:
             case ObjectKind.Prison:

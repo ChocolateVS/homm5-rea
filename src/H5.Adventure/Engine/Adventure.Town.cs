@@ -729,6 +729,10 @@ public sealed partial class Adventure
         if (src is not { Count: > 0 } || c.Count < 0 || c.Count > src.Count) return "invalid count";
         var dst = to[c.ToSlot];
         if (dst is { Count: > 0 } && dst.Creature != src.Creature) return "slot holds other creatures";
+        // The allied notice (00431ab0): CSplitStackCmd always, the merge (CJoinCreaturesCmd) onto a stack; not a plain
+        // CTransferCreaturesCmd into an empty slot.
+        bool notice = c.Split || dst is { Count: > 0 };
+        string creature = src.Creature;
         // A hero must keep at least one stack.
         if (ReferenceEquals(from, to) == false && c.FromHero >= 0 && c.Count == src.Count && from.StackCount() == 1) return "a hero cannot be left without troops";
         // Stack objects (Stack.Id): a stack already in the target slot takes the creatures and stays (004bcad0 /
@@ -749,6 +753,7 @@ public sealed partial class Adventure
         }
         Emit(new ArmyChanged(c.FromHero, c.FromTown));
         Emit(new ArmyChanged(c.ToHero, c.ToTown));
+        if (notice) TeamCreatures(c.FromHero, c.ToHero, creature, c.Count);
         // An emptied caravan stays until the caravan walker's empty test (00995f40: vf 0x2c → world vf 0xec).
         foreach (int id in new[] { c.FromCaravan, c.ToCaravan })
             if (Caravan(id) is { } car) Emit(new CaravanChanged(car.Id));
