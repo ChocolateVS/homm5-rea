@@ -136,7 +136,8 @@ public partial class RmgDialog : UiScreen
             o.Check.SetState(0);
             string head = UiGameRoot.RelatedTextAt(TextsPath, "T_USE_CUSTOM_TEMPLATE_HEADER") ?? "";
             string q = UiGameRoot.RelatedTextAt(TextsPath, "T_USE_CUSTOM_TEMPLATE_QUESTION") ?? "";
-            // TODO(exe): what 0x00679150 (1, 1, header, question) answers is not traced; ours checks the row on Yes.
+            // The box carries the message 0x17377c02 (EDX at 0x0079970c); on Yes the screen's handler 0x00799ab0 checks the
+            // type-6 row (vf 0x24(1)) and runs 0x00799500.
             H5Reborn.Adventure.AdvDialogs.YesNo(this, head, q, null, yes => { if (yes) { o.Check.SetState(1); Changed(); } });
             return;
         }

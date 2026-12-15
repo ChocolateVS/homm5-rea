@@ -86,11 +86,51 @@ public sealed partial class Battle
         return units.Any(u => u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed && !u.CopyFlag);
     }
 
-    /// <summary>The capture 00863640's filter: war machines (vf 0x7c) and creatures that are not dead (vf 0x5c) and not
-    /// gone (vf 0x58).</summary>
+    /// <summary>
+    /// The capture 00863640's filter: war machines (unit vf 0x7c) and creatures (vf 0x6c) that are not dead (vf 0x5c) and
+    /// either carry no copy flag (unit vf 0x58 = 008ae200, <see cref="Unit.CopyFlag"/>) or have ICombatCreature vf 0x70
+    /// (vtable 00e4fe9c slot 28 = 008ae0a0: the byte at object +0x9c, cleared by the unit ctor 00a73e70 and set only by the
+    /// effect-end handler 00a72650 when SPELL_ABILITY_GATING 0x9f ends — a gated stack that has arrived). So an army
+    /// leaves with its gated stacks, while its other summons (elementals, phoenix, Phantom copies, …) stay on the field.
+    /// </summary>
     internal static bool CapturableUnit(Unit u) => Capturable(u);
 
-    static bool Capturable(Unit u) => !u.IsObject && (u.IsWarMachine || u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed);
+    static bool Capturable(Unit u) =>
+        !u.IsObject && (u.IsWarMachine || u.Kind == UnitKind.Creature && u.Count > 0 && !u.Removed && (!u.CopyFlag || GateArrived(u)));
+
+    /// <summary>Object +0x9c (see <see cref="Capturable"/>): only a gated stack carries the Gating use mark together with
+    /// the copy flag (<see cref="CastGating"/>), and its 0x9f effect ends at its arrival (<see cref="GatedArrival"/>).</summary>
+    static bool GateArrived(Unit u) => u.CopyFlag && u.AbilityUses.ContainsKey(Ab.Gating) && !u.HasEffect(GatedEffect);
+
+    /// <summary>
+    /// FUN_00b5f9f0 (from army vf 0xc8 = 004d9a00): the free cell for a returning unit whose own cell is taken. Rings of
+    /// growing radius r = 1.. around the cell; a ring's candidates are, for k = 0..r in this order, (x − r, y − r + k),
+    /// (x − r + k, y + r), (x + r, y + r − k), (x + r − k, y − r) — the whole ring for r = 1, four runs of r + 1 cells
+    /// (4r + 4 of the 8r) beyond. Candidates outside the grid are dropped (00b5f850); a ring with none left ends the search
+    /// without a cell. The blocked ones are dropped (00b5f7b0) and one of the rest is drawn with the battle RNG
+    /// (combat vf 0xc → vf 0x10(count)).
+    /// </summary>
+    internal Cell? ReturnCell(Unit u, Cell at)
+    {
+        int s = u.Size - 1;
+        var ring = new List<Cell>();
+        for (int r = 1; ; r++)
+        {
+            ring.Clear();
+            for (int k = 0; k <= r; k++)
+            {
+                ring.Add(new Cell(at.X - r, at.Y - r + k));
+                ring.Add(new Cell(at.X - r + k, at.Y + r));
+                ring.Add(new Cell(at.X + r, at.Y + r - k));
+                ring.Add(new Cell(at.X + r - k, at.Y - r));
+            }
+            // The exe's grid is over the footprint's anchor (our cell + size − 1) and marks the anchors a large unit cannot take.
+            ring.RemoveAll(p => p.X + s < 0 || p.X + s >= S.Width || p.Y + s < 0 || p.Y + s >= S.Height);
+            if (ring.Count == 0) return null;
+            ring.RemoveAll(p => p.X < 0 || p.Y < 0 || p.X > S.Width - u.Size || p.Y > S.Height - u.Size || !Fits(u, p));
+            if (ring.Count > 0) return ring[S.Rng.Next(ring.Count)];
+        }
+    }
 
     /// <summary>The side's army is in its placement (army vf 0xbc: flag +100).</summary>
     bool InTactics(int side) => S.Phase == BattlePhase.Tactics && !S.TacticsDone[side];
@@ -199,7 +239,7 @@ public sealed partial class Battle
 
     /// <summary>
     /// The capture (00863640) and removal (008637f0, storage vf 0xc on the old army): the side's war machines (vf 0x7c) and
-    /// living creatures (not vf 0x5c, and not vf 0x58) go with the army, its hero leaves the field (army vf 0x48(0));
+    /// living creatures (not vf 0x5c; a vf 0x58 one only when gated in: <see cref="Capturable"/>) go with the army, its hero leaves the field (army vf 0x48(0));
     /// the dead stay as corpses. Returns the ids that left.
     /// </summary>
     List<int> Withdraw(int side)
@@ -219,8 +259,8 @@ public sealed partial class Battle
 
     /// <summary>
     /// Deploy (008631f0): the army's hero takes the field (army vf 0x48), its units join the side (vf 0x4c). Units of an
-    /// army placed before keep their cells; one whose cell is taken is moved to a free cell (army vf 0xc8 = 004d9a00, nearest
-    /// by the engine's search: the exe's FUN_00b5f9f0 order is not traced). An army never placed starts its placement
+    /// army placed before keep their cells; a creature (not dead, no copy flag vf 0x58, no effect 0x28) whose cell is taken
+    /// is moved to a free cell of the nearest ring (army vf 0xc8 = 004d9a00 → <see cref="ReturnCell"/>), in unit order. An army never placed starts its placement
     /// (army vf 0xd4 = 004d9520): the deployment columns are recomputed for both sides (004d8c10), the stacks auto-placed
     /// (vf 0x44 → FUN_0085a190) and the side places them like the battle's tactics phase.
     /// </summary>
@@ -238,8 +278,8 @@ public sealed partial class Battle
         {
             foreach (var u in units)
             {
-                if (u.IsWarMachine || u.Count <= 0 || u.Removed || u.HasEffect("SPELL_PHANTOM")) continue;
-                if (!Fits(u, u.Pos) && NearestFree(u, u.Pos) is Cell p) u.Pos = p;
+                if (u.IsWarMachine || u.Count <= 0 || u.Removed || u.CopyFlag || u.HasEffect("SPELL_PHANTOM")) continue;
+                if (!Fits(u, u.Pos) && ReturnCell(u, u.Pos) is Cell p) u.Pos = p;
             }
             return units.Select(u => u.Id).ToList();
         }

@@ -141,6 +141,81 @@ public class TripleDuelTests(GameDataFixture f)
         Assert.All(s.Units.Where(u => before.ContainsKey(u.Id)), u => Assert.Equal(before[u.Id].Atb, u.Atb));
     }
 
+    /// <summary>The capture 00863640: a copy-flagged stack (unit vf 0x58) stays on the field when its army leaves, unless
+    /// it was gated in and has arrived (creature vf 0x70 = 008ae0a0, the flag the end of effect 0x9f sets in 00a72650).</summary>
+    [Fact]
+    public void SummonsStayOnTheFieldButArrivedGatedStacksLeaveWithTheArmy()
+    {
+        var b = StartedOnSide0Turn();
+        var s = b.State;
+        var own = s.Units.First(u => u.Side == 0 && u.Kind == UnitKind.Creature && u.Alive);
+        Cell Free(int skip) => Enumerable.Range(0, s.Width * s.Height).Select(i => new Cell(i % s.Width, i / s.Width))
+            .Where(c => b.Fits(new Unit { Id = -1, Size = 1 }, c)).Skip(skip).First();
+        var summon = BattleSetup.AddCreature(f.Db, s, 0, own.CreatureId, 3, Free(0), summoned: true);
+        summon.Size = 1;
+        var gated = BattleSetup.AddCreature(f.Db, s, 0, own.CreatureId, 3, Free(1), summoned: true);
+        gated.Size = 1;
+        gated.AbilityUses[Ab.Gating] = 1;
+        var gating = BattleSetup.AddCreature(f.Db, s, 0, own.CreatureId, 3, Free(2), summoned: true);
+        gating.Size = 1;
+        gating.AbilityUses[Ab.Gating] = 1;
+        gating.Effects.Add(new Effect { Id = Battle.GatedEffect, Positive = true, Dispellable = false });
+        Assert.True(summon.CopyFlag && gated.CopyFlag);
+        Assert.False(Battle.CapturableUnit(summon));
+        Assert.True(Battle.CapturableUnit(gated));
+        Assert.False(Battle.CapturableUnit(gating));
+        Assert.True(Battle.CapturableUnit(own));
+        Assert.True(b.Apply(new SetDuelArmyCmd(1) { Side = 0 }).Ok);
+        Assert.Contains(summon, s.Units);
+        Assert.Contains(gating, s.Units);
+        Assert.DoesNotContain(gated, s.Units);
+        Assert.DoesNotContain(own, s.Units);
+        Assert.Contains(gated, s.Triple![0].Armies[0].Units);
+        Assert.DoesNotContain(summon, s.Triple![0].Armies[0].Units);
+    }
+
+    /// <summary>FUN_00b5f9f0: ring r holds, for k = 0..r, (x − r, y − r + k), (x − r + k, y + r), (x + r, y + r − k),
+    /// (x + r − k, y − r); the off-grid ones are dropped, then the blocked ones, and one of the rest is drawn.</summary>
+    [Fact]
+    public void AReturningUnitTakesACellOfTheNearestRingWithAFreeCell()
+    {
+        var b = StartedOnSide0Turn();
+        var s = b.State;
+        s.Units.RemoveAll(u => u.Kind != UnitKind.Creature || u.Side == 1);
+        var u = s.Units.First(x => x.Side == 0 && x.Alive);
+        s.Units.RemoveAll(x => x != u);
+        s.Fields.Clear();
+        u.Size = 1;
+        var at = new Cell(5, 5);
+        u.Pos = new Cell(0, 0);
+        var blocker = f.Db.Creatures.Values.First(c => c.CombatSize == 1).Id;
+        void Block(Cell c) { var o = BattleSetup.AddCreature(f.Db, s, 1, blocker, 1, c, summoned: false); o.Size = 1; }
+        Block(at);
+        // Radius 1 is the whole ring: with seven cells taken the eighth is the answer.
+        var ring1 = Cell.Neighbours8.Select(d => at + d).ToList();
+        foreach (var c in ring1.Where(c => c != new Cell(6, 4))) Block(c);
+        Assert.Equal(new Cell(6, 4), b.ReturnCell(u, at));
+        Block(new Cell(6, 4));
+        // Radius 2 holds 12 of the 16 cells: the four runs of three.
+        var ring2 = new[] { (3, 3), (3, 4), (3, 5), (3, 7), (4, 7), (5, 7), (7, 7), (7, 6), (7, 5), (7, 3), (6, 3), (5, 3) }
+            .Select(p => new Cell(p.Item1, p.Item2)).ToHashSet();
+        var seen = new HashSet<Cell>();
+        for (int i = 0; i < 400; i++) seen.Add(b.ReturnCell(u, at)!.Value);
+        Assert.Subset(ring2, seen);
+        Assert.Equal(ring2.Count, seen.Count);
+        // The four cells the runs skip are never taken, even as the only free ones of the square ring.
+        foreach (var c in ring2) Block(c);
+        var r3 = b.ReturnCell(u, at)!.Value;
+        Assert.Equal(3, r3.Chebyshev(at));
+        // A corner: off-grid candidates are dropped first.
+        s.Units.RemoveAll(x => x != u);
+        Block(new Cell(0, 0));
+        u.Pos = new Cell(9, 9);
+        var corner = new HashSet<Cell>();
+        for (int i = 0; i < 100; i++) corner.Add(b.ReturnCell(u, new Cell(0, 0))!.Value);
+        Assert.Equal(new HashSet<Cell> { new(0, 1), new(1, 1), new(1, 0) }, corner);
+    }
+
     [Fact]
     public void ASwitchByChoiceWaitsForTheOpponentsSwitch()
     {
