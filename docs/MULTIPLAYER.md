@@ -285,7 +285,7 @@ around it), so the two players' heroes meet on day 1; `duel` / `triple` cover th
   `GetSave`), restarts the container while the game runs (`H5_ONLINE_RESTART`, default
   `ssh server docker restart h5reborn-server`; `none` = the players leave instead), reconnects, finds the save and the
   game's autosave in `ListSaves` and resumes the game: the resumed state's hash must be the saved one. In-process, the
-  same flow runs in `SoakTests.ServerSaveResumedAfterLeaving` / `ServerRestartResumesTheRunningGame`. The smoke scenario opens the deployed page in headless Chromium, picks the install and joins
+  same flow runs in `SoakServerSaveTests.ServerSaveResumedAfterLeaving` / `SoakServerRestartTests.ServerRestartResumesTheRunningGame`. The smoke scenario opens the deployed page in headless Chromium, picks the install and joins
   `/play/` (the browser's data fingerprint must match the server's).
 
 ## Decisions

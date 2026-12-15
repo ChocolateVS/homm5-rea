@@ -151,20 +151,26 @@ cmd_test() {
   trap "docker ps -aq --filter 'name=^h5ci-test-$id' | xargs -r docker rm -f >/dev/null 2>&1; kill \$(jobs -p) 2>/dev/null; cmd_clean '$run'; exit 130" INT TERM HUP
   slot_acquire "$id" "${H5CI_SLOT_WAIT_S:-14400}" || { echo "remote test: no turn on the build slot in time"; return 75; }
   for s in $sets; do data_dir "$s" >/dev/null || { echo "unknown data set: $s" >&2; return 2; }; n=$((n + 1)); done
-  # One container for the run: it builds once and tests every data set from that build, the test processes of all the
-  # sets in one pool (in-test.sh). Memory: the pool holds 3 test processes whatever the number of sets (with 4, a
-  # process was killed at the 4500 MB cap).
-  # (--parallel, once "a container a set at the same time", is what happens now and is ignored.)
-  local each=${mem:-4500} name="h5ci-test-$id-all" mounts=() m
+  # One container for the run: it builds once and tests every data set from that build, one set after the other,
+  # 3 test processes at a time (in-test.sh). Memory cap 6000 MB (as the web build's): with 9 CPUs the test classes
+  # that run side by side, each with its own databases, need more than the 4500 MB of the 6-CPU days (a test host
+  # was killed there in 3 of 6 runs); the peak without a cap in the way was 5.8 GB, with both sets in one pool.
+  # That pool is no faster than set after set (the CPUs are the limit: 360 - 368 s of tests either way).
+  # (--parallel, once "a container a set at the same time", is ignored.)
+  local each=${mem:-6000} name="h5ci-test-$id-all" mounts=() m
   extract "$run/src.tgz" "$run/work" || return 1
   for s in $sets; do
     mkdir -p "$run/$s/out"; mounts+=(-v "$run/$s/out:/out/$s")
     while IFS= read -r m; do mounts+=("$m"); done < <(data_mounts "$s")
   done
-  # CPUs: MAX_TEST_CPUS while the Ghidra container is idle, MAX_CPUS while it works (or what --cpus says, at most MAX_TEST_CPUS).
-  if [ -z "$cpus" ]; then
-    cpus=$MAX_TEST_CPUS; docker top h5ci-ghidra 2>/dev/null | grep -q java && cpus=$MAX_CPUS
-  fi
+  # The MMH 5.5 install is there in a stock-only run too: tests of 5.5 features run on stock data as well (H5_MMH_DIR).
+  case " $sets " in *" mmh "*) ;; *) while IFS= read -r m; do mounts+=("$m"); done < <(data_mounts mmh) ;; esac
+  # CPUs: MAX_TEST_CPUS while the Ghidra container is idle, MAX_CPUS while it works, followed through the run (a Ghidra
+  # job is ~10 s: one look at the start left a whole run on 6 CPUs, 250 s of tests a set against 185 s); or what
+  # --cpus says, at most MAX_TEST_CPUS.
+  local follow=0
+  ghidra_cpus() { if docker top h5ci-ghidra 2>/dev/null | grep -q java; then echo "$MAX_CPUS"; else echo "$MAX_TEST_CPUS"; fi; }
+  if [ -z "$cpus" ]; then cpus=$(ghidra_cpus); follow=1; fi
   [ "$cpus" -gt "$MAX_TEST_CPUS" ] 2>/dev/null && cpus=$MAX_TEST_CPUS
   local t0; t0=$(date +%s)
   start_ctr() {
@@ -174,6 +180,8 @@ cmd_test() {
   }
   local fail=0 norun=0 wd rc
   WATCHDOG_FLAG="$run/low-memory"; watchdog "$name" & wd=$!
+  cpu_follow() { local have=$cpus want; while sleep 10; do want=$(ghidra_cpus); [ "$want" = "$have" ] || { docker update --cpus "$want" "$name" >/dev/null 2>&1 && have=$want; }; done; }
+  local cf=""; [ $follow = 1 ] && { cpu_follow & cf=$!; }
   if start_when_room "$each" "${H5CI_WAIT_S:-3600}" start_ctr; then
     docker logs -f "$name" 2>&1
     rc=$(docker wait "$name" 2>/dev/null || echo 125)
@@ -183,7 +191,7 @@ cmd_test() {
   else
     echo "could not start (memory: $(effective_avail_mb) MB available)"; norun=1
   fi
-  kill $wd 2>/dev/null; wait $wd 2>/dev/null
+  kill $wd $cf 2>/dev/null; wait $wd $cf 2>/dev/null
   slot_release
   [ -e "$WATCHDOG_FLAG" ] && norun=1
   echo "remote test: $([ $fail$norun = 00 ] && echo PASS || echo FAIL) ($sets; $(( $(date +%s) - t0 )) s)"

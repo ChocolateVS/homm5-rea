@@ -13,6 +13,9 @@ SETS="${H5CI_SETS:-stock mmh}"; FIRST=${SETS%% *}
 PY=$(command -v python3 2>/dev/null || command -v python); [ -n "${H5CI_LOCAL:-}" ] && { PY=python; export PYTHONIOENCODING=utf-8; }
 cd "$WORK" || exit 3
 for s in $SETS; do mkdir -p "$OUT/$s"; done
+# Tests of MMH 5.5 features that also run on stock data (Mmh55Install) find the 5.5 install here; without it the stock
+# run skipped 44 tests on the server that the PCs run.
+if [ -z "${H5_MMH_DIR:-}" ]; then d="${H5CI_DIR_mmh:-/gamedata/mmh}"; [ -d "$d" ] && export H5_MMH_DIR="$d"; fi
 # The thread pool starts with one worker per CPU the container may use (8, or 4) and grows slowly. The AdvNet tests
 # keep that many workers busy, and the lobby tests running next to them then wait past their 60 s limits for a
 # connect (measured: 2 of 110 fail with the default, none with this). The Windows PCs have 20 logical processors.
@@ -37,10 +40,9 @@ for s in $SETS; do [ "$s" = "$FIRST" ] || cp "$OUT/$FIRST/build.log" "$OUT/$s/bu
 t1=$(date +%s); echo "build ok ($((t1 - t0)) s)"
 
 # Every test project of the solution on every data set: one `dotnet test <dll>` each (what `dotnet test H5Reborn.sln`
-# starts, with the same run settings), H5CI_TEST_JOBS at a time over both data sets, the long assemblies first.
-# Measured on the server: `dotnet test H5Reborn.sln -m:3` a data set, one set after the other = 250 s each (the longest
-# assembly, H5.AdvNet.Tests, ~3 min whatever the CPUs, started a minute late and ran on alone); the long ones first
-# = 185 s each; both sets in one pool = see AGENT_RULES. All the assemblies at once only fight for the CPUs.
+# starts, with the same run settings), H5CI_TEST_JOBS at a time, the long assemblies first. Measured on the server:
+# `dotnet test H5Reborn.sln -m:3` = 250 s a data set (the longest assembly, H5.AdvNet.Tests, started a minute late
+# and ran on alone); the long ones first = 185 s. All the assemblies at once only fight for the CPUs.
 SHOW='^(Passed!|Failed!|Skipped!)|\[FAIL\]|^Test Run Aborted|The active test run was aborted|Test host process crashed'
 NAMES=()
 for n in AdvNet Adventure Rmg Save Combat Scripting; do grep -q "tests[\\/]H5.$n.Tests[\\/]H5.$n.Tests.csproj" H5Reborn.sln && NAMES+=("H5.$n.Tests"); done
@@ -76,7 +78,9 @@ run_tests() { # SUB "SETS" FILTER_OF_SET(function: SET -> filter); sets RC_<set>
 # A new container's (or PC session's) first dotnet command sets up its home folder; several at once trip over each
 # other there ("NuGet-Migrations" mutex). The build was that first command.
 all_filter() { printf '%s' "${H5CI_FILTER:-}"; }
-run_tests trx "$SETS" all_filter
+# H5CI_POOL: "set" (default, the server: its memory cap) = one data set after the other; "all" (the PC, full.sh) = the
+# test processes of every set in one pool.
+if [ "${H5CI_POOL:-set}" = all ]; then run_tests trx "$SETS" all_filter; else for s in $SETS; do run_tests trx "$s" all_filter; done; fi
 t2=$(date +%s); echo "tests done ($((t2 - t1)) s)"
 # The lobby tests have wall-clock limits (60 s waits; the server drops a connection whose first bytes take 10 s) that
 # a loaded machine can miss while the whole assembly starts up. Up to 10 failed tests of a data set are run once

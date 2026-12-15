@@ -7,9 +7,14 @@ namespace H5.AdvNet.Tests.Soak;
 ///   H5_SOAK=Maps/Multiplayer/A2M1:2:21,Maps/Multiplayer/X:4:14 dotnet test tests/H5.AdvNet.Tests --filter FullyQualifiedName~Soak.SoakTests.Configured
 /// (map:players:days[:mode...], comma-separated; H5_SOAK_SERVER=host:port plays on a running h5server instead; modes pest (default), simul (stock policy), seq, ghost, quick, adj, scripts (ScriptsOnEveryMap), fast; H5_SOAK_SEED picks the bot seed).
 /// </summary>
+/// <remarks>
+/// One class per long fact: xunit runs the classes side by side and the facts of one class one after the other, and
+/// the three facts together (160 s) were the longest thing in the whole suite. A SoakRun shares nothing with another:
+/// its own server on a free port, its own save folder, its own save sink.
+/// </remarks>
 public class SoakTests(ITestOutputHelper output)
 {
-    async Task Run(SoakPlan plan)
+    internal static async Task Run(SoakPlan plan, ITestOutputHelper output)
     {
         await using var run = new SoakRun(plan);
         try { await run.RunAsync(); }
@@ -17,16 +22,10 @@ public class SoakTests(ITestOutputHelper output)
         Assert.True(run.Problems.Count == 0, string.Join("\n", run.Problems.Take(40)));
     }
 
+    Task Run(SoakPlan plan) => Run(plan, output);
+
     [Fact]
     public Task TwoPlayersSimultaneousPest() => Run(new SoakPlan(Env.TestMap, 2, 5));
-
-    /// <summary>The server keeps the save (NetSaveStore): ordered, fetched, listed and resumed over the protocol.</summary>
-    [Fact]
-    public Task ServerSaveResumedAfterLeaving() => Run(new SoakPlan(Env.TestMap, 2, 4) { ServerSaves = true, SaveDay = 2, DisconnectDay = 0, DesyncDay = 0 });
-
-    /// <summary>The server restarts during the game (shutdown snapshot); the players come back and resume it from its autosave.</summary>
-    [Fact]
-    public Task ServerRestartResumesTheRunningGame() => Run(new SoakPlan(Env.TestMap, 2, 4) { ServerSaves = true, Restart = true, SaveDay = 2, DisconnectDay = 0, DesyncDay = 0 });
 
     [SkippableFact]
     public async Task Configured()
@@ -54,4 +53,18 @@ public class SoakTests(ITestOutputHelper output)
             await Run(plan);
         }
     }
+}
+
+public class SoakServerSaveTests(ITestOutputHelper output)
+{
+    /// <summary>The server keeps the save (NetSaveStore): ordered, fetched, listed and resumed over the protocol.</summary>
+    [Fact]
+    public Task ServerSaveResumedAfterLeaving() => SoakTests.Run(new SoakPlan(Env.TestMap, 2, 4) { ServerSaves = true, SaveDay = 2, DisconnectDay = 0, DesyncDay = 0 }, output);
+}
+
+public class SoakServerRestartTests(ITestOutputHelper output)
+{
+    /// <summary>The server restarts during the game (shutdown snapshot); the players come back and resume it from its autosave.</summary>
+    [Fact]
+    public Task ServerRestartResumesTheRunningGame() => SoakTests.Run(new SoakPlan(Env.TestMap, 2, 4) { ServerSaves = true, Restart = true, SaveDay = 2, DisconnectDay = 0, DesyncDay = 0 }, output);
 }

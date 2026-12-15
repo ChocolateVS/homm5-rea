@@ -27,7 +27,7 @@ Results: ~/h5ci/ci/status/status.json and <sha>.log, copied to the site's ci/ fo
 that commit as its own code and restarts.
 Both deploy steps are OFF by default (they have not run end to end yet): switch them on in the settings.
 Settings (optional ~/h5ci/ci/config.json): {"deploySite": false, "deployServers": false, "web": "interp"|"off",
-"github": "<url>"|"", "cpus": 6, "testMemMb": 4500, "webMemMb": 6000, "sets": ["stock", "mmh"], "publish": true}
+"github": "<url>"|"", "cpus": 6, "testMemMb": 6000, "webMemMb": 6000, "sets": ["stock", "mmh"], "publish": true}
 Every h5ci.sh call waits its turn on the server's one build slot (shared with everyone's test.sh / web.sh).
 ("publish": false keeps the results out of the site's ci/ folder; "filter": a `dotnet test --filter` for the main run).
 """
@@ -51,7 +51,7 @@ STATUS = os.path.join(STATUS_DIR, "status.json")
 IMAGE_DIR = os.path.join(CI, "image")
 APP = os.environ.get("H5CI_APP_DIR", "/opt/containers/config/apps/h5reborn-web")
 DEFAULTS = {"deploySite": False, "deployServers": False, "web": "off", "filter": "", "github": "https://github.com/ChocolateVS/homm5-rea.git",
-            "cpus": 6, "testMemMb": 4500, "webMemMb": 6000, "sets": ["stock", "mmh"], "publish": True}
+            "cpus": 6, "testMemMb": 6000, "webMemMb": 6000, "sets": ["stock", "mmh"], "publish": True}
 SERVER_PATHS = ["src", "Directory.Build.props", "deploy/server"]
 HISTORY = 30
 

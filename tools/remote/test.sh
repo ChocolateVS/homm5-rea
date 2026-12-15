@@ -10,7 +10,7 @@
 #     --parallel      (server) both data sets at once, half the CPUs each, a build each (no faster; only for filtered runs)
 #     --filter X      `dotnet test --filter X`, e.g. FullyQualifiedName~DeterminismSuite
 #     --results DIR   also fetch per data set: results.txt (outcome, assembly, test), summary.json, build.log, test.log
-#     --mem MB        (server) memory cap of a test container (default 4500; a filtered run fits in 2500 when the server is short)
+#     --mem MB        (server) memory cap of a test container (default 6000; a filtered run fits in 2500 when the server is short)
 #     --env K=V       an environment variable for the test run (repeatable), e.g. H5_SOAK=…
 #     --no-game       skip building game/H5Reborn.csproj (the solution is always built)
 # Server: sends `git archive REV` (without beta/) to a fresh folder there, builds once in a capped container (.NET SDK

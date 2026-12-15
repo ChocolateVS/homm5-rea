@@ -100,7 +100,7 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
   (`--where auto`, the default: it joins the server's line and asks the PC every 20 s; the server wins a tie;
   `--where server` / `--where local` or `H5_TEST_WHERE` pin it). Same steps on both (`tools/remote/server/in-test.sh`):
   `dotnet build H5Reborn.sln` + `game/H5Reborn.csproj` once, then every test project of the solution on each data set
-  from that one build (3 test processes at a time on the server, 5 on the PC, over both sets, the long assemblies first), build errors, each
+  from that one build (the long assemblies first; server: 3 test processes at a time, one set after the other; PC: 5 over both sets), build errors, each
   assembly's totals, the failed tests, a `[set] RESULT` line per data set; exit 0 / 1, 75 = no machine had room in time.
   This is the full suite on both data sets that "Build & test loop" asks for after a change to shared engine code,
   determinism goldens included (DetMath is managed code: the Linux container and the Windows PCs give the same goldens).
@@ -108,7 +108,8 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
   - **Server**: `git archive` of the commit (without `beta/`) in a container with the Windows PCs' toolchain (.NET SDK
     8.0.415, runtime 8.0.21). **One run on the server at a time** (the CI's, yours, every other helper's: first come,
     first served; yours prints "waiting for the build slot" and starts by itself); `--mem MB` lowers the container's cap
-    (a filtered run fits 2500). Two at once do not fit its memory (8 - 9 GB to spare, 4.5 GB a run, 3 GB kept free).
+    (6000; a filtered run fits 2500). Two at once do not fit its memory (9 - 11 GB to spare, 6 GB a run, 3 GB kept
+    free). The stock run finds the MMH 5.5 install too (`H5_MMH_DIR`), so it skips what a PC skips (32 / 132).
   - **This PC**: `tools/dev/full.sh` (same arguments; `--status` says whether it has room): a clean checkout of the
     commit in the pool worktree `G:/H5Reborn-wt/_full1` (bin/obj kept between runs: incremental build), one full run
     at a time, only with 7 GB of RAM free and a free heavy.sh slot (it takes one itself: do not wrap it).
@@ -117,9 +118,9 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
     later commit is not a pass of an earlier one.
   - Measured 2026-12-15 (main 2b1c8486: stock 2061 passed, MMH 5.5 1987 passed on the server; 2100 / 1982 on the PC,
     whose installs are complete): before, 12 - 14 min a run, server only (per data set 63 s build + 250 s tests, 17 s
-    upload). Now 7 min on the server (50 s build + 360 s tests for both sets) or 5 - 6 min on the PC (warm: 22 s build
-    + 260 s tests; the pool worktree's first build ever 4 min), the two machines working at the same time. The floor
-    is H5.AdvNet.Tests (3 min whatever the CPUs: its SoakTests class runs 160 s of tests one after the other).
+    upload). Now 7 - 8.5 min on the server (50 - 60 s build + 360 - 450 s tests for both sets, the more Ghidra works
+    the longer: the suite is CPU-bound there) or 5 - 6 min on the PC (warm: 22 s build + 210 - 260 s tests; the pool
+    worktree's first build ever 4 min), the two machines working at the same time.
 - **Local runs** are `tools/dev/quick.sh` (the affected tests) and Godot / screenshot work (the hidden-desktop launcher);
   whole suites go through `tools/remote/test.sh`.
 - A test that fails in the full run is run once more alone; "passed only when rerun alone" is reported and does not fail
@@ -142,6 +143,6 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
 - **On the server** everything of ours lives in `~/h5ci` and in `h5ci-*` containers / images / volumes; the game data of
   the h5reborn-web app is mounted read-only (plus `~/h5ci/testdata`: the music and video folders two tests read,
   `tools/remote/sync-testdata.sh`). Do not touch other containers or `/opt/containers/config`; keep the caps
-  (9 CPUs for a test container while the Ghidra container is idle, else 6, at low CPU priority; 4.5 GB a test container; 6 CPUs / 6 GB the web build; no swap; one build at a time; a run starts only while 3 GB of the host's memory stay free, waits otherwise, and is
+  (9 CPUs for a test container while the Ghidra container is idle, 6 while it works, at low CPU priority; 6 GB a test container; 6 CPUs / 6 GB the web build; no swap; one build at a time; a run starts only while 3 GB of the host's memory stay free, waits otherwise, and is
   stopped if the host gets low all the same). Never print the app's `.env` / basic-auth secrets; never copy game data
   anywhere else.

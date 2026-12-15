@@ -33,7 +33,7 @@ inner() {
   wt=$("$HERE/wt.sh" "_full$n" "$sha" --discard) || { echo "local test: could not check out $sha into the pool worktree _full$n" >&2; return 1; }
   [ "$(git -C "$wt" rev-parse HEAD)" = "$sha" ] && [ -z "$(git -C "$wt" status --porcelain)" ] || { echo "local test: $wt is not a clean checkout of $sha" >&2; return 1; }
   out="$wt/obj/h5ci-full"; rm -rf "$out"; mkdir -p "$out"
-  ( export H5CI_LOCAL=1 H5CI_WORK="$wt" H5CI_OUT="$out" H5CI_SETS="$SETS" H5CI_FILTER="$FILTER" H5CI_TEST_JOBS="${H5_FULL_JOBS:-5}"
+  ( export H5CI_LOCAL=1 H5CI_WORK="$wt" H5CI_OUT="$out" H5CI_SETS="$SETS" H5CI_FILTER="$FILTER" H5CI_TEST_JOBS="${H5_FULL_JOBS:-5}" H5CI_POOL=all
     export H5CI_DIR_stock="${H5_STOCK_DIR:-}" H5CI_DIR_mmh="$MMH_DIR"
     for e in "${ENVS[@]}"; do export "$e"; done
     bash "$HERE/../remote/server/in-test.sh" 2>&1 ) || fail=1

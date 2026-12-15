@@ -37,14 +37,19 @@ public sealed class Mmh55Install : IDisposable
         Ids = new EnumTables(Fs);
     }
 
-    public const string Absent = "needs an MMH 5.5 install: this run is on stock data and " + Root + " is absent";
+    public const string Absent = "needs an MMH 5.5 install: this run is on stock data and " + Root + " (or $H5_MMH_DIR) is absent";
 
-    /// <summary>The run's install when it is MMH 5.5, else the PC's 5.5 folder, else null.</summary>
+    /// <summary>
+    /// The run's install when it is MMH 5.5, else the 5.5 folder H5_MMH_DIR names (the build server's read-only mount;
+    /// the variable tools/dev/quick.sh and full.sh use for the PC's), else the PC's 5.5 folder, else null.
+    /// </summary>
     public static string? FindRoot()
     {
         try { if (GameInstall.Locate() is { } run && PakLoadOrder.IsMmh55Install(run.Root)) return run.Root; }
         catch (DirectoryNotFoundException) { }
-        return Directory.Exists(Root) && PakLoadOrder.IsMmh55Install(Root) ? Root : null;
+        foreach (var dir in new[] { Environment.GetEnvironmentVariable("H5_MMH_DIR"), Root })
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir) && PakLoadOrder.IsMmh55Install(dir)) return dir;
+        return null;
     }
 
     /// <summary>Skips the test (visibly, with the reason) when no MMH 5.5 install is there.</summary>
