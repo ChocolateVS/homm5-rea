@@ -61,7 +61,8 @@ public sealed partial class Adventure
             StartBattle(h, -1, o.Index, h.Pos, os.Army.Live().Select(g => g.Snapshot()).ToList(), siege: false);
             return;
         }
-        if (os.Guards.Count > 0 && o.Kind is not ObjectKind.Monster)
+        // A dwelling that got here is its owner's or an ally's: 009a5c30 goes on to the ordinary visit, guards or not.
+        if (os.Guards.Count > 0 && o.Kind is not (ObjectKind.Monster or ObjectKind.Dwelling))
         {
             if (Refused(h, -1, o.Index)) return;
             StartBattle(h, -1, o.Index, h.Pos, os.Guards.Select(g => new Stack(g.Creature, g.Count)).ToList(), siege: false);

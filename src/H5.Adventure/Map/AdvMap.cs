@@ -434,6 +434,8 @@ public sealed class SharedDef
     public int MaxRunicMagicLevel;
     // Dwelling
     public List<string> DwellingCreatures = new();
+    /// <summary>SAdvMapDwellingShared +0xf0 (guards): the creatures that guard the dwelling (the military posts).</summary>
+    public List<string> DwellingGuards = new();
     public string? DwellingRandomType;
     // Town
     public string? TownType;

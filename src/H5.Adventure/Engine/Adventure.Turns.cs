@@ -333,8 +333,10 @@ public sealed partial class Adventure
     /// only filled part is weekly = creature +0xa8 (009a64c0) plus the moon part (00bce140, <see cref="MoonWeekGrowth"/>
     /// of that weekly growth); full adds the record total, otherwise only the moon part; positive amounts are added.
     /// No owner adjustment. The single-creature dwellings (shared type 0x54 / 0x5e / 0x5f) redraw their creature instead
-    /// (<see cref="RedrawSingleCreatureDwelling"/>). TODO(exe): the full update's other work (+0x110 list, 009a63a0 for an
-    /// unowned dwelling) is not ported.
+    /// (<see cref="RedrawSingleCreatureDwelling"/>). A full update then (009a7330..): the guard list is rebuilt
+    /// (<see cref="RebuildDwellingGuards"/>) and, between the two, a dwelling without an owner (flagged vf 4 = 0) has
+    /// each pool cut to that record total (009a63a0: min(pool, total)) — an unowned dwelling never holds more than
+    /// one week's creatures.
     /// </summary>
     void MapDwellingWeeklyGrowth(bool full)
     {
@@ -353,7 +355,28 @@ public sealed partial class Adventure
                 int total = MoonWeekGrowth(week, cd.WeeklyGrowth, creature);
                 int n = full ? total : total - cd.WeeklyGrowth;
                 if (n > 0) os.Available[i] += n;
+                if (full && os.Owner < 0 && os.Available[i] > total) os.Available[i] = total;   // 009a63a0
             }
+            if (full) RebuildDwellingGuards(o, os);
+        }
+    }
+
+    /// <summary>
+    /// The end of a full update 009a71f0 (009a733b..009a73f6), also run by the set-up 009a7700 (full = 1): the dwelling's
+    /// guard list (+0x110, the guard part +0x100 of vtable 00e62e84: vf 0 = 009a5a70 "any live stack", vf 4 the list,
+    /// vf 0xc = 009a69b0 empties it) is released and filled again with one stack per entry of the shared's guards
+    /// (SAdvMapDwellingShared +0xf0; a null entry is skipped): 004bd4d0(creature, count = the creature's weekly growth,
+    /// record +0xa8 — no moon week), which makes creature 1 × 1 of a count below 1. Owned or not: the guards a visitor
+    /// who is not the owner's ally fights (009a5c30) are back every week. Stock data: the six military posts.
+    /// </summary>
+    void RebuildDwellingGuards(MapObject o, ObjState os)
+    {
+        os.Guards.Clear();
+        foreach (var g in o.Shared.DwellingGuards)
+        {
+            if (g.Length == 0 || g is "CREATURE_UNKNOWN" || !Core.Creatures.TryGetValue(g, out var cd)) continue;
+            if (cd.WeeklyGrowth >= 1) os.Guards.Add(new Stack(g, cd.WeeklyGrowth));
+            else if (Db.EnumName("CreatureType", 1) is { } first) os.Guards.Add(new Stack(first, 1));
         }
     }
 

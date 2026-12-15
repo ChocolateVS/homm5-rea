@@ -435,6 +435,7 @@ public sealed partial class Adventure
                     for (int i = 0; i < creatures.Count; i++)
                         if (on[i])
                             os.Available[i] = Core.Creatures.TryGetValue(creatures[i], out var cd) ? cd.WeeklyGrowth : 0;
+                    RebuildDwellingGuards(o, os);   // 009a7700 → 009a71f0(week, full = 1)
                     break;
                 }
                 case ObjectKind.Building when AdventureDb.BankFor(o.Shared.Type) is { } bankId:

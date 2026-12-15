@@ -62,6 +62,7 @@ public sealed class SharedCatalog(XdbLoader xdb)
                 break;
             case "AdvMapDwellingShared":
                 d.DwellingCreatures = r.StrItems("creatures");
+                d.DwellingGuards = r.StrItems("guards");
                 d.DwellingRandomType = r.Str("RandomType");
                 break;
             case "AdvMapTownShared":

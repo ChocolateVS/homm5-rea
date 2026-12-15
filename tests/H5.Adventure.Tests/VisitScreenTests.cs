@@ -29,7 +29,8 @@ public class VisitScreenTests(Fixture f)
     {
         var g = f.NewGame("A2M1");
         var h = MyHero(g);
-        var d = g.Map.Objects.First(o => o.Kind == ObjectKind.Dwelling && o.ActiveTiles.Any() && g.S.Obj(o.Index).Guards.Count == 0);
+        var d = g.Map.Objects.First(o => o.Kind == ObjectKind.Dwelling && o.ActiveTiles.Any());
+        g.S.Obj(d.Index).Guards.Clear();   // a military post's guards beaten (guard vf 0xc = 009a69b0)
         Assert.Contains(VisitFromEntrance(g, h, d), e => e is ObjectVisited { What: "dwelling" } v && v.Object == d.Index);
         Assert.Equal(h.Owner, g.S.Obj(d.Index).Owner);
         Assert.Contains(VisitFromEntrance(g, h, d), e => e is ObjectVisited { What: "dwelling" });
@@ -47,13 +48,40 @@ public class VisitScreenTests(Fixture f)
     }
 
     [Fact]
+    public void AGuardedMilitaryPostAsksBeforeTheFightUnlessItsOwnerIsAnAlly()
+    {
+        // 009a5c30: owner (flagged vf 4) not allied to the visitor (00a85030) and a live guard stack (+0x100 vf 0 =
+        // 009a5a70 over the list the set-up / weekly update fills from the shared's guards) → the question RPGRoot
+        // ADVENTURE_DO_YOU_WANT_TO_FIGHT_GUARDS; else the ordinary visit.
+        var g = f.NewGame("A2M1");
+        var h = MyHero(g);
+        var d = g.Map.Objects.First(o => o.Kind == ObjectKind.Dwelling && o.ActiveTiles.Any() && o.Shared.DwellingGuards.Count > 0);
+        var os = g.S.Obj(d.Index);
+        Assert.Equal(d.Shared.DwellingGuards.Select(c => (c, g.Core.Creatures[c].WeeklyGrowth)), os.Guards.Select(s => (s.Creature, s.Count)));
+        VisitFromEntrance(g, h, d);
+        Assert.Equal("fight_guards", g.S.Choice?.Kind);
+        g.Apply(new AnswerChoiceCmd(false, 0) { Player = h.Owner });
+        Assert.Null(g.S.Battle);
+        Assert.Equal(-1, os.Owner);
+        os.Owner = h.Owner;   // the owner's own post: its guards are not his to fight
+        Assert.Contains(VisitFromEntrance(g, h, d), e => e is ObjectVisited { What: "dwelling" } v && v.Object == d.Index);
+        Assert.Null(g.S.Choice);
+        os.Owner = -1;
+        VisitFromEntrance(g, h, d);
+        Assert.Equal("fight_guards", g.S.Choice?.Kind);
+        g.Apply(new AnswerChoiceCmd(true, 0) { Player = h.Owner });
+        Assert.NotNull(g.S.Battle);
+    }
+
+    [Fact]
     public void DwellingHireAllTakesEveryRowLastFirstWithMoneyAndFreeSlots()
     {
         // CHireAllCreaturesCmd 0042b870 → FUN_009a52a0 over the dwelling's rows.
         var g = f.NewGame("A2M1");
         var h = MyHero(g);
-        var d = g.Map.Objects.First(o => o.Kind == ObjectKind.Dwelling && o.ActiveTiles.Any() && g.S.Obj(o.Index).Guards.Count == 0
+        var d = g.Map.Objects.First(o => o.Kind == ObjectKind.Dwelling && o.ActiveTiles.Any()
             && o.Shared.DwellingCreatures.Distinct().Count() >= 2);
+        g.S.Obj(d.Index).Guards.Clear();   // a military post's guards beaten (guard vf 0xc = 009a69b0)
         VisitFromEntrance(g, h, d);
         var os = g.S.Obj(d.Index);
         var list = d.Shared.DwellingCreatures;

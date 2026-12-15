@@ -333,6 +333,7 @@ public class Mmh55FeatureTests(Mmh55Install m) : IClassFixture<Mmh55Install>
         var h = HumanHero(g);
         var name = host.World.Triggers.First(t => t.Key.StartsWith("4|") && t.Value == "H55_T4DwellingVisit").Key[2..];
         var obj = g.ObjectByName(name)!;
+        g.S.Obj(obj.Index).Guards.Clear();   // a military post: its guards beaten, so the visit is the hire screen (009a5c30)
         var at = obj.ActiveTiles.FirstOrDefault(obj.Pos);
         host.L.DoString($"SetObjectPosition(\"{h.DefId}\", {at.X}, {at.Y}, {at.Floor});", "test");
         host.Tick();

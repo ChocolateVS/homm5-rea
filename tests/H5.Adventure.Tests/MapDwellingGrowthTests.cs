@@ -51,6 +51,7 @@ public class MapDwellingGrowthTests(Fixture f)
             int total = g.MoonWeekGrowth(week, cd.WeeklyGrowth, c);
             int n = full ? total : total - cd.WeeklyGrowth;
             if (n > 0) want[i] += n;
+            if (full && g.S.Obj(index).Owner < 0 && want[i] > total) want[i] = total;   // 009a63a0
         }
         return want;
     }
@@ -148,5 +149,54 @@ public class MapDwellingGrowthTests(Fixture f)
         Assert.Equal(2, g.S.DayOfWeek);
         foreach (var (idx, pools) in before)
             Assert.Equal(Expected(g, idx, pools, full: false), g.S.Obj(idx).Available);
+    }
+
+    [Fact]
+    public void AnUnownedDwellingKeepsOneWeeksCreaturesAnOwnedOneAddsUp()
+    {
+        // 009a71f0 (full) → 009a63a0 when the flagged part has no owner: each pool = min(pool, the week's record total).
+        var g = f.NewGame("A2M1", seed: 3);
+        var plain = DwellingPools(g).Where(d => g.S.Obj(d.Index).DwellingOff is { } off && off.Contains(false)
+            && off.Length == d.Pools.Length && g.S.Obj(d.Index).Owner < 0 && d.Pools.Any(n => n > 0)).Select(d => d.Index).ToList();
+        Assert.True(plain.Count >= 2);
+        int owned = plain[0], free = plain[1];
+        g.S.Obj(owned).Owner = g.Current.Index;
+        for (int weeks = 0; weeks < 2; weeks++)
+        {
+            while (g.S.DayOfWeek != 7) EndDay(g);
+            var before = DwellingPools(g);
+            EndDay(g);
+            foreach (var (idx, pools) in before)
+                Assert.Equal(Expected(g, idx, pools, full: true), g.S.Obj(idx).Available);
+            var o = g.Map.Objects[free];
+            for (int i = 0; i < o.Shared.DwellingCreatures.Count; i++)
+                if (g.Core.Creatures.TryGetValue(o.Shared.DwellingCreatures[i], out var cd))
+                    Assert.True(g.S.Obj(free).Available[i] <= Math.Max(0, g.MoonWeekGrowth(g.CurrentMoonWeekIndex, cd.WeeklyGrowth, o.Shared.DwellingCreatures[i])));
+        }
+        var oo = g.Map.Objects[owned];
+        int k = Enumerable.Range(0, g.S.Obj(owned).Available.Length).First(i => g.S.Obj(owned).Available[i] > 0);
+        Assert.True(g.S.Obj(owned).Available[k] > g.Core.Creatures[oo.Shared.DwellingCreatures[k]].WeeklyGrowth);
+    }
+
+    [Fact]
+    public void AMilitaryPostIsGuardedByItsSharedGuardsAtOneWeeksGrowthEachEveryWeek()
+    {
+        // 009a7700 / 009a71f0 (full): the guard list +0x110 = one stack per shared guard, count = its weekly growth.
+        var g = f.NewGame("A2M1", seed: 3);
+        var posts = g.S.Objects.Where(kv => g.Map.Objects[kv.Key].Kind == ObjectKind.Dwelling && !kv.Value.Removed
+            && g.Map.Objects[kv.Key].Shared.DwellingGuards.Count > 0).Select(kv => kv.Key).ToList();
+        Assert.NotEmpty(posts);
+        (string, int)[] Want(int idx) => g.Map.Objects[idx].Shared.DwellingGuards
+            .Select(c => (c, g.Core.Creatures[c].WeeklyGrowth)).ToArray();
+        foreach (int idx in posts)
+            Assert.Equal(Want(idx), g.S.Obj(idx).Guards.Select(s => (s.Creature, s.Count)).ToArray());
+        Assert.Equal(4, g.S.Obj(posts[0]).Guards.Count);
+        g.S.Obj(posts[0]).Guards.Clear();            // beaten (guard vf 0xc = 009a69b0)
+        g.S.Obj(posts[0]).Owner = g.Current.Index;   // and captured: the guards still come back
+        while (g.S.DayOfWeek != 7) EndDay(g);
+        Assert.Empty(g.S.Obj(posts[0]).Guards);
+        EndDay(g);
+        foreach (int idx in posts)
+            Assert.Equal(Want(idx), g.S.Obj(idx).Guards.Select(s => (s.Creature, s.Count)).ToArray());
     }
 }
