@@ -28,9 +28,9 @@ public sealed partial class Adventure
         g.GhostMode = setup.GhostMode;
         g.SetupPlayers(setup);
         g.DrawStartTowns();
+        g._campaignExtras = setup.Campaign ? setup.CampaignExtras : new();   // before the pass: placeholder heroes (0041cc60)
         g.ResolveRandomObjects();
         g.SetupObjects();
-        g._campaignExtras = setup.Campaign ? setup.CampaignExtras : new();
         g.SetupHeroes();
         g.ComputeWorldIds();
         g.ApplyStartBonuses(setup);
@@ -557,6 +557,8 @@ public sealed partial class Adventure
             h.Alive = false;
             S.Heroes.Add(h);
         }
+        // 0041ad00 (before the reserve heroes): the map heroes on water get their ship (its visual starts draw).
+        PassHeroShipVisuals();
         // Player reserves exist from the start but stay off the map until scripts deploy them. 0041c600 (game start
         // 0041ecd0): each player's ReserveHeroes (map player +0x34, stride 8) are built through 0041c4b0, handed to the
         // player (vf 0x16c) and then given hero vfunc 0x1f0(true): a generated full army replaces the editor's army.
@@ -618,6 +620,7 @@ public sealed partial class Adventure
                 SetUpHeroBook(h);
                 h.InTown = town.Object;
                 GiveStartingArmy(h);
+                StartHeroVisuals(pick, h);   // 008e3900: the map object after the army (its visual starts draw)
                 S.Heroes.Add(h);
             }
         foreach (var h in S.Heroes) h.Mana = MaxMana(h);

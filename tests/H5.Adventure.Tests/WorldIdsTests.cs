@@ -175,4 +175,31 @@ public class WorldIdsTests(Fixture f)
         Assert.Equal(0, VisualStart.Length(xdb, sh.Raw.Element("Model"), sh.Raw.Element("AnimSet"), sh.Path, "no_such_kind"));
         Assert.Equal(2000, VisualStart.Length(xdb, null, sh.Raw.Element("AnimSet"), sh.Path));
     }
+
+    /// <summary>
+    /// Coverage probe (both data sets): every playable stock / user map's new game is traced through the game start —
+    /// the world ids to the last map object and the tracker stream to the end of the start heroes (their map objects'
+    /// visual starts included; 008da670 gates on the world's visuals-off flag, clear at the start).
+    /// </summary>
+    [SkippableFact]
+    public void EveryMapIsTracedThroughTheGameStart()
+    {
+        var maps = MapCatalog.All(f.Fs, f.Install);
+        Require.That(maps.Count > 0, "maps");
+        var failed = new List<string>();
+        int n = 0;
+        foreach (var r in maps)
+        {
+            var m = f.Loader.Load(r);
+            if (m.Players.Count(p => p.Active) == 0) continue;
+            var setup = GameSetup.AllPlayers(m, 0, 7);
+            if (setup.Players.Count == 0) continue;   // refused at the set-up (MapNotPlayableException)
+            var g = Engine.Adventure.NewGame(f.Db, m, setup).Game;
+            n++;
+            if (g.WorldIdTrace?.Gap is { } gap) failed.Add($"{r.Id}: ids: {gap}");
+            if (g.StartTrackerGap is { } tg) failed.Add($"{r.Id}: tracker: {tg}");
+        }
+        Assert.True(n > 0);
+        Assert.True(failed.Count == 0, $"{failed.Count} of {n} maps not traced:\n" + string.Join("\n", failed));
+    }
 }

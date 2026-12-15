@@ -107,6 +107,9 @@ public static class WorldIds
         /// <summary>A map ship (0041d86a..0041d8c5): whether 00c0f400 finds water at its position (x, y truncated) on its
         /// floor's terrain (<see cref="Map.TerrainPassability.IsWater"/>); null when the floor has no terrain data.</summary>
         bool? OnWater(MapObject o) => null;
+        /// <summary>A HERO_CLASS_NONE placeholder map hero (0041ce20 → 0041cc60): whether it is filled by a campaign extra
+        /// hero (game vf 0x54 and an extra left: the campaign record count +0x28); false = no hero, no object, no id.</summary>
+        bool? PlaceholderFilled(MapObject o) => null;
     }
 
     /// <summary>
@@ -288,6 +291,10 @@ public static class WorldIds
                 // set-up on this path), then the map object 008e2640 (base 4) + its render pair 008df730.
                 if (facts?.PlayerInGame(o.Owner) is not { } inGame) return (0, 0, "0041ce20", "a map hero: whether its owner is in the game is not known");
                 if (!inGame) return (0, 0, "0041ce20", null);
+                // 0041cc60 makes nothing (no registration before its early return) unless the game has a campaign extra
+                // hero left for the placeholder (vf 0x54, record count +0x28); 0041ce20 then returns 0 (worldid7).
+                if (o.Hero is { } ph && ph.Shared != null && ph.Class == "HERO_CLASS_NONE" && facts.PlaceholderFilled(o) == false)
+                    return (0, 0, "0041ce20 / 0041cc60", null);
                 if (o.Hero == null || HeroChain(o.Hero, 2) is not { } chain)
                     return (0, 0, "0041ce20 / 0041cc60", "a map hero: a HERO_CLASS_NONE placeholder (0041cc60) or an unread hero");
                 // 009aaed0's second army pass (009aa440 flag 1) → 009a96d0: an empty army is generated (vf 0x1f0(1)) in the chain.

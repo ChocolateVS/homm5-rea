@@ -1,5 +1,7 @@
 using System.Xml.Linq;
 using H5.Adventure.Map;
+using H5.Adventure.State;
+using H5.Core.Data;
 using H5.Core.Xdb;
 
 namespace H5.Adventure.Engine;
@@ -146,14 +148,25 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// A hero's map object (008e23a0 / 008e36c0): the base start on its AdvMapHeroShared, then 008df730 — 00ce1160 with
-    /// the HeroCharacterAdventure character's model (ColourModels +0x5c by the owner's colour, else Model +0x44) and
-    /// AdvMapAnimSet (+0x54), whose vf 0x110 = 008da670 starts the visual (unless the hero's vf 0x138 holds: taken as
-    /// false, UNVERIFIED), and one more 004b6400.
+    /// A hero's map object (008e23a0 / 008e36c0 → 008e2640): the base start on its AdvMapHeroShared, then 008df730 — 00ce1160
+    /// with the HeroCharacterAdventure character's model (ColourModels +0x5c by the owner's colour, else Model +0x44) and
+    /// AdvMapAnimSet (+0x54), whose vf 0x110 = 008da670 starts the visual, and one more 004b6400. 008da670 starts only while
+    /// the WORLD's vf 0x138 (00c61b10: world +0x84, the visuals-off flag; setter vf 0x13c = 0098c600 with the nesting count
+    /// 00ffad40, set only inside save/restore brackets such as 00b0f580 / 00bc5480; 0 from the world constructor 009978d0)
+    /// is clear — the object reached through interface 3 vf 8 (008e5060 → 008e44e0) is the map object's +0xac, the world
+    /// 008dd550 stores, not the hero (worldid7) — and the object at −0x1c (map object +0x174, the ship the hero is aboard,
+    /// set by 008e0d40 when the ship's 008def60 boards him; 0 in the constructor) is none here.
     /// </summary>
     void HeroObjectVisuals(SharedDef heroShared)
     {
         BaseVisual(heroShared);
+        HeroCharacterVisual(heroShared);
+        HeroCharacterVisual(heroShared);
+    }
+
+    /// <summary>One 004b6400 start of the hero's character visual (008df730 / 008da670).</summary>
+    void HeroCharacterVisual(SharedDef heroShared)
+    {
         var chRef = heroShared.Raw?.Element("HeroCharacterAdventure");
         var href = (string?)chRef?.Attribute("href");
         if (string.IsNullOrEmpty(href)) return;
@@ -166,7 +179,50 @@ public sealed partial class Adventure
         }
         if (ch == null) return;
         StartVisual(ch.Element("Model"), ch.Element("AdvMapAnimSet"), file);
-        StartVisual(ch.Element("Model"), ch.Element("AdvMapAnimSet"), file);
+    }
+
+    /// <summary>
+    /// 008e3500: a hero on water gets a ship of his race's model (hero vf 0x254 → 0045a0e0 → 008dd470: Ship_Galley /
+    /// Ship_Galeon / Ship_Junk, the AdvMapBuildingShared paths of 00dc6120..00dc6160) — the ship constructor 008e3320
+    /// (the flagged 00452ba0: base start and the flagged starts), its init (IInit vf 0 = 008da1d0: the owner set-up
+    /// 00451c90, then world vf 0x50), then the boarding 008def60 → hero object vf 0x28 = 008e0d40 (004b60a0: no draw;
+    /// the ship goes to object +0x174). Null when no ship is made (no shared).
+    /// </summary>
+    SharedDef? ShipUnderHeroVisuals(string? town)
+    {
+        var sh = Db.Catalog.Get(BoatState.ModelShared[ShipModelFor(town)]);
+        if (sh.Raw == null) return null;
+        BaseVisual(sh);
+        FlaggedVisuals(sh);
+        OwnedVisuals(sh);
+        return sh;
+    }
+
+    /// <summary>
+    /// 0041ad00 (after the regions and CTileGameInfoMap, before the reserve heroes): per map-hero object of the world's
+    /// list (world vf 0x88, creation order) whose tile game info +8 is 2 (water; taken as our water tiles), 008e3500.
+    /// </summary>
+    void PassHeroShipVisuals()
+    {
+        foreach (var o in Map.Objects)
+            if (o.Kind == ObjectKind.Hero && PlayerByIndex(o.Owner) != null && o.Hero is { Shared: { } d } hi
+                && hi.Class is not ("" or "HERO_CLASS_NONE") && IsWaterTile(o.Pos))
+                ShipUnderHeroVisuals(d.Town);
+    }
+
+    /// <summary>
+    /// A start hero's map object (0041bf80 → 008e3900, after his generated army): 008e36c0 → 008e2640 (the hero object's
+    /// starts, <see cref="HeroObjectVisuals"/>, on the hero's AdvMapHeroShared, hero vf 0x250), on water 008e3500 (the
+    /// ship); back in 008e3900 vf 0x20, vf 0x9c (008da6e0: rotation, no draw) and vf 0x110 = 008da670 once more: the
+    /// character's start, then with a ship aboard 004b60a0 (no draw) and the ship's vf 0x110 (00451f30).
+    /// </summary>
+    void StartHeroVisuals(HeroDef def, HeroState h)
+    {
+        var sh = Db.Catalog.Get(def.SourcePath);
+        HeroObjectVisuals(sh);
+        var ship = IsWaterTile(h.Pos) ? ShipUnderHeroVisuals(h.Town) : null;
+        HeroCharacterVisual(sh);
+        if (ship != null) OwnedVisuals(ship);
     }
 
     /// <summary>
@@ -200,7 +256,9 @@ public sealed partial class Adventure
     string? VisualGap(MapObject o) => o.Kind switch
     {
         ObjectKind.Monster when o.Creature == null && !RandomMonsterVisualsTraced => "a random monster: a group creature of two group files may be picked",
-        ObjectKind.Hero when PlayerByIndex(o.Owner) != null && (o.Hero == null || o.Hero.Class is "" or "HERO_CLASS_NONE") => "a placeholder hero (0041cc60)",
+        // A placeholder no campaign extra fills makes nothing (0041cc60 returns 0 first); a filled one is not followed.
+        ObjectKind.Hero when PlayerByIndex(o.Owner) != null && (o.Hero == null || o.Hero.Class == ""
+            || o.Hero.Class == "HERO_CLASS_NONE" && PlaceholderFilled(o)) => "a placeholder hero filled by a campaign extra hero (0041cc60)",
         _ => null,
     };
 
@@ -208,6 +266,16 @@ public sealed partial class Adventure
     bool RandomMonsterVisualsTraced => _randomMonsterVisuals ??= Db.MonsterGroups.Count > 0 && Db.MonsterGroupSharedAmbiguous.Count == 0
         && Db.MonsterGroups.Values.All(g => g.Count > 0);
     bool? _randomMonsterVisuals;
+
+    /// <summary>
+    /// Why the new game's tracker stream is not the exe's up to the end of the start heroes (0041bf80, the last setup
+    /// step before the moons, objectives and the Grail), null when every draw on the way is replayed: the passes' visual
+    /// starts and gameplay draws, the map heroes' ships (0041ad00), the reserve and start heroes' armies and the start
+    /// heroes' map objects. Not covered: the game-start scripts (map Lua: random() → IAdventureMap vf 0xc = 0098d090 →
+    /// the script system's +0x10 vf 0x10, an object not identified: GAP).
+    /// </summary>
+    public string? StartTrackerGap => FirstVisualGap == int.MaxValue ? null
+        : $"object #{FirstVisualGap}: {VisualGap(Map.Objects.First(o => o.Index == FirstVisualGap))}";
 
     /// <summary>The first object (pass 3, list order) whose visual starts are not replayed; int.MaxValue when none.</summary>
     int FirstVisualGap => _firstVisualGap ??= Map.Objects.Where(o => o.Kind != ObjectKind.Static && VisualGap(o) != null).Select(o => o.Index).DefaultIfEmpty(int.MaxValue).First();

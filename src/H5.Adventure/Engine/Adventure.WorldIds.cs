@@ -28,6 +28,22 @@ public sealed partial class Adventure
     /// </summary>
     bool WorldIdsTraceable() => WorldIds.Compute(Map, new WorldFacts(this, optimistic: true)).Gap == null;
 
+    /// <summary>
+    /// 0041ce20 → 0041cc60 for a HERO_CLASS_NONE map hero of a player in the game: the next campaign extra hero fills it
+    /// while one is left (game vf 0x54, record count +0x28, in pass order as <see cref="NextCampaignExtra"/>); with none
+    /// left 0041cc60 returns 0 before it makes anything, and 0041ce20 makes no hero and no map object.
+    /// </summary>
+    bool PlaceholderFilled(MapObject o)
+    {
+        int k = 0;
+        foreach (var x in Map.Objects)
+        {
+            if (ReferenceEquals(x, o)) break;
+            if (x.Kind == ObjectKind.Hero && x.Hero?.Class == "HERO_CLASS_NONE" && PlayerByIndex(x.Owner) != null) k++;
+        }
+        return k < _campaignExtras.Count;
+    }
+
     sealed class WorldFacts(Adventure g, bool optimistic = false) : WorldIds.IFacts
     {
         // world vf 0x68: the world's player list (+0x5c) holds the 8 slot players and no player 0 (PLAYER_NONE); an unused slot's
@@ -59,6 +75,7 @@ public sealed partial class Adventure
             return optimistic ? known ?? 0 : g._generatedCreatures.TryGetValue(h, out var n) ? n : known;
         }
         public int SkillIndex(string id) => g.Db.Perks.TryGetValue(id, out var p) ? p.Index : -1;
+        public bool? PlaceholderFilled(MapObject o) => g.PlaceholderFilled(o);
         public bool? OnWater(MapObject o) => g.Map.Floor(o.Pos.Floor) is { Data: { } t } f
             ? TerrainPassability.IsWater(t, f.Index != 0, f.LayerTypes, (int)o.RawX, (int)o.RawY) : null;
     }
