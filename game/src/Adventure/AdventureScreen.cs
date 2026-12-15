@@ -187,11 +187,13 @@ public partial class AdventureScreen : Control
     void FinishBuild()
     {
         Audio.AdventureAudio.Attach(this);
+        // Flying signs are drawn by the screen's scene pass (0066ca80 → 006702b0, inside the UI visitor's push 00838290 /
+        // pop vf 0x34), before the screen's windows: every HUD window lies over them (as the combat plaques / signs).
+        _flyLayer = new Control { Name = "FlyTexts", AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(_flyLayer);
         Hud = new AdvHud(this);
         AddChild(Hud);
         Dev.LoadTrace.Mark("hud");
-        _flyLayer = new Control { Name = "FlyTexts", AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore };
-        AddChild(_flyLayer);
         Announcements = new AnnouncementBoxes();
         AddChild(Announcements);
         _dialogLayer = new Control { Name = "Dialogs", AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore };

@@ -90,7 +90,7 @@ public partial class MapChat : Control
         _prefixed = _ui.Find("ChatInputPrefixedPanel");
         _prefixView = _ui.Find("ChatInputPrefixedPanel/ChatInputPrefixView") ?? _ui.Find("ChatInputPrefixView");
         _blink = _ui.Find("ChatToggleBtn/Blink") ?? _ui.Find("Blink");
-        foreach (var place in new[] { "ChatToggleAdventurePlace", "ChatToggleAdventureNoMinimapPlace", "ChatToggleCombatPlace", "ChatToggleCombatNoATBBar" })
+        foreach (var place in new[] { "ChatToggleAdventurePlace", "ChatToggleAdventureNoMinimapPlace", "ChatToggleCombatPlace", "ChatToggleCombatNoATBBarPlace" })
             if (_ui.Find(place) is { } p) p.Visible = p.Window.Visible = false;
         if (_output != null)
             foreach (var template in _output.Window.Children)
