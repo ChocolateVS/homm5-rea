@@ -46,6 +46,8 @@ public sealed class AdvNetBattleSession : CombatSession
         if (owner == -2) return null;
         return owner < 0 ? "PCOLOR_NEUTRAL" : _net.Replica.View.Players.FirstOrDefault(p => p.Index == owner)?.Colour;
     }
+    public override bool SeesOwnElements(int side) => side == _replica.MySide
+        && _net.Replica.Game.TownsOf(_net.Replica.MyPlayer).Any(t => t.Type == H5.Combat.Towns.Dungeon && t.Level("TB_SPECIAL_1") >= 1);
     public override long Gold(int side) => side == _replica.MySide
         ? _net.Replica.View.Players.FirstOrDefault(p => p.Index == _net.Replica.MyPlayer)?.Purse[H5.Adventure.State.Purse.Gold] ?? 0 : 0;
 

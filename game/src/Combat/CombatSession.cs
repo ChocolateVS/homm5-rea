@@ -69,6 +69,14 @@ public abstract class CombatSession
     public virtual string? PlayerColour(int side) => null;
 
     /// <summary>
+    /// Hero vf 0x16c = 00b4c600 past its Elemental Vision test: the side's hero has no player, or that player's town
+    /// record (+0x1c, recount 004fcc70) is at least 1 — a town with ability 0x1a / 0x1b (table 00f7c998: Dungeon,
+    /// building 17 = TB_SPECIAL_1, level 1 / 2, the Altar of Elements) — so the hero sees his own stacks' elements too.
+    /// A duel's players (00826e70) own no town.
+    /// </summary>
+    public virtual bool SeesOwnElements(int side) => false;
+
+    /// <summary>
     /// Experience the winning hero gains, for the results screen (-1 when the winner has no hero). Default:
     /// the slain enemy creatures' Exp (fan manual p.298) plus 500 for defeating (not chasing off) the enemy
     /// hero; the adventure host overrides it with its own coefficients (neutral difficulty, moon weeks).

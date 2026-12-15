@@ -1223,7 +1223,7 @@ public partial class CombatScreen : Control
     }
 
     /// <summary>A battlefield participant for the track-camera filters (CinematicCameras).</summary>
-    CinematicCameras.Participant? Participant(Node3D? node, Cell? movesTo = null)
+    CinematicCameras.Participant? Participant(Node3D? node, Cell? movesTo = null, float? storedFacing = null)
     {
         if (node == null) return null;
         var pos = CombatCamera.ToEngine(node.GlobalPosition);
@@ -1236,9 +1236,10 @@ public partial class CombatScreen : Control
             if (movesTo is { } to && u.GetParent() is Node3D parent)
                 pos = CombatCamera.ToEngine(parent.ToGlobal(Arena.Grid.StackCenter(new Vector2I(to.X, to.Y), u.Size)));
             return new CinematicCameras.Participant(u.IsWarMachine ? CinematicCameras.CharTypeKind.Machine : CinematicCameras.CharTypeKind.Creature,
-                visual, u.Size, new Vector2I(cell.X + ArenaGrid.MarginX, cell.Y + ArenaGrid.MarginY), pos, u.Rotation.Y,
+                visual, u.Size, new Vector2I(cell.X + ArenaGrid.MarginX, cell.Y + ArenaGrid.MarginY), pos, storedFacing ?? u.Rotation.Y,
                 // The camera's base is the unit's position (vf 0xa0): for a walker the walk's end from the start on.
-                movesTo != null ? () => (pos, u.Rotation.Y) : () => (CombatCamera.ToEngine(u.GlobalPosition), u.Rotation.Y));
+                // Its angle (vf 0xa4 = 008ae2e0) is the stored facing beside it, see FightFacings.
+                movesTo != null ? () => (pos, storedFacing ?? u.Rotation.Y) : () => (CombatCamera.ToEngine(u.GlobalPosition), storedFacing ?? u.Rotation.Y));
         }
         // A hero's SPECIFIC-visual filters name its CombatVisual (AdvMapHeroShared.CombatVisual).
         string? heroVisual = null;
@@ -1277,16 +1278,49 @@ public partial class CombatScreen : Control
     /// </summary>
     static readonly HashSet<int> AbilityFightKinds = new() { 0x5e, 0x5f, 0x9b, 0x9e, 0xa9, 0xb8, 0x140, 0x14b, 0x159, 0x15b };
 
+    /// <summary>
+    /// The angles a fight's track camera reads for its two stacks (007d99d0: unit vf 0xa4 = 008ae2e0, the float stored
+    /// behind the position). The fight routine 00a65260 schedules the whole action before any of it plays, and each
+    /// step stores the unit's angle as it is scheduled: the walk the heading of its last path segment (00a6dba0 →
+    /// 004b7590), the turn to face the angle towards the other stack's position (vf 0x110 = 00a6c010) and the turn
+    /// back the side's angle (the same with no target) — so while the fight plays, the stored angle is already the one
+    /// the stack ends the fight with: its side's angle when it is alive then (the attacker; a melee target), the angle
+    /// towards the other stack when it dies in the fight; a shot's target is never turned. Null: the model's angle.
+    /// </summary>
+    (float? Actor, float? Target) FightFacings(AttackStarted a, UnitView? attacker, UnitView? target, Moved? walk)
+    {
+        if (attacker == null || target == null || attacker.IsWarMachine) return (null, null);
+        // Dev: H5_CINE_FACING=model keeps the models' angles (to compare).
+        if (System.Environment.GetEnvironmentVariable("H5_CINE_FACING") == "model") return (null, null);
+        bool Dies(int unit)
+        {
+            foreach (var e in _queue)
+                switch (e)
+                {
+                    case Damaged d when d.Target == unit && d.CountLeft == 0: return true;
+                    case TurnStarted or PhaseChanged: return false;
+                }
+            return false;
+        }
+        var from = walk?.Path.Count > 0 && attacker.GetParent() is Node3D parent
+            ? parent.ToGlobal(Arena.Grid.StackCenter(new Vector2I(walk.Path[^1].X, walk.Path[^1].Y), attacker.Size)) : attacker.GlobalPosition;
+        float Towards(Vector3 a0, Vector3 b0) => Mathf.Atan2(b0.X - a0.X, b0.Z - a0.Z);
+        float actor = Dies(a.Attacker) ? Towards(from, target.GlobalPosition) : ArenaGrid.FacingYaw(attacker.Side);
+        float? tgt = a.Kind == AttackKind.Ranged ? null : Dies(a.Target) ? Towards(target.GlobalPosition, from) : ArenaGrid.FacingYaw(target.Side);
+        return (actor, tgt);
+    }
+
     void BeginFight(AttackStarted a, UnitView? walker, Moved? walk)
     {
         _fight = (a.Attacker, a.Target);
         _fightRanged = a.Kind == AttackKind.Ranged;
         var target = View(a.Target);
         Node3D? attackerNode = Actor.IsHero(a.Attacker) ? _heroes.GetValueOrDefault(Actor.HeroSide(a.Attacker)) : View(a.Attacker);
-        if (Participant(attackerNode, walk?.Path.Count > 0 ? walk.Path[^1] : null) is not { } actor) return;
+        var (actorFacing, targetFacing) = FightFacings(a, attackerNode as UnitView, target, walk);
+        if (Participant(attackerNode, walk?.Path.Count > 0 ? walk.Path[^1] : null, actorFacing) is not { } actor) return;
         bool creature = attackerNode is UnitView { IsWarMachine: false };
         // EVENT_END is stored only for attack kind 0 (00a65b94): the ability-driven kinds skip it.
-        if (!_cine.Begin(a.Kind == AttackKind.Ranged ? CinematicCameras.Action.Ranged : CinematicCameras.Action.Melee, actor, Participant(target), null,
+        if (!_cine.Begin(a.Kind == AttackKind.Ranged ? CinematicCameras.Action.Ranged : CinematicCameras.Action.Melee, actor, Participant(target, null, targetFacing), null,
                 fight: creature, noEventEnd: creature && AbilityFightKinds.Contains(a.Special))) return;
         if (walker != null && walk != null && target != null)
             _cine.Mark(CinematicCameras.Moment.AttackStart, ApproachSeconds(walker, walk, target), predicted: true);

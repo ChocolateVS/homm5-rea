@@ -98,6 +98,9 @@ public sealed class AdventureCombatSession : CombatSession
     public override bool Busy => false;
     public override long Gold(int side) => _gold?.Invoke(side) ?? 0;
     public override string? PlayerColour(int side) => _colour?.Invoke(side);
+    /// <summary>Set by the adventure screen: the side's owner has a Dungeon town with TB_SPECIAL_1, or the side has no player.</summary>
+    public Func<int, bool>? OwnElements;
+    public override bool SeesOwnElements(int side) => OwnElements?.Invoke(side) ?? false;
 
     public override void Submit(BattleCommand cmd)
     {

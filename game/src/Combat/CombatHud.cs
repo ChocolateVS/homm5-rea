@@ -516,8 +516,8 @@ public partial class CombatHud : Control
     /// The element mark of a strip icon (H5_Game.exe icon update 005631a0): the unit's tooltip record for the viewer
     /// (unit vf 0x68 = 008ac990) carries the element at +0xc4, from 004b1000(unit, viewer's hero): 0 unless the viewer's
     /// hero is a Warlock with Elemental Vision (hero vf 0x168 = 00b4b410: class 6 and skill 0x48); for a stack of the
-    /// viewer's own hero also 0 unless hero vf 0x16c = 00b4c600 holds (the hero's player's town record +0x1c: not
-    /// traced, so own stacks get none here); else the unit's element (vf 0x70 → vf 0x58). The mark is shown with the
+    /// viewer's own hero also 0 unless hero vf 0x16c = 00b4c600 holds (<see cref="CombatSession.SeesOwnElements"/>);
+    /// else the unit's element (vf 0x70 → vf 0x58). The mark is shown with the
     /// texture named after it (00ad02b0: ELEMENT_AIR / FIRE / WATER / EARTH) while it is not ELEMENT_NONE.
     /// </summary>
     Texture2D? ElementMark(int actor)
@@ -528,7 +528,7 @@ public partial class CombatHud : Control
         if (s.Unit(actor) is not { } u || viewer is not (0 or 1)) return null;
         var h = s.Heroes[viewer];
         if (!h.Present || h.Class != "HERO_CLASS_WARLOCK" || !h.HasPerk(H5.Combat.Sk.ElementalVision)) return null;
-        if (u.Side == viewer) return null;
+        if (u.Side == viewer && !_screen.Session.SeesOwnElements(viewer)) return null;
         if (u.Element1 is not { Length: > 0 } e || e == H5.Combat.Elements.None) return null;
         _atbElements ??= RelatedTextures(AtbElements);
         return _atbElements.TryGetValue(e, out var path) ? UiResources.Instance.Texture(path) : null;
