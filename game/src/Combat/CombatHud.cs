@@ -651,6 +651,17 @@ public partial class CombatHud : Control
         Refresh();
     }
 
+    /// <summary>
+    /// The turn bar's rebuild from the turn queue (exe 0055dda0 → 00561e10), made by the playback 1.5 s before its end
+    /// (CombatScreen.PlanFrom): the order, the large icon and the counts as the queue has them after the action.
+    /// </summary>
+    public void RebuildAtb()
+    {
+        _atbScroll = 0;
+        _atbPos = 0;
+        UpdateAtb();
+    }
+
     void UpdateAtb()
     {
         var b = _screen.Session.Battle;

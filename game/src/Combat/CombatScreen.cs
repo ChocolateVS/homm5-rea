@@ -746,6 +746,8 @@ public partial class CombatScreen : Control
     async Task RunPlayback()
     {
         _playing = true;
+        _plan = null;
+        _barRebuildPlanned = false;
         ClearHighlights();
         CombatCursors.Set(CombatCursor.Wait);
         try
@@ -754,7 +756,7 @@ public partial class CombatScreen : Control
             {
                 var e = _queue.Dequeue();
                 DevEvent?.Invoke(e);
-                try { await Play(e); }
+                try { TracePlanStep(e); await Play(e); }
                 catch (Exception ex) { GD.PushError($"[H5] playback {e.GetType().Name}: {ex}"); }
             }
             await EndFight();
@@ -1289,7 +1291,7 @@ public partial class CombatScreen : Control
     /// </summary>
     (float? Actor, float? Target) FightFacings(AttackStarted a, UnitView? attacker, UnitView? target, Moved? walk)
     {
-        if (attacker == null || target == null || attacker.IsWarMachine) return (null, null);
+        if (attacker == null || target == null) return (null, null);
         // Dev: H5_CINE_FACING=model keeps the models' angles (to compare).
         if (System.Environment.GetEnvironmentVariable("H5_CINE_FACING") == "model") return (null, null);
         bool Dies(int unit)
@@ -1305,13 +1307,18 @@ public partial class CombatScreen : Control
         var from = walk?.Path.Count > 0 && attacker.GetParent() is Node3D parent
             ? parent.ToGlobal(Arena.Grid.StackCenter(new Vector2I(walk.Path[^1].X, walk.Path[^1].Y), attacker.Size)) : attacker.GlobalPosition;
         float Towards(Vector3 a0, Vector3 b0) => Mathf.Atan2(b0.X - a0.X, b0.Z - a0.Z);
-        float actor = Dies(a.Attacker) ? Towards(from, target.GlobalPosition) : ArenaGrid.FacingYaw(attacker.Side);
-        float? tgt = a.Kind == AttackKind.Ranged ? null : Dies(a.Target) ? Towards(target.GlobalPosition, from) : ArenaGrid.FacingYaw(target.Side);
+        // A war machine's turn to face is a turn to its side's angle (vf 0x110 = 00a76730), so that is what it stores.
+        float actor = Dies(a.Attacker) && !attacker.IsWarMachine ? Towards(from, target.GlobalPosition) : ArenaGrid.FacingYaw(attacker.Side);
+        float? tgt = a.Kind == AttackKind.Ranged ? null : Dies(a.Target) && !target.IsWarMachine ? Towards(target.GlobalPosition, from) : ArenaGrid.FacingYaw(target.Side);
         return (actor, tgt);
     }
 
+    /// <summary>The open fight's moments came from the plan (<see cref="PlannedFight"/>).</summary>
+    bool _fightPlanned;
+
     void BeginFight(AttackStarted a, UnitView? walker, Moved? walk)
     {
+        _fightPlanned = false;
         _fight = (a.Attacker, a.Target);
         _fightRanged = a.Kind == AttackKind.Ranged;
         var target = View(a.Target);
@@ -1322,7 +1329,14 @@ public partial class CombatScreen : Control
         // EVENT_END is stored only for attack kind 0 (00a65b94): the ability-driven kinds skip it.
         if (!_cine.Begin(a.Kind == AttackKind.Ranged ? CinematicCameras.Action.Ranged : CinematicCameras.Action.Melee, actor, Participant(target, null, targetFacing), null,
                 fight: creature, noEventEnd: creature && AbilityFightKinds.Contains(a.Special))) return;
-        if (walker != null && walk != null && target != null)
+        // The exe has every moment of the fight when the event is made (00a65260): with the action planned they are all
+        // stored now, each replaced by the real one as it plays.
+        if (PlannedFight() is { } planned)
+        {
+            _fightPlanned = true;
+            foreach (var (id, inSeconds) in planned) _cine.Mark(id, inSeconds, predicted: true);
+        }
+        else if (walker != null && walk != null && target != null)
             _cine.Mark(CinematicCameras.Moment.AttackStart, ApproachSeconds(walker, walk, target), predicted: true);
     }
 
@@ -1343,9 +1357,9 @@ public partial class CombatScreen : Control
     }
 
     /// <summary>The points a move goes through: the stack's place and the path's cells (a flyer: the destination only).</summary>
-    List<Vector3> MovePoints(UnitView v, IReadOnlyList<Cell> path, bool flying)
+    List<Vector3> MovePoints(UnitView v, IReadOnlyList<Cell> path, bool flying, Vector3? from = null)
     {
-        var points = new List<Vector3> { v.Position };
+        var points = new List<Vector3> { from ?? v.Position };
         var cells = flying ? new[] { path[^1] } : path;
         foreach (var c in cells)
         {
@@ -1354,6 +1368,12 @@ public partial class CombatScreen : Control
         }
         return points;
     }
+
+    /// <summary>
+    /// The angle a stack turns to when it faces <paramref name="other"/> in a fight (unit vf 0x110 = 00a6c010): towards
+    /// it, but a war machine's vf 0x110 (00a76730) passes no target, so it turns to its side's angle.
+    /// </summary>
+    static float FaceYaw(UnitView v, Vector3 other) => v.IsWarMachine ? ArenaGrid.FacingYaw(v.Side) : v.YawTowards(other);
 
     async Task AnimateAttack(AttackStarted a)
     {
@@ -1369,8 +1389,13 @@ public partial class CombatScreen : Control
         {
             // Both sides turn with the in-place turn routine (exe 008b88b0) rather than snapping;
             // the defender's turn runs while the attacker turns.
-            if (a.Kind != AttackKind.Ranged) _ = target.TurnTo(target.YawTowards(av.GlobalPosition), playMoveClip: false);
-            await av.TurnTo(av.YawTowards(target.GlobalPosition));
+            // The strike starts when the longer of the two turns is over (00a65260: both vf 0x110 = 00a6c010, the later end).
+            // A war machine's vf 0x110 (00a76730) calls 00a6c010 with no target: it turns to its side's angle, never to the other.
+            var targetTurn = a.Kind != AttackKind.Ranged ? target.TurnTo(FaceYaw(target, av.GlobalPosition), playMoveClip: false) : Task.CompletedTask;
+            double turnStart = Now;
+            await av.TurnTo(FaceYaw(av, target.GlobalPosition));
+            await targetTurn;
+            if (CinematicCameras.Trace) GD.Print($"[H5] turn to face: {Now - turnStart:0.000} s");
         }
         // The strike core (exe 00a673c0) stores the strike's start in the fight event: ATTACK_START, RETALIATE_START for
         // the retaliation; once per strike.
@@ -1446,7 +1471,7 @@ public partial class CombatScreen : Control
                 // The exe has the fight's EVENT_END when the event is made (00a65bb8: max(the last arrival, the shooter's
                 // clip end) + its turn back); the playback knows it from the launch of the last shot on: the missile's
                 // flight or the rest of the clip, whichever is longer. A track ending before it (EVENT_END − 2.7 s) needs it.
-                if (strike && !_queue.Any(q => q is AttackStarted { Kind: AttackKind.Ranged } nx && nx.Attacker == a.Attacker && nx.Target == a.Target))
+                if (strike && !_fightPlanned && !_queue.Any(q => q is AttackStarted { Kind: AttackKind.Ranged } nx && nx.Attacker == a.Attacker && nx.Target == a.Target))
                     _cine.Mark(CinematicCameras.Moment.EventEnd, Math.Max(lastArrival, Math.Max(0, length - action)), predicted: true);
                 double deadline = Now + Math.Min(3.0, (p?.FlightTime ?? 0) + 0.2);
                 while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -1474,17 +1499,11 @@ public partial class CombatScreen : Control
     }
 
     /// <summary>
-    /// Hero strike (exe 008cf270 -> 008ced40, kind from 008ce820): towns Haven/Dungeon/Fortress/Stronghold strike in melee when
-    /// the hero has a "strike" clip, Preserve/Academy/Necropolis/Inferno when it has no "rangeattack"; otherwise it shoots.
-    /// Melee: the arena character is hidden and the HeroCharacterArenaMelee character plays "strike" (hero slot 0x128,
-    /// 00bc1070), the hit at its action moment. Ranged: "rangeattack" and the CombatVisual AnimShot missile through the
-    /// creature shooting routine (00a6fef0), the hit on arrival. Either way a track camera is requested with the hero as
-    /// actor (007da950: MELEE or RANGED; anti-repeat CAMERA_REPEAT_HERO_ABILITY).
+    /// The hero strike's character and kind (see <see cref="AnimateHeroStrike"/>): the HeroCharacterArenaMelee model
+    /// (built once per side), melee or ranged (008ce820), and the CombatVisual's AnimShot.
     /// </summary>
-    async Task AnimateHeroStrike(int side, Character hero, UnitView? target)
+    (Character? Strike, bool Melee, string? Shot) HeroStrikeSetup(int side, Character hero)
     {
-        MaybeCapture(ref _heroStrikeCount, CombatLauncher.HeroStrikeScreenshot, 0.5);
-        MaybeCapture(ref _heroAfterCount, CombatLauncher.HeroAfterScreenshot, 4.0);
         var info = _heroInfo.GetValueOrDefault(side);
         Character? strike = null;
         if (info.MeleePath != null && !_heroStrike.TryGetValue(side, out strike))
@@ -1508,6 +1527,38 @@ public partial class CombatScreen : Control
             var sr = H5.Core.Xdb.XdbRef.Parse((string?)Game.Instance.Xdb.Load(vis).Root?.Element("AnimShot")?.Attribute("href"), vis);
             if (!sr.IsEmpty && Game.Instance.Fs.Exists(sr.Path)) shot = sr.Path;
         }
+        return (strike, melee, shot);
+    }
+
+    /// <summary>The hero strike's clip, its length and its hit moment (the clip's "action"/"hit" key).</summary>
+    static (Character C, string Kind, float Length, float Hit) HeroStrikeClip(Character hero, Character? strike, bool melee)
+    {
+        if (melee)
+        {
+            Character c = strike != null && strike.Has("strike") ? strike : hero;
+            return (c, "strike", (float)c.Player.GetAnimation(Character.Lib + "strike").Length / c.SpeedFactor("strike"), HeroActionTime(c, "strike", 0f));
+        }
+        var kind = hero.Has("rangeattack") ? "rangeattack" : hero.Has("cast") ? "cast" : "attack00";
+        float clip = hero.Has(kind) ? (float)hero.Player.GetAnimation(Character.Lib + kind).Length / hero.SpeedFactor(kind) : 0.6f;
+        return (hero, kind, clip, HeroActionTime(hero, kind, clip * 0.55f));
+    }
+
+    /// <summary>
+    /// Hero strike (exe 008cf270 -> 008ced40, kind from 008ce820): towns Haven/Dungeon/Fortress/Stronghold strike in melee when
+    /// the hero has a "strike" clip, Preserve/Academy/Necropolis/Inferno when it has no "rangeattack"; otherwise it shoots.
+    /// Melee: the arena character is hidden and the HeroCharacterArenaMelee character plays "strike" (hero slot 0x128,
+    /// 00bc1070), the hit at its action moment. Ranged: "rangeattack" and the CombatVisual AnimShot missile through the
+    /// creature shooting routine (00a6fef0), the hit on arrival. Either way a track camera is requested with the hero as
+    /// actor (007da950: MELEE or RANGED; anti-repeat CAMERA_REPEAT_HERO_ABILITY).
+    /// </summary>
+    async Task AnimateHeroStrike(int side, Character hero, UnitView? target)
+    {
+        MaybeCapture(ref _heroStrikeCount, CombatLauncher.HeroStrikeScreenshot, 0.5);
+        MaybeCapture(ref _heroAfterCount, CombatLauncher.HeroAfterScreenshot, 4.0);
+        var (strike, melee, shot) = HeroStrikeSetup(side, hero);
+        // 008ceac0: a living target first turns back to its side's angle (vf 0x110 with no target, from its busy time);
+        // the strike starts when that turn is over (and not before the hero's own busy time).
+        if (target is { Dead: false, Visible: true }) await TurnHome(target, false);
         if (melee)
         {
             Character c = strike != null && strike.Has("strike") ? strike : hero;
@@ -1549,8 +1600,7 @@ public partial class CombatScreen : Control
             // point is the target's position taken when the event was built (008ceac0, target vf 0xa0 → event +0x34).
             if (Participant(hero) is { } actor) _cine.Begin(CinematicCameras.Action.Melee, actor, null, null, StrikePoint(target));
             c.Play("strike");
-            float length = (float)c.Player.GetAnimation(Character.Lib + "strike").Length / c.SpeedFactor("strike");
-            float hit = HeroActionTime(c, "strike", 0f);
+            var (_, _, length, hit) = HeroStrikeClip(hero, strike, true);
             HeroStrikeEffect(side, target, hit);
             await Delay(Math.Max(0.05f, hit));
             _attackRemainderUntil = Now + Math.Max(0, length - hit);
@@ -1579,10 +1629,8 @@ public partial class CombatScreen : Control
             return;
         }
         if (Participant(hero) is { } shooter) _cine.Begin(CinematicCameras.Action.Ranged, shooter, null, null, StrikePoint(target));
-        var kind = hero.Has("rangeattack") ? "rangeattack" : hero.Has("cast") ? "cast" : "attack00";
+        var (_, kind, clip, action) = HeroStrikeClip(hero, strike, false);
         hero.Play(kind);
-        float clip = hero.Has(kind) ? (float)hero.Player.GetAnimation(Character.Lib + kind).Length / hero.SpeedFactor(kind) : 0.6f;
-        float action = HeroActionTime(hero, kind, clip * 0.55f);
         await Delay(Math.Max(0.05f, action));
         _attackRemainderUntil = Now + Math.Max(0, clip - action);
         if (shot != null && target != null)
@@ -1734,7 +1782,8 @@ public partial class CombatScreen : Control
         if (View(d.Target) is not { } v) return;
         v.Count = d.CountLeft;
         if (d.CountLeft > 0) v.PlayAction("hit");
-        else Hud.OnStackGone(d.Target);
+        // With the playback's end known the turn bar drops the stack at its rebuild (PlanFrom), not at the hit.
+        else if (!_barRebuildPlanned) Hud.OnStackGone(d.Target);
         // 00a64120: a melee strike whose target lives ends 1000 ms after its hit (or at the "hit" clip's first key, 008d7f40).
         if (_strikeHit is { } sh && sh.Target == d.Target && d.CountLeft > 0)
             _strikePauseUntil = sh.At + Math.Max(1.0, v.Has("hit") ? v.ActionTime("hit") : 0);

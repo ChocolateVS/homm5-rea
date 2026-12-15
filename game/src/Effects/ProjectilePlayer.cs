@@ -54,6 +54,43 @@ public partial class ProjectilePlayer : Node3D
         return p;
     }
 
+    /// <summary>
+    /// The time <see cref="Fire(string, Node3D, Node3D, Vector3, Action?, float)"/> would take from the launch to the hit
+    /// (the <see cref="FlightTime"/> of the shot it makes), for a shooter at <paramref name="shooterPos"/> facing
+    /// <paramref name="basis"/>; null for an unknown shot. Used to schedule an action's playback ahead (PlaybackPlan).
+    /// </summary>
+    public static float? PredictFlight(string shotXdb, Vector3 shooterPos, Basis basis, Vector3 to, float wallArc = 0f)
+    {
+        var shot = EffectAssets.Loader.LoadShot(shotXdb);
+        if (shot == null) return null;
+        basis = basis.Orthonormalized();
+        var m = shot.Missile;
+        var from = shooterPos + -basis.Z * m.ForwardOffset + Vector3.Up * m.StartZOffset + basis.X * m.RightOffset;
+        float reach = shooterPos.DistanceTo(to);
+        return Duration(shot, from, to, wallArc > 0f && reach > 1e-3f ? wallArc / reach : 0f);
+    }
+
+    /// <summary>The flight (missile) or line + strike delay (line shot) time of <see cref="Start"/>, in seconds.</summary>
+    static float Duration(ShotDef shot, Vector3 from, Vector3 to, float extraHeight)
+    {
+        float dist = from.DistanceTo(to);
+        var m = shot.Missile;
+        if ((m.ModelPath != null || m.EffectPath != null) && m.Speed > 0f)
+        {
+            float apex = (m.Height + extraHeight) * dist, length = 0f;
+            var prev = from;
+            for (int i = 1; i <= PathSegments; i++)
+            {
+                float s = i * (1f / PathSegments), k = i * 2 * (1f / PathSegments) - 1f;
+                var q = from.Lerp(to, s) + Vector3.Up * ((1f - k * k) * apex);
+                length += prev.DistanceTo(q);
+                prev = q;
+            }
+            return MathF.Round(length / m.Speed, MidpointRounding.ToEven) / 1000f;
+        }
+        return LineDuration(shot, dist) + shot.StrikeDelayMs / 1000f;
+    }
+
     /// <summary>Fires between two world points without a shooter node.</summary>
     public static ProjectilePlayer? Fire(string shotXdb, Node3D world, Vector3 from, Vector3 to, Action? onHit = null)
     {
