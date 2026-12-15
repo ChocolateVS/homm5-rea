@@ -109,6 +109,21 @@ public class BattleCombatScriptTests
     }
 
     /// <summary>
+    /// MMH C1M5: the player's Godric is an object of the map's list written in a file of its own
+    /// (<c>&lt;Item href="Godric.xdb#xpointer(/AdvMapHero)"/&gt;</c>); he is placed, so the player is not out on day 1.
+    /// </summary>
+    [SkippableFact]
+    public void AnObjectInAFileOfItsOwnIsPlaced()
+    {
+        Require.Mmh55("the HoMM V campaigns");
+        var (g, _, _) = Start("Maps/Scenario/C1M5/C1M5.xdb");
+        var godric = Require.Found(g.HeroByName("Godric"), "Godric");
+        Assert.True(godric.Alive);
+        Assert.Equal(new Tile(6, 52, 0), godric.Pos);
+        Assert.False(g.S.Finished);
+    }
+
+    /// <summary>
     /// MMH A1C2M1: prim2 waits for GetHeroCreatures("Wulfstan", CREATURE_STOUT_DEFENDER) &gt;= 300; the driver builds the
     /// dwelling, walks Wulfstan into the town and hires them, and the mission is won.
     /// </summary>

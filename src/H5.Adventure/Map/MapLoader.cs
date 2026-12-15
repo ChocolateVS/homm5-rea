@@ -98,6 +98,14 @@ public sealed class MapLoader
                 if (inlineById.TryGetValue(pointed, out var holder)) { e = holder.Elements().FirstOrDefault(); uid = pointed; }
                 else m.Warnings.Add($"object reference {pointed}: no such record");
             }
+            // A record in a file of its own next to the map (MMH55 C1M5: <Item href="Godric.xdb#xpointer(/AdvMapHero)"/>,
+            // the player's placed Godric) is an object of the list like an inline one, as the reserve heroes' references are.
+            if (e == null && (string?)item.Attribute("href") is { Length: > 0 } extHref && !extHref.StartsWith('#'))
+            {
+                var extPath = XdbRef.Parse(extHref, files.MapXdbPath).Path;
+                if (files.Exists(extPath) && files.LoadXml(extPath).Root is { } ext) e = ext;
+                else m.Warnings.Add($"object reference {extHref}: no such file");
+            }
             if (e == null) continue;
             try
             {
