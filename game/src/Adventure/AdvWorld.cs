@@ -95,7 +95,7 @@ public partial class AdvWorld : Node3D
             yield return 1;
             if (floor?.Data != null)
             {
-                if (Water.SeaPlane.Build(floor, Unit) is { } sea) { _floors[f].AddChild(sea); _seaLevel[f] = Water.SeaPlane.Level; }
+                if (Water.SeaSurface.Build(floor, Unit) is { } sea) { _floors[f].AddChild(sea); _seaLevel[f] = Water.SeaSurface.StandLevel; }
                 BuildLighting(f);
                 H5Reborn.Dev.LoadTrace.Mark($"sea + light {f}");
             }
@@ -222,7 +222,7 @@ public partial class AdvWorld : Node3D
     /// </summary>
     public Vector3 StandPoint(Tile t) => AboveSea(StandPointAt(TileCenter(t)), t.Floor);
 
-    /// <summary>Sea surface height per floor (see <see cref="Water.SeaPlane"/>), -inf without sea.</summary>
+    /// <summary>Sea surface height per floor (see <see cref="Water.SeaSurface.StandLevel"/>), -inf without sea.</summary>
     readonly float[] _seaLevel = { float.NegativeInfinity, float.NegativeInfinity };
 
     /// <summary>Heroes, ships, path markers and sea objects stay on the water surface, not the sea bed.</summary>

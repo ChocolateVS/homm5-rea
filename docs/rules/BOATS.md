@@ -64,8 +64,8 @@ TODO(exe): shore battles (ship vs land) and the land terrain → arena mapping.
 
 * Ships: `BoatLayer` builds the stock ship models; a sailing ship is parented to its hero, whose model is
   hidden aboard (TODO(exe): whether the original also shows the hero on deck).
-* Sea surface: `SeaPlane` at height 1.0 (the shore band) with `/_(Material)/dev/ReflectiveWater`
-  (exe `FUN_00b6df40`); heroes, ships, path markers and water-based objects stand on it.
+* Sea surface: `SeaSurface` (exe `FUN_00b6df40` patch water at 1.5 with `/_(Material)/dev/ReflectiveWater`, see
+  ADVENTURE_RENDER.md); heroes, ships, path markers and water-based objects stand at 1.0 (`SeaSurface.StandLevel`, not traced).
   TODO: coast foam/surf effects (`Effects/Environment/Water/Foam`, `Surf01/02`), the true plane height,
   and the jagged coastline where the plane cuts the terrain.
 * Cursors: stock `BoardShip*`, `UnboardShip*`, `ShipMove*`. Shipyard offer from the stock shipyard texts.

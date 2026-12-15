@@ -53,6 +53,7 @@ public static class H5Lighting
             // Registered once per process (GlobalShaderParameterGetList is editor-only).
             RenderingServer.GlobalShaderParameterAdd(name, type, value);
         }
+        Add("h5_reflect_clip", RenderingServer.GlobalShaderParameterType.Float, -1e9f);
         Add("h5_sun_dir", RenderingServer.GlobalShaderParameterType.Vec3, new Vector3(0.5f, 0.7f, 0.5f).Normalized());
         Add("h5_light_color", RenderingServer.GlobalShaderParameterType.Vec3, new Vector3(0.35f, 0.35f, 0.35f));
         Add("h5_ambient_color", RenderingServer.GlobalShaderParameterType.Vec3, new Vector3(0.2f, 0.2f, 0.2f));

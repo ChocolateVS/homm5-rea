@@ -1,0 +1,81 @@
+using Godot;
+
+namespace H5Reborn.Adventure.Water;
+
+/// <summary>
+/// The water's reflection target. H5_Game.exe (frame draw 00c465c0, with gfx_water_reflection on — the default,
+/// global 0x0103fe68) creates a second render target and, in 00c45680, when water draws are visible: averages the
+/// height of the visible water vertices (1.5 for the sea), builds the mirror about that height (z → 2h − z), clips to
+/// the water's screen region, clears the target and draws the scene's material groups into it with the mirrored
+/// view (00c44c70, opaque and transparent groups); the water's pass 0x65 then samples it at screen coordinates.
+/// Here: a SubViewport on the same world with a camera mirrored about the water height. A proper (det +1) camera
+/// gives the mirror image flipped left-right; the sea shader samples it with x flipped back. Geometry below the
+/// water is left out of the mirrored view by <c>h5_reflect_clipped</c> (H5Lit.gdshaderinc: only a camera below the
+/// water discards it, so the main view is unaffected); the sea surface itself is on <see cref="SeaSurface.SeaLayer"/>,
+/// which the mirrored camera does not draw. The target follows the main viewport's size (half of it in the web
+/// build, to keep the extra scene pass affordable there) and is rendered only while the sea is on screen.
+/// </summary>
+public partial class SeaReflection : Node3D
+{
+    readonly ShaderMaterial _mat;
+    readonly float _height;
+    readonly Aabb _box;
+    SubViewport? _vp;
+    Camera3D? _cam;
+    VisibleOnScreenNotifier3D? _vis;
+    static int _active;
+
+    public SeaReflection(ShaderMaterial mat, float height, Aabb box) { _mat = mat; _height = height; _box = box; }
+    public SeaReflection() : this(new ShaderMaterial(), 0f, default) { }
+
+    public override void _Ready()
+    {
+        _vp = new SubViewport
+        {
+            Name = "Target", RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled, Msaa3D = Viewport.Msaa.Disabled,
+            HandleInputLocally = false, GuiDisableInput = true, AudioListenerEnable3D = false, PhysicsObjectPicking = false,
+        };
+        _cam = new Camera3D { Name = "Mirror", Current = true };
+        _vp.AddChild(_cam);
+        AddChild(_vp);
+        _vis = new VisibleOnScreenNotifier3D { Name = "OnScreen", Aabb = _box };
+        AddChild(_vis);
+        _mat.SetShaderParameter("reflection", _vp.GetTexture());
+        _mat.SetShaderParameter("has_reflection", true);
+        if (_active++ == 0) RenderingServer.GlobalShaderParameterSet("h5_reflect_clip", _height);
+    }
+
+    public override void _ExitTree()
+    {
+        if (--_active == 0) RenderingServer.GlobalShaderParameterSet("h5_reflect_clip", -1e9f);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_vp == null || _cam == null) return;
+        var main = GetViewport()?.GetCamera3D();
+        bool on = main != null && IsVisibleInTree() && (_vis?.IsOnScreen() ?? true);
+        _vp.RenderTargetUpdateMode = on ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
+        if (!on) return;
+        var size = GetViewport().GetVisibleRect().Size;
+        if (OS.HasFeature("web")) size *= 0.5f;
+        var isz = new Vector2I(Math.Max(1, (int)size.X), Math.Max(1, (int)size.Y));
+        if (_vp.Size != isz) _vp.Size = isz;
+        // Mirror about y = h: position (x, 2h − y, z); basis (−M·right, M·up, M·back), M = diag(1, −1, 1).
+        var t = main!.GlobalTransform;
+        Vector3 M(Vector3 v) => new(v.X, -v.Y, v.Z);
+        var b = new Basis(-M(t.Basis.X), M(t.Basis.Y), M(t.Basis.Z));
+        _cam.GlobalTransform = new Transform3D(b, new Vector3(t.Origin.X, 2f * _height - t.Origin.Y, t.Origin.Z));
+        _cam.Projection = main.Projection;
+        _cam.KeepAspect = main.KeepAspect;
+        _cam.Fov = main.Fov;
+        _cam.Size = main.Size;
+        _cam.Near = main.Near;
+        _cam.Far = main.Far;
+        _cam.HOffset = -main.HOffset;
+        _cam.VOffset = main.VOffset;
+        _cam.Environment = main.Environment;
+        _cam.Attributes = main.Attributes;
+        _cam.CullMask = main.CullMask & ~SeaSurface.SeaLayer;
+    }
+}

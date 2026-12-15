@@ -57,6 +57,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (h5_reflect_clipped(VERTEX, INV_VIEW_MATRIX, CAMERA_POSITION_WORLD)) discard;
 	vec4 t = texture(tex, UV);
 #ifdef H5_LIGHTMAP
 	v_lm = texture(lightmap, UV2 / 32.0 + 0.5);

@@ -35,6 +35,12 @@ global uniform vec4 h5_warfog;         // x = t (A weight), y = enabled, z/w = t
 // filter_nearest: read with texelFetch; a float texture is not filterable on every WebGL 2 device.
 global uniform sampler2D h5_point_lights : filter_nearest, repeat_disable;   // RGBAF, one column per light: row 0 = world position, radius; row 1 = colour cubed
 global uniform float h5_point_light_count;
+// Water reflection (Adventure/Water/SeaReflection.cs): the height of the reflecting water, -1e9 when there is none.
+// The mirrored camera sits below it and must not draw what lies under the water; the main camera never is below it.
+global uniform float h5_reflect_clip;
+bool h5_reflect_clipped(vec3 view_vertex, mat4 inv_view, vec3 camera_pos) {
+	return camera_pos.y < h5_reflect_clip && (inv_view * vec4(view_vertex, 1.0)).y < h5_reflect_clip;
+}
 
 vec3 h5_srgb_to_linear(vec3 c) {
 	c = clamp(c, 0.0, 1.0);

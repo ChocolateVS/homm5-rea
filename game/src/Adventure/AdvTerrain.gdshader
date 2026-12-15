@@ -58,6 +58,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (h5_reflect_clipped(VERTEX, INV_VIEW_MATRIX, CAMERA_POSITION_WORLD)) discard;
 	vec2 map = world_mapped ? v_map : UV;
 	vec2 wuv = world_mapped ? (v_map + 0.5) / map_vertices : UV2;
 	vec2 uv = map / tiles_per_texture;
