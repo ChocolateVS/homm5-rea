@@ -36,8 +36,10 @@ public static class ProtocolInfo
     /// the stacks from the last slot); instant combat fills the killed lists; Boots of Swiftness / Whispering Ring
     /// change the army's speed (004bc0b0).
     /// 19: heroes carry the script's role mode (<c>HeroState.AiRoleMode</c>, hero vf 0x2d0); the computer player's upgrade
-    /// choice and regrades follow 00cdbcc0 / 00cdc8a0, and alternative upgrades regrade (004bbb10 goes by BaseCreature).</summary>
-    public const int Version = 19;
+    /// choice and regrades follow 00cdbcc0 / 00cdc8a0, and alternative upgrades regrade (004bbb10 goes by BaseCreature).
+    /// 20: an adventure battle's arena is drawn from its ground type's CombatArenaTypes entry (008547a0); Fast and Furious
+    /// counts inside the speed clamp (004bc0b0).</summary>
+    public const int Version = 20;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
