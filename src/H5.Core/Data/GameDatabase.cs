@@ -492,11 +492,34 @@ public sealed class ExperienceTable
 }
 
 /// <summary>Path-addressable view of DefaultStats.xdb, e.g. Get("combat/Creatures/Haven/Bash_ProcFactor").</summary>
-public sealed class RpgStats(XElement root)
+public sealed class RpgStats
 {
+    readonly XElement root;
+
+    // The engines read the same paths many thousands of times per decision (each read walked the tree and parsed the
+    // text), so a path's node and a read's value are kept. Any change under the root (tests set values) drops them.
+    // Held outside the instance: the loaded data stays as loaded (the shared-database fingerprint walks its fields).
+    sealed class Cache
+    {
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<string, XElement?> Nodes = new(StringComparer.Ordinal);
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<(string, double), double> Values = new();
+    }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<XElement, Cache> Caches = new();
+
+    public RpgStats(XElement root) => this.root = root;
+
+    Cache Cached => Caches.TryGetValue(root, out var c) ? c : Caches.GetValue(root, r =>
+    {
+        var n = new Cache();
+        r.Changed += (_, _) => { n.Nodes.Clear(); n.Values.Clear(); };
+        return n;
+    });
+
     public XElement Root => root;
 
-    public XElement? Node(string path)
+    public XElement? Node(string path) => Cached.Nodes.GetOrAdd(path, Find);
+
+    XElement? Find(string path)
     {
         XElement? e = root;
         foreach (var part in path.Split('/'))
@@ -507,7 +530,14 @@ public sealed class RpgStats(XElement root)
         return e;
     }
 
-    public double Get(string path, double def = 0) => XmlHelpers.ParseDouble(Node(path)?.Value, def);
+    public double Get(string path, double def = 0)
+    {
+        var values = Cached.Values;
+        if (values.TryGetValue((path, def), out var v)) return v;
+        v = XmlHelpers.ParseDouble(Node(path)?.Value, def);
+        values[(path, def)] = v;
+        return v;
+    }
     public string Str(string path, string def = "") => Node(path)?.Value.Trim() ?? def;
     public bool Bool(string path, bool def = false) => Node(path)?.Value.Trim() is { } s ? s == "true" : def;
     public double[] Array(string path) =>

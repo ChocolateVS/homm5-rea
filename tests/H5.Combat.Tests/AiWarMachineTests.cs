@@ -141,4 +141,33 @@ public class AiWarMachineTests(GameDataFixture f)
         var fu = fs.Living.First(u => u.Side == 1 && u.Kind == UnitKind.Creature);
         Assert.False(OriginalBattleAI.CatapultAttacking(fb, fu, CombatValue.Of(fb, 1)));
     }
+    [Fact]
+    public void AComputerDefendersTowerShootsWhereItsAiChooses()   // FUN_008d6940: a tower gets FUN_008d3950(0)'s records
+    {
+        var attacker = ArmySetup.FromHero(f.Db.DuelPresets[0].Hero);
+        var defender = new ArmySetup { Army = { new ArmySlot("CREATURE_ARCHER", 30), new ArmySlot("CREATURE_FOOTMAN", 30) } };
+        var s = BattleSetup.Create(f.Db, attacker, defender, 11, skipTactics: true,
+            siege: new SiegeSetup { Town = "TOWN_HEAVEN", FortLevel = 3, TownLevel = 10, TownMaxLevel = 10 });
+        s.AiControlled = new[] { true, true };
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        var tower = s.Units.First(u => u.Alive && Battle.IsSiegeTower(u) && u.Side == 1 && u.BaseInitiative > 0);
+        Assert.True(b.TowerAwaitsAi(tower));
+        s.Active = tower.Id;
+        var la = b.GetLegalActions()!;
+        Assert.Equal(b.TowerTargets(tower).Select(t => t.Id).OrderBy(i => i), la.Shoot.OrderBy(i => i));
+        var ai = new OriginalBattleAI();
+        var cmd = Assert.IsType<ShootCmd>(ai.Decide(b, 1));
+        Assert.Equal(tower.Id, cmd.UnitId);
+        Assert.Equal(la.Shoot.Count(t => s.Unit(t)!.CreatureId != "WAR_MACHINE_CATAPULT"), ai.LastCandidates.Count);
+        var target = s.Unit(cmd.TargetId)!;
+        long before = target.TotalHealth;
+        Assert.True(b.Apply(cmd).Ok);
+        Assert.True(target.TotalHealth < before || !target.Alive);
+        Assert.NotEqual(tower.Id, s.Active);
+
+        // A human defender's tower keeps the engine's automatic shot.
+        s.AiControlled = new[] { true, false };
+        Assert.False(b.TowerAwaitsAi(tower));
+    }
 }

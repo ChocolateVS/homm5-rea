@@ -49,8 +49,8 @@ Per-decision ledger with addresses and status: `docs/rules/AUDIT_AI.md`, section
   keeps the first per enemy), and the approach (FUN_008d5b90,
   same on the whole-path map, planned by FUN_00c540c0 → FUN_00c536f0: Turns, stop cell by danger FUN_00c53310) only when nothing else was added; then invisible enemies (FUN_008d4f70) and FUN_008d4ce0.
   War machines (actor vf 0x7c, record +0x1c): Ballista FUN_008d3950(1) (not Blind / asleep targets) then (0), Catapult
-  FUN_008d5c00 (one record per building), Tent FUN_008d6670 only, others nothing (`MachineRecords`; a computer side's and
-  quick combat's machines take their turns from the AI, `Battle.AiDrivesMachine`). The enemy catapult is skipped as a
+  FUN_008d5c00 (one record per building), Tent FUN_008d6670 only, others nothing; a siege tower (building interface vf 0x84) FUN_008d3950(0) (`MachineRecords`; a computer side's and
+  quick combat's machines and a computer defender's towers take their turns from the AI, `Battle.AiDrivesMachine` / `TowerAwaitsAi`). The enemy catapult is skipped as a
   target unless FUN_00a2fbe0 ("Catapult attacking enabled", `CatapultAttacking`).
   "Too weak" (FUN_00a2f430) restricts spells to damage spells and a list (FUN_008d0bd0); empty → switches cleared, rerun.
 * **Siege** (FUN_00a30460 → think +0x1b8 / +0x1c8): a town-siege attacker takes FUN_008d4610 ("Move-no-attack" toward
@@ -146,7 +146,10 @@ strike cell in the Heroic row).
 Re-run 2026-12-15 (`duel-matrix 1 --stride 9`, 69 games, original vs original) after the duel tools began to play both sides
 as computer players (before, both were human sides and the mana limit kept every hero from casting), with the survivor
 shuffle and the AI-driven war machines: 0 errors, 0 unfinished, side 0 won 23 and side 1 46 (before those three changes,
-with the sides fixed: 22 / 47); 8348 decisions, mean 183 ms, worst 13 s on a loaded PC (heroes now evaluate every spell).
+with the sides fixed: 22 / 47); 8348 decisions, mean 183 ms, worst 13 s of wall clock on a loaded PC (heroes now evaluate every spell). The tool now also
+times each decision in thread CPU: the same matrix (with the towers and the cached stats reads) took 8224 decisions,
+thread CPU mean 16 ms and worst 250 ms (wall clock on the loaded PC: mean 166 ms, worst 7.7 s), side 0 won 20 and side 1 49;
+the slow decisions are a hero weighing ~140 spell / target candidates, each played on a copy and valued, as the exe does.
 
 Overall the original port wins 181 of 368 games against the greedy stand-in (49%); both show the same
 defender-side advantage as original vs original. About 1 s per duel.

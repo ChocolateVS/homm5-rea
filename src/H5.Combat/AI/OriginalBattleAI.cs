@@ -338,8 +338,9 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
 
         // A war machine (FUN_008d6940: actor vf 0x7c, the war-machine interface, record +0x1c): Ballista (1) shots,
         // Catapult (2) shots at the buildings, First Aid Tent (3) its spells and abilities only; any other machine (the
-        // Ammo Cart) generates nothing and defends.
-        if (!la.IsHero && s.Unit(la.Actor) is { IsWarMachine: true } wm && wm.CreatureId != "WAR_MACHINE_FIRST_AID_TENT")
+        // Ammo Cart) generates nothing and defends. A siege tower (no creature interface vf 0x6c, building interface vf 0x84):
+        // the shooter records of FUN_008d3950(0).
+        if (!la.IsHero && s.Unit(la.Actor) is { } wm && (wm.IsWarMachine && wm.CreatureId != "WAR_MACHINE_FIRST_AID_TENT" || Battle.IsSiegeTower(wm)))
         {
             MachineRecords(b, wm, side, la, list, start);
             yield break;
@@ -574,15 +575,17 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
     /// every target that is neither Blind (effect 0x13) nor asleep (0x150), and when that adds nothing FUN_008d3950(0) at
     /// every target; priority FUN_008d00d0(target, actor, 0). Catapult: FUN_008d5c00, one "Catapult shot" per building of
     /// FUN_00b3b6b0 (the catapult targets) with the record defaults (priority 2), so the combat value decides and equal
-    /// values fall to the shuffle. Ours: one shot command (the engine fires every shot of the action at it).
+    /// values fall to the shuffle. Ours: one shot command (the engine fires every shot of the action at it). A tower (no
+    /// creature interface; unit vf 0x84 the building interface): FUN_008d3950(0) only, "Shoot" at every target.
     /// </summary>
     void MachineRecords(Battle b, Unit u, int side, LegalActions la, List<Candidate> list, CombatValue start)
     {
         var s = b.State;
         bool catapultAttacking = CatapultAttacking(b, u, start);
-        if (u.CreatureId == "WAR_MACHINE_BALLISTA")
+        bool tower = Battle.IsSiegeTower(u);
+        if (u.CreatureId == "WAR_MACHINE_BALLISTA" || tower)
         {
-            foreach (bool skipHelpless in new[] { true, false })
+            foreach (bool skipHelpless in tower ? new[] { false } : new[] { true, false })
             {
                 foreach (var t in la.Shoot)
                 {

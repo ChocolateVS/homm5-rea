@@ -78,6 +78,12 @@ public sealed partial class Battle
         }
         var unit = S.Unit(a)!;
         la.Side = Controller(unit);
+        if (IsSiegeTower(unit))
+        {
+            la.Shoot = TowerTargets(unit).Select(t => t.Id).ToList();
+            la.CanWait = false;
+            return la;
+        }
         if (CanMove(unit)) la.Moves = Reachable(unit).Keys.OrderBy(c => c.X).ThenBy(c => c.Y).ToList();
         if (!unit.IsWarMachine)
             foreach (var t in S.Living)

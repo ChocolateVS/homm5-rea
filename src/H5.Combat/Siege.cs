@@ -229,7 +229,7 @@ public sealed partial class Battle
 {
     public SiegeState? Siege => S.Siege;
 
-    static bool IsSiegeTower(Unit u) => u.Kind == UnitKind.Obstacle && u.CreatureId.StartsWith("SIEGE_", StringComparison.Ordinal);
+    internal static bool IsSiegeTower(Unit u) => u.Kind == UnitKind.Obstacle && u.CreatureId.StartsWith("SIEGE_", StringComparison.Ordinal);
 
     /// <summary>The intact gate blocks the attackers; the defenders pass through it (it opens for them).</summary>
     bool GateBlocks(Cell c, Unit mover) =>
@@ -407,19 +407,44 @@ public sealed partial class Battle
 
     // ------------------------------------------------------------------ towers
 
+    /// <summary>The stacks a tower may shoot: the visible enemy creatures.</summary>
+    internal List<Unit> TowerTargets(Unit tower) =>
+        S.Living.Where(o => o.Side != tower.Side && o.Kind == UnitKind.Creature && !o.HasEffect(H5.Combat.Fx.Invisible)).ToList();
+
+    /// <summary>
+    /// A tower's turn needs a command when a computer side owns it: the combat screen hands a computer army's units to its
+    /// combat AI (0053f400 → 0054b650), whose think gives a tower (no creature interface, unit vf 0x84 building interface)
+    /// the shooter records of FUN_008d3950(0) (FUN_008d6940).
+    /// </summary>
+    internal bool TowerAwaitsAi(Unit tower) => IsSiegeTower(tower) && AiDrivesMachine(tower) && TowerTargets(tower).Count > 0;
+
     void TowerTurn(Unit tower)
     {
         // Same choice as an automatic Ballista: the most valuable visible attacking stack.
-        var target = S.Living.Where(o => o.Side != tower.Side && o.Kind == UnitKind.Creature && !o.HasEffect(H5.Combat.Fx.Invisible))
-            .OrderByDescending(o => (double)o.Count * o.Power).ThenBy(o => o.Id).FirstOrDefault();
-        if (target != null)
-        {
-            Emit(new AttackStarted(tower.Id, target.Id, AttackKind.Ranged, "TOWER"));
-            // Tower damage ignores Defence and Evasion (fan manual p.308).
-            DealDamage(target, tower.BaseMinDamage, tower.Id, AttackKind.Other, "TOWER");
-            CheckEnd();
-        }
+        var target = TowerTargets(tower).OrderByDescending(o => (double)o.Count * o.Power).ThenBy(o => o.Id).FirstOrDefault();
+        if (target != null) TowerShot(tower, target);
         if (S.Phase != BattlePhase.Finished) FinishTurn(tower, 0, allowMorale: false);
+    }
+
+    void TowerShot(Unit tower, Unit target)
+    {
+        Emit(new AttackStarted(tower.Id, target.Id, AttackKind.Ranged, "TOWER"));
+        // Tower damage ignores Defence and Evasion (fan manual p.308).
+        DealDamage(target, tower.BaseMinDamage, tower.Id, AttackKind.Other, "TOWER");
+        CheckEnd();
+    }
+
+    /// <summary>A tower's command (<see cref="TowerAwaitsAi"/>): a shot at one of its targets, or (null) the turn's end.</summary>
+    string? DoTowerCommand(Unit tower, int? target)
+    {
+        if (target is int id)
+        {
+            var t = TowerTargets(tower).Find(o => o.Id == id);
+            if (t == null) return "invalid target";
+            TowerShot(tower, t);
+        }
+        EndAction(tower.Id, 0, allowMorale: false);
+        return null;
     }
 
     // ------------------------------------------------------------------ moat

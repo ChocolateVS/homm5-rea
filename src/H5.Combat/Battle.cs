@@ -379,7 +379,7 @@ public sealed partial class Battle
         // Bad morale is rolled when the gauge crosses 1.0 in the clock tick, not here (ReadyHook, Battle.Sweep17.cs).
 
         if (u.IsWarMachine) return WarMachineTurn(u);
-        if (u.IsObject) { ObjectTurn(u); return false; }
+        if (u.IsObject) { if (TowerAwaitsAi(u)) return true; ObjectTurn(u); return false; }
 
         if (u.GetEffect("SPELL_BERSERK") is { } frenzy)
         {
@@ -550,6 +550,7 @@ public sealed partial class Battle
             return null;
         }
         if (CheckActive(c, c.ActorId, out var u) is { } err) return err;
+        if (IsSiegeTower(u)) return DoTowerCommand(u, null);   // a computer side's tower: "Chose defend" ends its turn
         DefendEffects(u);
         EndAction(u.Id, 0);
         return null;

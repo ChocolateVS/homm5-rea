@@ -53,6 +53,7 @@ public sealed partial class Battle
     string? DoShoot(ShootCmd c)
     {
         if (CheckActive(c, c.UnitId, out var u) is { } err) return err;
+        if (IsSiegeTower(u)) return DoTowerCommand(u, c.TargetId);
         var t = S.Unit(c.TargetId);
         if (t == null || !t.Alive || t.OffField || Controller(t) == Controller(u) || IsSiegeTower(t)) return "invalid target";
         if (t.HasEffect(H5.Combat.Fx.Invisible)) return "target is invisible";

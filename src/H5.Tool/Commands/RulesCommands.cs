@@ -105,7 +105,7 @@ sealed class DuelSimCommand : ICommand
 sealed class DuelMatrixCommand : ICommand
 {
     public string Name => "duel-matrix";
-    public string Help => "duel-matrix [seed] [--stride N] [--triple] [--ai=..] [--ai0=..] [--ai1=..] [--difficulty=..]  - AI vs AI for every preset pair (robustness + win rates; with different AIs per side, also reports AI-vs-AI results; decision time per move; --triple: triple duels of presets a, a+1, a+2 against b, b+1, b+2 with the army switches counted)";
+    public string Help => "duel-matrix [seed] [--stride N] [--triple] [--slow MS] [--ai=..] [--ai0=..] [--ai1=..] [--difficulty=..]  - AI vs AI for every preset pair (robustness + win rates; with different AIs per side, also reports AI-vs-AI results; decision time per move (wall clock and thread CPU); --slow MS: print each decision over MS ms of CPU; --triple: triple duels of presets a, a+1, a+2 against b, b+1, b+2 with the army switches counted)";
 
     public int Run(ToolContext ctx, string[] args)
     {
@@ -120,6 +120,8 @@ sealed class DuelMatrixCommand : ICommand
         var aiWins = new int[3];
         bool triple = args.Contains("--triple");
         var timing = new DecisionTiming();
+        int slowI = Array.IndexOf(args, "--slow");
+        if (slowI >= 0 && slowI + 1 < args.Length) timing.SlowMs = double.Parse(args[slowI + 1]);
         int chosenSwitches = 0, forcedSwitches = 0, rechosen = 0;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (int a = 0; a < n; a++)
@@ -129,6 +131,7 @@ sealed class DuelMatrixCommand : ICommand
             try
             {
                 ulong gameSeed = seed + (ulong)(a * n + b);
+                timing.Game = $"{a} vs {b}";
                 var s = triple
                     ? H5.Combat.TripleDuelSetup.Create(db, new[] { a, a + 1, a + 2 }.Select(i => db.DuelPresets[i % n].Hero).ToList(),
                         new[] { b, b + 1, b + 2 }.Select(i => db.DuelPresets[i % n].Hero).ToList(), gameSeed)
@@ -162,7 +165,8 @@ sealed class DuelMatrixCommand : ICommand
             }
         }
         Console.WriteLine($"{games} games, {errors} errors, {sw.Elapsed.TotalSeconds:F0}s");
-        Console.WriteLine($"  decisions {timing.Count}, mean {timing.MeanMs:F2} ms, worst {timing.WorstMs:F1} ms");
+        Console.WriteLine($"  decisions {timing.Count}, mean {timing.MeanMs:F2} ms, worst {timing.WorstMs:F1} ms; " +
+                          $"thread CPU mean {timing.CpuTotalMs / Math.Max(1, timing.Count):F2} ms, worst {timing.CpuWorstMs:F1} ms");
         if (triple) Console.WriteLine($"  army switches: {forcedSwitches} (by AI choice: {chosenSwitches}); the same army chosen again: {rechosen}");
         var (n0, n1) = AiArgs.Names(args);
         Console.WriteLine($"  side 0 AI '{n0}' won {aiWins[0]}, side 1 AI '{n1}' won {aiWins[1]}, unfinished {aiWins[2]}");
@@ -197,9 +201,27 @@ sealed class DbCheckCommand : ICommand
 sealed class DecisionTiming
 {
     public int Count;
-    public double TotalMs, WorstMs;
+    public double TotalMs, WorstMs, CpuTotalMs, CpuWorstMs;
+    /// <summary>Decisions taking more thread CPU than this (--slow MS) are printed with their game and command.</summary>
+    public double SlowMs = double.MaxValue;
+    public string Game = "";
     public double MeanMs => Count == 0 ? 0 : TotalMs / Count;
-    public void Add(double ms) { Count++; TotalMs += ms; if (ms > WorstMs) WorstMs = ms; }
+    public void Add(double ms, double cpu)
+    {
+        Count++; TotalMs += ms; CpuTotalMs += cpu;
+        if (ms > WorstMs) WorstMs = ms;
+        if (cpu > CpuWorstMs) CpuWorstMs = cpu;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr h, out long c, out long e, out long k, out long u);
+
+    /// <summary>The calling thread's CPU time in ms (Windows; elsewhere the process's), so a loaded machine's waits are not counted.</summary>
+    public static double ThreadCpuMs()
+    {
+        if (OperatingSystem.IsWindows() && GetThreadTimes(GetCurrentThread(), out _, out _, out var k, out var u)) return (k + u) / 10000.0;
+        return System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds;
+    }
 }
 
 /// <summary>Times each decision of an AI and counts its army-switch commands (the same commands as the AI alone).</summary>
@@ -210,8 +232,13 @@ sealed class TimedAI(H5.Combat.IBattleAI inner, DecisionTiming timing) : H5.Comb
     public H5.Combat.BattleCommand Decide(H5.Combat.Battle battle, int side)
     {
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
+        double cpu0 = DecisionTiming.ThreadCpuMs();
+        var who = battle.GetLegalActions() is { } la0 ? (la0.IsHero ? "hero" : battle.State.Unit(la0.Actor)?.CreatureId) : "-";
         var cmd = inner.Decide(battle, side);
-        timing.Add(System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds);
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds, cpu = DecisionTiming.ThreadCpuMs() - cpu0;
+        timing.Add(ms, cpu);
+        if (cpu >= timing.SlowMs)
+            Console.WriteLine($"  slow {cpu:F0} ms cpu ({ms:F0} ms wall) {timing.Game} side {side} actor {who}: {cmd}");
         if (cmd is H5.Combat.SetDuelArmyCmd or H5.Combat.AcceptDuelArmyCmd) Switches++;
         return cmd;
     }
