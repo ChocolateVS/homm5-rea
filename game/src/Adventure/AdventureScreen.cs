@@ -2074,7 +2074,9 @@ public partial class AdventureScreen : Control
         Func<H5.Combat.Battle, H5.Scripting.Runtime.CombatScripting?>? scripts =
             scriptHost != null && H5.Scripting.Runtime.CombatScripting.ScriptsAllowed(Session.IsRemote, Session.IsHotSeat)
                 ? battle => scriptHost.CreateCombatScripts(battle) : null;
-        var combat = new AdventureCombatSession(state, seed, sides, Session.S.Difficulty, scripts, SideGold, H5.Adventure.Engine.QuickCombat.RuneMoneyValues(Session.Game));
+        var combat = new AdventureCombatSession(state, seed, sides, Session.S.Difficulty, scripts, SideGold, H5.Adventure.Engine.QuickCombat.RuneMoneyValues(Session.Game),
+            // The turn bar's icon backgrounds take the side's player colour (005638e0); a side without a player is neutral.
+            side => Session.Game.BattleSideOwner(pb, side) is var o && o >= 0 ? Session.S.Players.FirstOrDefault(p => p.Index == o)?.Colour : "PCOLOR_NEUTRAL");
         // Keep the adventure screen alive while the combat screen owns the scene.
         var tree = GetTree();
         var placeholder = new Node { Name = "AdventurePause" };

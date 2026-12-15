@@ -580,6 +580,34 @@ public partial class CombatScreen : Control
             };
             return;
         }
+        if (kind.StartsWith("atb:") || kind.StartsWith("atbclick:") || kind.StartsWith("atbinfo:"))
+        {
+            // "atb[click|info]:enemy|own|N": the mouse on the first strip icon of an enemy / own stack (or strip icon N) while a stack
+            // of ours acts; atbclick also left-clicks there after 1 s, atbinfo right-clicks (logs the action).
+            var ap = kind.Split(':');
+            if (la.IsHero) { if (!Session.Busy && !_playing) Session.Submit(new DefendCmd(la.Actor) { Side = la.Side }); return; }
+            if (Hud.AtbIconPoint(a => int.TryParse(ap[1], out _) || (!Actor.IsHero(a) && Session.Battle.State.Unit(a) is { } au && (au.Side != la.Side) == (ap[1] == "enemy")),
+                    int.TryParse(ap[1], out int nth) ? nth : 0) is not { } pt) return;
+            CombatLauncher.FakeMouse = pt;
+            CombatLauncher.HoverTarget = null;
+            if (_fakeCursor == null) { _fakeCursor = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ZIndex = 100 }; AddChild(_fakeCursor); }
+            _lastHover = null;
+            GetTree().CreateTimer(1.0).Timeout += () =>
+            {
+                var m = CombatLauncher.FakeMouse!.Value;
+                var hp = HoverPick(m);
+                var act = Resolve(hp?.Cell, m, out var cur, out _);
+                GD.Print($"[H5] hover-atb {ap[1]} at {m}: actor {Hud.AtbActorAt(m)} cell {hp?.Cell} point {hp?.Point}: {act?.Command} cursor {cur}");
+                if (ap[0] == "atbclick" || ap[0] == "atbinfo")
+                {
+                    var btn = ap[0] == "atbclick" ? MouseButton.Left : MouseButton.Right;
+                    foreach (bool down in new[] { true, false })
+                        GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = btn, Pressed = down, Position = m, GlobalPosition = m });
+                    GD.Print($"[H5] hover-atb {ap[0]} sent");
+                }
+            };
+            return;
+        }
         if (kind.StartsWith("grid:") || kind.StartsWith("gridclick:"))
         {
             // "grid[click]:unit|unit2|target|abs:DX,DY": the mouse on the ground point (grid units) DX, DY from the low cell of the
@@ -2065,11 +2093,49 @@ public partial class CombatScreen : Control
     /// <summary>The cell <see cref="Pick"/> gives for a screen point (border cells included), or null.</summary>
     public Vector2I? PickCell(Vector2 screen) => Pick(screen)?.Cell;
 
+    /// <summary>
+    /// The hover state of a screen point (H5_Game.exe 00544230): over a bar icon (0055dc40) the icon's unit is the hovered
+    /// object, the cell is its own (vf 0x40) and the point is the acting unit's position (screen +0x2ac vf 0xa0), so the
+    /// cursor, marks, prediction, tooltip and click are those of the stack itself; else the pick on the field.
+    /// </summary>
+    (Vector2I Cell, Vector2 Point)? HoverPick(Vector2 screen)
+    {
+        var s = Session.Battle.State;
+        if (s.Phase != BattlePhase.Tactics && Hud.AtbActorAt(screen) is int actor)
+        {
+            Vector2I cell;
+            if (Actor.IsHero(actor)) { var (hc, _) = BattleSetup.HeroCells(s, Actor.HeroSide(actor)); cell = new Vector2I(hc.X, hc.Y); }
+            else if (s.Unit(actor) is { } u) cell = new Vector2I(u.Pos.X + u.Size - 1, u.Pos.Y + u.Size - 1);
+            else return null;
+            var point = s.Active is int act && s.Unit(act) is { } me
+                ? new Vector2(me.Pos.X + me.Size * 0.5f, me.Pos.Y + me.Size * 0.5f) : new Vector2(cell.X + 0.5f, cell.Y + 0.5f);
+            return (cell, point);
+        }
+        return Hud.IsOverHud(screen) ? null : Pick(screen);
+    }
+
+    /// <summary>The actor a hover cell stands for: the living stack there, or the hero whose stand it is.</summary>
+    int? HoveredActor(Vector2I? cell)
+    {
+        if (cell is not { } c) return null;
+        var s = Session.Battle.State;
+        var at = new Cell(c.X, c.Y);
+        if (s.At(at) is { Alive: true, IsObject: false } u) return u.Id;
+        for (int side = 0; side < 2; side++)
+        {
+            if (!_heroes.ContainsKey(side)) continue;
+            var (a, b2) = BattleSetup.HeroCells(s, side);
+            if (a.Equals(at) || b2.Equals(at)) return Actor.Hero(side);
+        }
+        return null;
+    }
+
     void UpdateHover()
     {
         var mouse = MousePos;
-        if (Hud.IsOverHud(mouse))
+        if (Hud.AtbActorAt(mouse) == null && Hud.IsOverHud(mouse))
         {
+            Hud.SetAtbHovered(null);
             _ghostDest = null;
             UpdateDeployGhost();
             CombatCursors.Set(CombatCursor.Default);
@@ -2078,7 +2144,8 @@ public partial class CombatScreen : Control
             return;
         }
         // Border cells too: the war machines stand there (exe FUN_00c551f0), and the exe picks without a bounds test.
-        var cell = PickCell(mouse);
+        var cell = HoverPick(mouse)?.Cell;
+        Hud.SetAtbHovered(Session.Battle.State.Phase == BattlePhase.Tactics ? null : HoveredActor(cell));
         if (cell == _lastHover && mouse.DistanceTo(_lastMouse) < 2) return;
         _lastHover = cell;
         _lastMouse = mouse;
@@ -2570,7 +2637,7 @@ public partial class CombatScreen : Control
     (Cell From, int Dir)? PickAttackFrom(Unit me, Unit target, List<Cell> froms, Vector2 mouse)
     {
         var ring = CursorTargeting.AttackRing(target.Pos, target.Size, me.Size);
-        var p = Pick(mouse)?.Point ?? new Vector2(target.Pos.X + target.Size * 0.5f, target.Pos.Y + target.Size * 0.5f);
+        var p = HoverPick(mouse)?.Point ?? new Vector2(target.Pos.X + target.Size * 0.5f, target.Pos.Y + target.Size * 0.5f);
         int angle = CursorTargeting.HoverAngle(p.X - (target.Pos.X + target.Size * 0.5), p.Y - (target.Pos.Y + target.Size * 0.5));
         var valid = froms.ToHashSet();
         if (CursorTargeting.PickAttackIndex(angle, ring.Count, i => valid.Contains(ring[i])) is not int idx) return null;
@@ -2623,7 +2690,7 @@ public partial class CombatScreen : Control
             // Right click (not a camera drag) shows the small creature tooltip next to the cursor
             // (exe 00575430); repeated right-clicks on the same stack cycle info → info → active
             // effects (click count mod 3; fan manual p.304).
-            if (!_camera.RightDragged && !_playing && _mode == InputMode.Normal && PickCell(rel.Position) is { } rc
+            if (!_camera.RightDragged && !_playing && _mode == InputMode.Normal && HoverPick(rel.Position)?.Cell is { } rc
                 && Session.Battle.State.At(new Cell(rc.X, rc.Y)) is { } info && !info.IsObject)
                 ShowTooltip(info, rel.Position);
             return;
@@ -2632,7 +2699,7 @@ public partial class CombatScreen : Control
         if (e is not InputEventMouseButton { Pressed: true } mb) return;
         if (mb.ButtonIndex == MouseButton.Left) HideTooltip();
         if (_playing) return;
-        var cell = PickCell(mb.Position);
+        var cell = HoverPick(mb.Position)?.Cell;
         if (mb.ButtonIndex == MouseButton.Right)
         {
             if (_mode != InputMode.Normal) CancelTargeting();

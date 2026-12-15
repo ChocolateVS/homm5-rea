@@ -19,6 +19,7 @@ public sealed class AdventureCombatSession : CombatSession
     readonly IBattleAI _ai;
     readonly ulong _seed;
     readonly Func<int, long>? _gold;
+    readonly Func<int, string?>? _colour;
     ulong _scriptClock;
 
     /// <summary>
@@ -32,8 +33,10 @@ public sealed class AdventureCombatSession : CombatSession
     /// <param name="gold">The gold of each side's player for the surrender box (00570cf0); null = none.</param>
     /// <param name="runeMoneyValues">Per side, the owner's AI money values for the rune purchase test (QuickCombat.RuneMoneyValues).</param>
     public AdventureCombatSession(BattleState state, ulong seed, IEnumerable<int> humanSides, int gameDifficulty = 1,
-        Func<Battle, CombatScripting?>? scripts = null, Func<int, long>? gold = null, double[]?[]? runeMoneyValues = null)
+        Func<Battle, CombatScripting?>? scripts = null, Func<int, long>? gold = null, double[]?[]? runeMoneyValues = null,
+        Func<int, string?>? colour = null)
     {
+        _colour = colour;
         _seed = seed;
         _gold = gold;
         _ai = new H5.Combat.AI.OriginalBattleAI { GameDifficulty = gameDifficulty, RuneMoneyValues = runeMoneyValues };
@@ -94,6 +97,7 @@ public sealed class AdventureCombatSession : CombatSession
     public override ulong Seed => _seed;
     public override bool Busy => false;
     public override long Gold(int side) => _gold?.Invoke(side) ?? 0;
+    public override string? PlayerColour(int side) => _colour?.Invoke(side);
 
     public override void Submit(BattleCommand cmd)
     {

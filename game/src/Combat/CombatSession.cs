@@ -62,6 +62,13 @@ public abstract class CombatSession
     public virtual long Gold(int side) => 0;
 
     /// <summary>
+    /// The side's player colour (PCOLOR_*), "PCOLOR_NEUTRAL" for a side without a player, for the turn bar's icon
+    /// backgrounds (H5_Game.exe 005638e0: the unit's army's player, army vf 4 → vf 0x30, 0 without one); null = not known
+    /// here (duels: the first side red, the second blue as before).
+    /// </summary>
+    public virtual string? PlayerColour(int side) => null;
+
+    /// <summary>
     /// Experience the winning hero gains, for the results screen (-1 when the winner has no hero). Default:
     /// the slain enemy creatures' Exp (fan manual p.298) plus 500 for defeating (not chasing off) the enemy
     /// hero; the adventure host overrides it with its own coefficients (neutral difficulty, moon weeks).

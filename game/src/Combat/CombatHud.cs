@@ -332,6 +332,49 @@ public partial class CombatHud : Control
         public BitmapText Count = null!;
         /// <summary>Original "Blind" marker window (UI/CombatArena-Heavy/ATBBar/Icon_Blind).</summary>
         public Control? Blind;
+        /// <summary>The actor this slot shows now (int.MinValue: none).</summary>
+        public int Actor = int.MinValue;
+    }
+
+    /// <summary>The actor under the cursor (screen hover state +0x2f4[0]) the bar was last told about (bar +0x4c).</summary>
+    int _atbHovered = int.MinValue;
+
+    /// <summary>
+    /// The actor whose bar icon is under the point (H5_Game.exe bar 0055dc40 → 0055fac0): nothing while the bar is hidden
+    /// (+0x24, the log shown); the large icon (+0x50) when visible and hit; else, inside the IconView (+0x2c), the first
+    /// strip icon (+0x10..+0x14) hit. The screen's hover 00544230 takes that unit as the hovered object, with its own cell.
+    /// </summary>
+    public int? AtbActorAt(Vector2 mouse)
+    {
+        if (_logVisible || Screen.Find("ATBBar") is not { } bar || !bar.IsVisibleInTree()) return null;
+        if (Screen.Find("LargeIcon") is { } large && large.IsVisibleInTree() && large.GetGlobalRect().HasPoint(mouse) && _largeActor != int.MinValue)
+            return _largeActor;
+        if (Screen.Find("IconView") is not { } view || !view.IsVisibleInTree() || !view.GetGlobalRect().HasPoint(mouse)) return null;
+        foreach (var icon in _icons)
+            if (icon.Root.Visible && icon.Actor != int.MinValue && icon.Root.GetGlobalRect().HasPoint(mouse)) return icon.Actor;
+        return null;
+    }
+
+    /// <summary>
+    /// Each frame the screen hands the bar the hovered object (0054ad10: 0055dc60(screen +0x2f4) → 0055fcc0), and every
+    /// strip icon shows its "Selection" child while its unit is that object (00562b80); the large icon is not in that list.
+    /// </summary>
+    public void SetAtbHovered(int? actor)
+    {
+        int a = actor ?? int.MinValue;
+        if (a == _atbHovered) return;
+        _atbHovered = a;
+        foreach (var icon in _icons) icon.Selection.Visible = icon.Root.Visible && icon.Actor == a && a != int.MinValue;
+    }
+
+    int _largeActor = int.MinValue;
+
+    /// <summary>Dev (`--hover-target=atb:…`): the screen centre of the nth visible strip icon whose actor passes the test.</summary>
+    public Vector2? AtbIconPoint(Func<int, bool> test, int nth)
+    {
+        foreach (var icon in _icons)
+            if (icon.Root.Visible && icon.Actor != int.MinValue && test(icon.Actor) && nth-- == 0) return icon.Root.GetGlobalRect().GetCenter();
+        return null;
     }
 
     // ATB bar scrolling, as the exe's bar view (FUN_0055dce0 / FUN_0055f880 / FUN_0055f810):
@@ -420,7 +463,9 @@ public partial class CombatHud : Control
                 StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore,
             };
             icon.Count = new BitmapText { Position = new Vector2(12, 40), Size = new Vector2(45, 22), Wrap = false };
-            icon.Selection = new TextureRect { Texture = selTex, Size = icon.Root.Size, Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+            // Icon_Selection: 61 × 61 at the icon's origin, Priority 6 (over the person and count); its texture is exported
+            // CONVERT_TRANSPARENT_ADD (alpha 0): the frame's colour is added to the icon.
+            icon.Selection = new TextureRect { Texture = selTex, Size = icon.Root.Size, Visible = false, MouseFilter = MouseFilterEnum.Ignore, Material = UiResources.AdditiveMaterial };
             icon.Root.AddChild(icon.Background);
             icon.Root.AddChild(icon.Person);
             icon.Root.AddChild(icon.Count);
@@ -438,8 +483,33 @@ public partial class CombatHud : Control
         }
     }
 
-    static Texture2D? SideBackground(int side, bool large) =>
-        UiResources.Instance.Texture(side == 0 ? "UI/CombatArena-Heavy/ATBBar/Red_128.(Texture).dds" : "UI/CombatArena-Heavy/ATBBar/Blue_128.(Texture).dds");
+    const string AtbBackgrounds = "UI/CombatScreen-Heavy/ATBBar/Backgrounds.(WindowRelatedTextures).xdb";
+    static Dictionary<string, string>? _atbBackgrounds;
+
+    /// <summary>
+    /// An icon's "Background" (H5_Game.exe 005638e0 → 005630e0): the related texture named after the colour of the unit's
+    /// army's player (009fc5f0: PCOLOR_NEUTRAL without one, PCOLOR_RED … PCOLOR_BROWN), and for a neutral unit of the
+    /// combat's army 0 (combat vf 0x84(0)) the name + "_RIGHT" — the table is the icon windows' relatedTextures,
+    /// UI/CombatScreen-Heavy/ATBBar/Backgrounds. A session that does not know the players (duels) keeps red / blue.
+    /// </summary>
+    Texture2D? SideBackground(int side, bool large)
+    {
+        if (_atbBackgrounds == null)
+        {
+            _atbBackgrounds = new(StringComparer.OrdinalIgnoreCase);
+            if (Game.Instance.Fs.Exists(AtbBackgrounds))
+                foreach (var item in Game.Instance.Xdb.Load(AtbBackgrounds).Root?.Element("textures")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
+                    if ((string?)item.Element("TextureName") is { Length: > 0 } name && (string?)item.Element("Texture")?.Attribute("href") is { Length: > 0 } href)
+                        _atbBackgrounds[name] = href.Split('#')[0].TrimStart('/').Replace(".(Texture).xdb", ".(Texture).dds");
+        }
+        string colour = _screen.Session.PlayerColour(side) is { } c
+            ? (string.IsNullOrEmpty(c) || c.Equals("none", StringComparison.OrdinalIgnoreCase) ? "PCOLOR_NEUTRAL"
+                : c.StartsWith("PCOLOR_", StringComparison.OrdinalIgnoreCase) ? c.ToUpperInvariant() : "PCOLOR_" + c.ToUpperInvariant())
+            : side == 0 ? "PCOLOR_RED" : "PCOLOR_BLUE";
+        if (colour == "PCOLOR_NEUTRAL" && side == 0) colour += "_RIGHT";
+        return UiResources.Instance.Texture(_atbBackgrounds.TryGetValue(colour, out var path) ? path
+            : side == 0 ? "UI/CombatArena-Heavy/ATBBar/Red_128.(Texture).dds" : "UI/CombatArena-Heavy/ATBBar/Blue_128.(Texture).dds");
+    }
 
     public void OnTurnStarted(int actor)
     {
@@ -472,9 +542,11 @@ public partial class CombatHud : Control
             var icon = _icons[i];
             int k = first + i;
             icon.Root.Position = _atbIconOrigin + new Vector2(i * IconStep - frac, 0);
-            if (k < 0 || k >= _atbUpcoming.Count) { icon.Root.Visible = false; continue; }
+            if (k < 0 || k >= _atbUpcoming.Count) { icon.Root.Visible = false; icon.Actor = int.MinValue; icon.Selection.Visible = false; continue; }
             int a = _atbUpcoming[k];
             icon.Root.Visible = true;
+            icon.Actor = a;
+            icon.Selection.Visible = a == _atbHovered;
             icon.Background.Texture = SideBackground(SideOf(a), false);
             icon.Person.Texture = Portrait(a, large: false);
             icon.Count.Markup = Actor.IsHero(a) ? "" : $"<creatures_count>{CountOf(a)}";
@@ -486,6 +558,7 @@ public partial class CombatHud : Control
     {
         if (Screen.Find("LargeIcon") is not { } large) return;
         large.Visible = actor != int.MinValue;
+        _largeActor = actor;
         if (actor == int.MinValue) return;
         SetTex(Screen.Find("LargeIcon/Background"), SideBackground(SideOf(actor), true));
         SetTex(Screen.Find("LargeIcon/Person"), Portrait(actor, large: true));
