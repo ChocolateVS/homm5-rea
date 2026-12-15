@@ -3013,6 +3013,10 @@ public partial class CombatScreen : Control
 
     /// <summary>True while battle events are being animated (input locked).</summary>
     internal bool IsPlaying => _playing;
+    /// <summary>The input mode's command states (+0x2e0 &amp; 0x188, exe 005446c0): a local side's actor waits and nothing plays.</summary>
+    internal bool AwaitsCommand => !_playing && Session.Battle.State.Phase == BattlePhase.Combat && MySideToAct() != null;
+    /// <summary>0053eaf0: one of the screen's animations (+0x4fc: only the triple-duel rotators) is busy — a pending army choice.</summary>
+    internal bool RotatorBusy => _rotators.Any(r => r.Pending);
 
     /// <summary>
     /// The retreat button / R key (exe 00542220): opens the stock Flee/Surrender box when allowed (0053feb0 code 0);

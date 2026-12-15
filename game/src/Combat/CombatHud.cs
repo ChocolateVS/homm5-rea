@@ -69,6 +69,7 @@ public partial class CombatHud : Control
     public override void _ExitTree() => UiMessageBus.Unhandled -= OnUnhandled;
 
     int _retreatCode = -1;
+    bool _retreatBusy;
     bool? _autoState;
 
     double _devClock;
@@ -99,11 +100,16 @@ public partial class CombatHud : Control
             }
         }
         // Retreat button availability and tooltip (exe FUN_00540090 on FUN_0053feb0's code).
+        // 00540090 (0054014b..0054016f): enabled with code 0 and not busy (0053eaf0).
+        UpdateJogButtons();
         int code = RetreatDialog.RefusalCode(_screen, _screen.IsPlaying);
-        if (code != _retreatCode && Screen.Find("OnJog-Flee") is { } flee)
+        bool fleeBusy = _phase != BattlePhase.Tactics && _screen.RotatorBusy;
+        if ((code != _retreatCode || fleeBusy != _retreatBusy) && Screen.Find("OnJog-Flee") is { } flee)
         {
             _retreatCode = code;
+            _retreatBusy = fleeBusy;
             RetreatDialog.ApplyButton(flee, code);
+            if (fleeBusy) flee.Enabled = false;
         }
         // The auto-combat jog button is a two-state toggle (Combat_AutoCombat in both states):
         // its state shows whether auto-combat is running.
@@ -154,20 +160,48 @@ public partial class CombatHud : Control
         Screen.SetVisible("ScrollLeft", !tactics && !_logVisible);
         Screen.SetVisible("ScrollRight", !tactics && !_logVisible);
         Screen.SetVisible("LogWindow", !tactics && _logVisible);
-        // FUN_005464a0 / FUN_0053f730 (AbilityBook.ButtonFor): heroes get the Spellbook (hero abilities are book
-        // entries); a creature gets Special for a lone ability, the Spellbook for spells or several abilities, neither
-        // flag for nothing usable. Not our side's turn: the Spellbook button as before.
-        var button = AbilityBook.Button.Spellbook;
+        // FUN_0053f730 (AbilityBook.ButtonFor) on the controlled unit (+0x2ac): heroes get the Spellbook (hero abilities
+        // are book entries); a creature gets Special for a lone ability, the Spellbook for spells or several abilities,
+        // neither flag for nothing usable; no controlled unit (not a local side's turn): neither flag.
+        _jogButton = AbilityBook.Button.None;
         if (!tactics && _screen.Session.Battle.GetLegalActions() is { } la && _screen.Session.LocalSides.Contains(la.Side))
-            button = AbilityBook.ButtonFor(_screen.Session.Battle, la);
-        Screen.SetVisible("OnJog-Special", !tactics && button == AbilityBook.Button.Special);
-        // 005464a0 (00546c5f..00546cd5): the Spellbook button is shown when the unit has a book or has no Special
-        // (flag +0x2be set, or +0x2bf clear) and enabled only with a book — a creature with nothing usable keeps the
-        // button, disabled; it is hidden only while Special takes its place.
-        Screen.SetVisible("OnJog-Spellbook", !tactics && button != AbilityBook.Button.Special);
-        if (Screen.Find("OnJog-Spellbook") is { } bookBtn) bookBtn.Enabled = button == AbilityBook.Button.Spellbook;
+            _jogButton = AbilityBook.ButtonFor(_screen.Session.Battle, la);
+        if (tactics) { Screen.SetVisible("OnJog-Special", false); Screen.SetVisible("OnJog-Spellbook", false); Screen.SetVisible("OnJog-AtbToggle", false); }
+        else UpdateJogButtons();
         if (tactics) FillPlacementBar();
         UpdateAtb();
+    }
+
+    AbilityBook.Button _jogButton = AbilityBook.Button.None;
+
+    /// <summary>
+    /// The jog buttons of the battle phase, set every frame by 005464a0's normal path (00546b47..00546e36). busy =
+    /// 0053eaf0 (the triple-duel rotators' pending choice, <see cref="CombatScreen.RotatorBusy"/>); command = the input
+    /// mode +0x2e0 &amp; 0x188 (0x80 / 0x100 / 8 of 005446c0: a unit of a side this client controls is to act and nothing
+    /// plays, <see cref="CombatScreen.AwaitsCommand"/>). The controlled unit +0x2ac is cleared in the other modes, so the
+    /// flags +0x2be (book) / +0x2bf (special) are then 0. Spellbook: shown with book or without special, enabled with
+    /// book and not busy; Special: shown with special and not busy (its enabling untouched); Defend: shown, enabled with
+    /// command and not busy; Wait: enabled with command and not busy; AtbToggle: shown while not busy. Window vf 0x44 =
+    /// show (00a50040: byte +0x70), vf 0x3c = enable (00b95010 → 00a50e90: byte +200).
+    /// </summary>
+    void UpdateJogButtons()
+    {
+        if (_phase == BattlePhase.Tactics) return;
+        bool busy = _screen.RotatorBusy, command = _screen.AwaitsCommand;
+        var kind = command ? _jogButton : AbilityBook.Button.None;
+        bool book = kind == AbilityBook.Button.Spellbook, special = kind == AbilityBook.Button.Special;
+        SetJog("OnJog-Spellbook", book || !special, book && !busy);
+        SetJog("OnJog-Special", special && !busy, null);
+        SetJog("OnJog-Defend", true, command && !busy);
+        SetJog("OnJog-Wait", null, command && !busy);
+        SetJog("OnJog-AtbToggle", !busy, null);
+    }
+
+    void SetJog(string name, bool? visible, bool? enabled)
+    {
+        if (Screen.Find(name) is not { } b) return;
+        if (visible is bool v && b.Visible != v) b.Visible = v;
+        if (enabled is bool e && b.Enabled != e) b.Enabled = e;
     }
 
     internal void ToggleLogPublic() => ToggleLog();

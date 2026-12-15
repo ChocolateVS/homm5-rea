@@ -71,6 +71,9 @@ public partial class TripleRotator : Control
     /// <summary>0057e6c0: 0 not ours / no switch, 1 a pending choice (accept), 2 may change.</summary>
     int State => !Mine || !B.CanSwitchDuelArmy(_side) ? 0 : B.DuelArmyPending(_side) ? 1 : 2;
 
+    /// <summary>The rotator's vf 0x10 (0057e5b0): flee_start in state 0 and enabled, which is <see cref="State"/> 1 (0057e6c0).</summary>
+    public bool Pending => State == 1;
+
     bool Allowed => Mine && !_screen.Session.Busy && B.CanSwitchDuelArmy(_side);
 
     void Rotate(bool left)
