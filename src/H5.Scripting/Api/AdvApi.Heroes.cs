@@ -436,6 +436,8 @@ public sealed partial class AdventureScripting
             var h = HeroArg(c, 0, HeroIsNotExists);
             int mode = c.Int(1);
             World.Settings[$"role_mode:{h.Id}"] = (mode == 1 ? 1 : mode == 2 ? 2 : 0).ToString();
+            // Hero vf 0x2d0: the computer player's role spread and army exchanges read it (HeroState.AiRoleMode).
+            Change(() => h.AiRoleMode = mode == 1 ? 1 : mode == 2 ? 2 : 0);
         });
         Reg("SetHeroBiography", c => World.Settings[$"biography:{Hero(c, 0).Id}"] = c.Str(1));
         // 0x005d2560 (hero, ability 1..4, mode -1..1): the mode is checked first, then the index.

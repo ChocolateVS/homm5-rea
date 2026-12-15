@@ -34,8 +34,10 @@ public static class ProtocolInfo
     /// is drawn from the nearest ring (00b5f9f0), the armies' ATB rolls are drawn pair by pair (008560a0).
     /// 18: a battle's start draws come in the exe's creation order (<c>Battle.CtorDraws</c>: heroes and war machines, then
     /// the stacks from the last slot); instant combat fills the killed lists; Boots of Swiftness / Whispering Ring
-    /// change the army's speed (004bc0b0).</summary>
-    public const int Version = 18;
+    /// change the army's speed (004bc0b0).
+    /// 19: heroes carry the script's role mode (<c>HeroState.AiRoleMode</c>, hero vf 0x2d0); the computer player's upgrade
+    /// choice and regrades follow 00cdbcc0 / 00cdc8a0, and alternative upgrades regrade (004bbb10 goes by BaseCreature).</summary>
+    public const int Version = 19;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

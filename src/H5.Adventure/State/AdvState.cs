@@ -293,6 +293,11 @@ public sealed class HeroState
     public int AiRole;
     /// <summary>The role's partner hero id (hero vf 0x2c0, +0x220), −1 none.</summary>
     public int AiPartner = -1;
+    /// <summary>The script's role mode of the hero (SetHeroRoleMode 005e7260 → hero vf 0x2d0, read by vf 0x2d4): 0 free;
+    /// 1 or 2 keep it out of the computer player's role spread with role 0 (00868a40); 2 also bars every army exchange
+    /// with it (hero meetings 00c5ad90, the garrison hero of a town stay 009c4710).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int AiRoleMode;
     public List<SkillEntry> Skills = new();
     public List<string> Perks = new();
     public List<string> Spells = new();

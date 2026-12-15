@@ -304,6 +304,8 @@ public sealed partial class OriginalAdventureAI
     /// </summary>
     public void HeroesMeet(Engine.Adventure g, AdventureAiStats st, HeroState a, HeroState b)
     {
+        // 0x00c5ade3..0x00c5adfb: nothing when either hero has role mode 2 (vf 0x2d4, SetHeroRoleMode).
+        if (a.AiRoleMode == 2 || b.AiRoleMode == 2) return;
         if (TransferSides(g, st, a, b) is not { } ts) return;
         GreedyMerge(g, st, ts.Taker, ts.Giver, real: true);
         HandOverMachines(ts.Taker, ts.Giver);

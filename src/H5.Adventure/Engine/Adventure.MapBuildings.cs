@@ -69,7 +69,7 @@ public sealed partial class Adventure
     {
         var none = (default(string), new Resources(0, 0, 0, 0, 0, 0, 0));
         if (!Core.Creatures.TryGetValue(creature, out var cd)) return none;
-        bool regrade = cd.Upgrade;
+        bool regrade = IsUpgradedCreature(cd);
         var baseDef = regrade ? (Core.Creatures.GetValueOrDefault(cd.BaseCreature) ?? Core.Creatures.Values.FirstOrDefault(b => b.Upgrades.Contains(creature))) : cd;
         if (baseDef == null || upgrade < 1 || upgrade > baseDef.Upgrades.Count) return none;
         // A regrade needs at least two upgrades (FUN_004bbb10 checks the list holds more than one).
@@ -100,6 +100,16 @@ public sealed partial class Adventure
     /// </summary>
     public bool HillFortCanUpgrade(MapObject fort, string creature, int upgrade) => FilterCanUpgrade(fort.HillFortFilter, creature, upgrade);
 
+    /// <summary>
+    /// A creature the regrade rules treat through its base (004bbb10 / 004bbce0 / 004babd0 read creature +0x100, the
+    /// BaseCreature, and fall back to the creature itself when it is CREATURE_UNKNOWN): the Upgrade flag (+0x90), or
+    /// — the alternative upgrades, whose flag the data leaves false — no upgrades of its own and a BaseCreature that
+    /// lists it.
+    /// </summary>
+    public bool IsUpgradedCreature(H5.Core.Data.CreatureDef cd) =>
+        cd.Upgrade || (cd.Upgrades.Count == 0 && cd.BaseCreature.Length > 0
+                       && Core.Creatures.TryGetValue(cd.BaseCreature, out var b) && b.Upgrades.Contains(cd.Id));
+
     /// <summary>004bb440 over a CreaturesUpgradesFilter (the Hill Fort's, or a town's at CAdvMapTown +0x2e4).</summary>
     bool FilterCanUpgrade(UpgradesFilter? f, string creature, int upgrade)
     {
@@ -124,7 +134,7 @@ public sealed partial class Adventure
     bool FilterCanRegrade(UpgradesFilter? f, string creature, int upgrade)
     {
         if (!Core.Creatures.TryGetValue(creature, out var cd)) return false;
-        var baseDef = cd.Upgrade ? Core.Creatures.GetValueOrDefault(cd.BaseCreature) ?? Core.Creatures.Values.FirstOrDefault(b => b.Upgrades.Contains(creature)) : cd;
+        var baseDef = IsUpgradedCreature(cd) ? Core.Creatures.GetValueOrDefault(cd.BaseCreature) ?? Core.Creatures.Values.FirstOrDefault(b => b.Upgrades.Contains(creature)) : cd;
         if (baseDef == null || baseDef.Upgrades.Count < 2 || upgrade < 1 || upgrade > baseDef.Upgrades.Count) return false;
         if (baseDef.Upgrades[upgrade - 1] == creature) return false;
         if (f == null) return true;
@@ -185,7 +195,7 @@ public sealed partial class Adventure
     {
         if (!Core.Creatures.TryGetValue(creature, out var cd)) return false;
         var f = Map.Objects.ElementAtOrDefault(t.Object)?.TownFilter;
-        bool ok = cd.Upgrade ? FilterCanRegrade(f, creature, upgrade) : FilterCanUpgrade(f, creature, upgrade);
+        bool ok = IsUpgradedCreature(cd) ? FilterCanRegrade(f, creature, upgrade) : FilterCanUpgrade(f, creature, upgrade);
         if (!ok || UpgradeQuote(creature, upgrade, 1, false).Target is not { } target) return false;
         for (int tier = 1; tier <= 7; tier++)
             for (int v = 0; v < 3; v++)
@@ -222,7 +232,7 @@ public sealed partial class Adventure
         if (c.HillFort >= 0)
         {
             var fort = Map.Objects[c.HillFort];
-            bool upgraded = Core.Creatures.TryGetValue(s.Creature, out var scd) && scd.Upgrade;
+            bool upgraded = Core.Creatures.TryGetValue(s.Creature, out var scd) && IsUpgradedCreature(scd);
             if (upgraded ? !HillFortCanRegrade(fort, s.Creature, c.Upgrade) : !HillFortCanUpgrade(fort, s.Creature, c.Upgrade))
                 return "upgrade forbidden here";
         }

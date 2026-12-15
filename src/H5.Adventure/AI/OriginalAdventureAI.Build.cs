@@ -242,8 +242,10 @@ public sealed partial class OriginalAdventureAI
     /// cost (008e70d0), the build (CUpgradeTownBuildingCmd 005e91f0), then the hero's upgrades (009c4130) and purchase
     /// (00cde4c0) — V1 the same sum after; the largest V1 − V0 &gt; 0 (strict, 00e0be18 = 0.0; the first on ties) is
     /// built for real (the trade, then the build).
-    /// GAP-details: the simulated purchase goes to the town's visiting hero (town vf 0x18(1)) unless town vf 0x114 or
-    /// that hero's vf 0x2d4 == 2 sends it to the garrison (both unidentified; we always use the hero).
+    /// The simulated purchase always buys for the visiting hero; the town's other army (the garrison hero's
+    /// (town vf 0x18(1)) or the garrison's (vf 0x2c)) is passed to 00cde4c0 only as the offload target, and is dropped
+    /// when the town blocks AI garrisons (vf 0x114, <c>AiGarrisonBlocked</c>) or that hero is computer-owned
+    /// (004e9280) with script role mode 2 (vf 0x2d4) — the offload is not ported (row "Recruiting").
     /// </summary>
     void BuildDwellingForHero(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
     {
@@ -281,7 +283,8 @@ public sealed partial class OriginalAdventureAI
     /// The Blacksmith of a town stay (exe FUN_009c3b00(world, hero, town, flag), from 009c4710 at 0x009c4ab8 after the
     /// purchase): without a Blacksmith (town vf 0x34(5) &lt; 1) and with the flag set, it is built first — the market
     /// trade for its cost (008e70d0), CUpgradeTownBuildingCmd (005e91f0); it fails → nothing ("AI builds blacksmith to buy
-    /// war machine in town"); then the purchase FUN_00cddaf0 over the town's machine list (00cd3f50, gold prices):
+    /// war machine in town"); then the purchase FUN_00cddaf0 over the town's machine list (00cd3f50: the three ids of
+    /// 00f7c958 = 1, 3, 4 — ballista, first aid tent, ammo cart, in that order — each with its gold price, town vf 0xec):
     /// repeat — V0 = resource value (004ea050) + hero estimate (004eb050); each machine the hero lacks (hero vf 0x70) is
     /// bought on a simulation (trade, the buy command, vtable 00e19748) and V1 taken; the largest V1 − V0 &gt; 0 (strict,
     /// first on ties) is bought for real; stop when none gains.

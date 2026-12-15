@@ -200,6 +200,17 @@ sealed class AdvSimCommand : ICommand
             var heroes = g.S.Heroes.Where(h => h.Alive && h.Owner == p.Index).ToList();
             Console.WriteLine($"  p{p.Index + 1} {(UseOriginal(p.Index) ? "orig" : "simple"),-6} {p.Race,-16} {(p.Alive ? "alive" : "OUT"),-5} towns {g.S.Towns.Count(t => t.Owner == p.Index)} " +
                               $"mines {g.S.Objects.Values.Count(o => o.Owner == p.Index)} heroes {heroes.Count} gold {p.Purse[6]}");
+            // What the purse could still buy: the other resources, and per town the unsold stock and the buildings
+            // the build check passes today.
+            Console.WriteLine($"     purse {string.Join(" ", Enumerable.Range(0, 7).Select(i => p.Purse[i]))}");
+            foreach (var t in g.S.Towns.Where(t => t.Owner == p.Index))
+            {
+                var open = t.Built.Keys.Concat(Enumerable.Range(1, 7).Select(k => $"TB_DWELLING_{k}"))
+                    .Concat(new[] { "TB_TOWN_HALL", "TB_FORT", "TB_MARKETPLACE", "TB_TAVERN", "TB_BLACKSMITH", "TB_MAGIC_GUILD", "TB_SHIPYARD" })
+                    .Concat(Enumerable.Range(0, 10).Select(k => $"TB_SPECIAL_{k}")).Distinct()
+                    .Where(k => g.BuildCheck(t, k, null) == H5.Adventure.Engine.BuildDenial.CanBuild).ToList();
+                Console.WriteLine($"     town #{t.Object} dev {t.DevLevel} stock [{string.Join(" ", t.Available)}] buildable {open.Count} ({string.Join(",", open.Take(4))})");
+            }
             foreach (var h in heroes)
                 Console.WriteLine($"     {h.Name,-14} L{h.Level} exp {h.Experience} A{h.Attack} D{h.Defence} S{h.SpellPower} K{h.Knowledge} army {string.Join(", ", h.Army.Where(s => s != null).Select(s => s!.ToString()))}");
         }

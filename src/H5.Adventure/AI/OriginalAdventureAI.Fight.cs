@@ -117,8 +117,9 @@ public sealed partial class OriginalAdventureAI
     /// A siege against a town (arg 4's vf 0x54) gives the defender the town's Guard Post pair (FUN_00cd0a30,
     /// 00bc3b62..00bc3b93: <see cref="Engine.Adventure.GuardPostCreature"/> × <see cref="Engine.Adventure.GuardPostCount"/>)
     /// as its war machine (<see cref="AiArmyPower"/>).
-    /// GAP-details: the war machine part's level factor is taken from the defending hero like the stacks' (the exe
-    /// reads the defender object's vf 0x20); the state change of 009d1250 (attacker hero vf 0x21c == 4 against an owner whose vf 0x21c == 5, FUN_00c214d0) is not
+    /// The war machine part's level factor comes from the same defender object as the stacks' (004ea5c0 passes its
+    /// object to both 004ea520 and 004ea220, which read its vf 0x20), as here.
+    /// GAP-details: the state change of 009d1250 (attacker hero vf 0x21c == 4 against an owner whose vf 0x21c == 5, FUN_00c214d0) is not
     /// identified; the defender's estimate uses this AI's role table (an enemy hero counts as a freelancer).
     /// </summary>
     public static (int State, long Value) BattleEstimate(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff,

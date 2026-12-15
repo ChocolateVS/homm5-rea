@@ -309,16 +309,26 @@ public sealed partial class OriginalAdventureAI
     /// (<see cref="GarrisonExchange"/>); a dwelling built for the hero (009c41c0, <see cref="BuildDwellingForHero"/>);
     /// the creature upgrades (009c4130, <see cref="UpgradeInTown"/>); the creature purchase (00cde4c0); the Blacksmith
     /// and war machines (009c3b00, <see cref="BuyWarMachines"/>); the Talisman of Adventure; the town's
-    /// artifact merchant (009c3130); the garrison move (009c3f20, not for the garrison hero).
-    /// GAP-details: 009c3080 (the grail building), 00cdef70 (the four-entry town provider town vf 0x90, read as the
-    /// Haven training), and 00bc4e80 (Arcane Forge) are not ported;
-    /// 009c4710 also runs in an allied town (00a85030), ours only in an own one.
+    /// artifact merchant (009c3130); the garrison move (009c3f20, not for the garrison hero). First of all, in an own
+    /// town, the grail building (009c3080): not while the build period runs (town vf 0x9c), TB_GRAIL (0xe) not built
+    /// (vf 0x34) → the town's build (vf 0x6c = 00cd4a40), which itself needs the garrison hero or the visitor to carry
+    /// the Tear of Asha (hero vf 0xa4) and takes it (vf 0xa8) — our <see cref="Engine.BuildCmd"/> with the same checks.
+    /// GAP-details: 00cdef70 (the four-entry town provider town vf 0x90: per entry and stack the trial 00cdad20,
+    /// kept by the player value 004eb790 — read as the Haven training) and 00bc4e80 (Arcane Forge: town building 0x16
+    /// and Artificer, hero vf 0x174(0x11); its body is not decoded) are not ported; 009c4710 also runs in an allied
+    /// town (00a85030: there 00cdef70, 00bc4e80, the Avenger choice, the upgrades 009c4130, the Blacksmith 009c3b00,
+    /// the artifact merchant), ours only in an own one.
     /// </summary>
     void InOwnTown(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
     {
+        if (t.Owner == h.Owner && !BuildBlocked(g, t, diff) && t.Level("TB_GRAIL") < 1
+            && g.BuildCheck(t, "TB_GRAIL", g.Current.Purse) == BuildDenial.CanBuild)
+            Send(g, new BuildCmd(t.Object, "TB_GRAIL") { Player = h.Owner });
         ChooseFavoriteEnemies(g, st, diff, h, t);
         var gh = TownHeroes(g, t).Garrison;
-        bool exchanged = !h.Garrisoned && !t.AiGarrisonBlocked && t.Owner == h.Owner;
+        // 0x009c4838..0x009c4862: no exchange and no second upgrade pass when the town is blocked (vf 0x114) or its
+        // garrison hero has role mode 2 (vf 0x2d4).
+        bool exchanged = !h.Garrisoned && !t.AiGarrisonBlocked && t.Owner == h.Owner && gh?.AiRoleMode != 2;
         GarrisonExchange(g, st, h, t);
         if (!h.Alive) return;
         // 0x009c4a17: the dwelling build while the flag [ESP+0x1c] holds — always in a real stay; in a simulation not for
@@ -518,6 +528,13 @@ public sealed partial class OriginalAdventureAI
         BuyWarMachines(g, _stats, h, t, flag);
     }
 
+    /// <summary>Test hook: <see cref="InOwnTown"/>.</summary>
+    public void TownStayForTest(Engine.Adventure g, HeroState h, TownState t, int difficulty = 1)
+    {
+        _stats ??= AdventureAiStats.Load(g.Core);
+        InOwnTown(g, _stats, _stats.Difficulty[difficulty], h, t);
+    }
+
     /// <summary>Test hook: <see cref="UpgradeInTown"/>.</summary>
     public void UpgradeInTownForTest(Engine.Adventure g, HeroState h, TownState t)
     {
@@ -612,13 +629,13 @@ public sealed partial class OriginalAdventureAI
     ///     the partner becomes its collector (2) or supplier (3) and leaves the list;
     ///   • everybody left becomes a freelancer (role 0).
     /// The partner's role is collector or, when the supplier test FUN_00c5af30 holds, supplier (see SupplierTest).
-    /// GAP-details: the floor factor (map +0x6c) is not
-    /// traced (taken as 0); heroes fixed by SetHeroRoleMode (vf 0x2d4 ∈ {1, 2}, left out of the list and given role 0)
-    /// are not separated because the script setting is not visible to the engine.
+    /// Heroes fixed by SetHeroRoleMode (vf 0x2d4 ∈ {1, 2}, <see cref="HeroState.AiRoleMode"/>) are left out of the
+    /// list (00868a40) and get role 0.
+    /// GAP-details: the floor factor (map +0x6c) is not traced (taken as 0).
     /// </summary>
     public Dictionary<int, HeroRole> AssignRoles(Engine.Adventure g, List<HeroState> heroes, AdventureAiStats st, AdventureDifficulty diff)
     {
-        var list = heroes.OrderBy(h => SpreadWeight(st, diff, RoleOf(h), h)).ToList();
+        var list = heroes.Where(h => h.AiRoleMode is not (1 or 2)).OrderBy(h => SpreadWeight(st, diff, RoleOf(h), h)).ToList();
         int k = Math.Max(1, Math.Min(Math.Min((heroes.Count + 1) / 3 + 1, list.Count), heroes.Count));
         var commanders = new List<HeroState>();
         for (int i = 0; i < k && list.Count > 0; i++) { commanders.Add(list[^1]); list.RemoveAt(list.Count - 1); }
