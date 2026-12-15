@@ -34,18 +34,23 @@ public sealed partial class Adventure
         // player answers vf 0x6c == 4 (taken as "not in our game": UNVERIFIED).
         public bool? PlayerInGame(int mapPlayer) => mapPlayer >= 0 && g.PlayerByIndex(mapPlayer) != null;
 
-        // 0041b5e0: the town is created from the race's TOWN_ANY shared when a specialization was drawn; none otherwise.
+        // 0041b5e0: the town is created from the race's TOWN_ANY shared when a specialization was drawn; none otherwise. The
+        // draw is made at the town's place in the pass, so the optimistic check before the pass takes it as made.
         public SharedDef? RandomTown(MapObject o) =>
-            !g.S.RandomTownSpecs.ContainsKey(o.Index) ? SharedDef.Empty
+            !optimistic && !g.S.RandomTownSpecs.ContainsKey(o.Index) ? SharedDef.Empty
             : g.Db.SharedGroup("TOWN_ANY").Select(p => g.Db.Catalog.Get(p)).FirstOrDefault(d => d.TownType == o.TownType) ?? (SharedDef?)null;
 
         public bool? RandomDwelling(MapObject o) => g.S.RandomObjects.ContainsKey(o.Index);
         public bool? RandomMonster(MapObject o) => optimistic || !g.S.Obj(o.Index).Removed;
         public string? RandomArtifact(MapObject o) => optimistic ? "ARTIFACT_NONE" : g.S.Obj(o.Index).ArtifactId ?? "";
-        // 008b5840 draws on the tracker (T() % W): our set-up does not replay the tracker stream yet.
+        // 008b5840 draws on the tracker (T() % W). Our set-up replays the tracker's gameplay draws in the exe's order
+        // (AdvState.Tracker), but the stream also carries the render side's animation start draws (008b8710, not modelled),
+        // so a draw-dependent count is still not known exactly.
         public int? MineVariant(MapObject o) => null;
         public string? TownNeutralCreature(string? townType) => townType != null ? g.Db.TownNeutralCreature.GetValueOrDefault(townType) : null;
         public int? GeneratedArmy(H5.Core.Data.HeroInstance h) => h.Shared == null ? null : g.StartingArmyCreatures(h.Town, h.Shared.Specialization);
         public int SkillIndex(string id) => g.Db.Perks.TryGetValue(id, out var p) ? p.Index : -1;
+        public bool? OnWater(MapObject o) => g.Map.Floor(o.Pos.Floor) is { Data: { } t } f
+            ? TerrainPassability.IsWater(t, f.Index != 0, f.LayerTypes, (int)o.RawX, (int)o.RawY) : null;
     }
 }

@@ -20,13 +20,14 @@ public sealed partial class Adventure
     /// <summary>
     /// The Tear of Asha (map init 009960e0): the map editor places Graal artifact objects; one of them, picked at
     /// random, is where it is buried, and all of them are taken off the map. A map without one has no Tear of Asha
-    /// (and its obelisks uncover nothing).
+    /// (and its obelisks uncover nothing). The pick is T() % n (world vf 0x98 = the version tracker, unsigned DIV, 00a7fc34)
+    /// over the floors' objects, floor 0 first (UNVERIFIED: each floor's list taken in map order).
     /// </summary>
     void PlaceGrail()
     {
-        var spots = Map.Objects.Where(o => o.Kind == ObjectKind.Artifact && o.ArtifactId == GrailArtifact).ToList();
+        var spots = Map.Objects.Where(o => o.Kind == ObjectKind.Artifact && o.ArtifactId == GrailArtifact).OrderBy(o => o.Pos.Floor).ToList();
         if (spots.Count == 0) return;
-        S.Grail = spots[S.Rng.Next(spots.Count)].Pos;
+        S.Grail = spots[(int)(TrackerDraw() % (uint)spots.Count)].Pos;
         foreach (var o in spots) S.Obj(o.Index).Removed = true;
     }
 

@@ -845,6 +845,12 @@ public sealed class AdvState
     /// <summary>CWorld +0x50: the game's random seed (world vfunc 0x124), from which the moon calendar draws.</summary>
     public int WorldSeed;
     /// <summary>
+    /// The RNG state of the world's CRMVersionTracker (+0x64, vf 0x20 = 0050bcf0): seeded with the game seed, its first
+    /// draw is <see cref="WorldSeed"/>; every draw the exe makes on an object's +0x10 (the tracker) or on world vf 0x94 /
+    /// 0x98 continues it (docs/rules/WORLD_IDS.md "Tracker draws"). 0 in states saved before it existed.
+    /// </summary>
+    public int Tracker;
+    /// <summary>
     /// The exe's world id (object +8) of each map object, by map index, as the new game gives them (docs/rules/WORLD_IDS.md,
     /// <see cref="Engine.WorldIds"/>); the key of the per-object hashed streams. Null when the map's ids are not traced to
     /// the end (and in older saves): the streams then key on the map index.

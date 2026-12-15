@@ -6,17 +6,18 @@ world id, `object +8`. This file is the trace of how those ids are given at a ne
 same code serves MMH 5.5, which patches no part of it). The model is `src/H5.Adventure/Engine/WorldIds.cs` (one rule
 per construction, each with its exe address); tests `tests/H5.Adventure.Tests/WorldIdsTests.cs`.
 
-**Status: wired for the maps traced to the end** (worldid3, 2026-12-11). Every map-object class is now traced; the
+**Status: wired for the maps traced to the end** (worldid3, 2026-12-11; ships worldid4). Every map-object class is now traced; the
 replay `WorldIds.Compute(map, facts)` takes the game's random picks (random towns, dwellings, monsters, artifacts)
 from the set-up and stops only at a construction whose count is still open: a stock abandoned mine (its guard variant
 is a tracker draw), a seer hut with an award, a ship (the water test), a hero with an empty army whose generated
 stack count depends on its draw, a HERO_CLASS_NONE placeholder hero. A new game of a map traced to the end hands
 each object its id before the object's own set-up (`Adventure.SetupObjects`, `AdvState.WorldIds`), and every
 per-object hashed stream keys on it (`Adventure.WorldId`); other maps (and older saves) keep the map index.
-Coverage at a new game (all players, seed 7): MMH 5.5 52 maps traced to the end (every multiplayer map, A2M7 and
-A2M11 included); stock 3.1 17 (A2M1, A2M7, A1M4, A1M9, A1S1, A2M2, A2M4, A2M5, A2M8, A2M10, A2M12, A2M13, …), the
-others stop at their first abandoned mine (A1M2 #66, A2M11 #1065), a town or prison hero with an empty army, a seer
-hut with an award or a ship.
+Coverage at a new game (all players, seed 7; worldid4): MMH 5.5 54 of 70 maps traced to the end (every multiplayer map,
+A2C2M2 and SM5 now too: ships); stock 3.1 18 of 41 (A2M1, A2M7, A1M4, A1M9, A1S1, A2M2, A2M4, A2M5, A2M8, A2M10, A2M12,
+A2M13, A2C2M2, …). The others stop at an abandoned mine (stock 15: its guard variant is a tracker draw), a town or
+prison hero with an empty army (stock 6, MMH 11: the generated counts are tracker draws), a seer hut with an award
+(stock 4, MMH 7) — both blocked as below — and A2C3M5 does not start a new game (an index error in the set-up).
 
 ## The registry
 
@@ -92,7 +93,7 @@ Layers (ids, in order):
 | Building: Sanctuary, teleports (SUBTERRA_GATE, MONOLITH_*, WHIRLPOOL), Tavern, Black Market, Spell Shop, every other type (witch hut, tree of knowledge …) | 5 | TRACED (market / shop stock is not made at load: 009ce1e0) |
 | Building: creature banks (CRYPT, CYCLOPS_STOCKPILE, NAGA_BANK, PYRAMID, DRAGON_UTOPIA, DEMOLISH, UNKEMPT, DWARVEN_TREASURE, BLOOD_TEMPLE, TREANT_THICKET, GARGOYLE_STONEVAULT, SUNKEN_TEMPLE, NAGA_TEMPLE) 009cc7e0 | 6 (second CTrigger 009cca54; guards not made at load) | TRACED |
 | Building: LIGHTHOUSE, DEN_OF_THIEVES 00bca960 | 11 | TRACED |
-| Building: SHIP_GALEON 008e3130 | 11 on water, 0 on land ("Remove ship on land") | GAP: 00c0f400(floor vf 0x5c object vf 8 + 0x14, trunc x, trunc y clamped to W−2 / H−2): water when the 2×2 block of the byte grid +0x28 is all 0; else not water when 00c0f340 finds a type-0xb entry with a non-zero byte there, else water when byte [row(+0x48 table, 8-byte rows) +4][2x+1] > 0x8c — which map data the grid and the table are is not identified |
+| Building: SHIP_GALEON 008e3130 | 11 on water, 0 on land ("Remove ship on land"; ours removes it too, `SetupBoats`) | TRACED (worldid4): 00c0f400 runs on STerrainInfo (floor vf 0x5c → vf 8, +0x14; serializer 004faaf0) at trunc x, trunc y clamped to TilesX−1 / TilesY−1: water when the four vertex levels (chunk 7, +0x28 rows) are all 0; else not water under a TT_BIG_WATER layer (00c0f340: AdvMapTile +0x60 == 0xb with weight at a corner); else water when the half-tile water mask (chunk 10, +0x48: 4-byte row pointers, row 2y+1) at column 2x+1 is above 0x8c — `TerrainPassability.IsWater` |
 | Mine 00b09000, Garrison 00ca4ae0, Dwarven Warren 00457be0 | 11 + one CCreature per filled slot among the first 7 raw `armySlots` (init 00b08a60 / 00ca4980 / 004578b0 → 00b08450 → 004bd4d0) | TRACED (no CArmy object; CGhostEnchanted only in ghost mode) |
 | Monster 004effd0 (random: 0041ca20 picks the creature first) | 5 + min(7, creature + raw AdditionalStacks items, empty items included) CCreatures (004f0656) + a render pair (004ef190) when the first stack is a live creature | TRACED |
 | Artifact, ARTF_RANDOM_SPECIFIC | 5 + CArtifact (init 004ec660) + CArtifactCastingSource for WAND_OF_X (00ca7ce0) | TRACED |
@@ -150,10 +151,48 @@ Every reduction is an unsigned DIV of the raw draw (MS LCG twice, (s2 << 6) ^ (s
 5. after the passes: the reserve heroes' generated armies, the start-hero seeds and their armies, the town-less
    position draws, the Grail pick; then the game start's scripts (GAP).
 Not on the tracker: random artifacts (008e7a40 position hash), random dwellings' race (world-seed hash), hero set-up
-and the moons (world-seed hash). Ours: these setup draws use the game RNG (`S.Rng`, another generator) in our own
-order (players, then random towns and dwellings, towns, then the objects), so the tracker stream is not reproduced
-— the abandoned mine and generated-army counts that depend on it stay GAP (porting them needs the whole sequence
-above in exe order, including the magic system's candidate lists, which are not traced).
+and the moons (world-seed hash).
+
+**Ours (worldid4): the gameplay draws are on the tracker, in this order** (`AdvState.Tracker`, `ExeHashRandom.TrackerNext`;
+the game seed seeds it, the world seed is its first draw): the slots' random races (00c9fc00 over the slot's race list
+00c9e9f0: the player's towns' races (only the MainTown when set; a random town gives every race), else its heroes'
+(only the MainHero), plus the reserve heroes' when both are empty, else every race — one entry sets the race without a
+draw; UNVERIFIED: the per-object lists +0x164 / +0x168 are not parsed), the start towns of players without a MainTown
+(00c9f7b0: their towns of their race or TOWN_RANDOM_TYPE, % n; player vf 0x30 = +0x140 taken as "in the game":
+UNVERIFIED), then per pass-3 object in list order: a random town's specialization, the town's init (the garrison hero's
+generated army first, then the guild, runes and warcries; in a network game the start levels' extra draws before them),
+a random monster's two draws and every stack's size (004ee750), a random treasure, a dwelling's random creature offer
+(009a6040: u % 100 + 1 ≤ chance per creature, the dwelling's +0x10 — the tracker), a shrine's spell (00a80990 passes its
++0x10 to the magic system: runic slot 4, else the slot 0xc deck), an abandoned mine's variant, a single-creature
+dwelling's creature, a prison hero's generated army; after the passes the reserve heroes' armies, the start heroes
+(pass 0 the chosen ones, pass 1 one raw draw each → Range(draw, 0, n − 1) over the race's heroes in the pool's list order:
+AvailableHeroes or HEROES_ANY order; UNVERIFIED: the map-made pool heroes ahead of them are left out), the random
+prisoners' armies, the tavern refill's player picks and the Grail (floor 0 first). A map hero's empty army is not
+generated on the exe's path (GAP; ours still fills it from the game RNG, off the tracker).
+
+**Why the draw-dependent counts stay GAP: the render side draws on the tracker too.** 004b6400 → 008b96a0 → 008b8710
+(an animated visual's start): when the CAnimatedCreature (CRenderObject +0x2c, made by 008bb580 with the render
+object's +0x10 = the tracker) has a model (+0x24) whose animation list is not empty and +0x3c is clear, it draws
+T() % min(L, 10000), L = the animation length 008b7f10 (animation vf 0x3c(−1), adjusted by two named markers).
+Callers during the passes: the town's Exterior parts (00cd5be0 at 00cd5ff0, after each 00cd7f80 visual), the hero's
+render pair 008df730, stands 008b23e0 / 008b2550, statics with AnimSpeed ≠ 100 (00a80000, 00a80170), the ship part
+008da670, the special dwellings' vf 0x110 (00ce08b0 — not draw-free as assumed before), 00ce4530, 008dbfc0, 008dc9b0,
+008dffd0, 00ccf320, 00bc84c0. Replaying them needs each visual's animation (Granny) length and the exact conditions,
+not traced; until then the stream past the first animated visual is not the exe's, so `MineVariant` and the generated
+armies' counts are not taken from it. (A direct-call scan from 0041e600, 816 functions, found no other "object +0x10 →
+vf 0x20" site than 004ee750, 009a6040 and 008b8710; sites through world vf 0x94 / 0x98 or passed arguments are the known
+ones above.)
+
+**Seer huts / map objectives (open).** The 0x134-byte objective record (reader 00adf4f0; the seer hut's Quest reader
+00adae90 lists the same fields): Name +4, CaptionFileRef +0x10, ObscureCaptionFileRef +0x1c, DescriptionFileRef +0x28,
+ProgressCommentsFileRef +0x34, Kind +0x40, Parameters +0x44, Timeout +0x50, Holdout +0x54, CheckDelay +0x58,
+Dependencies +0x5c, InstantVictory +0x68, TargetGlance +0x6c, Award +0xa0 (0x60 bytes), TakeContribution +0x100,
+CanUncomplete, IsInitialyActive, IsInitialyVisible, IsHidden, Ignore, ShowCompleted, NeedComplete (+0x101..+0x107),
+StateChangeTrigger +0x108, SoundActivated / Complete / Failed +0x11c / +0x124 / +0x12c. The CObjective constructor
+00c60eb0 reads its argument as type = [0xc], parameters at +0x34 (factory vf 0(type, arg + 0x34)), conditions for
+[0x15] / [0x16] / [0x40] ≥ 0, composite for byte +0x52, the list [0x17]..[0x18], the award copy [0x28..0x3f]: the award
+matches the record at +0xa0 but the type does not (+0x30 lies in DescriptionFileRef), so its argument is another
+struct (built by 00a327a0 for the map objectives, by 00afb530 for the seer hut) — not mapped yet.
 
 ## What one save file of the original game would verify
 A save made by the original game (stock 3.1 or MMH 5.5) **on day 1, before any move**, of a known map (a stock

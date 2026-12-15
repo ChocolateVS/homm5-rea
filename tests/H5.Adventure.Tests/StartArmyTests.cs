@@ -45,14 +45,17 @@ public class StartArmyTests(Fixture f)
         Assert.Equal(4, Engine.Adventure.StartArmyCount(7, 0.7f, 0.9f, 0));            // (float)4.9 → 4
     }
 
-    static Rng Copy(Rng r) => new() { S0 = r.S0, S1 = r.S1, S2 = r.S2, S3 = r.S3 };
+    /// <summary>A copy of the version tracker's state (the generated army's rolls draw on hero +0x10 = the tracker).</summary>
+    sealed class Tracker { public int S; }
 
-    static int Roll(Engine.Adventure g, Rng r, string creature, string key)
+    static Tracker Copy(Engine.Adventure g) => new() { S = g.S.Tracker };
+
+    static int Roll(Engine.Adventure g, Tracker r, string creature, string key)
     {
         var gen = g.Db.Stats.Node("HeroArmyGeneration");
         float min = key.Length == 0 ? 0 : (float)gen.Dbl("MinWeekGrowthCoef_" + key);
         float max = key.Length == 0 ? 0 : (float)gen.Dbl("MaxWeekGrowthCoef_" + key);
-        return Engine.Adventure.StartArmyCount(g.Core.Creatures[creature].WeeklyGrowth, min, max, (uint)(r.NextU64() >> 32));
+        return Engine.Adventure.StartArmyCount(g.Core.Creatures[creature].WeeklyGrowth, min, max, ExeHashRandom.TrackerNext(ref r.S));
     }
 
     static List<(string, int)> Army(HeroState h) => h.Army.Where(s => s != null).Select(s => (s!.Creature, s.Count)).ToList();
@@ -65,13 +68,13 @@ public class StartArmyTests(Fixture f)
         var g = f.NewGame();
         var h = new HeroState { Town = "TOWN_ACADEMY", Specialization = "HERO_SPEC_NONE" };
         h.Army[5] = new Stack("CREATURE_TITAN", 9);
-        var r = Copy(g.S.Rng);
+        var r = Copy(g);
         var want = new List<(string, int)>();
         foreach (var (c, t) in new[] { ("CREATURE_GREMLIN", 1), ("CREATURE_STONE_GARGOYLE", 2), ("CREATURE_IRON_GOLEM", 3) })
             if (Roll(g, r, c, "Tier" + t) is > 0 and var n) want.Add((c, n));
         g.GiveStartingArmy(h);
         Assert.Equal(want, Army(h));
-        Assert.Equal(r.S0, g.S.Rng.S0);
+        Assert.Equal(r.S, g.S.Tracker);
     }
 
     // Specialisation creature of tier 1..3: only NumSuchStacks_SpecTierN separate stacks of it (never merged).
@@ -80,7 +83,7 @@ public class StartArmyTests(Fixture f)
     {
         var g = f.NewGame();
         var h = new HeroState { Town = "TOWN_HEAVEN", Specialization = "HERO_SPEC_ARCHERS" };
-        var r = Copy(g.S.Rng);
+        var r = Copy(g);
         int stacks = g.Db.Stats.Node("HeroArmyGeneration").Int("NumSuchStacks_SpecTier2");
         var want = new List<(string, int)>();
         for (int i = 0; i < stacks; i++) want.Add(("CREATURE_ARCHER", Math.Max(1, Roll(g, r, "CREATURE_ARCHER", "SpecTier2"))));
@@ -96,7 +99,7 @@ public class StartArmyTests(Fixture f)
     {
         var g = f.NewGame();
         var h = new HeroState { Town = "TOWN_PRESERVE", Specialization = "HERO_SPEC_UNICORNS" };
-        var r = Copy(g.S.Rng);
+        var r = Copy(g);
         var want = new List<(string, int)>();
         if (Roll(g, r, "CREATURE_PIXIE", "Tier1") is > 0 and var a) want.Add(("CREATURE_PIXIE", a));
         if (Roll(g, r, "CREATURE_BLADE_JUGGLER", "Tier2") is > 0 and var b) want.Add(("CREATURE_BLADE_JUGGLER", b));
@@ -104,7 +107,7 @@ public class StartArmyTests(Fixture f)
         want.Add(("CREATURE_UNICORN", 1));
         g.GiveStartingArmy(h);
         Assert.Equal(want, Army(h));
-        Assert.Equal(r.S0, g.S.Rng.S0);
+        Assert.Equal(r.S, g.S.Tracker);
     }
 
     // full = false: one creature of the tier-1 base, no random draw.

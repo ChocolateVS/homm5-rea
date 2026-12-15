@@ -120,7 +120,9 @@ public sealed partial class Adventure
         if (min is < 1 or > 5 || max is < 1 or > 5) return null;
         var l = new List<string>();
         for (int lvl = min; lvl <= max; lvl++) l.AddRange(SpellsOf(lvl, school));
-        return l.Count == 0 ? null : l[S.Rng.Next(l.Count)];
+        // The rng argument: every caller passes an object's +0x10 — the version tracker (town 00cd1b40 / 00ccfd30 / 00ccfe90,
+        // shrine 00a80a38 with [this − 0xb8]); u % n unsigned.
+        return l.Count == 0 ? null : l[(int)(TrackerDraw() % (uint)l.Count)];
     }
 
     List<string>[]? _spellDeck;
@@ -141,7 +143,7 @@ public sealed partial class Adventure
             deck.AddRange(SpellsOf(level, school));
             if (deck.Count == 0) return null;
         }
-        int i = S.Rng.Next(deck.Count);
+        int i = (int)(TrackerDraw() % (uint)deck.Count);   // the shrine's +0x10 (00a80a38): the version tracker
         var id = deck[i];
         deck.RemoveAt(i);
         return id;
@@ -233,13 +235,13 @@ public sealed partial class Adventure
             for (int k = 0; k < want; k++)
             {
                 if (cand.Count == 0) { ranOut = true; break; }
-                int i = S.Rng.Next(cand.Count);
+                int i = (int)(TrackerDraw() % (uint)cand.Count);   // town +0x10 = the version tracker
                 list.Add(cand[i]);
                 cand.RemoveAt(i);
             }
             if (!ranOut && cand.Count > 0)
             {
-                int i = S.Rng.Next(cand.Count);
+                int i = (int)(TrackerDraw() % (uint)cand.Count);
                 t.LibrarySpells.Add(cand[i]);
             }
             foreach (var id in Buckets.All[lvl])
@@ -292,7 +294,7 @@ public sealed partial class Adventure
     {
         if (!S.Networked) return;
         int draws = ExeHashRandom.Range(ExeHashRandom.Hash(WorldId(t.Object), S.TurnPasses, WorldPlayerEntries), 0, 5);
-        for (int i = 0; i < draws; i++) S.Rng.NextU64();
+        for (int i = 0; i < draws; i++) TrackerDraw();
         if (building == "TB_MAGIC_GUILD") RollMageGuild(t, oldLevel + 1, 5);
         if (building != "TB_SPECIAL_1") return;
         if (t.Type == "TOWN_FORTRESS")

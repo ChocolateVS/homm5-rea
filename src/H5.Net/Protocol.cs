@@ -23,8 +23,9 @@ public static class ProtocolInfo
     /// 00bbff00); the damage roll takes the exe's float range (<c>Rng.RangeX87</c>).
     /// 12: towns on no floor carry their entrance (<c>TownState.Entrance</c>, town vf 0xc4), where a tavern hire there is put.
     /// 13: a mine moat carries each cell's mine entry (<c>SiegeState.MineEntries</c>, 0085c7f0); every battle-RNG float draw
-    /// is the exe's float range (<c>Rng.RangeX87</c>).</summary>
-    public const int Version = 13;
+    /// is the exe's float range (<c>Rng.RangeX87</c>).
+    /// 14: the state carries the version tracker's RNG (<c>AdvState.Tracker</c>), the set-up and object draws' stream.</summary>
+    public const int Version = 14;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

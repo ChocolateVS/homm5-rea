@@ -16,13 +16,15 @@ public sealed partial class Adventure
     /// <summary>Creates the initial state for a map and returns the engine plus the opening events.</summary>
     public static (Adventure Game, List<AdvEvent> Opening) NewGame(AdventureDb db, AdvMap map, GameSetup setup)
     {
-        var s = new AdvState { MapId = map.Id, Rng = new Rng(setup.Seed), WorldSeed = ExeHashRandom.WorldSeed(unchecked((int)setup.Seed)), Difficulty = Math.Clamp(setup.Difficulty, 0, 3), Campaign = setup.Campaign, Networked = setup.Networked };
+        var s = new AdvState { MapId = map.Id, Rng = new Rng(setup.Seed), Tracker = unchecked((int)setup.Seed), Difficulty = Math.Clamp(setup.Difficulty, 0, 3), Campaign = setup.Campaign, Networked = setup.Networked };
+        // 00c9faff..00c9fb12, 00997be9: the version tracker is seeded with the game seed; its first draw is the world seed.
+        s.WorldSeed = unchecked((int)ExeHashRandom.TrackerNext(ref s.Tracker));
         var g = new Adventure(db, map, s);
         g._ev = new List<AdvEvent>();
         g.GhostMode = setup.GhostMode;
         g.SetupPlayers(setup);
+        g.DrawStartTowns();
         g.ResolveRandomObjects();
-        g.SetupTowns();
         g.SetupObjects();
         g._campaignExtras = setup.Campaign ? setup.CampaignExtras : new();
         g.SetupHeroes();
@@ -85,7 +87,13 @@ public sealed partial class Adventure
         {
             var mp = Map.Players[ps.MapPlayer];
             var race = ps.Race ?? mp.Race;
-            if (!PlayableRaces.Contains(race)) race = PlayableRaces[S.Rng.Next(PlayableRaces.Length)];
+            if (!PlayableRaces.Contains(race))
+            {
+                // 00c9e9f0 gives the slot its race list; one entry sets the race, otherwise 00c9fa80 (00c9fc00) draws
+                // list[T() % n] (an unsigned DIV of the tracker's raw draw) for a slot whose race is random.
+                var list = SlotRaces(mp);
+                race = list.Count == 1 ? list[0] : list[(int)(TrackerDraw() % (uint)list.Count)];
+            }
             var p = new PlayerState { Index = mp.Index, Team = teams[mp.Index] >= 0 ? teams[mp.Index] : mp.Team, Race = race, Colour = PlayerColour(mp), Human = ps.Human && mp.CanBeHuman };
             p.Purse = StartPurse(p.Human);
             // 00c9fa80: the map's DenyFogOfWarForAllies, each through vf 0x228(id, 0) (004fd550 adds an id once).
@@ -93,6 +101,67 @@ public sealed partial class Adventure
             foreach (var f in Map.Floors)
                 p.Explored.Add(f == null ? Array.Empty<bool>() : new bool[f.Width * f.Height]);
             S.Players.Add(p);
+        }
+    }
+
+    /// <summary>One raw draw of the world's version tracker (<see cref="AdvState.Tracker"/>, 0050bcf0): the RNG behind
+    /// every set-up draw on an object's +0x10 or world vf 0x94 / 0x98.</summary>
+    uint TrackerDraw() => ExeHashRandom.TrackerNext(ref S.Tracker);
+
+    /// <summary>
+    /// The race list 00c9e9f0 gives a player slot (slot +0x50; races in 00f73cc4 order = <see cref="PlayableRaces"/>):
+    /// the races of the player's map towns (only the MainTown when it is set; a TOWN_RANDOM_TYPE town gives every race not
+    /// in its list at +0x168..+0x16c, found with 004bd970); else the races of its map heroes (only the MainHero when set;
+    /// a hero whose shared +0xf8 is 0 gives every race not in its list +0x164..+0x168 to a third mask instead), with the
+    /// reserve heroes' races added when the first two are empty; else that third mask; else (the warning "has no heroes and
+    /// no towns") every race. UNVERIFIED: the two per-object lists are not parsed (taken as empty, i.e. every race), and
+    /// shared +0xf8 is taken as the hero's race.
+    /// </summary>
+    List<string> SlotRaces(MapPlayer mp)
+    {
+        var town = new bool[PlayableRaces.Length];
+        var hero = new bool[PlayableRaces.Length];
+        var anyHero = new bool[PlayableRaces.Length];
+        void Mark(bool[] m, string? race) { int i = Array.IndexOf(PlayableRaces, race); if (i >= 0) m[i] = true; }
+        foreach (var o in Map.Objects)
+        {
+            if (o.Owner != mp.Index) continue;
+            if (o.Kind == ObjectKind.Hero && o.Hero?.Shared is { } hs && (mp.MainHeroUid == null || mp.MainHeroUid == o.Uid))
+            {
+                if (PlayableRaces.Contains(hs.Town)) Mark(hero, hs.Town);
+                else Array.Fill(anyHero, true);
+            }
+            else if (o.Kind == ObjectKind.Town && (mp.MainTownUid == null || mp.MainTownUid == o.Uid))
+            {
+                var type = o.PlacedTownType ?? o.TownType;
+                if (type == RandomTownType) Array.Fill(town, true);
+                else Mark(town, type);
+            }
+        }
+        if (!town.Any(x => x) && !hero.Any(x => x))
+            foreach (var hi in mp.ReserveHeroInstances) Mark(hero, hi.Shared?.Town);
+        var pick = town.Any(x => x) ? town : hero.Any(x => x) ? hero : anyHero.Any(x => x) ? anyHero : null;
+        return PlayableRaces.Where((r, i) => pick == null || pick[i]).ToList();
+    }
+
+    /// <summary>The start town 00c9f7b0 drew for a player whose map MainTown is not set (map player index → town object).</summary>
+    readonly Dictionary<int, int> _drawnStartTowns = new();
+
+    /// <summary>
+    /// 00c9f7b0 (from 00c9fa80, after the races): for each map player 1..N whose player is live, answers vf 0x30
+    /// (player +0x140; taken as "in the game": UNVERIFIED) and has no live MainTown (00a14bc0), the map's towns of that owner
+    /// whose shared town type (+0xfc) is the player's race or TOWN_RANDOM_TYPE, in map order; with n of them one tracker
+    /// draw picks list[T() % n] (unsigned DIV, 00c9f9dc) as the player's start town.
+    /// </summary>
+    void DrawStartTowns()
+    {
+        foreach (var p in S.Players.OrderBy(p => p.Index))
+        {
+            var mp = Map.Players[p.Index];
+            if (mp.MainTownUid != null && Map.Objects.Any(o => o.Kind == ObjectKind.Town && o.Uid == mp.MainTownUid)) continue;
+            var cand = Map.Objects.Where(o => o.Kind == ObjectKind.Town && o.Owner == p.Index
+                && (o.PlacedTownType ?? o.TownType) is var t && (t == p.Race || t == RandomTownType)).ToList();
+            if (cand.Count > 0) _drawnStartTowns[p.Index] = cand[(int)(TrackerDraw() % (uint)cand.Count)].Index;
         }
     }
 
@@ -125,9 +194,18 @@ public sealed partial class Adventure
         NumberColours.Contains(mp.Colour, StringComparer.OrdinalIgnoreCase) ? mp.Colour.ToUpperInvariant()
             : NumberColours[Math.Clamp(mp.Index, 0, NumberColours.Length - 1)];
 
-    void SetupTowns()
+    /// <summary>
+    /// A map town at its place in the object pass (0041d360): a random one first draws its specialization (0041b5e0, a
+    /// tracker draw), then the town is made and initialised (00cd6bc0 / 00cd79d0: its garrison hero's generated army, then
+    /// the guild, runes and warcries, all tracker draws) before the next object.
+    /// </summary>
+    void SetupMapTown(MapObject o)
     {
-        foreach (var o in Map.OfKind(ObjectKind.Town))
+        if (o.PlacedTownType == RandomTownType)
+        {
+            DrawTownSpecialization(o, TownRace(o, 0));
+            o.Specialization = S.RandomTownSpecs.GetValueOrDefault(o.Index);
+        }
         {
             var type = o.TownType ?? "TOWN_HEAVEN";
             var owner = PlayerByIndex(o.Owner) != null ? o.Owner : -1;
@@ -184,6 +262,9 @@ public sealed partial class Adventure
                 ? dcd.WeeklyGrowth : 0;
         // FUN_00cd79d0: the guild, runes and warcries are rolled after the initial buildings. The map's per-town
         // spellIDs (AdvMapTown +0xf4) are copied by FUN_00cd1650 into the init record but FUN_00cd5be0 never reads them.
+        // 00cd79d0: with a live owner the garrison hero is made (009aae90) and, when his army is empty, given the generated
+        // army (009a96d0 → vf 0x1f0(1)) before the spells are rolled: his tracker draws come first.
+        if (mapLoad && owner >= 0 && o.GarrisonHero != null) PreRollArmy(o.GarrisonHero);
         RollTownSpells(t);
         RollTradeGuild(t);   // the start levels go through 00cd4a40 (00cd6460), which draws for ability 0x1d
         // 00cd6460 after the start levels (free builds, no reset): counter +0x178 = vf 0x80, the owner's build period.
@@ -210,9 +291,9 @@ public sealed partial class Adventure
             // The artifact generator's counts (+4 of its records, 009cf5f0) rise for every artifact made through it, in the
             // order 0041d360 makes the objects: a placed hero's artifacts with the hero (009aa300), before later picks.
             if (HeroMadeAtLoad(o) is { } h) foreach (var a in h.Artifacts) CountGeneratedArtifact(a);
-            if (ids == null || o.Kind == ObjectKind.Static) { SetupObject(o); continue; }
+            if (ids == null || o.Kind == ObjectKind.Static) { SetupPassObject(o); continue; }
             S.WorldIds![o.Index] = next;                     // own offset 0 (a random artifact's comes after its pick)
-            SetupObject(o);
+            SetupPassObject(o);
             var (n, own, _, gap) = WorldIds.ObjectRule(o, facts);
             if (gap != null) throw new InvalidOperationException($"world ids: {gap} at #{o.Index}");
             S.WorldIds[o.Index] = n == 0 ? -1 : next + own;
@@ -221,6 +302,31 @@ public sealed partial class Adventure
         _newGamePass = false;
     }
     bool _newGamePass;
+
+    /// <summary>One object of the new game's pass 3 (0041d360), with the tracker draws of its creation in the exe's order.</summary>
+    void SetupPassObject(MapObject o)
+    {
+        if (o.Kind == ObjectKind.Town) SetupMapTown(o);
+        // 00455ea0: a prison's editor hero is made in the constructor; an empty army is generated at once (0045a320 < 1 →
+        // vf 0x1f0(1), its rolls on the tracker). Kept for the hero made in SetupHeroes.
+        if (o.Kind == ObjectKind.Prison && !o.RandomHero && o.Hero?.Shared != null) PreRollArmy(o.Hero);
+        SetupObject(o);
+    }
+
+    /// <summary>Generated armies the object pass rolled for heroes made later in <see cref="SetupHeroes"/> (by map instance).</summary>
+    readonly Dictionary<HeroInstance, Stack?[]> _preRolledArmies = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The generated army (vf 0x1f0(1) = 00b57de0) of a hero the exe builds during the object pass with an empty editor army
+    /// (a prison's hero, a town's garrison hero), rolled at that point of the tracker stream.
+    /// </summary>
+    void PreRollArmy(HeroInstance hi)
+    {
+        if (hi.Shared == null || hi.Army.Any(a => a.Count > 0 && a.Creature.Length > 0)) return;
+        var tmp = new HeroState { DefId = hi.Shared.Id, Town = hi.Town, Specialization = hi.Shared.Specialization ?? "" };
+        GiveStartingArmy(tmp);
+        _preRolledArmies[hi] = tmp.Army;
+    }
 
     /// <summary>The hero 0041d360 makes with this object at a new game: a map hero of a player in the game (0041ce20),
     /// a prison's editor hero (00456134), a town's garrison hero with a live owner (00cd79d0).</summary>
@@ -312,7 +418,7 @@ public sealed partial class Adventure
                 case ObjectKind.AbandonedMine:
                 {
                     var os = S.Obj(o.Index);
-                    var v = PickWeighted(o.Shared.GuardVariants.Select(gv => gv.Chance).ToList());
+                    var v = AbandonedMineVariant(o.Shared.GuardVariants.Select(gv => gv.Chance).ToList());
                     if (v >= 0) foreach (var g in o.Shared.GuardVariants[v].Guards) os.Guards.Add(new Stack(g.Creature, g.Count));
                     break;
                 }
@@ -349,7 +455,8 @@ public sealed partial class Adventure
     /// 0x5e, 0x5f take another path, <see cref="RedrawSingleCreatureDwelling"/>) over the shared's creature list: with a creature level (+0x128, the
     /// random dwelling's 4..7) the creatures of that tier (creature +0x8c); otherwise, when the instance's
     /// RandomCreatures (+0x9c) is set or its creaturesEnabled is empty, each creature with a chance that starts at 20
-    /// and rises by 10 per creature (rand % 100 + 1 ≤ chance, the dwelling's generator — here the game RNG), else the
+    /// and rises by 10 per creature (u % 100 + 1 ≤ chance, u = the dwelling's +0x10 vf 0x20 = a version tracker draw,
+    /// unsigned; 009a6129), else the
     /// creaturesEnabled flags. A list left empty takes the first creature.
     /// </summary>
     bool[] DwellingOffer(MapObject o)
@@ -363,7 +470,7 @@ public sealed partial class Adventure
         {
             if (!Core.Creatures.TryGetValue(creatures[i], out var cd)) continue;
             if (level >= 1) on[i] = cd.Tier == level;
-            else if (random) { chance += 10; on[i] = S.Rng.Range(0, 99) + 1 <= chance; }
+            else if (random) { chance += 10; on[i] = TrackerDraw() % 100 + 1 <= chance; }
             else on[i] = i < o.CreaturesEnabled.Length && o.CreaturesEnabled[i];
         }
         if (creatures.Count > 0 && !on.Any(x => x)) on[0] = true;
@@ -433,27 +540,43 @@ public sealed partial class Adventure
             S.Heroes.Add(h);
             S.HeroPool.Remove(h.DefId);
         }
-        // Players without a hero start with one in their main town (map "HeroInTown"), drawn from their race.
+        // Players without a hero start with one in their main town (map "HeroInTown"), drawn from their race. 0041bf80 runs
+        // two passes over the set-up's players: pass 0 the players with a chosen start hero (no draw), pass 1 the others —
+        // one raw tracker draw each (world vf 0x98 at 0041c08b) seeds the pool's pick 00ce8050: 008e7840(draw, 0, n − 1) over
+        // the pool's list (+0x48, in the order the pool was filled: map heroes first, then AvailableHeroes or HEROES_ANY,
+        // 00ce8220) of the heroes of the race the player may get. Each start hero then gets his generated army (vf 0x1f0(1)).
+        var starts = new List<(PlayerState P, TownState Town, List<HeroDef> Def)>();
         foreach (var p in S.Players)
         {
             if (S.Heroes.Any(h => h.Owner == p.Index)) continue;
             var mp = Map.Players[p.Index];
             if (!mp.HeroInTown) continue;
-            var town = S.Towns.FirstOrDefault(t => Map.Objects[t.Object].Uid == mp.MainTownUid) ?? S.Towns.FirstOrDefault(t => t.Owner == p.Index);
+            var town = S.Towns.FirstOrDefault(t => Map.Objects[t.Object].Uid == mp.MainTownUid)
+                ?? (_drawnStartTowns.TryGetValue(p.Index, out int dt) ? S.Town(dt) : null)
+                ?? S.Towns.FirstOrDefault(t => t.Owner == p.Index);
             if (town == null) continue;
             // Candidates as the exe's hero lists (00c9f330): HEROES_ANY members of the race that are not ScenarioHero.
+            var order = PoolListOrder();
             var def = Heroes.Values.Where(d => d.Town == town.Type && IsHireable(d, mp) && Db.InHeroesAny(d) && !Db.IsScenarioHero(d))
-                .OrderBy(d => d.Id, StringComparer.Ordinal).ToList();
+                .OrderBy(d => order.TryGetValue(d.Id, out int k) ? k : int.MaxValue).ThenBy(d => d.Id, StringComparer.Ordinal).ToList();
             if (def.Count == 0) continue;
-            // Custom game: the starting hero chosen on UI/CustomGameWait (00c9e1e0) replaces the random pick.
-            var chosen = _startHeroes.GetValueOrDefault(p.Index) is { } sh ? def.FirstOrDefault(d => d.Id == sh) : null;
-            var pick = chosen ?? def[S.Rng.Next(def.Count)];
-            var h = HeroFromDef(pick, p.Index, EntranceOf(town));
-            SetUpHeroBook(h);
-            h.InTown = town.Object;
-            GiveStartingArmy(h);
-            S.Heroes.Add(h);
+            starts.Add((p, town, def));
         }
+        foreach (bool chosenPass in new[] { true, false })
+            foreach (var (p, town, def) in starts)
+            {
+                // Custom game: the starting hero chosen on UI/CustomGameWait (00c9e1e0) replaces the random pick.
+                var chosen = _startHeroes.GetValueOrDefault(p.Index) is { } sh ? def.FirstOrDefault(d => d.Id == sh) : null;
+                if ((chosen != null) != chosenPass) continue;
+                var free = def.Where(d => !S.Heroes.Any(x => x.DefId == d.Id)).ToList();
+                if (chosen == null && free.Count == 0) continue;
+                var pick = chosen ?? free[ExeHashRandom.Range(unchecked((int)TrackerDraw()), 0, free.Count - 1)];
+                var h = HeroFromDef(pick, p.Index, EntranceOf(town));
+                SetUpHeroBook(h);
+                h.InTown = town.Object;
+                GiveStartingArmy(h);
+                S.Heroes.Add(h);
+            }
         foreach (var h in S.Heroes) h.Mana = MaxMana(h);
     }
 
@@ -486,6 +609,20 @@ public sealed partial class Adventure
                 os.PrisonerDef = id;
                 os.PrisonerArmy = tmp.Army;
             }
+    }
+
+    /// <summary>
+    /// The order of the heroes pool's list (+0x48) as 00ce8220 fills it: the map's AvailableHeroes (+0x2f4 list), or, when it
+    /// is empty, the RPGRoot group HEROES_ANY in its order (hero id → position). UNVERIFIED: the heroes the map load put in
+    /// the pool before it (map heroes, prisoners, reserves) are left out, which keeps the relative order of the others.
+    /// </summary>
+    Dictionary<string, int> PoolListOrder()
+    {
+        var res = new Dictionary<string, int>(StringComparer.Ordinal);
+        IEnumerable<string> ids = Map.AvailableHeroes.Count > 0 ? Map.AvailableHeroes
+            : Db.SharedGroup("HEROES_ANY").Select(path => Core.HeroByPath(path)?.Id).OfType<string>();
+        foreach (var id in ids) res.TryAdd(id, res.Count);
+        return res;
     }
 
     static bool IsHireable(HeroDef d, MapPlayer mp) =>
@@ -567,7 +704,14 @@ public sealed partial class Adventure
             FavoriteEnemies = hi.FavoriteEnemies.ToList(),
         };
         foreach (var a in hi.Army) h.Army.TryAdd(a.Creature, a.Count);
-        if (h.Army.StackCount() == 0) GiveStartingArmy(h);
+        // A prison's or town's hero got his generated army during the object pass (PreRollArmy). A map hero's empty army is
+        // not generated on the exe's path (0041cf10 / 009aaed0 call no vf 0x1f0): GAP — ours still fills it, on the game
+        // RNG so that the tracker stream stays the exe's.
+        if (h.Army.StackCount() == 0)
+        {
+            if (_preRolledArmies.Remove(hi, out var pre)) h.Army = pre;
+            else GiveStartingArmy(h, draw: NextRand32);
+        }
         // 009aacb0 after creating the hero: vf 0x304 (00b4ce30, clamped) with the combined Editable's TalismanLevel, then
         // vf 0x384 (00b56b50) grants the talisman spells.
         SetTalismanLevel(h, hi.TalismanLevel);
@@ -588,8 +732,10 @@ public sealed partial class Adventure
     /// tier 1 and 2 bases and one forced stack of it (FUN_00b513e0(0, 0, 1, 1)). Each roll is <see cref="StartArmyCount"/>;
     /// every stack goes into the first empty slot (FUN_0045a290), never merged with another.
     /// </summary>
-    public void GiveStartingArmy(HeroState h, bool full = true)
+    public void GiveStartingArmy(HeroState h, bool full = true, Func<uint>? draw = null)
     {
+        // 00b513e0 draws on [hero − 0xc] = the hero's +0x10: the version tracker (one raw draw per roll, forced or not).
+        draw ??= TrackerDraw;
         for (int i = 0; i < h.Army.Length; i++) h.Army[i] = null;
         var tierBase = StartArmyBases(h.Town);
         if (!full)
@@ -603,8 +749,8 @@ public sealed partial class Adventure
         {
             // GAP: the exe has no guard here (a town without that tier's base dereferences record 0); we skip it.
             if (creature == null || !Core.Creatures.TryGetValue(creature, out var cr)) return;
-            int n = tierKey.Length == 0 ? StartArmyCount(cr.WeeklyGrowth, 0, 0, NextRand32())
-                : StartArmyCount(cr.WeeklyGrowth, Coef($"MinWeekGrowthCoef_{tierKey}"), Coef($"MaxWeekGrowthCoef_{tierKey}"), NextRand32());
+            int n = tierKey.Length == 0 ? StartArmyCount(cr.WeeklyGrowth, 0, 0, draw())
+                : StartArmyCount(cr.WeeklyGrowth, Coef($"MinWeekGrowthCoef_{tierKey}"), Coef($"MaxWeekGrowthCoef_{tierKey}"), draw());
             if (n > 0 || forced) PutStack(h, creature, Math.Max(1, n));
         }
         var spec = SpecialisationCreatures.GetValueOrDefault(h.Specialization);
@@ -723,6 +869,26 @@ public sealed partial class Adventure
 
     // ------------------------------------------------------------------ random content
 
+    /// <summary>
+    /// The abandoned mine's guard variant at its init (008b5840): W = Σ max(weight, 0) over the shared's variants (+0xec,
+    /// 0x14 each); W ≤ 0 draws nothing and makes no guards (-1); else r = T() % W (world vf 0x98 = the version tracker,
+    /// unsigned DIV, 008b5930) and the first variant with r below the running sum of max(weight, 0) (signed compare).
+    /// </summary>
+    int AbandonedMineVariant(IReadOnlyList<int> weights)
+    {
+        int w = 0;
+        foreach (int x in weights) w += Math.Max(x, 0);
+        if (w <= 0) return -1;
+        uint r = TrackerDraw() % (uint)w;
+        int sum = 0;
+        for (int i = 0; i < weights.Count; i++)
+        {
+            sum += Math.Max(weights[i], 0);
+            if ((int)r < sum) return i;
+        }
+        return -1;
+    }
+
     int PickWeighted(IReadOnlyList<int> weights)
     {
         int total = weights.Sum();
@@ -742,7 +908,7 @@ public sealed partial class Adventure
     /// whose CreatureTown (+0x98) is among that item's BannedRaces is left out (0041cb07..0041cb24: std::find over
     /// [group +4, group +8) must return the end) — the filter comes before the draw, so it changes n; with no
     /// candidate left 0041ca20 returns 0 and no monster is made (null here).
-    /// UNVERIFIED: the RNG — the exe uses its world stream, ours the game RNG.
+    /// Both draws are the version tracker's (floor record [0] = world vf 0x94; 0041ca58, 0041cb63).
     /// </summary>
     string? RandomMonster(int level, int racesGroup, out int mult)
     {
@@ -751,7 +917,7 @@ public sealed partial class Adventure
         string? lower = level is >= 2 and <= 7 ? $"MONSTER_{level - 1}" : null;
         var pool = Db.MonsterGroups.GetValueOrDefault(primary);
         if (lower != null && Db.MonsterGroups.TryGetValue(lower, out var low) &&
-            UnitDraw(NextU32()) < (float)Db.Stats.Get("adventure/Respawn/MonsterDowngradeProb", 0.05))
+            UnitDraw(TrackerDraw()) < (float)Db.Stats.Get("adventure/Respawn/MonsterDowngradeProb", 0.05))
         {
             pool = low;
             mult = 2;
@@ -761,7 +927,7 @@ public sealed partial class Adventure
             pool = pool.Where(c => !banned.Contains(Core.Creatures[c].Town)).ToList();
             if (pool.Count == 0) return null;
         }
-        if (pool is { Count: > 0 }) return pool[(int)(NextU32() % (uint)pool.Count)];
+        if (pool is { Count: > 0 }) return pool[(int)(TrackerDraw() % (uint)pool.Count)];
         // No group data: any stock creature of the tier with a map model.
         var any = Core.Creatures.Values
             .Where(c => c.Stock && c.WeeklyGrowth > 0 && c.Id != "CREATURE_UNKNOWN" && c.MonsterSharedPath != null && (level is 0 or 8 || c.Tier == level))
@@ -796,7 +962,7 @@ public sealed partial class Adventure
         var cd = Core.Creatures.GetValueOrDefault(creature);
         if (cd == null) return 1;   // 0089fbf0 finds no creature: 004ee750 returns 1
         float Stat(string k, double d) => (float)Db.Stats.Get("adventure/Respawn/" + k, d);
-        uint u = custom && amount2 <= amount ? 0u : NextU32();
+        uint u = custom && amount2 <= amount ? 0u : TrackerDraw();   // the monster's +0x10 = the version tracker
         return NeutralStackCount(cd, custom, amount, amount2, random, u,
             Stat("MonstersMin", 2), Stat("MonstersMax", 3), Stat("MonstersRandomUpgradeSub", 0.3), Stat("MonsterDowngradeMult", 2));
     }

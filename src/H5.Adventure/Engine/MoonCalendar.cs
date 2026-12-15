@@ -23,11 +23,20 @@ public static class ExeHashRandom
     /// (00997be9..00997bf1) as the first draw of its CRMVersionTracker (vf 0x20 = 0050bcf0 on tracker +0x64: the MS LCG twice,
     /// (s2 &lt;&lt; 6) ^ (s1 &gt;&gt; 7) with an arithmetic shift, no range), which the game start seeded with the game seed just before
     /// (vf 0x28 = 0050e150: 00826e70, 007e4420).</summary>
-    public static int WorldSeed(int gameSeed)
+    public static int WorldSeed(int gameSeed) => unchecked((int)TrackerNext(ref gameSeed));
+
+    /// <summary>
+    /// One draw of the world's CRMVersionTracker (vf 0x20 = 0050bcf0 on tracker +0x64): the MS LCG twice on the state, which
+    /// keeps the second step, and the raw (s2 &lt;&lt; 6) ^ (s1 &gt;&gt; 7) (arithmetic shift), no range — every caller reduces it
+    /// itself (an unsigned DIV, or a fraction u·2⁻³²). The world seed is its first draw after the game start seeds it
+    /// (<see cref="WorldSeed"/>); every set-up draw on "object +0x10" (00450480 stores the tracker there) follows.
+    /// </summary>
+    public static uint TrackerNext(ref int state)
     {
-        int s1 = unchecked(gameSeed * 0x343fd + 0x269ec3);
+        int s1 = unchecked(state * 0x343fd + 0x269ec3);
         int s2 = unchecked(s1 * 0x343fd + 0x269ec3);
-        return unchecked((s2 << 6) ^ (s1 >> 7));
+        state = s2;
+        return unchecked((uint)((s2 << 6) ^ (s1 >> 7)));
     }
 
     /// <summary>008e7840: a value in [lo, hi] from a copy of the seed (lo when hi &lt; lo + 1).</summary>

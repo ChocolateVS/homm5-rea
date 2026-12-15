@@ -104,6 +104,9 @@ public static class WorldIds
         int? GeneratedArmy(HeroInstance h);
         /// <summary>Skills.xdb index of a skill / perk id (-1 unknown).</summary>
         int SkillIndex(string id);
+        /// <summary>A map ship (0041d86a..0041d8c5): whether 00c0f400 finds water at its position (x, y truncated) on its
+        /// floor's terrain (<see cref="Map.TerrainPassability.IsWater"/>); null when the floor has no terrain data.</summary>
+        bool? OnWater(MapObject o) => null;
     }
 
     /// <summary>
@@ -161,7 +164,15 @@ public static class WorldIds
             case ObjectKind.Building:
                 return o.Shared.Type switch
                 {
-                    "BUILDING_SHIP_GALEON" => (0, 0, "0041d8be / 008e3130", "a ship: made only on water (00c0f400 over the floor's 2x2 byte grid +0x28 / +0x48 table, not identified)"),
+                    // 0041d86a..0041d8c5: the ship is made (008e3130: Flagged) only when 00c0f400 finds water — STerrainInfo (floor
+                    // vf 0x5c → vf 8, +0x14): the four vertex levels (chunk 7, +0x28) all 0, else not under a TT_BIG_WATER
+                    // layer (00c0f340) and the half-tile water mask (chunk 10, +0x48) above 0x8c; else "Remove ship on land".
+                    "BUILDING_SHIP_GALEON" => facts?.OnWater(o) switch
+                    {
+                        true => (Flagged, 0, "0041d8be / 008e3130 / 00c0f400", null),
+                        false => (0, 0, "0041d8be / 00c0f400", null),
+                        null => (0, 0, "0041d8be / 008e3130", "a ship: the water test 00c0f400 needs the floor's terrain"),
+                    },
                     "BUILDING_LIGHTHOUSE" or "BUILDING_DEN_OF_THIEVES" => (Flagged, 0, "00bca960", null),
                     { } t when GuardedBanks.Contains(t) => (Interactive + 1, 0, "009cc7e0 (second CTrigger 009cca54)", null),
                     _ => (Interactive, 0, "00b06640 / 00a32c10 / 00b4a2a0 / 00c24f10 / 00873d40 / 00ce27b0", null),

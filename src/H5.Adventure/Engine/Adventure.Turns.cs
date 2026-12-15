@@ -367,7 +367,7 @@ public sealed partial class Adventure
     /// <summary>
     /// The weekly update of a single-creature dwelling (009a71f0 → 009a7080), also its set-up at map start (009a7700:
     /// 009a71f0(week, full = 1)). week creature = 0 for a full update, else the moon week's creature (00bcd640);
-    /// r = the dwelling's generator (+0x10 vf 0x20; the game RNG stands in), u = r as an unsigned (FILD, + 2³² when
+    /// r = the dwelling's generator (+0x10 vf 0x20 = the version tracker, <see cref="AdvState.Tracker"/>), u = r as an unsigned (FILD, + 2³² when
     /// negative) × 2⁻³² stored as a float (009a7266..009a727b); with n entries in the shared's creature list (+0xfc,
     /// duplicates kept — MMH 5.5's Fire Lake lists the phoenix five times), index = FISTP under OR AH,0xc of n · u
     /// (009a711f..009a713b), clamped to 0..n−1. With a week creature of the same base creature as the draw (004baf90:
@@ -381,7 +381,7 @@ public sealed partial class Adventure
         int n = list.Count;
         if (os.Available.Length != n) os.Available = new int[n];
         if (n < 1) return;
-        float u = UnitDraw(NextU32());
+        float u = UnitDraw(TrackerDraw());
         int i = Math.Clamp((int)X87.Mul(n, u), 0, n - 1);
         var creature = list[i];
         if (weekCreature != 0 && Db.EnumName("CreatureType", weekCreature) is { } wc && SameBaseCreature(wc, creature)) return;
@@ -550,7 +550,7 @@ public sealed partial class Adventure
                 if (p.Tavern[i] is { } id && !TavernSlotHeld(id) && !S.TavernKeepAfterDeath.Contains(id)) p.Tavern[i] = null;
         while (players.Count > 0 && S.HeroPool.Count > 0)
         {
-            int k = (int)(NextRand32() % (uint)players.Count);
+            int k = (int)(TrackerDraw() % (uint)players.Count);   // world vf 0x94 = the version tracker
             if (!FillTavernSlot(players[k], full: true)) players.RemoveAt(k);
         }
     }

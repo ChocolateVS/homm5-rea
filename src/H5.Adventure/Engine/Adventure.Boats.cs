@@ -74,6 +74,8 @@ public sealed partial class Adventure
         foreach (var o in Map.Objects.Where(o => o.Shared.Type == ShipBuildingType))
         {
             S.Obj(o.Index).Removed = true;
+            // 0041d86a..0041d8c5: a map ship is made only where 00c0f400 finds water ("Remove ship on land" otherwise).
+            if (Map.Floor(o.Pos.Floor) is { Data: { } t } f && !TerrainPassability.IsWater(t, f.Index != 0, f.LayerTypes, (int)o.RawX, (int)o.RawY)) continue;
             if (BoatAt(o.Pos) != null) continue;
             S.Boats.Add(new BoatState { Id = S.NextBoatId++, Pos = o.Pos, Model = ShipModelFromShared(o.SharedPath), MapObject = o.Index, Rot = o.Rot });
         }

@@ -59,7 +59,9 @@ public sealed partial class Adventure
         KeepPlacedShareds();
         foreach (var o in Map.Objects)
         {
-            if (o.Kind == ObjectKind.Town && o.PlacedTownType == RandomTownType) DrawTownSpecialization(o, TownRace(o, 0));
+            // A random town's race is a hash of its record (no draw); its specialization is drawn on the tracker at its place
+            // in the object pass (SetupMapTown).
+            if (o.Kind == ObjectKind.Town && o.PlacedTownType == RandomTownType) TownRace(o, 0);
             else if (o.Kind == ObjectKind.Dwelling && RandomDwellingType(o) > 0) ResolveDwelling(o);
         }
         ApplyRandomObjects();
@@ -71,7 +73,7 @@ public sealed partial class Adventure
     /// 255-slot table (<see cref="AdventureDb.TownSpecs"/>, in slot order) whose RandomTown is TOWN_RANDOM, whose TownType
     /// is the town's race, that are not TOWN_BONUS_SHIPS when the instance's +0xb0 / +0xb4 are (0, 0) (taken to be an
     /// unset ShipTile) and that are used at most <c>level</c> times (or not at all) are the candidates; the first level
-    /// with candidates picks one with rand % n (the map's generator vf 0x20 — here the game RNG). With none the exe
+    /// with candidates picks one with T() % n (0041b8e2: world vf 0x98 = the version tracker, unsigned DIV). With none the exe
     /// creates no town; here the town keeps no specialization.
     /// </summary>
     void DrawTownSpecialization(MapObject o, string race)
@@ -100,7 +102,7 @@ public sealed partial class Adventure
                 candidates.Add(r.Path);
             }
             if (candidates.Count == 0) continue;
-            S.RandomTownSpecs[o.Index] = candidates[S.Rng.Next(candidates.Count)];
+            S.RandomTownSpecs[o.Index] = candidates[(int)(TrackerDraw() % (uint)candidates.Count)];
             return;
         }
     }
@@ -229,8 +231,8 @@ public sealed partial class Adventure
 
     /// <summary>
     /// 0041d360 (shared class 0x16130cca, type TREASURE_RANDOM = 7, not while loading) → 0041b350: RPGRoot SharedGroups
-    /// TREASURE_ANY (00bcb710; stock links crystal, gems, gold, mercury, ore, sulfur, wood) at index rand % n (the
-    /// creator's generator, its +0 object's vf 0x20 — here the game RNG), and the treasure is created from that shared
+    /// TREASURE_ANY (00bcb710; stock links crystal, gems, gold, mercury, ore, sulfur, wood) at index T() % n (0041b3b7:
+    /// the creator's floor record [0] = world vf 0x94, the version tracker; unsigned DIV), and the treasure is created from that shared
     /// with the map instance (00a83690), so its IsCustom / Amount still apply and the amount rolls in the new shared's
     /// MinResource..MaxResource. An empty group gives index 0 of nothing: the object keeps its random shared here.
     /// </summary>
@@ -264,7 +266,7 @@ public sealed partial class Adventure
         if ((o.PlacedShared ?? o.Shared).Type != "TREASURE_RANDOM") return;
         var group = Db.SharedGroup("TREASURE_ANY");
         if (group.Count == 0) return;
-        S.RandomObjects[o.Index] = group[S.Rng.Next(group.Count)];
+        S.RandomObjects[o.Index] = group[(int)(TrackerDraw() % (uint)group.Count)];
         ApplyRandomObjects();
     }
 }
