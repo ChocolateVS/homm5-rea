@@ -31,6 +31,7 @@ public static class BattleStateCopy
         c.Heroes = Arr(s.Heroes, Hero);
         c.Triple = s.Triple == null ? null : Arr(s.Triple, Storage);
         c.SideBonuses = Arr(s.SideBonuses, M);
+        c.Kills = s.Kills == null ? null : Arr(s.Kills, l => Map(l, M));
         c.Fields = Map(s.Fields, Field);
         c.Rng = s.Rng == null ? null! : M(s.Rng);
         c.TacticsDone = A(s.TacticsDone);

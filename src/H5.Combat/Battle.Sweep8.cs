@@ -120,7 +120,7 @@ public sealed partial class Battle
                 linkTo.Links.Remove(LinkConjurePhoenix);
             }
             var ph = ExeSummonAt(s, proto, 1, by, pos);
-            ApplyUniqueCreatureStats(ph, rec, power, level, divisor, UniqueSummonKnowledge(hero));
+            ApplyUniqueCreatureStats(ph, rec, power, level, divisor, UniqueSummonKnowledge(hero), SummonsHalved(side));
             if (linkTo != null && ph.Alive) linkTo.Links[LinkConjurePhoenix] = ph.Id;
             return ph;
         }
@@ -137,11 +137,11 @@ public sealed partial class Battle
     /// FUN_004bcd60: each partial sum stored as a float, the knowledge term undivided — the caster's vf 0x74 / vf 0x78 hero
     /// object's vf 0x1c, Knowledge (00b4cd80, at least 1), or 1 without a hero; combat_sweep_18.md), clamped to [0, 10000] (health, damage), [0, 1000] (offence,
     /// defence), [1, 100] (initiative, speed) and truncated after + 0.0001 (initiative stays fractional); health is halved
-    /// by the summon-halving flag (never set for a hero caster). The abilities are ONLY the record's: every Abilities item
+    /// (C division) by the summon-halving flag (<see cref="SummonsHalved"/>: the opposing hero's Ring of Unsummoning). The abilities are ONLY the record's: every Abilities item
     /// in order while its Level ≤ level / divisor (integer) — HasAbility FUN_008a34c0 uses this list instead of the
     /// creature's for a unit with a unique-summon record.
     /// </summary>
-    internal static void ApplyUniqueCreatureStats(Unit u, System.Xml.Linq.XElement? rec, double power, int level, int divisor, int knowledge = 0)
+    internal static void ApplyUniqueCreatureStats(Unit u, System.Xml.Linq.XElement? rec, double power, int level, int divisor, int knowledge = 0, bool halved = false)
     {
         if (rec == null) return;
         double F(string n) => XmlHelpers.ParseDouble(rec.Element(n)?.Value, 0);
@@ -153,6 +153,7 @@ public sealed partial class Battle
         hp = (float)((double)knowledge * (float)F("Health_PerKnowledge") + hp);                            // 004bcd9d..004bcda9
         hp = (float)(hp + (double)(float)F("Health"));                                                     // 004bcdbb
         u.BaseHealth = Trunc(hp, 0, 10000);
+        if (halved) u.BaseHealth /= 2;   // 004bcde0: info byte +0x30 (SummonsHalved), C division, no floor
         u.BaseMinDamage = Trunc(Raw("DamageMin"), 0, 10000);
         u.BaseMaxDamage = Trunc(Raw("DamageMax"), 0, 10000);
         u.BaseAttack = Trunc(Raw("Offence"), 0, 1000);

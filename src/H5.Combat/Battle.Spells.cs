@@ -522,10 +522,26 @@ public sealed partial class Battle
         // exe FUN_00419f00: hero vf 0x220 — the cast is refused (COMBAT_NO_ENOUGH_MONEY) when the cost without the Fine
         // Rune roll cannot be paid.
         if (h.Resources != null && !CanPay(h.Resources, RuneCost(h, sp, target, fineRune: false))) return "COMBAT_NO_ENOUGH_MONEY";
-        if (sp.Id == "SPELL_RUNE_OF_BERSERKING" && target is int t && S.Unit(t) is { } tu && tu.Count >= tu.InitialCount)
-            return "rune of berserking requires casualties in the stack";
+        if (target is int t && S.Unit(t) is { } tu && !RuneAccepts(sp.Id, tu))
+            return sp.Id == "SPELL_RUNE_OF_BERSERKING" ? "rune of berserking requires casualties in the stack" : "the stack already has this rune";
         return null;
     }
+
+    /// <summary>
+    /// The rune's own test of a stack, the last step of FUN_00419f00 (the rune table 00f28ce8, filled by FUN_0041a130(id,
+    /// effect, test): entry +0xc(stack, flag)). Berserking 0xfa = 00c9d1a0: the stack's count now (unit vf 0x1c) below its
+    /// full count (creature interface vf 8 = 0081bf70, +0xc), else COMBAT_RUNIC_SPELL_CANT_BERSERK; Stunning 0xfe =
+    /// 00c9d270: no effect 0xfe on the stack yet (vf 0x28). Magic Control 0xfb (00862a40), Elemental Immunity 0xfd
+    /// (00c545e0), Battle Rage 0xff (00a69bc0) and Etherealness 0x100 (0041a630) always accept. Charge 0xf9 (00b40a80: a
+    /// creature), Exorcism 0xfc (008d9b10 → 004e6520), Resurrection 0x101 (00c207b0 → 00c20690 > 0, else
+    /// COMBAT_RUNIC_SPELL_NOTHIG_TO_REVIVE) and Dragonform 0x102 (004b4460) are not decided here.
+    /// </summary>
+    internal bool RuneAccepts(string rune, Unit t) => rune switch
+    {
+        "SPELL_RUNE_OF_BERSERKING" => t.Count < t.InitialCount,
+        "SPELL_RUNE_OF_STUNNING" => !t.HasEffect(H5.Combat.Fx.RuneThunderclap),
+        _ => true,
+    };
 
     internal void TapRunes(HeroState h)
     {
@@ -693,7 +709,17 @@ public sealed partial class Battle
                 if (SpellHits(side, baseDef, target, hostile: true, hero))
                 {
                     affected.Add(target.Id);
-                    DealSpellDamage(target, baseDef, dmg, side, ignoreResist: id == "SPELL_MAGIC_FIST", hero: hero, mastery: m);
+                    if (id == "SPELL_MAGIC_FIST")
+                    {
+                        // exe 0097d7b0 (0097df35..0097df4e): Fist of Wrath (base spell 2) with a damage that is not 0 takes
+                        // the incorporeal test 00a5c1c0 before it is dealt (004e6b60); a miss deals nothing.
+                        if (target.Alive && SpellDamageFinal(target, baseDef, dmg, side, true, hero) is double fd)
+                        {
+                            if ((int)Math.Floor(fd) > 0 && IncorporealMiss(target)) Emit(new Missed(Actor.Hero(side), target.Id, "incorporeal"));
+                            else ApplySpellDamageFinal(target, baseDef, fd, side, true);
+                        }
+                    }
+                    else DealSpellDamage(target, baseDef, dmg, side, ignoreResist: false, hero: hero, mastery: m);
                     if (target.Alive) SpellSideEffects(id, target, m, power, hero, first: true, side);
                 }
                 break;
@@ -857,7 +883,7 @@ public sealed partial class Battle
                 // Fire Affinity always summons Fire Elementals; otherwise the kind comes from the battlefield terrain
                 // (exe FUN_00861630 → FUN_00861120).
                 string kind = hero != null && hero.HasPerk("HERO_SKILL_FIRE_AFFINITY") ? "CREATURE_FIRE_ELEMENTAL" : TerrainElemental();
-                int count = SummonElementalsCount(baseDef, m, power, hero);
+                int count = SummonElementalsCount(baseDef, m, power, hero, SummonsHalved(side));
                 if (SummonLinkedElementals(hero, side, kind, MoonWeek.SummonCount(count, Db.Creature(kind).Element1, S.Week), sp.Id) != null)
                 {
                     // Elemental Balance on the opposing hero: the opposite elemental, same count (exe 00861630 → 00861500).

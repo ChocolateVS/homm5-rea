@@ -414,6 +414,8 @@ public sealed partial class Adventure
         // What the combat AI's flee decision (00c972d0) reads from the adventure hero and its player.
         foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
             if (h != null) state.AiRetreat[side] = AiRetreatInfoFor(h);
+        // The armies' killed-creature lists (army +0x44), read by the winner's rewards 00af5b80 after the battle.
+        state.Kills = new[] { new List<KillRecord>(), new List<KillRecord>() };
         return state;
     }
 
@@ -772,7 +774,9 @@ public sealed partial class Adventure
                 KeepVirtualTown(pb, vt);
             }
             GainExperience(att, expAtt, modifiersApplied: true);
-            NecromancyRaise(att, Killed(pb.DefenderArmy, c.DefenderSurvivors));   // exe FUN_00c26be0
+            var lost = KillList(c.Kills, 1, Killed(pb.DefenderArmy, c.DefenderSurvivors));
+            NecromancyRaise(att, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));   // exe FUN_00c26be0
+            SpoilsOfWar(att, lost);   // exe FUN_00af4010
             if (att.Army.StackCount() == 0) RemoveHero(att, "army destroyed");
             if (att.Perks.Contains("HERO_SKILL_PATH_OF_WAR")) att.MovePoints += 350;   // Warpath (p.300)
             ApplyPendingTeleport(att);   // 00af3670: the winner's held teleport (a monster stood on the exit)
@@ -789,7 +793,9 @@ public sealed partial class Adventure
                 // +500 only when the attacking hero is lost, not when he fled or surrendered (exe 004d99b0 via 00af3430).
                 GainExperience(defHero, BattleExperience(defHero, ExpFor(attackerBefore, c.AttackerSurvivors), opponentHeroLost: !attRetreated, 1),
                     modifiersApplied: true);
-                NecromancyRaise(defHero, Killed(attackerBefore, c.AttackerSurvivors));
+                var lost = KillList(c.Kills, 0, Killed(attackerBefore, c.AttackerSurvivors));
+                NecromancyRaise(defHero, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));
+                SpoilsOfWar(defHero, lost);
                 ApplyPendingTeleport(defHero);   // 00af3670, the winner whichever side he fought on
             }
             if (pb.DefenderObject >= 0 && O(pb.DefenderObject).Kind != ObjectKind.Town)
@@ -844,7 +850,9 @@ public sealed partial class Adventure
             var killed = pb.DefenderArmy.GroupBy(s => s.Creature)
                 .Select(g => (g.Key, g.Sum(s => s.Count) - c.DefenderSurvivors.Where(a => a.Creature == g.Key).Sum(a => a.Count))).ToList();
             AddKills(att, killed);
-            NecromancyRaise(att, killed);
+            var lost = KillList(c.Kills, 1, killed);
+            NecromancyRaise(att, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));
+            SpoilsOfWar(att, lost);
             if (att.Perks.Contains("HERO_SKILL_PATH_OF_WAR")) att.MovePoints += 350;   // as any won battle (p.300)
             return;
         }

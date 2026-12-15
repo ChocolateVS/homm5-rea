@@ -98,7 +98,7 @@ public sealed partial class Battle
         if (hero == null || pos is not Cell p || rec?.Element("PrototypeCreature")?.Value.Trim() is not { Length: > 0 } proto
             || !Db.Creatures.ContainsKey(proto)) return;
         var u = ExeSummonAt(side, proto, 1, AvatarOfDeathSpell, p);
-        ApplyUniqueCreatureStats(u, rec, power, level, 1, UniqueSummonKnowledge(hero));
+        ApplyUniqueCreatureStats(u, rec, power, level, 1, UniqueSummonKnowledge(hero), SummonsHalved(side));
         u.AbilityUses[AvatarOfDeathMark] = 1;
         if (u.Alive) hero.Links[AvatarOfDeathSpell] = u.Id;
     }

@@ -329,7 +329,18 @@ public sealed class BattleState
     public int TurnCounter;
     /// <summary>Deaths so far (each stack's <see cref="Unit.DiedOrder"/>).</summary>
     public int Deaths;
-    /// <summary>Global hit/miss streak against incorporeal stacks (fan manual p.176): +n hits, -n misses.</summary>
+    /// <summary>
+    /// Each army's killed-creature list (exe army vtable 00e17bcc vf 0x11c = 00873670: the vector at army +0x44 of
+    /// {creature id, count, copy flag} entries), written by army vf 0x114 = 004db020 from the creature damage routine
+    /// (008a775a: the creatures killed) and the resurrecting heal (008a7abe: minus the creatures raised): the entry of
+    /// (creature, flag) gets the number added, a new pair goes to the end, an entry reaching 0 is removed. Read after the
+    /// battle by the winner's rewards 00af5b80 (necromancy 00af5460, Spoils of War 00af4010). Kept only for a battle
+    /// whose result goes back to the adventure map (null otherwise, and then not written: other battles' state and
+    /// hashes are unchanged).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public List<KillRecord>[]? Kills;
+    /// <summary>The incorporeal counter (exe CCombat +0xd0, FUN_00af2900): misses in a row > 0, hits in a row &lt; 0.</summary>
     public int IncorporealStreak;
     /// <summary>Which sides are controlled by the built-in AI (server sets this for vs-AI games).</summary>
     public bool[] AiControlled = { false, false };
@@ -367,6 +378,14 @@ public sealed class BattleState
         foreach (var b in bytes) { h ^= b; h *= 1099511628211UL; }
         return h.ToString("x16");
     }
+}
+
+/// <summary>One entry of an army's killed-creature list (<see cref="BattleState.Kills"/>): Copy = the stack's unit vf 0x58 flag.</summary>
+public sealed class KillRecord
+{
+    public string Creature = "";
+    public int Count;
+    public bool Copy;
 }
 
 /// <summary>Flat stat modifiers applied to every creature of one side (see <see cref="BattleState.SideBonuses"/>).</summary>

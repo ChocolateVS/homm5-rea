@@ -318,8 +318,10 @@ public sealed partial class Battle
     /// target covers (vf 0xc0); none → no wave. d = that cell − P per axis, a negative component + size − 1 (FUN_00b3c690).
     /// Then for i = 1 .. FlameWave_WaveLength − 1 (RPGStats +0x3c8): the cell moves by d, k = its index on
     /// ring_i = ExeRing(P, size + i, i + 1) (the ring length when absent), and the 2i + 1 ring cells from index k − i on are
-    /// added (index mod the ring length). The exe takes C's remainder there, which reads before the ring for k &lt; i; that
-    /// case wraps round the ring here.
+    /// added (index mod the ring length). The exe takes C's remainder there, which would read before the ring for k &lt; i —
+    /// that never happens: the ring starts with its right column (FUN_00b3d010), from y = P.y + 1 − size − i, and a step
+    /// d has x = 1 and y ≥ 0 there (a negative y gets size − 1), so a centre on that column has k ≥ i, and every other
+    /// part of the ring comes after the column's size + 2i cells (an absent centre is k = the ring length).
     /// </summary>
     internal List<Cell> FlamewaveCells(Unit a, Unit t)
     {

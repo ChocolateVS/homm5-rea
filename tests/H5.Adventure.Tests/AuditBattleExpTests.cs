@@ -104,4 +104,80 @@ public class AuditBattleExpTests(Fixture f)
         Assert.Equal(4, purse[Purse.Wood]);
         Assert.Equal(1, purse[Purse.Gem]);
     }
+
+    // exe FUN_00af4010 (winner's rewards 00af5b80): HERO_SKILL_SPOILS_OF_WAR (0x81) or the Courtier specialisation
+    // (0x3b); money = trunc(float(0.5, 1) · Σ count · gold cost · 0.02f); one resource among those the killed creatures
+    // cost (all six when none): Random(money / unit + 1) of it, unit 125 for wood / ore and 250 for the rest; the
+    // remaining money as gold. Copies count (no flag test).
+    [Fact]
+    public void SpoilsOfWarGivesAShareOfTheKilledCreaturesGoldCost()
+    {
+        var g = f.NewGame();
+        var h = g.S.Heroes.First(x => x.Owner == g.Current.Index);
+        var p = g.S.Players.First(x => x.Index == h.Owner);
+        var costly = g.Core.Creatures.Values.First(c => c.Cost.Gold >= 1000 && c.Cost.Wood == 0 && c.Cost.Ore == 0
+            && new[] { c.Cost.Mercury, c.Cost.Crystal, c.Cost.Sulfur, c.Cost.Gem }.Count(v => v > 0) == 1);
+        int res = Array.FindIndex(new[] { 0, 0, costly.Cost.Mercury, costly.Cost.Crystal, costly.Cost.Sulfur, costly.Cost.Gem }, v => v > 0);
+        var killed = new List<H5.Combat.KillRecord>
+        {
+            new() { Creature = costly.Id, Count = 6 }, new() { Creature = costly.Id, Count = 4, Copy = true },
+        };
+        h.Perks.Remove("HERO_SKILL_SPOILS_OF_WAR"); h.Specialization = "";
+        var rng = g.S.Rng.S0;
+        Assert.Null(g.SpoilsOfWar(h, killed));
+        Assert.Equal(rng, g.S.Rng.S0);
+
+        int total = 10 * costly.Cost.Gold;
+        foreach (bool courtier in new[] { false, true })
+            for (ulong seed = 1; seed <= 40; seed++)
+            {
+                if (courtier) { h.Perks.Remove("HERO_SKILL_SPOILS_OF_WAR"); h.Specialization = "HERO_SPEC_COURTIER"; }
+                else { h.Perks.Add("HERO_SKILL_SPOILS_OF_WAR"); h.Specialization = ""; }
+                g.S.Rng = new H5.Combat.Rng(seed);
+                var before = p.Purse.R.ToArray();
+                var gain = g.SpoilsOfWar(h, killed)!;
+                int money = gain[6] + gain[res] * 250;
+                Assert.InRange(money, total / 100 - 1, total / 50);   // 0.5 .. 1.0 of 2 %
+                Assert.InRange(gain[res], 0, money / 250);
+                Assert.All(Enumerable.Range(0, 6).Where(r => r != res), r => Assert.Equal(0, gain[r]));
+                Assert.Equal(before.Zip(gain, (a, b) => a + b), p.Purse.R);
+            }
+
+        // No resource cost among the killed: any of the six, wood and ore at 125 each.
+        h.Perks.Add("HERO_SKILL_SPOILS_OF_WAR");
+        var plain = g.Core.Creatures.Values.First(c => c.Cost.Gold >= 100 && c.Cost.Wood + c.Cost.Ore + c.Cost.Mercury + c.Cost.Crystal + c.Cost.Sulfur + c.Cost.Gem == 0);
+        var seen = new HashSet<int>();
+        for (ulong seed = 1; seed <= 200; seed++)
+        {
+            g.S.Rng = new H5.Combat.Rng(seed);
+            var gain = g.SpoilsOfWar(h, new() { new() { Creature = plain.Id, Count = 5000 } })!;
+            int r = Array.FindIndex(gain, 0, 6, v => v > 0);
+            if (r < 0) continue;
+            seen.Add(r);
+            int money = gain[6] + gain[r] * (r < 2 ? 125 : 250);
+            Assert.InRange(money, 5000 * plain.Cost.Gold / 100 - 1, 5000 * plain.Cost.Gold / 50);
+        }
+        Assert.Equal(6, seen.Count);
+    }
+
+    // exe 00cd1010 (the town's hero visit, flagged vtable 00e959c0 +0x3c): no defenders and no ally → the owner changes
+    // at once (004530e0 / 004522a0), no combat — and the experience routine 00af3430 is CCombat vf 0xf8 only. The
+    // engine gave the manual's +500 for the unguarded capture too.
+    [Fact]
+    public void AnUnguardedTownIsTakenWithoutExperience()
+    {
+        var g = f.NewGame();
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == g.Current.Index);
+        var town = g.S.Towns.FirstOrDefault(t => t.Owner != h.Owner) ?? g.S.Towns.First();
+        if (town.Owner == h.Owner) town.Owner = -1;
+        foreach (var x in g.S.Heroes.Where(x => x.InTown == town.Object)) { x.InTown = -1; x.Garrisoned = false; }
+        Array.Fill(town.Garrison, null);
+        var exp = h.Experience;
+        h.Pos = town.Pos;
+        var r = g.Apply(new H5.Adventure.Engine.MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.Null(g.S.Battle);
+        Assert.Equal(h.Owner, town.Owner);
+        Assert.Equal(exp, h.Experience);
+    }
 }

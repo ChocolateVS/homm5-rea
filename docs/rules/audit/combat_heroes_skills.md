@@ -35,5 +35,5 @@ Perk extra elemental damage goes through `FUN_0097d740`: trunc((1 − p/100)·am
 
 | Item | Status | Evidence | Notes |
 |---|---|---|---|
-| Winner post-battle steps | traced | 00af5b80 → 00af38b0 (No Rest for the Wicked), 00af5460 (necromancy raise 00c26be0), 00af4010 (Spoils of War / Courtier), 00af2740 (kill tallies) | experience is not awarded in this chain; its call site is still unknown |
+| Winner post-battle steps | traced | 00af5b80 → 00af38b0 (No Rest for the Wicked), 00af5460 (necromancy raise 00c26be0), 00af4010 (Spoils of War / Courtier), 00af2740 (kill tallies) | experience is not awarded in this chain (it is CCombat vf 0xf8 = 00af3430, combat_heroes_skills_h.md); 00af4010 ported (combatP: AUDIT_COMBAT `HERO_SKILL_SPOILS_OF_WAR`) |
 | +500 for the defeated hero | not traced in exe | manual p.298: only when the loser neither flees nor surrenders | engine gives the defender +500 even when the attacker fled; left unchanged pending the exe |

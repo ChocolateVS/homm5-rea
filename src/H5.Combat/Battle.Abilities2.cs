@@ -1,4 +1,5 @@
 using H5.Core.Data;
+using H5.Core.Numerics;
 
 namespace H5.Combat;
 
@@ -137,8 +138,12 @@ public sealed partial class Battle
                 Emit(new AbilityTriggered(u.Id, c.Ability, t.Id));
                 // exe 00985705: Range(1, 3), negated for an enemy, always (re)applied with the new value — an opposite
                 // effect is replaced, not cancelled.
+                // Duration (00985778..009857bd): FUN_004e57d0(0x14c, EDX = the caster's power vf 0x244, 0, 0) — case 0x14c
+                // is the power itself in turns, ticks = trunc(power · 00a2d700).
+                float len = (float)SpellTurnLength();
+                double turns = (float)((int)X87.Mul(CreatureCasterPower(u, u.Count), len) / len);
                 if (cur != null) RemoveEffect(t, "FX_WHEEL_OF_FORTUNE");
-                AddEffect(t, new Effect { Id = "FX_WHEEL_OF_FORTUNE", Value = v, Positive = v > 0, SourceSide = u.Side });
+                AddEffect(t, new Effect { Id = "FX_WHEEL_OF_FORTUNE", Value = v, Remaining = turns, Positive = v > 0, SourceSide = u.Side });
                 return null;
             }
             case Ab.RandomCaster:

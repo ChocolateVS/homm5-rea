@@ -475,16 +475,26 @@ public sealed partial class Battle
     /// <summary>
     /// FUN_00c51240: the moat owner's stacks (owner +8, vf 0x6c) in order — for a rune (spell record +0x88 = 5, 00a345b0)
     /// those of creature town 9 (Fortress, 004ba910) that FUN_00419f00(stack, 0) accepts; a warcry (school 6, 00a345e0)
-    /// ends the list; any other spell those whose resistance FUN_0097d2a0 is below 100. Not modelled: 00419f00's test
-    /// and 0097d2a0 (every listed stack is taken).
+    /// ends the list; any other spell those whose resistance FUN_0097d2a0(stack, no caster, spell, no roll) is below 100.
+    /// 00419f00 with flag 0 asks neither the uses nor the money: a creature (unit vf 0x78 = 0) the rune's own test accepts
+    /// (<see cref="RuneAccepts"/>). 0097d2a0 without the roll returns 0097c9f0's chance: 100 for an immune stack, else
+    /// the resistance sum, which a spell that is not TARGET_HOSTILE loses with no caster (0097cf3a).
     /// </summary>
-    List<Unit> MineFriendTargets(string spell)
+    internal List<Unit> MineFriendTargets(string spell)
     {
-        var school = Db.Spell(spell)?.School;
+        var sp = Db.Spell(spell);
         var own = S.LivingOf(1).Where(o => o.Kind == UnitKind.Creature).ToList();
-        if (school == "MAGIC_SCHOOL_RUNIC") return own.Where(o => o.Town == Towns.Fortress).ToList();
-        if (school == "MAGIC_SCHOOL_WARCRIES") return new List<Unit>();
-        return own;
+        if (sp?.School == "MAGIC_SCHOOL_RUNIC") return own.Where(o => o.Town == Towns.Fortress && RuneAccepts(spell, o)).ToList();
+        if (sp?.School == "MAGIC_SCHOOL_WARCRIES") return new List<Unit>();
+        return sp == null ? own : own.Where(o => NoCasterResistance(o, sp) < 100).ToList();
+    }
+
+    /// <summary>FUN_0097d2a0(stack, 0, spell, 0, 0, 0): the chance of FUN_0097c9f0 with no caster and no roll.</summary>
+    internal int NoCasterResistance(Unit t, SpellDef sp)
+    {
+        if (ExeSpellImmune(t, sp, BaseSpell(sp.Id), null)) return 100;
+        if (sp.Target != "TARGET_HOSTILE") return 0;
+        return Math.Clamp(EternalLightResistance(t, sp) + MagicResistanceChance(t), 0, 100);
     }
 
     /// <summary>

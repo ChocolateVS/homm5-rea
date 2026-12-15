@@ -113,16 +113,27 @@ public sealed partial class Battle
 
     /// <summary>
     /// Summon Elementals' count (exe FUN_00862800, chop mode): trunc(max(1, Eval(power))), then with Fire Affinity
-    /// trunc(count · 1.4f) (DAT_00e4c194). The engine multiplied before truncating. A further halving (count / 2, at least 1)
-    /// when a hero object reached through the caster's vf 0x10 → 0xc → 0 has vf 0x318 &gt; 0 is not identified (not ported).
+    /// trunc(count · 1.4f) (DAT_00e4c194). The engine multiplied before truncating. Then count / 2 (C division), at least 1,
+    /// with <paramref name="halved"/> (<see cref="SummonsHalved"/>).
     /// </summary>
-    internal static int SummonElementalsCount(SpellDef baseDef, Mastery m, double power, HeroState? hero)
+    internal static int SummonElementalsCount(SpellDef baseDef, Mastery m, double power, HeroState? hero, bool halved = false)
     {
         float e = baseDef.DamageAt(m).EvalX87(power);   // 00a34c40, chopped
         int count = (int)Math.Max(e, 1f);
         if (hero != null && hero.HasPerk("HERO_SKILL_FIRE_AFFINITY")) count = (int)(count * 1.4f);
+        if (halved && (count /= 2) < 1) count = 1;   // 008628a4..008628d6
         return count;
     }
+
+    /// <summary>
+    /// The summon-halving test of FUN_00862800 (elementals) and the unique-summon info ctor FUN_00862970 (byte +0x30:
+    /// Conjure Phoenix, Avatar of Death): the caster's vf 0x10 (FUN_00a6b0e0) → vf 0xc is the opposing army's hero (the
+    /// one Elemental Balance is asked of, 00861630), its vf 0 the adventure hero (interface vtable 00e7e484), and vf 0x318 =
+    /// FUN_00b5abe0 its worn count of artifact 0x5d, ARTIFACT_RING_OF_UNSUMMONING (the put-on switch FUN_00b5a410 case 0x5d
+    /// adds / takes 1 at hero +0x258) — more than 0 halves.
+    /// </summary>
+    internal bool SummonsHalved(int side) =>
+        (uint)(1 - side) < (uint)S.Heroes.Length && S.Heroes[1 - side] is { } e && e.Artifacts.Contains("ARTIFACT_RING_OF_UNSUMMONING");
 
     /// <summary>The counter-summon element of FUN_00861120's pair table: Fire ↔ Water, Earth ↔ Air (creatures 0x55..0x58).</summary>
     internal static string OppositeElemental(string kind) => kind switch

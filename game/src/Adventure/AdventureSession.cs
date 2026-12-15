@@ -358,7 +358,7 @@ public sealed class AdventureSession
         int winner = finished.Winner ?? 1;
         return Apply(new ResolveBattleCmd(winner, Survivors(0), Survivors(1), AttackerFled: winner == 1 && Retreated(finished))
         { HeroMana = finished.Heroes.Select(h => h.Mana).ToArray(), ResourcesSpent = finished.Heroes.SelectMany(h => h.ResourcesSpent).ToArray(), WandCharges = finished.Heroes.Select(h => h.Wands.Select(w => w.Charges).ToArray()).ToArray(), EndReason = finished.EndReason ?? "",
-          AttackerOutcome = H5.Combat.TacticsArrangement.Outcome(finished, 0), DefenderOutcome = H5.Combat.TacticsArrangement.Outcome(finished, 1) });
+          AttackerOutcome = H5.Combat.TacticsArrangement.Outcome(finished, 0), DefenderOutcome = H5.Combat.TacticsArrangement.Outcome(finished, 1), Kills = finished.Kills });
     }
 
     /// <summary>The battle ended with the loser fleeing or surrendering (engine EndReason "fled" / "surrender").</summary>

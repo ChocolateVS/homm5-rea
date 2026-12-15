@@ -26,8 +26,11 @@ public static class ProtocolInfo
     /// is the exe's float range (<c>Rng.RangeX87</c>).
     /// 14: the state carries the version tracker's RNG (<c>AdvState.Tracker</c>), the set-up and object draws' stream.
     /// 15: a network adventure battle's start and resync records carry the two sides' owners (<c>owners</c>, the turn
-    /// bar's icon colours).</summary>
-    public const int Version = 15;
+    /// bar's icon colours).
+    /// 16: an adventure battle keeps the armies' killed-creature lists (<c>BattleState.Kills</c>, army +0x44) and its
+    /// result carries them (<c>ResolveBattleCmd.Kills</c>: necromancy 00af5460, Spoils of War 00af4010); the incorporeal
+    /// miss follows 00af2900 (counter ±2, hero strike and Fist of Wrath included); an unguarded town gives no experience.</summary>
+    public const int Version = 16;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

@@ -88,6 +88,9 @@ public sealed partial class Battle
     {
         int actor = Actor.Hero(h.Side);
         Emit(new AttackStarted(actor, t.Id, AttackKind.Hero));
+        // exe 008cf2ef: the incorporeal test 00a5c1c0 first; a miss skips the whole strike (008cf385 → 008cfaf5: no
+        // critical / favoured roll, no damage, no imbued cast, none of the strike's riders).
+        if (IncorporealMiss(t)) { Emit(new Missed(actor, t.Id, "incorporeal")); return; }
         double dmg = HeroStrikeDamage(h, t, levelBonus, holyCharge) * extraMult;
         if (!friendly)
         {

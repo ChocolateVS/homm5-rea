@@ -139,6 +139,12 @@ public sealed record ResolveBattleCmd(int WinnerSide, List<ArmySlot> AttackerSur
     /// </summary>
     public ArmyOutcome? AttackerOutcome { get; init; }
     public ArmyOutcome? DefenderOutcome { get; init; }
+    /// <summary>
+    /// The two armies' killed-creature lists at the end of the battle (<see cref="H5.Combat.BattleState.Kills"/>, exe
+    /// army vf 0x11c), which the winner's rewards read (necromancy 00af5460, Spoils of War 00af4010). Null (a result
+    /// given per creature only, or a command of an older version): each creature's start count minus its survivors.
+    /// </summary>
+    public List<H5.Combat.KillRecord>[]? Kills { get; init; }
 }
 public sealed record DismissHeroCmd(int HeroId) : AdvCommand;
 /// <summary>

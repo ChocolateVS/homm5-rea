@@ -494,16 +494,30 @@ public sealed partial class Battle
         if (!missed && hit.WardingArrows) WardingArrows(a, target, targetHpBefore);
     }
 
-    bool IncorporealMiss(Unit a, Unit t, bool ranged)
+    bool IncorporealMiss(Unit a, Unit t, bool ranged) => IncorporealMiss(t);
+
+    /// <summary>
+    /// The incorporeal test FUN_00a5c1c0(source, target, estimate): never for an estimate; the target has ability 0x28
+    /// (vf 0x28c — the dynamic test, Phantom copies and the Rune of Etherealness included) and CCombat vf 0x15c =
+    /// FUN_00af2900 says miss. Its callers: the creature strikes (00a61c50, 00a673c0, 00a64ad0), the goblin throw
+    /// (00b3bd40), the hero's strike (008cf270, before every other roll) and Fist of Wrath (0097d7b0: base spell 2, once
+    /// its damage is not 0).
+    /// 00af2900: CCombat +0xa8 = 1 always misses, 2 never (the ctors 00af7280 / 00afc100 write 0; no caller of its
+    /// setter vf 0x154 = 00af7f10 was found, so it is 0 here). Counter +0xd0 (misses > 0, hits &lt; 0; one per battle, both
+    /// sides): above 1 → a hit, counter = −1; below −1 → a miss, counter = 1; else the battle RNG's vf 0x10(100) (0..99,
+    /// as a float) &lt; ChanceToMissToIncorporeal (RPGStats +0x26c) · 100.0f (00e182c0) misses, and the counter becomes
+    /// (counter ≥ 1 ? counter : 0) + 1 on a miss, (counter ≤ −1 ? counter : 0) − 1 on a hit — so never three alike in a row,
+    /// and the forced result starts the other run at one.
+    /// </summary>
+    internal bool IncorporealMiss(Unit t)
     {
-        bool incorporeal = t.Has(Ab.Incorporeal) || t.HasEffect(H5.Combat.Fx.RuneEtherealness) || t.IsClone && t.Has(Ab.Incorporeal);
-        if (!incorporeal) return false;
-        // At most 3 hits or 3 misses in a row globally (p.176).
-        bool miss;
-        if (S.IncorporealStreak >= 3) miss = true;
-        else if (S.IncorporealStreak <= -3) miss = false;
-        else miss = S.Rng.Chance(Stats.Get("combat/Creatures/Necropolis/ChanceToMissToIncorporeal", 0.5));
-        S.IncorporealStreak = miss ? Math.Min(-1, S.IncorporealStreak - 1) : Math.Max(1, S.IncorporealStreak + 1);
+        if (!t.Has(Ab.Incorporeal) && !t.HasEffect(H5.Combat.Fx.RuneEtherealness)) return false;
+        int c = S.IncorporealStreak;
+        if (c > 1) { S.IncorporealStreak = -1; return false; }
+        if (c < -1) { S.IncorporealStreak = 1; return true; }
+        float chance = X87.Mul((float)Stats.Get("combat/Creatures/Necropolis/ChanceToMissToIncorporeal", 0.5), 100f);
+        bool miss = S.Rng.Next(100) < chance;
+        S.IncorporealStreak = miss ? (c >= 1 ? c : 0) + 1 : (c <= -1 ? c : 0) - 1;
         return miss;
     }
 
@@ -1132,8 +1146,24 @@ public sealed partial class Battle
         }
         CheckTreachery(t);
         SpiritLinkFeed(t, totalBefore - Math.Max(0, total));   // exe FUN_008a6e20 @ 008a6f61
+        TallyKills(t, killed);   // exe 008a6e20 @ 008a775a, the routine's last step
         if (t.Count <= 0 && !TryRebirth(t)) OnDeath(t, source);
         return killed;
+    }
+
+    /// <summary>
+    /// Army vf 0x114 = FUN_004db020(creature id, copy flag, n) on the stack's own army (unit vf 0xc), from the creature
+    /// damage routine (008a775a: n = the creatures killed) and the resurrecting heal (008a7abe: n = −raised): nothing
+    /// for n = 0; the entry with that creature and flag (FUN_004dd180) gets n added and is erased when it reaches 0, a
+    /// pair not listed is appended. See <see cref="BattleState.Kills"/>.
+    /// </summary>
+    void TallyKills(Unit u, int n)
+    {
+        if (n == 0 || S.Kills == null || u.Kind != UnitKind.Creature || (uint)u.Side >= (uint)S.Kills.Length) return;
+        var list = S.Kills[u.Side];
+        int i = list.FindIndex(k => k.Creature == u.CreatureId && k.Copy == u.CopyFlag);
+        if (i < 0) { list.Add(new KillRecord { Creature = u.CreatureId, Count = n, Copy = u.CopyFlag }); return; }
+        if ((list[i].Count += n) == 0) list.RemoveAt(i);
     }
 
     /// <summary>
@@ -1270,6 +1300,7 @@ public sealed partial class Battle
             int healed = total - u.TotalHealth;
             if (healed <= 0) return 0;
             SetTotalHealth(u, total);
+            TallyKills(u, before - u.Count);   // exe 008a7780 @ 008a7abe
             Emit(new Healed(u.Id, healed, u.Count - before, u.Count, by));
             return healed;
         }
