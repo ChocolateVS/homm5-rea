@@ -335,6 +335,8 @@ public partial class CombatHud : Control
         public TextureRect Background = null!, Person = null!, Selection = null!;
         /// <summary>Original "BloodRagePoints" / "BloodRageLevel" children (55 × 55 over the person, Priority 5).</summary>
         public TextureRect RagePoints = null!, RageLevel = null!;
+        /// <summary>Original "element" child (IconElement: 14 × 14, 3 px from the left, 3 px above the bottom, Priority 2).</summary>
+        public TextureRect Element = null!;
         public BitmapText Count = null!;
         /// <summary>Original "Blind" marker window (UI/CombatArena-Heavy/ATBBar/Icon_Blind).</summary>
         public Control? Blind;
@@ -479,9 +481,15 @@ public partial class CombatHud : Control
             };
             icon.RagePoints = Rage();
             icon.RageLevel = Rage();
-            // Children in the data's Priority order: Background 0, Person 1, BloodRage 5, Selection 6, Blind 7, Count 10.
+            icon.Element = new TextureRect
+            {
+                Position = new Vector2(3, icon.Root.Size.Y - 3 - 14), Size = new Vector2(14, 14), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore, Visible = false,
+            };
+            // Children in the data's Priority order: Background 0, Person 1, element 2, BloodRage 5, Selection 6, Blind 7, Count 10.
             icon.Root.AddChild(icon.Background);
             icon.Root.AddChild(icon.Person);
+            icon.Root.AddChild(icon.Element);
             icon.Root.AddChild(icon.RagePoints);
             icon.Root.AddChild(icon.RageLevel);
             icon.Root.AddChild(icon.Selection);
@@ -501,7 +509,30 @@ public partial class CombatHud : Control
 
     const string AtbBackgrounds = "UI/CombatScreen-Heavy/ATBBar/Backgrounds.(WindowRelatedTextures).xdb";
     const string AtbBloodRage = "UI/CombatScreen-Heavy/ATBBar/BloodRage.(WindowRelatedTextures).xdb";
-    static Dictionary<string, string>? _atbBackgrounds, _atbBloodRage;
+    const string AtbElements = "UI/CombatArena-Heavy/ATBBar/Elements.(WindowRelatedTextures).xdb";
+    static Dictionary<string, string>? _atbBackgrounds, _atbBloodRage, _atbElements;
+
+    /// <summary>
+    /// The element mark of a strip icon (H5_Game.exe icon update 005631a0): the unit's tooltip record for the viewer
+    /// (unit vf 0x68 = 008ac990) carries the element at +0xc4, from 004b1000(unit, viewer's hero): 0 unless the viewer's
+    /// hero is a Warlock with Elemental Vision (hero vf 0x168 = 00b4b410: class 6 and skill 0x48); for a stack of the
+    /// viewer's own hero also 0 unless hero vf 0x16c = 00b4c600 holds (the hero's player's town record +0x1c: not
+    /// traced, so own stacks get none here); else the unit's element (vf 0x70 → vf 0x58). The mark is shown with the
+    /// texture named after it (00ad02b0: ELEMENT_AIR / FIRE / WATER / EARTH) while it is not ELEMENT_NONE.
+    /// </summary>
+    Texture2D? ElementMark(int actor)
+    {
+        if (Actor.IsHero(actor)) return null;
+        var s = _screen.Session.Battle.State;
+        int viewer = _screen.Session.ViewSide;
+        if (s.Unit(actor) is not { } u || viewer is not (0 or 1)) return null;
+        var h = s.Heroes[viewer];
+        if (!h.Present || h.Class != "HERO_CLASS_WARLOCK" || !h.HasPerk(H5.Combat.Sk.ElementalVision)) return null;
+        if (u.Side == viewer) return null;
+        if (u.Element1 is not { Length: > 0 } e || e == H5.Combat.Elements.None) return null;
+        _atbElements ??= RelatedTextures(AtbElements);
+        return _atbElements.TryGetValue(e, out var path) ? UiResources.Instance.Texture(path) : null;
+    }
 
     /// <summary>A WindowRelatedTextures table: TextureName → texture file.</summary>
     static Dictionary<string, string> RelatedTextures(string path)
@@ -510,7 +541,12 @@ public partial class CombatHud : Control
         if (Game.Instance.Fs.Exists(path))
             foreach (var item in Game.Instance.Xdb.Load(path).Root?.Element("textures")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
                 if ((string?)item.Element("TextureName") is { Length: > 0 } name && (string?)item.Element("Texture")?.Attribute("href") is { Length: > 0 } href)
-                    map[name] = href.Split('#')[0].TrimStart('/').Replace(".(Texture).xdb", ".(Texture).dds");
+                {
+                    // A href without a leading slash is relative to the table's folder.
+                    string file = href.Split('#')[0];
+                    file = file.StartsWith('/') ? file.TrimStart('/') : path[..(path.LastIndexOf('/') + 1)] + file;
+                    map[name] = file.Replace(".(Texture).xdb", ".(Texture).dds");
+                }
         return map;
     }
 
@@ -612,6 +648,8 @@ public partial class CombatHud : Control
             icon.Background.Texture = SideBackground(SideOf(a), false);
             icon.Person.Texture = Portrait(a, large: false);
             icon.Count.Markup = Actor.IsHero(a) ? "" : $"<creatures_count>{CountOf(a)}";
+            icon.Element.Texture = ElementMark(a);
+            icon.Element.Visible = icon.Element.Texture != null;
             var rage = RageMarks(a);
             icon.RagePoints.Texture = rage?.Points;
             icon.RagePoints.Visible = rage?.Points != null;
