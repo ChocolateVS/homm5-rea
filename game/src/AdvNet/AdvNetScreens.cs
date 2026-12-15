@@ -60,7 +60,8 @@ public partial class AdvSetupScreen : UiScreen
     readonly AdvNetSettings _set = new();
     MapEntry? _selected;
     int _sort;
-    readonly BitmapText _desc = new() { AnchorRight = 1, AnchorBottom = 1, Wrap = true };
+    UiScrollableContainer? _info;
+    H5Reborn.Adventure.ThumbnailSlideshow? _slides;
 
     public AdvSetupScreen(bool network) : base(network ? "UI/MPCreate.(WindowScreen).xdb" : "UI/HotSeat.(WindowScreen).xdb")
     {
@@ -88,9 +89,17 @@ public partial class AdvSetupScreen : UiScreen
         Find("maps")?.AddChild(_list);
         // the maps window's scroll bar scrolls the list (more maps than rows: without it only the first page was reachable)
         _list.Bar = ListRowsView.FindBar(Find("maps"));
-        // Map name and description go in the description panel's scroll area.
-        foreach (var n in new[] { "mapname", "mapdescheader", "mapdesc" }) SetVisible(n, false);
-        if (Find("mapinfo/container") is { } descBox) descBox.AddChild(_desc);
+        // The map info panel (007074b0 / 00707920, as on the custom game screen): mapname, mapinfo (with its 'values'),
+        // mapdescheader and mapdesc are taken out of the panel and added, in that order, as the items of the panel's
+        // scrollable container (was: the name and description drawn by code, the 'values' rows left where the data
+        // puts them, over the "Map Description" header).
+        _slides = new H5Reborn.Adventure.ThumbnailSlideshow(Find("mapinfo/screenshoot1"), Find("mapinfo/screenshoot2"));
+        AddChild(_slides);
+        _info = Find("mapinfo/container") as UiScrollableContainer;
+        if (_info != null)
+            foreach (var n in new[] { "mapinfo/mapname", "mapinfo/mapinfo", "mapinfo/mapdescheader", "mapinfo/mapdesc" })
+                if (Find(n) is { } item) _info.AddItem(item);
+        ShowSelection();
         _list.RowSelected += i => Select(i);
         _list.RowActivated += i => { Select(i); Create(); };
 
@@ -228,14 +237,34 @@ public partial class AdvSetupScreen : UiScreen
     {
         if (i < 0 || i >= _maps.Count) return;
         _selected = _maps[i];
-        _desc.Markup = $"<h3_block>{ChatLogView.Escape(_selected.Name)}<br><body><left>{ChatLogView.Escape(_selected.Description)}";
-        foreach (var v in FindAll("values"))
+        ShowSelection();
+    }
+
+    /// <summary>00707920: mapname "value" = the map name, the mapinfo item's 'values' players / size / goal / underground
+    /// (the panel's related text underground_yes / underground_no), mapdesc "value" = the description; empty without a map.</summary>
+    void ShowSelection()
+    {
+        var sel = _selected;
+        // The catalogue entry the custom game screen shows for the same map (underground flag, thumbnails).
+        H5Reborn.Adventure.CustomGameScreen.MapEntry? rich = sel == null ? null
+            : sel.Rmg != null ? H5Reborn.Adventure.CustomGameScreen.Generated(new H5Reborn.Adventure.GeneratedMaps.Record(sel.Name, sel.Rmg))
+            : MapCatalog.Find(Game.Instance.Fs, Game.Instance.Install, sel.Id) is { } r ? H5Reborn.Adventure.CustomGameScreen.EntryOf(r, listedOnly: false) : null;
+        Find("mapinfo/mapname")?.SetValue("value", sel != null ? ChatLogView.Escape(sel.Name) : "");
+        Find("mapinfo/mapdesc")?.SetValue("value", sel != null ? ChatLogView.Escape(sel.Description) : "");
+        if (Find("mapinfo/mapinfo/values") is { } v)
         {
-            v.SetValue("players", _selected.Humans.ToString());
-            v.SetValue("size", SizeName(_selected.Size));
-            v.SetValue("goal", "Standard");
-            v.SetValue("underground", _selected.Rmg?.Underground == true ? "Yes" : "");
+            v.SetValue("players", sel != null ? sel.Humans.ToString() : "");
+            v.SetValue("size", sel != null ? SizeName(sel.Size) : "");
+            v.SetValue("goal", sel != null ? "Standard" : "");
+            string under = "";
+            if (rich != null && Find("mapinfo") is { } panel
+                && panel.Window.RelatedTexts.TryGetValue(rich.Underground ? "underground_yes" : "underground_no", out var path))
+                under = UiResources.Instance.Text(path)?.Trim() ?? "";
+            v.SetValue("underground", under);
         }
+        // 00707920: a new selection restarts the preview slideshow over screenshoot1 / screenshoot2; none hides it.
+        _slides?.SetImages(rich != null ? H5Reborn.Adventure.CustomGameScreen.Thumbnails(rich) : new List<Texture2D>());
+        if (_info != null) _info.ScrollPosition = 0;
     }
 
     void Generated(RmgSettings rmg, string name)

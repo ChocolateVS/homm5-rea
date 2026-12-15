@@ -29,8 +29,10 @@ public static class ProtocolInfo
     /// bar's icon colours).
     /// 16: an adventure battle keeps the armies' killed-creature lists (<c>BattleState.Kills</c>, army +0x44) and its
     /// result carries them (<c>ResolveBattleCmd.Kills</c>: necromancy 00af5460, Spoils of War 00af4010); the incorporeal
-    /// miss follows 00af2900 (counter ±2, hero strike and Fist of Wrath included); an unguarded town gives no experience.</summary>
-    public const int Version = 16;
+    /// miss follows 00af2900 (counter ±2, hero strike and Fist of Wrath included); an unguarded town gives no experience.
+    /// 17: triple-duel rules — a leaving army keeps its summons on the field (capture 00863640), a returning unit's cell
+    /// is drawn from the nearest ring (00b5f9f0), the armies' ATB rolls are drawn pair by pair (008560a0).</summary>
+    public const int Version = 17;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

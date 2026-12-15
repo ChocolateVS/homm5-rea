@@ -149,22 +149,34 @@ public sealed partial class Battle
         // Stacks left in the army bar sit the battle out (exe FUN_00541fa0 sends only the placed entries).
         foreach (var u in S.Units) if (u.Reserve) u.Removed = true;
         Emit(new PhaseChanged(BattlePhase.Combat));
-        foreach (var u in S.Units)
+        if (S.Triple == null)
         {
-            u.StartPos = u.Pos;
-            u.Atb = S.Rng.RangeX87(0f, 0.25f);   // unit base ctor 00a73e70: battle RNG vf 8(0, 0.25f) = 008c04e0
+            foreach (var u in S.Units)
+            {
+                u.StartPos = u.Pos;
+                u.Atb = S.Rng.RangeX87(0f, 0.25f);   // unit base ctor 00a73e70: battle RNG vf 8(0, 0.25f) = 008c04e0
+            }
+            foreach (var h in S.Heroes) StartAtb(h);
         }
-        foreach (var h in S.Heroes) StartAtb(h);
-        // Triple duel: the armies kept in the side's storage were built with the battle (loader 008560a0 → 00853e70
-        // per pair), so their units and heroes carry the same constructor rolls (00a73e70; hero 00bc2010) until they
-        // take the field. The order of these draws against the first pair's is not traced (AUDIT_FRONTEND "Battle set-up").
-        for (int side = 0; side < 2; side++)
-            if (Triple(side) is { } t)
-                foreach (var army in t.Armies)
+        else
+        {
+            // Triple duel: every pair's armies are built with the battle (CDuelCombatCmd 00a77b10 → loader 008560a0), pair
+            // by pair (00853e70), and each unit and hero draws its ATB in its constructor (00a73e70; hero 00bc2010) as it
+            // is built: 00c56b90 for the left army (flag 1: column 1), then for the right one, each building its hero
+            // (00bc2010) before its stacks (00c551f0 per slot). The stored armies keep these rolls until they take the field.
+            foreach (var u in S.Units) u.StartPos = u.Pos;
+            int pairs = Math.Max(Triple(0)?.Armies.Count ?? 0, Triple(1)?.Armies.Count ?? 0);
+            for (int i = 0; i < pairs; i++)
+                for (int side = 0; side < 2; side++)
                 {
-                    foreach (var u in army.Units) u.Atb = S.Rng.RangeX87(0f, 0.25f);
-                    if (army.Hero != null) StartAtb(army.Hero);
+                    if (Triple(side) is not { } t || i >= t.Armies.Count) continue;
+                    bool field = i == t.Current;
+                    var hero = field ? S.Heroes[side] : t.Armies[i].Hero;
+                    if (hero != null) StartAtb(hero);
+                    foreach (var u in field ? S.Units.Where(u => u.Side == side).ToList() : t.Armies[i].Units)
+                        u.Atb = S.Rng.RangeX87(0f, 0.25f);
                 }
+        }
         CombatStartEffects();
         SpecCombatStart();
         RemoteControlAtStart();
