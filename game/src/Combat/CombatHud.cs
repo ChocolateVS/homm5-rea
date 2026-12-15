@@ -333,6 +333,8 @@ public partial class CombatHud : Control
     {
         public Control Root = null!;
         public TextureRect Background = null!, Person = null!, Selection = null!;
+        /// <summary>Original "BloodRagePoints" / "BloodRageLevel" children (55 × 55 over the person, Priority 5).</summary>
+        public TextureRect RagePoints = null!, RageLevel = null!;
         public BitmapText Count = null!;
         /// <summary>Original "Blind" marker window (UI/CombatArena-Heavy/ATBBar/Icon_Blind).</summary>
         public Control? Blind;
@@ -470,9 +472,18 @@ public partial class CombatHud : Control
             // Icon_Selection: 61 × 61 at the icon's origin, Priority 6 (over the person and count); its texture is exported
             // CONVERT_TRANSPARENT_ADD (alpha 0): the frame's colour is added to the icon.
             icon.Selection = new TextureRect { Texture = selTex, Size = icon.Root.Size, Visible = false, MouseFilter = MouseFilterEnum.Ignore, Material = UiResources.AdditiveMaterial };
+            TextureRect Rage() => new()
+            {
+                Position = new Vector2(3, 3), Size = new Vector2(55, 55), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore, Visible = false,
+            };
+            icon.RagePoints = Rage();
+            icon.RageLevel = Rage();
+            // Children in the data's Priority order: Background 0, Person 1, BloodRage 5, Selection 6, Blind 7, Count 10.
             icon.Root.AddChild(icon.Background);
             icon.Root.AddChild(icon.Person);
-            icon.Root.AddChild(icon.Count);
+            icon.Root.AddChild(icon.RagePoints);
+            icon.Root.AddChild(icon.RageLevel);
             icon.Root.AddChild(icon.Selection);
             try
             {
@@ -482,13 +493,67 @@ public partial class CombatHud : Control
                 icon.Root.AddChild(icon.Blind);
             }
             catch (Exception e) { GD.PushWarning($"[H5] ATB blind marker: {e.Message}"); }
+            icon.Root.AddChild(icon.Count);
             _atbClip.AddChild(icon.Root);
             _icons.Add(icon);
         }
     }
 
     const string AtbBackgrounds = "UI/CombatScreen-Heavy/ATBBar/Backgrounds.(WindowRelatedTextures).xdb";
-    static Dictionary<string, string>? _atbBackgrounds;
+    const string AtbBloodRage = "UI/CombatScreen-Heavy/ATBBar/BloodRage.(WindowRelatedTextures).xdb";
+    static Dictionary<string, string>? _atbBackgrounds, _atbBloodRage;
+
+    /// <summary>A WindowRelatedTextures table: TextureName → texture file.</summary>
+    static Dictionary<string, string> RelatedTextures(string path)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Game.Instance.Fs.Exists(path))
+            foreach (var item in Game.Instance.Xdb.Load(path).Root?.Element("textures")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
+                if ((string?)item.Element("TextureName") is { Length: > 0 } name && (string?)item.Element("Texture")?.Attribute("href") is { Length: > 0 } href)
+                    map[name] = href.Split('#')[0].TrimStart('/').Replace(".(Texture).xdb", ".(Texture).dds");
+        return map;
+    }
+
+    /// <summary>
+    /// The Blood Rage marks of an icon (H5_Game.exe icon update 00563450 → 00562f20 / 00562c00): only for a stack of the
+    /// viewer (the update's argument, the screen's 00540b30(1)) that 008a16b0 accepts — a living creature of
+    /// TOWN_STRONGHOLD whose base creature (its own id without one) is not CREATURE_WYVERN (0x7f), with an army hero
+    /// that has HERO_SKILL_DEMONIC_RAGE. The rage interface's vf 0x88 = 008a1760 gives the level, min(the highest level
+    /// whose threshold the points reach, the hero's mastery), and the fraction of the way from the threshold of
+    /// next − 1 to that of next = min(raw level + 1, 3, mastery), clamped to 0..1; thresholds 008a2b20 (0 for level 0,
+    /// lowered for a mastery above 3). BloodRagePoints takes BLOOD_RAGE_POINTS_n (n = 10 above 0.9 … 2 above 0.1, else 1)
+    /// and BloodRageLevel BLOOD_RAGE_LEVEL_1..3 (hidden at level 0). Null = both hidden.
+    /// </summary>
+    (Texture2D? Points, Texture2D? Level)? RageMarks(int actor)
+    {
+        if (Actor.IsHero(actor)) return null;
+        var s = _screen.Session.Battle.State;
+        if (s.Unit(actor) is not { Alive: true } u || u.Side != _screen.Session.ViewSide) return null;
+        var db = Game.Instance.Db;
+        if (db.Creatures.GetValueOrDefault(u.CreatureId) is not { Town: "TOWN_STRONGHOLD" } def) return null;
+        string baseId = def.BaseCreature is { Length: > 0 } bc && bc != "CREATURE_UNKNOWN" ? bc : u.CreatureId;
+        if (baseId == "CREATURE_WYVERN") return null;
+        var h = s.Heroes[u.Side];
+        int mastery = h.Present ? (int)h.SkillLevel(H5.Combat.Sk.BloodRage) : 0;
+        if (mastery <= 0) return null;
+        const string k = "combat/Creatures/Stronghold/DemonRage/";
+        int T(int n)
+        {
+            if (n <= 0) return 0;
+            int thr = (int)db.Stats.Get($"{k}RPForLevel{n}", n * 300);
+            if (mastery > 3) thr = (int)H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Sub(1f, (float)db.Stats.Get(k + "UltimateBloodRage_RageForLevelDecrease", 0.25)), thr);
+            return thr;
+        }
+        int raw = T(3) <= u.RagePoints ? 3 : T(2) <= u.RagePoints ? 2 : T(1) <= u.RagePoints ? 1 : 0;
+        int level = Math.Min(raw, mastery), next = Math.Min(Math.Min(raw + 1, 3), mastery);
+        int prev = next > 0 ? T(next - 1) : 0;
+        float frac = (float)(u.RagePoints - prev) / (T(next) - prev);
+        frac = Math.Max(0f, 1f < frac ? 1f : frac);
+        int n = frac > 0.9f ? 10 : frac > 0.8f ? 9 : frac > 0.7f ? 8 : frac > 0.6f ? 7 : frac > 0.5f ? 6 : frac > 0.4f ? 5 : frac > 0.3f ? 4 : frac > 0.2f ? 3 : frac > 0.1f ? 2 : 1;
+        _atbBloodRage ??= RelatedTextures(AtbBloodRage);
+        Texture2D? Tex(string name) => _atbBloodRage.TryGetValue(name, out var path) ? UiResources.Instance.Texture(path) : null;
+        return (Tex("BLOOD_RAGE_POINTS_" + n), level is >= 1 and <= 3 ? Tex("BLOOD_RAGE_LEVEL_" + level) : null);
+    }
 
     /// <summary>
     /// An icon's "Background" (H5_Game.exe 005638e0 → 005630e0): the related texture named after the colour of the unit's
@@ -498,14 +563,7 @@ public partial class CombatHud : Control
     /// </summary>
     Texture2D? SideBackground(int side, bool large)
     {
-        if (_atbBackgrounds == null)
-        {
-            _atbBackgrounds = new(StringComparer.OrdinalIgnoreCase);
-            if (Game.Instance.Fs.Exists(AtbBackgrounds))
-                foreach (var item in Game.Instance.Xdb.Load(AtbBackgrounds).Root?.Element("textures")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-                    if ((string?)item.Element("TextureName") is { Length: > 0 } name && (string?)item.Element("Texture")?.Attribute("href") is { Length: > 0 } href)
-                        _atbBackgrounds[name] = href.Split('#')[0].TrimStart('/').Replace(".(Texture).xdb", ".(Texture).dds");
-        }
+        _atbBackgrounds ??= RelatedTextures(AtbBackgrounds);
         string colour = _screen.Session.PlayerColour(side) is { } c
             ? (string.IsNullOrEmpty(c) || c.Equals("none", StringComparison.OrdinalIgnoreCase) ? "PCOLOR_NEUTRAL"
                 : c.StartsWith("PCOLOR_", StringComparison.OrdinalIgnoreCase) ? c.ToUpperInvariant() : "PCOLOR_" + c.ToUpperInvariant())
@@ -554,6 +612,11 @@ public partial class CombatHud : Control
             icon.Background.Texture = SideBackground(SideOf(a), false);
             icon.Person.Texture = Portrait(a, large: false);
             icon.Count.Markup = Actor.IsHero(a) ? "" : $"<creatures_count>{CountOf(a)}";
+            var rage = RageMarks(a);
+            icon.RagePoints.Texture = rage?.Points;
+            icon.RagePoints.Visible = rage?.Points != null;
+            icon.RageLevel.Texture = rage?.Level;
+            icon.RageLevel.Visible = rage?.Level != null;
             if (icon.Blind != null) icon.Blind.Visible = !Actor.IsHero(a) && b.State.Unit(a)?.HasEffect("SPELL_BLIND") == true;
         }
     }
@@ -567,6 +630,9 @@ public partial class CombatHud : Control
         SetTex(Screen.Find("LargeIcon/Background"), SideBackground(SideOf(actor), true));
         SetTex(Screen.Find("LargeIcon/Person"), Portrait(actor, large: true));
         Screen.Find("LargeIcon/Count")?.SetValue("count", Actor.IsHero(actor) ? "" : CountOf(actor).ToString());
+        var rage = RageMarks(actor);
+        foreach (var (name, tex) in new[] { ("LargeIcon/BloodRagePoints", rage?.Points), ("LargeIcon/BloodRageLevel", rage?.Level) })
+            if (Screen.Find(name) is { } mark) { SetTex(mark, tex); mark.Visible = tex != null; }
     }
 
     internal static void SetTex(UiNode? node, Texture2D? tex)
