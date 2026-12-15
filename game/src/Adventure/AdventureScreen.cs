@@ -719,13 +719,20 @@ public partial class AdventureScreen : Control
         return days;
     }
 
+    const string NoMovePointsError = "not enough movement points";
+
     void SendMove(HeroState hero, Tile dest)
     {
         // The markers stay while the hero walks and vanish as he reaches them (AnimateMove → PassPath, 005b08e0).
         _plotted = null;
         // 006049d0: the move walks the hero's stored path (vf 0x1c) when it leads to this target.
         var route = hero.WalkPath is { Count: > 1 } wp && wp[0] == hero.Pos && wp[^1] == dest ? wp.ToList() : null;
-        Session.Apply(new MoveHeroCmd(hero.Id, dest) { Route = route });
+        var moved = Session.Apply(new MoveHeroCmd(hero.Id, dest) { Route = route });
+        // 008dffd0: a route of two nodes or more whose first step the hero cannot pay (vf 0x48 = 008dad60: the affordable
+        // nodes, vf 0x38 = 008d9c70, + 1 must exceed 1) raises the movable's vf 0x48 = 008db000 instead of moving:
+        // HERO_NO_MOVEPOINTS over the hero, started at the world time itself (world vf 0x9c, off the sign clock).
+        if (!moved.Ok && moved.Error == NoMovePointsError)
+            FlyTextAt(World.TileCenter(hero.Pos), AdvTexts.Rpg("HERO_NO_MOVEPOINTS"), reserveMs: 0);
         // The rest of the route stays with the hero (the engine keeps it; shown again once the move has played).
         _routeDirty = true;
     }
@@ -2451,9 +2458,15 @@ public partial class AdventureScreen : Control
     /// <remarks>
     /// The sign starts when the world's sign clock allows (world vf 0x168 = 0098c640, see <see cref="FlyoffClock"/>):
     /// signs raised in the same moment follow each other, <paramref name="reserveMs"/> apart. 0: a sign that does not
-    /// ask the clock (a script's ShowFlyingSign, 005dc450 → the script map interface's vf 0x38: its timing is not traced).
+    /// ask the clock (a script's ShowFlyingSign, 005dc450 → CWorldScriptSystem 009932b0 → CAdventureController 00603ef0: no clock).
     /// </remarks>
-    internal void FlyTextAt(Vector3 world, string text, Texture2D? icon = null, int reserveMs = FlyoffClock.SignMs)
+    /// <param name="scriptTime">A script sign's time argument (ShowFlyingSign, seconds; 0 = a map sign). The controller
+    /// (00603ef0) hands the sign layer (vf 0x10) the velocity (0, 0, −0.1 / time) (double 00e297d8 = −0.1) and the life
+    /// time; the frame update 006702b0 moves the sign by velocity × viewport height × k × −0.005 per frame (k = age / life)
+    /// and fades it as √(1 − k) — the model of the combat signs (<see cref="H5Reborn.Combat.FlyingSigns"/>), here with the
+    /// speed scaled by 1 / time. The layer's vf 0x10 body is not traced: life = time seconds is read from the combat
+    /// analogue 00570010 (time × 1000.0 → the life in ms of 00670cb0).</param>
+    internal void FlyTextAt(Vector3 world, string text, Texture2D? icon = null, int reserveMs = FlyoffClock.SignMs, double scriptTime = 0)
     {
         long now = (long)Time.GetTicksMsec();
         double wait = reserveMs > 0 ? (_flyoffClock.Reserve(now, reserveMs) - now) / 1000.0 : 0;
@@ -2498,7 +2511,23 @@ public partial class AdventureScreen : Control
             label.Modulate = new Color(1, 1, 1, 0);
             tw.TweenInterval(wait);
         }
-        tw.TweenMethod(Callable.From<double>(v => { t = v; Place(); label.Modulate = new Color(1, 1, 1, (float)Math.Min(1, 2 * (1 - v))); }), 0.0, 1.0, 1.6);
+        if (scriptTime > 0)
+        {
+            // 006702b0 per frame (60 Hz): offset += (0.1 / time) / 0.1 × 0.0005 × H × k → rise(age) = 0.0005·H·60·age² / (2·time²).
+            float h = GetViewport().GetVisibleRect().Size.Y;
+            var placeAt = start;
+            tw.TweenMethod(Callable.From<double>(k =>
+            {
+                double age = k * scriptTime;
+                float rise = (float)(0.0005 * h * 60 * age * age / (2 * scriptTime * scriptTime));
+                var cam = World.Camera;
+                label.Visible = !cam.IsPositionBehind(placeAt);
+                if (label.Visible) label.Position = cam.UnprojectPosition(placeAt) - new Vector2(120 * ui, 24 * ui + rise);
+                label.Modulate = new Color(1, 1, 1, Mathf.Sqrt((float)Math.Clamp(1 - k, 0, 1)));
+            }), 0.0, 1.0, scriptTime);
+        }
+        else
+            tw.TweenMethod(Callable.From<double>(v => { t = v; Place(); label.Modulate = new Color(1, 1, 1, (float)Math.Min(1, 2 * (1 - v))); }), 0.0, 1.0, 1.6);
         tw.TweenCallback(Callable.From(label.QueueFree));
     }
 }
