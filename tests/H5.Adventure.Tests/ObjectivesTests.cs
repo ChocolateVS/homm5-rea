@@ -105,6 +105,25 @@ public class ObjectivesTests(Fixture f)
     }
 
     [Fact]
+    public void ObjectsWrittenInlineInAnEarlierReferenceAreLoadedAtTheirListPosition()
+    {
+        // Stock Multiplayer/A2M5: each town's record sits inline in a dwelling's <LinkToTown> and the object list only
+        // points at it. The towns were dropped, every player started with nothing and the game was won on day 1.
+        var g = f.NewGame("A2M5");
+        var towns = g.Map.Objects.Where(o => o.Kind == ObjectKind.Town).ToList();
+        Assert.Equal(4, towns.Count);
+        Assert.All(towns, t => Assert.StartsWith("item_", t.Uid));
+        Assert.Equal(towns.Count, towns.Select(t => t.Uid).Distinct().Count());
+        Assert.All(g.Map.Players.Where(p => p.Active), p => Assert.Contains(towns, t => t.Uid == p.MainTownUid));
+        // The dwellings that hold the records name them (LinkToTown).
+        Assert.All(towns, t => Assert.Contains(g.Map.Objects, o => o.Kind != ObjectKind.Town && o.LinkToTownUid == t.Uid));
+        Assert.Equal(new[] { 0, 1, 2, 3 }, g.S.Towns.Select(t => t.Owner).OrderBy(x => x).ToArray());
+        Assert.All(g.S.Players, p => Assert.True(p.Alive));
+        Assert.Null(g.S.WinnerTeam);
+        Assert.All(g.Objectives.Where(o => o.Kind == Engine.Adventure.KindDefeatAll), o => Assert.Equal(Engine.Adventure.ObjActive, o.State));
+    }
+
+    [Fact]
     public void DefeatAllWinsWhenEveryEnemyHasNoTownAndNoHero()
     {
         var g = f.NewGame("A2M13");

@@ -83,15 +83,27 @@ public sealed class MapLoader
             m.Floors[1] = ReadFloor(files, root.Href("UndergroundTerrainFileName"), 1, m);
 
         int index = 0;
+        Dictionary<string, XElement>? inlineById = null;
         foreach (var item in root.Element("objects")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {
             var e = item.Elements().FirstOrDefault();
+            string? uid = (string?)item.Attribute("id");
+            // The editor writes a record inline at its first reference in the file and a pointer everywhere after it. An
+            // object another one refers to earlier in the list (stock Multiplayer/A2M5: the four towns sit inside the
+            // dwellings' <LinkToTown href="#n:inline(AdvMapTown)" id=…>) is therefore only a pointer in the object list:
+            // <Item href="#xpointer(id(item_…)/AdvMapTown)"/>. It is that same record, at the list position of the pointer.
+            if (e == null && UidFromHref((string?)item.Attribute("href")) is { } pointed)
+            {
+                inlineById ??= InlineRecords(root);
+                if (inlineById.TryGetValue(pointed, out var holder)) { e = holder.Elements().FirstOrDefault(); uid = pointed; }
+                else m.Warnings.Add($"object reference {pointed}: no such record");
+            }
             if (e == null) continue;
             try
             {
                 var o = ReadObject(e, files, heroes);
                 o.Index = index++;
-                o.Uid = (string?)item.Attribute("id") ?? "";
+                o.Uid = uid ?? "";
                 m.Objects.Add(o);
             }
             catch (Exception ex) { m.Warnings.Add($"object {e.Name.LocalName}: {ex.Message}"); }
@@ -108,6 +120,28 @@ public sealed class MapLoader
     static string? UidFromHref(string? href) =>
         href == null ? null : XPointerId.Match(href) is { Success: true } mt ? mt.Groups[1].Value : null;
 
+    /// <summary>Every record written inline in the map file ("#n:inline(Type)" with an id), by its id.</summary>
+    static Dictionary<string, XElement> InlineRecords(XElement root)
+    {
+        var d = new Dictionary<string, XElement>(StringComparer.Ordinal);
+        foreach (var x in root.DescendantsAndSelf())
+            if ((string?)x.Attribute("id") is { Length: > 0 } id && ((string?)x.Attribute("href"))?.StartsWith("#n:inline(", StringComparison.Ordinal) == true)
+                d.TryAdd(id, x);
+        return d;
+    }
+
+    /// <summary>
+    /// The id of the object a reference element names: a pointer's ("#xpointer(id(item_…)/Type)"), or the reference's
+    /// own id when the record is written inline in it (see the object list).
+    /// </summary>
+    static string? RefUid(XElement parent, string name)
+    {
+        var r = parent.Element(name);
+        var href = (string?)r?.Attribute("href");
+        if (href == null) return null;
+        return UidFromHref(href) ?? (href.StartsWith("#n:inline(", StringComparison.Ordinal) ? (string?)r!.Attribute("id") : null);
+    }
+
     static void ReadPlayers(XElement root, AdvMap m, MapFiles files)
     {
         int i = 0;
@@ -119,7 +153,7 @@ public sealed class MapLoader
                 Index = i++, Active = p.Bool("ActivePlayer"), Team = p.Int("Team"),
                 CanBeHuman = p.Bool("CanBeHumanPlayer"), CanBeComputer = p.Bool("CanBeComputerPlayer"),
                 Race = p.Str("Race"), Colour = p.Str("Colour"), Behaviour = p.Str("Behaviour"),
-                MainTownUid = UidFromHref(p.Href("MainTown")), MainHeroUid = UidFromHref(p.Href("MainHero")),
+                MainTownUid = RefUid(p, "MainTown"), MainHeroUid = RefUid(p, "MainHero"),
                 HeroInTown = p.Bool("HeroInTown"), DefaultBonus = p.Str("DefaultBonus"),
                 CanBeDisabled = p.Bool("CanBeDisabled"), CanChangeBonus = p.Bool("CanChangeBonus"),
                 ReserveHeroes = p.Items("ReserveHeroes").Select(x => x.Value.Trim()).Where(s => s.Length > 0).ToList(),
@@ -327,7 +361,7 @@ public sealed class MapLoader
     {
         o.RndSource = e.Str("RndSource") switch { "RND_PLAYER" => 1, "RND_TOWN" => 2, "RND_OWN" => 3, _ => 0 };
         o.LinkToPlayer = PlayerIndex(e.Str("LinkToPlayer"));
-        o.LinkToTownUid = UidFromHref(e.Href("LinkToTown"));
+        o.LinkToTownUid = RefUid(e, "LinkToTown");
         o.PlacedSharedPath = o.SharedPath;
         o.PlacedShared = o.Shared;
         o.PlacedTownType = o.TownType;
