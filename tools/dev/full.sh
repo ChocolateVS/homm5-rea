@@ -15,6 +15,8 @@
 # here: do not wrap this in heavy.sh). (Below-normal priority was tried for the run: its git checkout then crawled.)
 # Exit code: 0 all passed, 1 failures, 75 no room within --wait, 76 no room now (--try).
 set -uo pipefail
+# Many helpers build at once on this PC: reused MSBuild nodes stay ~100 MB each and pile up (66 = 7 GB on 2026-12-15).
+export MSBUILDDISABLENODEREUSE=1
 main() {   # one function: bash has parsed all of it before running, so editing this file mid-run is harmless
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../remote/lib.sh"

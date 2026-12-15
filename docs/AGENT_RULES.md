@@ -26,6 +26,8 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
 - Before each code commit: `tools/dev/quick.sh --both` passes in your worktree (see "Build & test loop"); a change to
   shared engine code also needs the full suite on both data sets.
 - Do not push (the coordinator pushes) unless your task says so.
+- Any `dotnet build`/`test` you run yourself: `export MSBUILDDISABLENODEREUSE=1` first (quick.sh/full.sh do it), or idle
+  MSBuild nodes pile up and eat the PC's RAM.
 - Commit messages end with the attribution lines your own system reminder gives (do not edit this rule file).
 
 - Known, harmless: `git fsck`/auto-gc report tree 575ae451 / object 16faaf32 ("scripts" blob vs tree). That object is only in

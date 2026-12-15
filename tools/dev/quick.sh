@@ -17,6 +17,8 @@
 # docs/tools/other -> nothing. Any src or game change also compiles game/H5Reborn.csproj.
 # Prints one line per assembly and data set; exit code 1 when a build or test fails. Logs + trx: obj/quick/.
 set -uo pipefail
+# Many helpers build at once on this PC: reused MSBuild nodes stay ~100 MB each and pile up (66 = 7 GB on 2026-12-15).
+export MSBUILDDISABLENODEREUSE=1
 main() {   # one function: bash has parsed all of it before running, so editing this file mid-run is harmless
 TOP=$(git rev-parse --show-toplevel) || return 2
 cd "$TOP"
