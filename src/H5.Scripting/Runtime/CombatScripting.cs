@@ -318,9 +318,11 @@ public sealed class CombatScripting : IBattleScriptSession
         HostCall position = c =>
         {
             int a = Resolve(c, 0);
-            if (Actor.IsHero(a)) { int side = Actor.HeroSide(a); c.Return(side == 0 ? -1 : S.Width, S.Height / 2); return; }
+            if (Actor.IsHero(a)) { int side = Actor.HeroSide(a); c.Return((side == 0 ? -1 : S.Width) + MarginX, S.Height / 2 + MarginY); return; }
             var u = S.Unit(a)!;
-            c.Return(u.Pos.X, u.Pos.Y);
+            // The unit's cell (vf 0x40 → 00a6a040) is its footprint's maximum corner, on the arena's own grid.
+            var p = ToScript(u.Pos, u.Size);
+            c.Return(p.X, p.Y);
         };
         Reg("GetUnitPosition", position);
         Reg("pos", position);
@@ -365,10 +367,10 @@ public sealed class CombatScripting : IBattleScriptSession
         Reg("displace", c =>
         {
             var u = UnitArg(c, 0);
-            var to = new Cell(c.Int(1), c.Int(2));
+            var to = FromScript(c.Int(1), c.Int(2), u.Size);
             if (u.Kind != UnitKind.Creature) throw c.Error($"Unit {NameOf(u)} (dbid {u.Id}) cannot be displaced (it's not a Creature)");
             if (to.X < 0 || to.Y < 0 || to.X + u.Size > S.Width || to.Y + u.Size > S.Height)
-                throw c.Error($"Position ({to.X},{to.Y}) is outside of arena bounds [arg3-4]");
+                throw c.Error($"Position ({c.Int(1)},{c.Int(2)}) is outside of arena bounds [arg3-4]");
             u.Pos = to;
             Emit("unit_displaced", ("unit", NameOf(u)), ("x", to.X), ("y", to.Y));
         });
@@ -397,7 +399,7 @@ public sealed class CombatScripting : IBattleScriptSession
         Reg("UnitCastAreaSpell", c =>
         {
             int a = Resolve(c, 0);
-            if (!CastSpell(a, c.Int(1), target: null, cell: new Cell(c.Int(2), c.Int(3))))
+            if (!CastSpell(a, c.Int(1), target: null, cell: FromScript(c.Int(2), c.Int(3))))
                 throw c.Error($"Unit \"{c.Str(0)}\" can`t cast spell #{c.Int(1)} at ({c.Int(2)},{c.Int(3)})");
         });
         Reg("UnitCastAimedSpell", c =>
@@ -415,13 +417,13 @@ public sealed class CombatScripting : IBattleScriptSession
         Reg("commandMove", c =>
         {
             var u = UnitArg(c, 0);
-            Command(c, new MoveCmd(u.Id, new Cell(c.Int(1), c.Int(2))) { Side = u.Side }, u.Id, keepAtbArg: 3);
+            Command(c, new MoveCmd(u.Id, FromScript(c.Int(1), c.Int(2), u.Size)) { Side = u.Side }, u.Id, keepAtbArg: 3);
         });
         Reg("commandMoveAttack", c =>
         {
             var u = UnitArg(c, 0);
             int target = Resolve(c, 1);
-            Cell? from = c.Has(2) ? new Cell(c.Int(2), c.Int(3)) : null;
+            Cell? from = c.Has(2) ? FromScript(c.Int(2), c.Int(3), u.Size) : null;
             Command(c, new AttackCmd(u.Id, target, from) { Side = u.Side }, u.Id, keepAtbArg: 4);
         });
         Reg("commandShot", c =>
@@ -433,7 +435,7 @@ public sealed class CombatScripting : IBattleScriptSession
         {
             var u = UnitArg(c, 0);
             int abilityId = c.Int(1);
-            Cell? cell = c.Has(2) ? new Cell(c.Int(2), c.Int(3)) : null;
+            Cell? cell = c.Has(2) ? FromScript(c.Int(2), c.Int(3)) : null;
             var ability = Db.Abilities.Keys.ElementAtOrDefault(abilityId) ?? abilityId.ToString();
             Command(c, new UseAbilityCmd(u.Id, ability, null, cell) { Side = u.Side }, u.Id, keepAtbArg: 4);
         });
@@ -444,7 +446,7 @@ public sealed class CombatScripting : IBattleScriptSession
             int? target = null;
             Cell? cell = null;
             if (c.Has(2) && c.Arg(2).IsString) target = Resolve(c, 2);
-            else if (c.Has(2)) cell = new Cell(c.Int(2), c.Int(3));
+            else if (c.Has(2)) cell = FromScript(c.Int(2), c.Int(3));
             Command(c, new CastSpellCmd(a, spell, target, cell) { Side = SideOf(a) }, a, keepAtbArg: 4);
         });
 
@@ -529,7 +531,8 @@ public sealed class CombatScripting : IBattleScriptSession
             count = c.Int(countArg);
             if (count < 1) throw c.Error($"Invalid creature number #{count}");
             int x = c.Int(xArg), y = c.Int(yArg);
-            if (!(x == -1 || x >= 0 && x < S.Width) || !(y == -1 || y >= 0 && y < S.Height)) throw c.Error($"Invalid cell ({x},{y})");
+            // Bounds: the arena's grid size (combat vf 0x44 = 00af1450: the field plus 4 columns and 2 rows).
+            if (!(x == -1 || x >= 0 && x < S.Width + 2 * MarginX) || !(y == -1 || y >= 0 && y < S.Height + 2 * MarginY)) throw c.Error($"Invalid cell ({x},{y})");
             if (name == "") name = null;
         }
         else
@@ -540,13 +543,25 @@ public sealed class CombatScripting : IBattleScriptSession
             if (name != null && _byName.ContainsKey(name)) throw c.Error($"Unit with name \"{name}\" already exist in combat arena");
         }
         Cell pos;
-        if (c.Has(xArg) && c.Int(xArg) >= 0 && c.Has(yArg) && c.Int(yArg) >= 0) pos = new Cell(c.Int(xArg), c.Int(yArg));
+        if (c.Has(xArg) && c.Int(xArg) >= 0 && c.Has(yArg) && c.Int(yArg) >= 0) pos = FromScript(c.Int(xArg), c.Int(yArg), Db.Creature(cr).CombatSize);
         else pos = FreeCell(side);
-        if (S.At(pos) != null) pos = FreeCell(side);
+        // GAP: the exe posts the add as a command (0056f690) whose placement of a taken cell, or of one in the grid's margin
+        // outside the field, is not traced; both take our free cell.
+        if (!InField(pos, Db.Creature(cr).CombatSize) || S.At(pos) != null) pos = FreeCell(side);
         var u = BattleSetup.AddCreature(Db, S, side, cr, count, pos, summoned);
         if (name != null) Bind(u.Id, name); else NameOf(u);
         Emit("unit_added", ("unit", NameOf(u)), ("creature", cr), ("count", count), ("side", side), ("x", pos.X), ("y", pos.Y));
     }
+
+    /// <summary>
+    /// Script cells are the arena's own grid (exe: one cell space; combat vf 0x44 = 00af1450 gives its size as the field
+    /// plus 2 columns on each side and a row above and below, the unit cell getter 00a6a040 reads it; COMBAT.md), our
+    /// field cells are that grid less the margin. A unit's script cell is its footprint's maximum corner, our Pos the minimum.
+    /// </summary>
+    public const int MarginX = 2, MarginY = 1;
+    static Cell FromScript(int x, int y, int size = 1) => new(x - MarginX - (size - 1), y - MarginY - (size - 1));
+    static Cell ToScript(Cell p, int size = 1) => new(p.X + MarginX + size - 1, p.Y + MarginY + size - 1);
+    bool InField(Cell p, int size) => p.X >= 0 && p.Y >= 0 && p.X + size <= S.Width && p.Y + size <= S.Height;
 
     Cell FreeCell(int side)
     {

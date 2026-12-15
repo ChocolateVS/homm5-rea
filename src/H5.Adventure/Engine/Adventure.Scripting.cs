@@ -349,7 +349,7 @@ public sealed partial class Adventure
     public void ScriptAddExperienceRaw(HeroState h, long amount)
     {
         if (amount <= 0) return;
-        h.Experience += amount;
+        AddExperienceField(h, amount);
         Emit(new ExperienceGained(h.Id, amount, h.Experience));
         LevelUp(h);
     }

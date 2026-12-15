@@ -297,6 +297,26 @@ public class RulesTests(Fixture f)
     }
 
     [Fact]
+    public void ExperienceStopsAtTheMapsLastLevel()
+    {
+        // Hero vf 0x198 (00b50220): experience = min(experience + amount, threshold of the map's HeroMaxLevel).
+        var g = f.NewGame();
+        int old = g.Map.HeroMaxLevel;   // the fixture's map is shared between games
+        g.Map.HeroMaxLevel = 3;
+        try
+        {
+            var h = g.S.Heroes.First(x => x.Owner == g.Current.Index);
+            g.GainExperience(h, 1_000_000, modifiersApplied: true);
+            Assert.Equal(f.Core.Experience.For(3), h.Experience);
+            while (h.PendingLevelUps.Count > 0) Assert.True(g.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner }).Ok);
+            Assert.Equal(3, h.Level);
+            g.GainExperience(h, 500, modifiersApplied: true);
+            Assert.Equal(f.Core.Experience.For(3), h.Experience);
+        }
+        finally { g.Map.HeroMaxLevel = old; }
+    }
+
+    [Fact]
     public void LevelUpsAreRolledOneAtATimeAfterEachChoice()
     {
         var g = f.NewGame();

@@ -35,9 +35,20 @@ public sealed partial class Adventure
     {
         if (amount <= 0) return;
         long gained = modifiersApplied ? amount : ExperienceModifiers(h, amount);
-        h.Experience += gained;
+        AddExperienceField(h, gained);
         Emit(new ExperienceGained(h.Id, gained, h.Experience));
         LevelUp(h);
+    }
+
+    /// <summary>
+    /// Hero vf 0x198 = 00b50220, the writer of the experience field (+0x60): experience = min(experience + amount,
+    /// 00b4c6b0(map vf 0x170 = HeroMaxLevel)), the threshold of the map's last level — a hero at the cap gains nothing
+    /// more (MMH55 C3M1's ObjectiveExp counts on it: Berein at the cap of 12 had 52658, "Experience can`t be negative").
+    /// </summary>
+    internal void AddExperienceField(HeroState h, long amount)
+    {
+        long cap = Core.Experience.For(Map.HeroMaxLevel > 0 ? Map.HeroMaxLevel : 40);
+        h.Experience = Math.Min(h.Experience + amount, cap);
     }
 
     /// <summary>

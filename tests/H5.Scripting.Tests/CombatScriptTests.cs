@@ -58,6 +58,25 @@ public class CombatScriptTests(ScriptDataFixture f)
     }
 
     [Fact]
+    public void ScriptCellsAreTheArenaGridWithItsMargin()
+    {
+        // exe: combat vf 0x44 (00af1450) sizes a normal arena 16×12 (the 12×10 field plus 2 columns each side and a row
+        // above and below) and AddCreature checks against it; a unit's cell is its footprint's maximum corner (00a6a040).
+        var b = new Battle(f.Db, BattleSetup.CreateDuel(f.Db, 0, 1, 3));
+        b.Begin();
+        var cs = Session(b, "");
+        Assert.True(cs.L.DoString("AddCreature(1, 1, 5, 10, 6, nil, 'probe') px, py = GetUnitPosition('probe')", "t"));
+        Assert.Equal(10, (int)cs.L.GetGlobal("px").N);
+        Assert.Equal(6, (int)cs.L.GetGlobal("py").N);
+        Assert.Contains(b.State.Units, u => u.Side == 1 && u.Count == 5 && u.Pos == new Cell(10 - 2, 6 - 1));
+        // x = 15 is the margin's last column: a valid cell for the check (MMH55 C3M5 places reinforcements there).
+        cs.L.DoString("AddCreature(1, 1, 7, 15, 0)", "t");
+        Assert.DoesNotContain(cs.Errors, e => e.Contains("Invalid cell"));
+        cs.L.DoString("AddCreature(1, 1, 7, 16, 0)", "t");
+        Assert.Contains(cs.Errors, e => e.Contains("Invalid cell (16,0)"));
+    }
+
+    [Fact]
     public void ScriptCommandsReachTheClientAsBattleEvents()
     {
         var b = new Battle(f.Db, BattleSetup.CreateDuel(f.Db, 0, 1, 3));
