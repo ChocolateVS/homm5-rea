@@ -56,6 +56,7 @@ public class AuditHeroStrikeTests(GameDataFixture f)
         h.Perks.Add("HERO_SKILL_SNIPE_DEAD");
         var imp = s.Units.First(u => u.CreatureId == "CREATURE_IMP");
         int expected = b.HeroStrikeDamage(h, imp, 3);
+        s.Units.RemoveAll(u => u.IsWarMachine);   // the hero's own blow is measured: no war machine may shoot in the same step (their place among the first actors follows Battle.CtorDraws)
         b.Begin();
         int before = imp.TotalHealth;
         // Advance to the hero's turn and strike.

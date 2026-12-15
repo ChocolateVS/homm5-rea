@@ -31,8 +31,11 @@ public static class ProtocolInfo
     /// result carries them (<c>ResolveBattleCmd.Kills</c>: necromancy 00af5460, Spoils of War 00af4010); the incorporeal
     /// miss follows 00af2900 (counter ±2, hero strike and Fist of Wrath included); an unguarded town gives no experience.
     /// 17: triple-duel rules — a leaving army keeps its summons on the field (capture 00863640), a returning unit's cell
-    /// is drawn from the nearest ring (00b5f9f0), the armies' ATB rolls are drawn pair by pair (008560a0).</summary>
-    public const int Version = 17;
+    /// is drawn from the nearest ring (00b5f9f0), the armies' ATB rolls are drawn pair by pair (008560a0).
+    /// 18: a battle's start draws come in the exe's creation order (<c>Battle.CtorDraws</c>: heroes and war machines, then
+    /// the stacks from the last slot); instant combat fills the killed lists; Boots of Swiftness / Whispering Ring
+    /// change the army's speed (004bc0b0).</summary>
+    public const int Version = 18;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

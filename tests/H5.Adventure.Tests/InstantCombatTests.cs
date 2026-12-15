@@ -95,6 +95,9 @@ public class InstantCombatTests(Fixture f)
         bool spells = g.ManaBookSpells(att).Count > 0 || g.BookEntries(att).Count > 0;
         bool tavern = g.OwnsTavernTown(def.Owner);
 
+        var defStacks = Enumerable.Range(0, 7).Select(i => def.Army[i]).Where(x => x != null && x.Count > 0).ToList();
+        int defTotal = defStacks.Sum(x => x!.Count);
+        string defLast = defStacks[^1]!.Creature;
         var cmd = InstantCombat.Resolve(g, 3, out var r);
         Assert.Equal((a, d, 0, false), (r.AttackerPower, r.DefenderPower, r.Winner, r.Draw));
         // No person in the game: nobody sees the defender's place, the attacker's loss is quartered (00b397b0).
@@ -109,6 +112,12 @@ public class InstantCombatTests(Fixture f)
         int peasants = InstantCombat.AfterDamage(1000, f.Core.Creatures["CREATURE_PEASANT"].Health, f.Core.Creatures["CREATURE_PEASANT"].Health, loss).Count;
         int archers = InstantCombat.AfterDamage(1000, f.Core.Creatures["CREATURE_ARCHER"].Health, f.Core.Creatures["CREATURE_ARCHER"].Health, loss).Count;
         Assert.InRange(peasants, 1, 999);
+        // combatP: the killed lists (army +0x44) the fake damage (00b39870 → 008a6e20) and the wipe (004d9710 → 00a61530)
+        // leave, units taken in the army list's order — made from the last placement record to the first (004dc0d0).
+        Assert.Equal(new[] { ("CREATURE_ARCHER", 1000 - archers), ("CREATURE_PEASANT", 1000 - peasants) }.Where(k => k.Item2 > 0),
+            cmd.Kills![0].Select(k => (k.Creature, k.Count)));
+        Assert.Equal(defTotal, cmd.Kills[1].Sum(k => k.Count));
+        Assert.Equal(defLast, cmd.Kills[1][0].Creature);
         Assert.True(g.Apply(cmd).Ok);
         Assert.Null(g.S.Battle);
         Assert.True(att.Alive);

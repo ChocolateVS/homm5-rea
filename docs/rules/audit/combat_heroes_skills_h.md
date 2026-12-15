@@ -104,13 +104,13 @@ Hero primary-stat getters are on the CHero interface vtable 00e7e484 (CHero + 28
 | `DRAGON_TALON_CROWN` | FIXED | 00a75930 → 004bae60 | war machine initiative × (0.1 · crowns + 1), + RunicMachines_InitiativeBonus (float; the rounded copy at 004bd7b0 +0x68 is not the combat value). Was missing | AuditSkillTestsH.DragonTalonCrownSpeedsUpWarMachines |
 | `ARTIFACT_RING_OF_CELERITY` | FIXED | 004bc190 (004bc2d8), 00a75930 (00a7597e) | creatures: +10 % per ring inside the army artifact percent; war machines: × 1.1 (00e0d4b0) with any number of rings. Was missing | AuditSkillTestsH.ArmyArtifactsScaleCreatureInitiative, AuditSkillTestsH.DragonTalonCrownSpeedsUpWarMachines |
 
-**Surrender ransom adjustment** (GAP kept): 004da9a0 passes trunc(value/2) to vcall 0xc of the CCombatArmy's hero pointer
+**Surrender ransom adjustment** (resolved: none, MATCH): 004da9a0 passes trunc(value/2) to vcall 0xc of the CCombatArmy's hero pointer
 (army + 0x30). That pointer's vtable is not the 00e7e484 interface (its +0xc is the fastcall morale getter, while the
 ransom call pushes an argument), so the adjusting function is still unidentified. combatP: the pointer (side interface
 +0x10, what its vf 0xc = 004d8f50 returns) is the object whose vf 0 gives the adventure hero (the Ring of Unsummoning test
 00862800 goes army vf 0xc → vf 0 → hero vf 0x318); none of the hero's own interface vtables fits (00e7e484 at +0x1c,
 00e7e460 at +0x24 — its +0xc is the army-slot put 00b56fc0 with two arguments — 00e7e458 at +0x2c), and the army ctors
-004dcdb0 / 004dddb0 only clear it; its class and its setter are still not found.
+004dcdb0 / 004dddb0 only clear it; its class and its setter are still not found. combatP (resolved, MATCH): the pointer is set by army vf 0x48 = 004db340 (army vtable 00e17bcc; 00c56b90 calls it with the new combat hero + 0xa0 right after 00bc2010), i.e. the combat hero's sub-object whose vtable 00bc2010 installs at +0xa0 = 00e84cc4 (vbtable 00e8c5a8 at +0xa4; the base's 00e8493c slots are pure, 00d11a02). Its vf 0xc = 00bbfbd0 returns its argument unchanged and is referenced only by that slot (00e84cd0), and 004da9a0 returns EAX as it comes back (004da9a6..004da9d2: CDQ / SUB / SAR 1, PUSH EAX, CALL [EDX + 0xc], RET) — so the ransom is trunc(value / 2) with or without a hero, as Battle.SurrenderCost has it; nothing is adjusted.
 
 ## Magic skills: hero cast ATB, Erratic Mana
 
@@ -206,3 +206,52 @@ adventure hand-off as hero spell power.
 | `HERO_SKILL_LEARNING` | FIXED | 00b4bbb0 | Enlightenment acts only through the experience modifier (5 % per mastery, see Battle-end experience); no combat-code reads of skill 3 in the vcall 0x174 / 0x290 maps | AuditBattleExpTests.ExperienceModifierIsIntegerPercent |
 | `HERO_SKILL_LOGISTICS` | N/A | 00b4dd40 | only read by the adventure movement-points function; no combat use (vcall 0x174 / 0x290 maps of the combat ranges) |  |
 | `HERO_SKILL_NECROMANCY` | N/A | 00c26be0 (adventure) | post-battle raising only (adventure hand-off, `NecromancyRaise`); no combat use |  |
+
+**combatP, battle set-up and speed** (rows in AUDIT_COMBAT.md "Battle set-up constructor draws", "Instant combat killed
+lists", "Creature speed: Boots of Swiftness / Whispering Ring", "Land battle arena pick"):
+
+- Constructor draws. Every unit's base ctor 00a73e70 draws its ATB (battle RNG vf 8(0, 0.25f)); callers: creature
+  008ab890, combat hero 00bc2010, war machine 00a760b0, building 00bfe590, summons 008abad0 / 008b1090. Hero set-up
+  00c56b90(combat, army, hero, flag): the combat hero, then 00c551f0 → 00a760b0 for each filled slot of the hero's
+  machine list (hero vf 0x64 = +0x11c; vf 0x68 = 00b571d0 keeps four slots, type − 1: Ballista, Catapult, First Aid
+  Tent, Ammo Cart; the catapult only for flag 1 against a non-empty building list). Loaders: 00853e70 / 00854aa0
+  attacker (1) then defender (0); 00854c30 / 00855b60 / 00856460 attacker only; 00854e10 attacker, then 00853cb0;
+  town 00855d70 → 008556a0 and 00855790 → 00855730: 00855080 (moat mines 0085c7f0, then the buildings 008543c0 →
+  00bfe590 in the arena's record order), the defender's 00c56b90, the Guard Post 00853f90 → 00c56750, and only then the
+  attacker's 00c56b90. The stacks are made later: the loader tail 00853dd0 (004d8c10, both armies' vf 0x40 = 004db990
+  appending a record per filled slot, both armies' vf 0x44 = 004d95b0) → when the placement is complete (combat vf
+  0x108, no controller, controller vf 0x18c, or army vf 0x30 ≠ 0; else at the end of the tactics) army vf 0xd0 =
+  004d9400 → the attacker's (combat vf 0x84(1)) and then the defender's vf 0x128 = 004dc0d0, which walks the records
+  from the last to the first (008abe00 → 008ab890). Nothing else draws in between; Battle.CtorDraws takes them in that
+  order (was: all units in list order, then both heroes).
+- Before them, 008547a0: the arena (when none is given) by 00856a80 — the battle RNG's (combat vf 0xc) vf 0x10(n) over
+  the n non-null entries of the terrain list, drawn only for n > 1 — and then the obstacle generator 004b3860. The engine
+  draws at the same two places, but BattleSetup.PickArena(db, rng) draws over every open arena, not the terrain / size
+  list of NDb::SCombatArenaTypes (the list's choice — tile terrain, combat vf 0x134 water kinds 1 / 2 — is not ported
+  for land battles): GAP.
+- Triple duel 008560a0: 008547a0 once, then 00853e70 per pair in order, the pairs after the first put away by 008542f0
+  (hero vf 0x94 and each unit of army vf 0x68). The triple duel's draws are the duel helper's (Battle.StartCombat, commit 132f1295: pair by pair, left army then
+  right, hero then its units) and are left as they are. Note for that row: by the trace above 00c551f0 builds the
+  hero's war machines, and a pair's stacks come from 004dc0d0 (last record first) when its placement ends.
+- Instant combat: the fake damage 00b39870 walks army vf 0x64's unit list and damages through unit vf 500 (the raw
+  damage handler 008a6e20), the wipe 004d9710 kills through 00a61530 → 00a613c0 — both add to the killed lists (army
+  +0x44, 004db020 at 008a775a). InstantCombat now fills ResolveBattleCmd.Kills in that order (last slot first).
+- Speed getter 004bc0b0 with a hero: record +0x58 + micro artifact (00c0a2c0) + 2 (perk 0x7d March of the Machines and
+  creature ability 9 MECHANICAL, 00b61ba0) + 1 (perk 0x8d HERO_SKILL_FAST_AND_FURIOUS) + count of worn artifact 0x39
+  ARTIFACT_BOOTS_OF_SWIFTNESS − count of worn 0x41 ARTIFACT_WISPERING_RING (00ca6680 over hero vf 0x74) + the
+  next-battle bonus (vf 0x330 +0x18), clamped at 0; without a hero only record + micro artifact. The two artifacts were
+  missing. GAP-detail: the engine adds the perk-0x8d point in Battle.SpeedOf after the clamp (differs only when the
+  sum without it is below 0).
+- The always / never-miss mode (CCombat +0xa8, setter vf 0x154 = 00af7f10): the function is referenced only by its
+  vtable slot 00e79e90; no JMP [reg + 0x154] exists, and the eleven CALL [reg + 0x154] sites take other receivers
+  (004e092f: the army command of vtable 00e17f68 calling its army's vf 0x154; 00af4dcd: the elements of a unit list;
+  0086535e: a bool getter; 0067b5e7, 0099061a, 0098cdec, 0054111b, 00ceb249 / 00ceb2c6 / 00ceb333, 00682f87: no
+  combat receiver identified in the earlier pass). Both writers besides it (00af7280 ctor, 00afc100: XOR EBX,EBX) store 0: the mode is never set in the shipped
+  exe, as the engine has it.
+- Blood Rage level update 008a84e0 (still open): vtable 00e4fe9c is installed by 008ab890 / 008abad0 / 008ade60 and
+  the slot is +0x84 (00e4ff20; +0x7c = the gain 008a2c20, +0x80 = 008a2b20, +0x88 = 008a1760); no direct reference and
+  no JMP [reg + 0x84] thunk reaches it (the only one, 004d968e, is the army's). The gain 008a2c20 does not call it either: it adds to the points (+0x84 of the sub-object), then hands the
+  combat (vf 8 → vf 0x100) a 0x48-byte object made by 00c4eb30 (vtable 00e8de64, a generic combat event) and logs
+  " receive … rage points"; a whole-program scan for CALL / JMP [reg + 0x84] with an operand 0x9c in the ten
+  instructions before (the unit + 0x9c receiver) finds only 00af2442, whose receiver comes from a vf 0x9c call. The
+  caller is still not found.

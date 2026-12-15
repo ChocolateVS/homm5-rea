@@ -119,6 +119,10 @@ public sealed class Unit
     /// It stays out of the battle (Removed at combat start) and returns with the army afterwards.
     /// </summary>
     public bool Reserve;
+    /// <summary>The Fortress Guard Post's stack (exe 00853f90): created with the defender's set-up, before the attacker's
+    /// hero, not with the army's placed stacks — only its place among the constructor draws depends on it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GuardPost;
     /// <summary>The adventure stack object the unit stands for (<see cref="ArmySlot.StackId"/>, placement record +0); 0 = none, or split off in tactics (004dbd70).</summary>
     public int ArmyStackId;
     /// <summary>

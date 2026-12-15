@@ -97,6 +97,7 @@ public class AuditSpellTests(GameDataFixture f)
         s.Heroes[0].Level = 10;
         s.Heroes[0].Spells.Add("SPELL_DISRUPTING_RAY");
         s.Heroes[0].Mana = 100;
+        s.Units.RemoveAll(u => u.IsWarMachine);   // the hero's own blow is measured: no war machine may shoot in the same step (their place among the first actors follows Battle.CtorDraws)
         var b = new Battle(f.Db, s);
         b.Begin();
         var target = s.Units.Single(x => x.Side == 1 && x.CreatureId == "CREATURE_PEASANT");

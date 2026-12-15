@@ -107,10 +107,27 @@ public static class InstantCombat
         static bool Real(Unit u) => u.Kind == UnitKind.Creature && !u.Summoned && !u.IsClone;
         // The wipe (army vf 0x124 = 004d9710) kills every living unit of the army's list +0x28 — its war machines too,
         // which the finish (004dc920) then takes from the hero unless a perk keeps them.
+        // The killed-creature lists (army +0x44, 004db020): both the wipe (00a61530 → the damage pipeline 00a613c0) and
+        // the winner's fake damage (008a6e20) go through the creature damage routine, which adds the killed at 008a775a.
+        // The units are taken in the army list's order — 004dc0d0 creates them from the last placement record to the
+        // first (Battle.CtorDraws) — so a list holds its creatures from the last army slot to the first.
+        var kills = state.Kills ??= new[] { new List<KillRecord>(), new List<KillRecord>() };
+        void Tally(Unit u, int n)
+        {
+            if (n <= 0 || u.Kind != UnitKind.Creature) return;
+            var list = kills[u.Side];
+            int i = list.FindIndex(k => k.Creature == u.CreatureId && k.Copy == u.CopyFlag);
+            if (i < 0) list.Add(new KillRecord { Creature = u.CreatureId, Count = n, Copy = u.CopyFlag });
+            else list[i].Count += n;
+        }
         void Wipe(int side)
         {
-            foreach (var u in state.Units)
-                if (u.Side == side && (Real(u) || u.IsWarMachine && !u.Summoned)) { u.Count = 0; u.TopHealth = 0; }
+            foreach (var u in Enumerable.Reverse(state.Units))
+                if (u.Side == side && (Real(u) || u.IsWarMachine && !u.Summoned))
+                {
+                    if (!u.Removed) Tally(u, u.Count);
+                    u.Count = 0; u.TopHealth = 0;
+                }
         }
 
         double share = 1.0;
@@ -124,10 +141,12 @@ public static class InstantCombat
             if (winner == 0) unseen = DefenderPlace(game, pb) is { } place && OriginalAdventureAI.UnseenByHumans(game, place);
             share = winner == 0 ? OriginalAdventureAI.Survival(a, d, unseen) : OriginalAdventureAI.Survival(d, a, false);
             double loss = Loss(share);
-            foreach (var u in state.Units)
+            foreach (var u in Enumerable.Reverse(state.Units))
             {
                 if (u.Side != winner || !Real(u) || u.Count <= 0 || u.Removed) continue;
+                int had = u.Count;
                 (u.Count, u.TopHealth) = AfterDamage(u.Count, u.MaxHealthCache, u.TopHealth, loss);
+                Tally(u, had - u.Count);
             }
             var wh = state.Heroes[winner];
             if (wh.Present) mana[winner] = ManaLeft(wh.Mana, share, wh.Spells.Count > 0 || wh.Book is { Count: > 0 });
@@ -142,7 +161,7 @@ public static class InstantCombat
         List<ArmySlot> Survivors(int side) => TacticsArrangement.Survivors(state, side).Where(s => s.Count > 0).ToList();
         return new ResolveBattleCmd(winner, Survivors(0), Survivors(1), AttackerFled: flees && winner == 1)
         {
-            Player = game.Current.Index, HeroMana = mana, EndReason = flees ? "fled" : "army destroyed",
+            Player = game.Current.Index, HeroMana = mana, Kills = kills, EndReason = flees ? "fled" : "army destroyed",
             AttackerOutcome = TacticsArrangement.Outcome(state, 0), DefenderOutcome = TacticsArrangement.Outcome(state, 1),
         };
     }

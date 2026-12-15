@@ -7,15 +7,26 @@ namespace H5.Combat.Tests;
 [Collection("game")]
 public class AiRetreatTests(GameDataFixture f)
 {
-    BattleState Setup(int mine, int theirs, string enemy = "CREATURE_BLACK_DRAGON")
+    /// <summary>
+    /// <paramref name="enemyBeforeOurNextTurn"/>: rule 2 (FUN_00c971b0) only plays the round when FUN_00c96e10 finds an
+    /// enemy turn before our next one, which hangs on the units' start draws (Battle.CtorDraws) — the first stream from
+    /// 7 on which that holds is taken, so the case does not hang on one seed's draws.
+    /// </summary>
+    BattleState Setup(int mine, int theirs, string enemy = "CREATURE_BLACK_DRAGON", bool enemyBeforeOurNextTurn = false)
     {
-        var s = BattleSetup.Create(f.Db,
-            new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new List<ArmySlot> { new("CREATURE_PEASANT", mine) } },
-            new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new List<ArmySlot> { new(enemy, theirs) } },
-            7, skipTactics: true, arena: "Grass_Big_01");
-        s.AiControlled = new[] { true, true };
-        s.Units.RemoveAll(u => u.IsWarMachine);   // the MMH55 presets bring war machines; the cases are about the creatures
-        return s;
+        for (ulong seed = 7; ; seed++)
+        {
+            var s = BattleSetup.Create(f.Db,
+                new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new List<ArmySlot> { new("CREATURE_PEASANT", mine) } },
+                new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new List<ArmySlot> { new(enemy, theirs) } },
+                seed, skipTactics: true, arena: "Grass_Big_01");
+            s.AiControlled = new[] { true, true };
+            s.Units.RemoveAll(u => u.IsWarMachine);   // the MMH55 presets bring war machines; the cases are about the creatures
+            if (!enemyBeforeOurNextTurn) return s;
+            var probe = new Battle(f.Db, s.Clone()); probe.Begin();
+            if (OriginalBattleAI.NextOwnTurnLimit(probe, 0) != null) return s;
+            Assert.True(seed < 60, "no stream with an enemy turn before ours");
+        }
     }
 
     static AiRetreatInfo Valuable => new() { ArtifactValue = 20000, Experience = 60000, HireCost = 2500 };
@@ -35,9 +46,11 @@ public class AiRetreatTests(GameDataFixture f)
     [Fact]
     public void A_hopeless_valuable_hero_retreats_on_hard_but_not_on_normal()
     {
-        var s = Setup(60, 10);
+        var s = Setup(60, 10, enemyBeforeOurNextTurn: true);
         s.AiRetreat[0] = Valuable;
         var b = new Battle(f.Db, s); b.Begin();
+        Assert.Equal(BattlePhase.Combat, s.Phase);
+        Assert.Equal(0, b.RetreatRefusal(0, false));
         string hash = s.ComputeHash();
         var hard = new OriginalBattleAI { GameDifficulty = 2 };
         Assert.NotNull(hard.RetreatDecision(b, 0));
@@ -55,7 +68,7 @@ public class AiRetreatTests(GameDataFixture f)
     [Fact]
     public void Cheap_heroes_denied_heroes_and_sides_without_data_fight_on()
     {
-        var s = Setup(60, 10);
+        var s = Setup(60, 10, enemyBeforeOurNextTurn: true);
         var b = new Battle(f.Db, s); b.Begin();
         var ai = new OriginalBattleAI { GameDifficulty = 3 };
         Assert.Null(ai.RetreatDecision(b, 0));   // no adventure data (duel)

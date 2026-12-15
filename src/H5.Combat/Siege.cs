@@ -221,7 +221,7 @@ public static class SiegeBuilder
         var want = new Cell(ix - 2, iy - 1);   // internal grid → field cell (2-column / 1-row margin)
         var probe = new Unit { Size = db.Creature(creature).CombatSize };
         var at = nearestFree(probe, want);
-        if (at != null) BattleSetup.AddCreature(db, s, 1, creature, setup.GuardPostDefenders, at.Value, summoned: false);
+        if (at != null) BattleSetup.AddCreature(db, s, 1, creature, setup.GuardPostDefenders, at.Value, summoned: false).GuardPost = true;
     }
 }
 

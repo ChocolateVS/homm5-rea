@@ -363,7 +363,12 @@ public static class BattleSetup
             // (004bc0b0), each getter clamped at 0; hit points (004bc470, last step) = (clamp(100 + [4], 0, 1000) · hp + 50) / 100.
             u.BaseAttack = Math.Max(0, u.BaseAttack + h.BattleBonus[2]);
             u.BaseDefence = Math.Max(0, u.BaseDefence + h.BattleBonus[3]);
-            u.BaseSpeed = Math.Max(0, u.BaseSpeed + h.BattleBonus[6]);
+            // Speed getter 004bc0b0 (with a hero): record speed + the micro artifact's (00c0a2c0) + 2 for March of the
+            // Machines (perk 0x7d) on an ABILITY_MECHANICAL (9) creature + 1 for perk 0x8d (Battle.SpeedOf) + the worn
+            // ARTIFACT_BOOTS_OF_SWIFTNESS (0x39) − the worn ARTIFACT_WISPERING_RING (0x41), each counted by 00ca6680
+            // over the hero's vf 0x74 list, + the next-battle bonus [6]; the sum clamped at 0.
+            int boots = h.Artifacts.Count(a => a == "ARTIFACT_BOOTS_OF_SWIFTNESS"), ring = h.Artifacts.Count(a => a == "ARTIFACT_WISPERING_RING");
+            u.BaseSpeed = Math.Max(0, u.BaseSpeed + h.BattleBonus[6] + boots - ring);
             int hpPercent = Math.Clamp(100 + h.BattleBonus[4], 0, 1000);
             u.BaseHealth = (hpPercent * u.BaseHealth + 50) / 100;
         }

@@ -143,6 +143,60 @@ public sealed partial class Battle
         if (h.Specialization == "HERO_SPEC_OFFENDER") h.Atb = BitConverter.Int32BitsToSingle(0x3f7ff972);
     }
 
+    /// <summary>
+    /// The units' constructor draws (unit base ctor 00a73e70: battle RNG vf 8(0, 0.25f) = 008c04e0; the hero's 00bc2010
+    /// on top, <see cref="StartAtb"/>) in the exe's creation order, for every battle but the triple duel (StartCombat).
+    /// Nothing else draws between the loader and the end of the placement, so they are all taken here.
+    /// <para>The loaders (arena and obstacles 008547a0 first, then the two armies 004dcdb0): the plain ones
+    /// (00853e70, 00854aa0; 00854c30 / 00855b60 / 00856460 with the attacker's hero only; 00854e10 with the defender's
+    /// through 00853cb0) call the hero set-up 00c56b90 for the attacker (flag 1), then the defender (flag 0); the town
+    /// ones (00855d70 → 008556a0, 00855790 → 00855730) first run the defender's set-up — the buildings (00855080 →
+    /// 008543c0 → ctor 00bfe590, in the arena's record order, after the moat's mine draws 0085c7f0), the defender's
+    /// 00c56b90, the Guard Post stack (00853f90 → 00c56750) — and then the attacker's 00c56b90.</para>
+    /// <para>00c56b90: the combat hero (00bc2010), then its war machines 00c551f0 → 00a760b0 over the hero's list
+    /// (vf 0x64 = hero +0x11c, four slots indexed by machine type − 1, hero vf 0x68 = 00b571d0: Ballista, Catapult,
+    /// First Aid Tent, Ammo Cart).</para>
+    /// <para>The creature stacks are not made there: when both armies are placed (loader tail 00853dd0 → army vf 0x44 =
+    /// 004d95b0 → vf 0xd0 = 004d9400) the attacker's army (combat vf 0x84(1)), then the defender's, runs vf 0x128 =
+    /// 004dc0d0, which walks its placement records (army +0x68, appended in army-slot order by 004db990) from the LAST
+    /// to the first and creates a unit (008abe00 → 008ab890) for each placed one.</para>
+    /// </summary>
+    internal void CtorDraws()
+    {
+        var drawn = new HashSet<Unit>(ReferenceEqualityComparer.Instance);
+        void Draw(Unit u) { if (drawn.Add(u)) u.Atb = S.Rng.RangeX87(0f, 0.25f); }
+        static int MachineType(Unit u) => u.CreatureId switch
+        {
+            "WAR_MACHINE_BALLISTA" => 1, "WAR_MACHINE_CATAPULT" => 2, "WAR_MACHINE_FIRST_AID_TENT" => 3, "WAR_MACHINE_AMMO_CART" => 4, _ => 5,
+        };
+        void Hero(int side)
+        {
+            StartAtb(S.Heroes[side]);
+            foreach (var m in S.Units.Where(u => u.Side == side && u.IsWarMachine).OrderBy(MachineType).ToList()) Draw(m);
+        }
+        void Stacks(int side)
+        {
+            for (int i = S.Units.Count - 1; i >= 0; i--)
+                if (S.Units[i] is { Kind: UnitKind.Creature, Removed: false } u && u.Side == side) Draw(u);
+        }
+        if (S.Siege != null)
+        {
+            foreach (var o in S.Units.Where(u => u.IsObject).ToList()) Draw(o);
+            Hero(1);
+            foreach (var g in S.Units.Where(u => u.GuardPost).ToList()) Draw(g);
+            Hero(0);
+        }
+        else
+        {
+            Hero(0);
+            Hero(1);
+        }
+        Stacks(0);
+        Stacks(1);
+        // Anything else on the field (no exe counterpart among the loaders above) keeps the old unit-order draw.
+        foreach (var u in S.Units.Where(u => !u.Removed).ToList()) Draw(u);
+    }
+
     void StartCombat()
     {
         S.Phase = BattlePhase.Combat;
@@ -151,12 +205,8 @@ public sealed partial class Battle
         Emit(new PhaseChanged(BattlePhase.Combat));
         if (S.Triple == null)
         {
-            foreach (var u in S.Units)
-            {
-                u.StartPos = u.Pos;
-                u.Atb = S.Rng.RangeX87(0f, 0.25f);   // unit base ctor 00a73e70: battle RNG vf 8(0, 0.25f) = 008c04e0
-            }
-            foreach (var h in S.Heroes) StartAtb(h);
+            foreach (var u in S.Units) u.StartPos = u.Pos;
+            CtorDraws();
         }
         else
         {

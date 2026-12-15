@@ -311,6 +311,7 @@ public class SiegeTests(GameDataFixture f)
             5, obstacles: Array.Empty<Cell>(), skipTactics: true);
         var h = s.Heroes[0];
         h.Perks.Add("HERO_SKILL_MELT_ARTIFACT");
+        s.Units.RemoveAll(u => u.IsWarMachine);   // the hero's own blow is measured: no war machine may shoot in the same step (their place among the first actors follows Battle.CtorDraws)
         var b = new Battle(f.Db, s);
         b.Begin();
         var footman = s.Units.First(u => u.CreatureId == "CREATURE_FOOTMAN");

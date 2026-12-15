@@ -52,6 +52,7 @@ public class CombatPGapTests(GameDataFixture f)
             new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new() { new ArmySlot("CREATURE_FOOTMAN", 10) } },
             new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot("CREATURE_GHOST", 500) } },
             7, skipTactics: true, arena: "Grass_Big_01");
+        s.Units.RemoveAll(u => u.IsWarMachine);   // only the hero's own blow is looked at
         var b = new Battle(f.Db, s);
         return (b, s, s.Units.First(u => u.CreatureId == "CREATURE_GHOST"));
     }
@@ -235,5 +236,78 @@ public class CombatPGapTests(GameDataFixture f)
         int full = Phoenix(false);
         Assert.True(full > 1);
         Assert.Equal(full / 2, Phoenix(true));
+    }
+    // exe: the units' constructor draws (00a73e70) come in creation order — 00c56b90 makes a hero and then its war
+    // machines by type (attacker first; in a town the buildings 008543c0, the defender and the Guard Post 00853f90
+    // before the attacker), and 004dc0d0 makes the attacker's, then the defender's stacks from the last record to the first.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SetUpDrawsFollowTheCreationOrder(bool siege)
+    {
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = { new ArmySlot("CREATURE_FOOTMAN", 30), new ArmySlot("CREATURE_ARCHER", 30), new ArmySlot("CREATURE_PEASANT", 10) } },
+            new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = { new ArmySlot("CREATURE_PEASANT", 30), new ArmySlot("CREATURE_FOOTMAN", 5) } },
+            5, skipTactics: true,
+            siege: siege ? new SiegeSetup { Town = "TOWN_FORTRESS", FortLevel = 3, GuardPostDefenders = 25 } : null);
+        foreach (var h in s.Heroes) { h.Perks.Remove("HERO_SKILL_QUICKNESS_OF_MIND"); h.Specialization = "HERO_SPEC_NONE"; }
+        var rng = s.Clone().Rng;
+        var b = new Battle(f.Db, s);
+        b.CtorDraws();
+
+        static int Type(Unit u) => u.CreatureId switch { "WAR_MACHINE_BALLISTA" => 1, "WAR_MACHINE_CATAPULT" => 2, "WAR_MACHINE_FIRST_AID_TENT" => 3, _ => 4 };
+        var order = new List<(string What, Func<double> Atb)>();
+        void Hero(int side)
+        {
+            if (s.Heroes[side].Present) order.Add(($"hero {side}", () => s.Heroes[side].Atb));
+            foreach (var m in s.Units.Where(u => u.Side == side && u.IsWarMachine).OrderBy(Type)) order.Add((m.CreatureId, () => m.Atb));
+        }
+        void Stacks(int side)
+        {
+            foreach (var u in s.Units.Where(u => u.Side == side && u.Kind == UnitKind.Creature && !u.GuardPost && !u.Removed).Reverse())
+                order.Add(($"{side} {u.CreatureId}", () => u.Atb));
+        }
+        if (siege)
+        {
+            foreach (var o in s.Units.Where(u => u.IsObject)) order.Add((o.CreatureId, () => o.Atb));
+            Hero(1);
+            var post = s.Units.Where(u => u.GuardPost).ToList();
+            Assert.Single(post);
+            order.Add(("guard post", () => post[0].Atb));
+            Hero(0);
+        }
+        else { Hero(0); Hero(1); }
+        Stacks(0);
+        Stacks(1);
+        Assert.Equal(s.Units.Count(u => !u.Removed) + s.Heroes.Count(h => h.Present), order.Count);
+        foreach (var (what, atb) in order)
+            Assert.True((double)rng.RangeX87(0f, 0.25f) == atb(), what);
+        Assert.Equal(rng.NextU64(), s.Rng.NextU64());   // nothing else is drawn
+    }
+
+    // exe 004bc0b0: a creature's speed with its hero counts the worn Boots of Swiftness (0x39, +1 each) and
+    // Whispering Rings (0x41, −1 each, 00ca6680), the sum clamped at 0.
+    [Fact]
+    public void BootsOfSwiftnessAndTheWhisperingRingChangeTheArmysSpeed()
+    {
+        int Speed(int side, params string[] worn)
+        {
+            var s = BattleSetup.Create(f.Db,
+                new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = { new ArmySlot("CREATURE_PEASANT", 10) } },
+                new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 10) } }, 3, skipTactics: true, arena: "Grass_Big_01");
+            s.Heroes[0].Perks.Clear();
+            s.Heroes[0].Artifacts.Clear();
+            s.Heroes[0].Artifacts.AddRange(worn);
+            var u = BattleSetup.AddCreature(f.Db, s, side, "CREATURE_FOOTMAN", 10, new Cell(5, 5), summoned: false);
+            return new Battle(f.Db, s).SpeedOf(u);
+        }
+        int plain = Speed(0);
+        Assert.Equal(plain, Speed(1));
+        Assert.Equal(plain + 1, Speed(0, "ARTIFACT_BOOTS_OF_SWIFTNESS"));
+        Assert.Equal(plain - 1, Speed(0, "ARTIFACT_WISPERING_RING"));
+        Assert.Equal(plain, Speed(0, "ARTIFACT_BOOTS_OF_SWIFTNESS", "ARTIFACT_WISPERING_RING"));
+        Assert.Equal(plain - 2, Speed(0, "ARTIFACT_WISPERING_RING", "ARTIFACT_WISPERING_RING"));
+        Assert.Equal(plain, Speed(1, "ARTIFACT_WISPERING_RING"));   // the wearer's own army only
+        Assert.Equal(0, Speed(0, Enumerable.Repeat("ARTIFACT_WISPERING_RING", plain + 3).ToArray()));
     }
 }
