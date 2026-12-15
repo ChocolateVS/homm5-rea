@@ -26,7 +26,7 @@ public static class DevArgs
     /// Further synthetic mouse input for UI tests (repeatable, same `@seconds` timing): `--wheel=x,y,notches`
     /// (positive = down), `--press=x,y` / `--release=x,y` (left button held between them, e.g. scroll-bar arrow or
     /// track repeat), `--dblclick=x,y` (press, release, then a press with the double-click flag as the OS reports the
-    /// second click, and its release), `--move=x,y` (motion, with the left button down while pressed: lever drags), `--key=NAME@s`
+    /// second click, and its release), `--rpress=x,y` (the right button pressed and held: clicking tooltips), `--move=x,y` (motion, with the left button down while pressed: lever drags), `--key=NAME@s`
     /// (a key press and release, Godot key name such as K or Escape), `--keydown=NAME@s` / `--keyup=NAME@s` (hold / let go).
     /// </summary>
     public static readonly List<(string Op, Vector2 Pos, float Arg, double At)> MouseOps = new();
@@ -63,7 +63,7 @@ public static class DevArgs
                 Clicks.Add((new Vector2(float.Parse(xy[0]), float.Parse(xy[1])),
                     parts.Length > 1 ? double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture) : 1));
             }
-            else if (a.StartsWith("--wheel=") || a.StartsWith("--press=") || a.StartsWith("--release=") || a.StartsWith("--move=") || a.StartsWith("--dblclick="))
+            else if (a.StartsWith("--wheel=") || a.StartsWith("--press=") || a.StartsWith("--release=") || a.StartsWith("--move=") || a.StartsWith("--dblclick=") || a.StartsWith("--rpress="))
             {
                 int eq = a.IndexOf('=');
                 var parts = a[(eq + 1)..].Split('@');
@@ -151,6 +151,20 @@ public static class DevArgs
                     Input.ParseInputEvent(new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = false });
                 }
                 break;
+            case "rpress":
+            {
+                // The right button pressed and kept down on the window at the place (clicking tooltips, shown while it is
+                // held). Off-screen the hover does not last (no OS cursor there), and a window that loses the mouse drops
+                // its tooltip: the press is handed to the hovered window after the cursor has left it again.
+                Input.FlushBufferedEvents();
+                var target = Engine.GetMainLoop() is SceneTree st ? st.Root.GuiGetHoveredControl() : null;
+                var away = ToWindow(new Vector2(-10, -10));
+                Input.ParseInputEvent(new InputEventMouseMotion { Device = DeviceId, Position = away, GlobalPosition = away });
+                Input.FlushBufferedEvents();
+                if (!quiet) GD.Print($"[H5] dev input rpress on {target?.GetPath()}");
+                target?.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Right, Pressed = true, ButtonMask = MouseButtonMask.Right });
+                return;
+            }
             case "release":
                 _held = false;
                 Input.ParseInputEvent(new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = false });

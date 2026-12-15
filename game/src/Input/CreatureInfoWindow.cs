@@ -384,9 +384,19 @@ public static class CreatureInfoWindow
             ? (CombatIcons.Creature(def.Upgrades[i - 1], true) is { } path ? UiResources.Instance.Texture(path) : null, Name(def.Upgrades[i - 1]))
             : (null, "");
         var face = CombatIcons.Creature(u.Creature, true) is { } fp ? UiResources.Instance.Texture(fp) : null;
-        H5Reborn.Adventure.AdvDialogs.Choose2(info, B("TITLE_TEXT"), B("DESCRIPTION_TEXT"), face,
+        var box = H5Reborn.Adventure.AdvDialogs.Choose2(info, B("TITLE_TEXT"), B("DESCRIPTION_TEXT"), face,
             Choice(1), Choice(2), pick => { if (pick >= 0) Send(pick + 1); }, header: B("HEADER_TEXT"),
             tooltips: (B("TITLE_TOOLTIP"), null, null), box: H5Reborn.Adventure.AdvDialogs.Box2p2, cost: u.Cost, purse: u.Purse);
+        // 00787490 (0078783a / 007878b0): each choice window's clicking tooltip (vf 0x74 ← 006b7c80) is the info record
+        // 004bd5d0 of ONE creature of that upgrade (the stacks 004d89b0(upgrade, 1) the icons come from) with the
+        // screen's hero (+0x14c): the CommonInfo window while the right button is held.
+        for (int i = 1; i <= 2 && i <= def.Upgrades.Count; i++)
+        {
+            string up = def.Upgrades[i - 1];
+            if (box.Find(i == 1 ? "ButtonLeft" : "ButtonRight") is not { } btn) continue;
+            H5Reborn.Adventure.AdvDialogs.HoldTooltip(btn, () => CreatureTooltip.BuildStack(up, 1,
+                a.Engine?.StackInfoValues(new H5.Adventure.State.Stack(up, 1), a.Hero >= 0 ? a.State.Hero(a.Hero) : null)));
+        }
     }
 
     static string Single(int v, int baseV) => Fmt("single_value",

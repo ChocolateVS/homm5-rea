@@ -52,19 +52,27 @@ public partial class CreatureTooltip : Control
     /// 00575430): a stack of <paramref name="count"/> <paramref name="creatureId"/> with no hero — the creature's own
     /// attack, defence, damage, health (shown as health / health, +0x5c = +0x60), speed, initiative, shots and mana.
     /// </summary>
-    public static CreatureTooltip? BuildStack(string creatureId, int count)
+    public static CreatureTooltip? BuildStack(string creatureId, int count) => BuildStack(creatureId, count, null);
+
+    /// <summary>
+    /// The same with the record's getter values (004bd5d0 with a hero: <c>Adventure.StackInfoValues</c>) in place of the
+    /// creature's own attack, defence, damage, health and initiative.
+    /// </summary>
+    public static CreatureTooltip? BuildStack(string creatureId, int count,
+        (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative)? values)
     {
         if (Game.Instance.Db.Creatures.GetValueOrDefault(creatureId) is not { } def) return null;
         var t = new CreatureTooltip(Dir + "CommonInfo.(WindowGathering).xdb");
         string name = CombatLogText.Escape(def.Name is { Length: > 0 } n ? n : creatureId);
         var nameTpl = (UiResources.Instance.Text(Dir + "creature_name.txt") ?? "<value=name>").Trim();
         foreach (var nv in t._screen.FindAll("NameTextView")) nv.SetText(nameTpl.Replace("<value=name>", $"{name} ({count})"));
-        t.Row("Attack", def.Attack, def.Attack);
-        t.Row("Defense", def.Defence, def.Defence);
-        t.Row("Damage", def.MinDamage, def.MinDamage, "Separator2", def.MaxDamage, def.MaxDamage);
-        t.Row("Hitpoints", def.Health, def.Health, "Separator1", def.Health, def.Health);
+        var v = values ?? (def.Attack, def.Defence, def.MinDamage, def.MaxDamage, def.Health, def.Initiative);
+        t.Row("Attack", v.Attack, v.Attack);
+        t.Row("Defense", v.Defence, v.Defence);
+        t.Row("Damage", v.MinDamage, v.MinDamage, "Separator2", v.MaxDamage, v.MaxDamage);
+        t.Row("Hitpoints", v.Health, v.Health, "Separator1", v.Health, v.Health);
         t.Row("Speed", def.Speed, def.Speed);
-        t.Row("Initiative", def.Initiative, def.Initiative);
+        t.Row("Initiative", v.Initiative, v.Initiative);
         if (def.Shots > 0) t.Row("ShootsLeft", def.Shots, def.Shots); else t.Row("ShootsLeft", -1, -1);
         if (def.SpellPoints > 0) t.Row("Mana", def.SpellPoints, def.SpellPoints, "Separator1", def.SpellPoints, def.SpellPoints); else t.Row("Mana", -1, -1);
         t.Row("Morale", 0, 0);
