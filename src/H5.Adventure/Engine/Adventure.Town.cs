@@ -9,7 +9,7 @@ public sealed partial class Adventure
 {
     /// <summary>The hire price with one hero (exe 00b4ced0 is 500 × (heroes + 4), see <see cref="HireCost"/>).</summary>
     public const int HeroHireCost = 2500;
-    public const int MaxHeroesPerPlayer = 8; // TODO(exe): confirm the TotE hero cap
+    public const int MaxHeroesPerPlayer = 8; // 0098de60: 8 (AUDIT_ADVENTURE "Hero limit")
 
     void VisitTown(HeroState h, TownState t)
     {

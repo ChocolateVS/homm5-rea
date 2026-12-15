@@ -41,6 +41,26 @@ public class CaravanRulesTests(Fixture f)
     }
 
     [Fact]
+    public void SourcesComeInTheOrderTheFloodFromTheTownFirstReachesThem()
+    {
+        // 00c09d90 appends each object node to the collector (+0xdc) when the flood first reaches it; 00ce6110 walks it.
+        var g = f.NewGame();
+        var dest = g.S.Towns.First(t => t.Owner == g.Current.Index);
+        foreach (var o in g.Map.Objects.Where(o => o.Kind == Map.ObjectKind.Dwelling && o.ActiveTiles.Any()))
+            g.S.Obj(o.Index).Owner = dest.Owner;
+        foreach (var t in g.S.Towns) t.Owner = dest.Owner;
+        var sources = g.CaravanSources(dest);
+        Assert.True(sources.Count >= 2);
+        var proxy = new HeroState { Id = -1, Owner = dest.Owner, Pos = g.EntranceOf(dest), Alive = true, MovePoints = g.CaravanSpeed() };
+        var reached = g.SpellFlood(proxy, 0, default).Nodes.Keys.ToList();
+        var at = sources.Select(s => s.IsTown ? g.EntranceOf(g.S.Town(s.Object)!) : g.Map.Objects[s.Object].ActiveTiles.First()).ToList();
+        var rank = at.Select(t => reached.IndexOf(t)).ToList();
+        Assert.All(rank, r => Assert.True(r >= 0));
+        Assert.Equal(rank.OrderBy(r => r), rank);
+        Assert.Contains(sources, s => !s.IsTown);
+    }
+
+    [Fact]
     public void FortOpensWithADwellingBuilt()
     {
         var g = f.NewGame();

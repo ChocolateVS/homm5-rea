@@ -108,6 +108,8 @@ public class CaravanTests(Fixture f)
         var c = g.S.Caravans[0];
         foreach (var h in g.S.Heroes.Where(h => h.InTown == town.Object)) h.InTown = -1;
         for (int i = 0; i < Army.Slots; i++) town.Garrison[i] = null;
+        var loaded = c.Army.Live().Single();
+        Assert.NotEqual(0, loaded.Id);
         int days = c.DaysLeft;
         var start = c.Pos;
         NextDay(g);
@@ -120,6 +122,7 @@ public class CaravanTests(Fixture f)
         // Arrival (00ce4de0 → 0045add0 / 0045a2c0): the army joins the town's garrison.
         Assert.DoesNotContain(c, g.S.Caravans);
         Assert.Contains(town.Garrison, s => s is { Count: 4 } && s.Creature == creature);
+        Assert.Contains(town.Garrison, s => ReferenceEquals(s, loaded));        // the stack object itself (vf 0xc), its id kept
     }
 
     [Fact]

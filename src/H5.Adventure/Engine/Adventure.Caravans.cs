@@ -109,7 +109,17 @@ public sealed partial class Adventure
             if (o.Kind != ObjectKind.Dwelling) continue;
             if (Days(o.ActiveTiles.FirstOrDefault(o.Pos)) is { } d) list.Add(new CaravanSource(idx, false, d));
         }
-        return list;
+        if (list.Count < 2) return list;
+        // The list's order is the flood's discovery order: 00c09d90 appends an object node (flag 0x200) to the collector
+        // (pathfinder +0xdc, set by 00c07100; 00b6c890) the first time the flood reaches it, and 00ce6110 walks that list
+        // keeping each object once. Ours asks the flood port for its first-reached order (its queue ties are the port's
+        // own, see SpellFlood); a source the port does not reach keeps its place after the others.
+        var proxy = new HeroState { Id = -1, Owner = dest.Owner, Pos = target, Alive = true, MovePoints = CaravanSpeed() };
+        var rank = new Dictionary<Tile, int>();
+        foreach (var at in SpellFlood(proxy, 0, default).Nodes.Keys) rank[at] = rank.Count;
+        Tile At(CaravanSource s) => s.IsTown ? EntranceOf(S.Town(s.Object)!) : O(s.Object).ActiveTiles.FirstOrDefault(O(s.Object).Pos);
+        return list.Select((s, i) => (s, i)).OrderBy(x => rank.GetValueOrDefault(At(x.s), int.MaxValue)).ThenBy(x => x.i)
+                   .Select(x => x.s).ToList();
     }
 
     /// <summary>
@@ -452,7 +462,7 @@ public sealed partial class Adventure
                 var army = TownRecruitArmy(town);
                 if (ArmyFits(army, c.Army))
                 {
-                    foreach (var s in c.Army.Live()) army.TryAdd(s.Creature, s.Count);
+                    foreach (var s in c.Army.Live().ToList()) army.AddStack(s);   // 0045a2c0: the stack objects go over (vf 0xc)
                     Array.Fill(c.Army, null);
                     c.Dest = Nowhere;
                     idx = Math.Max(idx - 1, 0);
@@ -504,7 +514,7 @@ public sealed partial class Adventure
             if (CaravanAt(c.Pos.Offset(dx, dy)) is not { } o || o == c || o.Owner != c.Owner || o.Dest != c.Dest) continue;
             if (!(o.Stuck <= c.Stuck && (o.Stuck != c.Stuck || c.Stuck > 1))) continue;
             for (int i = 0; i < o.Army.Length; i++)
-                if (o.Army[i] is { Count: > 0 } s && c.Army.TryAdd(s.Creature, s.Count)) o.Army[i] = null;
+                if (o.Army[i] is { Count: > 0 } s && c.Army.AddStack(s)) o.Army[i] = null;   // the stack object itself moves (vf 0xc)
             Emit(new CaravanChanged(o.Id));
             Emit(new CaravanChanged(c.Id));
         }
