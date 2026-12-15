@@ -189,9 +189,62 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
     /// </summary>
     public CombatScripting CreateCombatScripts(H5.Combat.Battle battle, string? scriptPath = null, string? scriptSource = null)
     {
+        if (scriptPath == null && scriptSource == null && BattleScript() is { } xdb) (scriptPath, scriptSource) = ReadScriptResource(xdb);
         var cs = new CombatScripting(Game.Core, battle, Ids, _readFile, World.GameVars, _game);
         cs.Load(scriptPath, scriptSource);
         return cs;
+    }
+
+    /// <summary>
+    /// The script the pending battle's combat carries (the combat's vf 0x28 = 00af1350): the defender side's script
+    /// (side vf 0x84(1) → army vf 0x38), else the attacker side's (vf 0x84(0)). A side's script (army vf 0x38 = 004d9040):
+    /// its monster's (vf 0x10 → vf 0x10), its town's (vf 0x14 → vf 0xcc), its vf 0x1c object's (vf 8) — StartCombat's
+    /// ambush (CCreateAmbushForHeroCmd) and the virtual town record's Script are held as <see cref="ScriptWorld.PendingCombat"/> —,
+    /// else its hero's (vf 0xc → vf 0 → hero vf 0x4c = 00b5ad90, the reference at hero +0x1d8, set by SetHeroCombatScript's
+    /// command 0042bc70 through hero vf 0x50 = 00b4fe50). A hero's own script is the placed map object's CombatScript (the
+    /// map-object record field written by 00a082d0) until a script sets or resets it. GAP: army vf 0x38 first refuses a
+    /// side whose vf 4 object passes vf 0x184 and has a name (vf 0x14) — not decoded; the town script (vf 0xcc) and the
+    /// copy of the record's CombatScript into hero +0x1d8 are not traced (the placed-hero set-up 0041cc60 sets
+    /// AllowQuickCombat, vf 0x2e4, beside it).
+    /// </summary>
+    public string? BattleScript()
+    {
+        var pb = S.Battle;
+        if (pb == null) return null;
+        string? side = null;
+        if (World.PendingCombat is { CombatScript.Length: > 0 } pc) side = pc.CombatScript;
+        else if (pb.DefenderHero >= 0 && S.Hero(pb.DefenderHero) is { } dh) side = HeroCombatScript(dh);
+        else if (pb.DefenderObject >= 0 && pb.DefenderObject < Game.Map.Objects.Count && Game.Map.Objects[pb.DefenderObject] is { Kind: ObjectKind.Monster } mo)
+            side = Data.CombatScripts.GetValueOrDefault(mo.Uid);
+        if (string.IsNullOrEmpty(side) && S.Hero(pb.AttackerHero) is { } ah) side = HeroCombatScript(ah);
+        return string.IsNullOrEmpty(side) ? null : side;
+    }
+
+    /// <summary>The hero's combat script reference (hero +0x1d8): SetHeroCombatScript's, "" after ResetHeroCombatScript, else the placed object's.</summary>
+    string? HeroCombatScript(HeroState h)
+    {
+        if (World.Settings.TryGetValue($"combat_script:{h.Id}", out var set)) return set;
+        var o = Game.Map.Objects.Find(x => x.Kind == ObjectKind.Hero && x.Hero?.Shared?.Id == h.DefId);
+        return o != null ? Data.CombatScripts.GetValueOrDefault(o.Uid) : null;
+    }
+
+    /// <summary>A Script resource (FileName relative to its xdb, else ScriptText): the file's path and text; nulls when it does not load.</summary>
+    (string? Path, string? Source) ReadScriptResource(string href)
+    {
+        var xdb = H5.Core.Xdb.XdbRef.Parse(href).Path;
+        var b = _readFile(xdb);
+        if (b == null) return (null, null);
+        System.Xml.Linq.XElement? root;
+        try { root = System.Xml.Linq.XDocument.Parse(ScriptText.FromBytes(b)).Root; } catch (System.Xml.XmlException) { return (null, null); }
+        if (root == null) return (null, null);
+        var file = (string?)root.Element("FileName")?.Attribute("href");
+        if (!string.IsNullOrEmpty(file))
+        {
+            var lua = H5.Core.Xdb.XdbRef.Parse(file, xdb).Path;
+            return (lua, LoadScript(lua));
+        }
+        var text = root.Element("ScriptText")?.Value;
+        return string.IsNullOrEmpty(text) ? (null, null) : (xdb, text);
     }
 
     void RunFile(string path)

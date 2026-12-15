@@ -63,8 +63,16 @@ not allowed in multiplayer or hotseat" at 0x00549cd4) pick one. `AdventureScript
   (`CombatScripting.TakeScriptEvents`). Quick combat has no screen, hence no scripts (exe).
 - FUN_0053e810 order: DoString(combat-startup.lua), DoString("createCombatAliases();"), **engine vf8 (one scheduler
   pass)**, then the combat script text from the combat game (arena +0x2a0 vf 0x28). **FIXED** (the pass was missing).
-  GAP: which script the combat game carries (StartCombat's script, SetHeroCombatScript's per-hero script resolved by
-  FUN_005d4a70, the map object's CombatScript) is not traced; our sessions run only combat-startup.lua.
+  The combat's script (CCombat vf 0x28 = 00af1350): the defender side's, else the attacker side's; a side's
+  (CCombatArmy vf 0x38 = 004d9040) is its monster's (vf 0x10 → vf 0x10), its town's (vf 0x14 → vf 0xcc), then its
+  hero's (vf 0xc → vf 0 → hero vf 0x4c = 00b5ad90, hero +0x1d8). SetHeroCombatScript (005c6fd0) posts a command
+  (vtable 00e0e6cc, execute 0042bc70) that sets hero +0x1d8 through hero vf 0x50 = 00b4fe50 after the resource lookup
+  00bf6c30 → 005d4a70 ("Script \"%s\" is not exists"); ResetHeroCombatScript (005c72e0) sends it with none.
+  **FIXED** (`AdventureScripting.BattleScript`: StartCombat's / the town record's script, the defender hero's, the
+  defender monster's map CombatScript, the attacker hero's; the Script resource's FileName or ScriptText is run after
+  combat-startup.lua). GAP: a side's first gate in 004d9040 (vf 4 → vf 0x184) and the vf 0x1c object are not decoded;
+  the copy of a placed hero's map CombatScript (record +0x64, serializer 00a082d0) into hero +0x1d8 is not located —
+  we read the map object's.
 
 ### Town screen (FUN_006146f0)
 CTownScreen has its own script engine (+0x390): DoString(`scripts/town-startup.lua`), then the text of the town
@@ -378,7 +386,7 @@ note a residual gap.
 | RemoveArtefact | heroes | 0x005c54d0 | FIXED | "Invalid artefact #%d"; "Hero %s hasn't such artefact!" when neither worn nor in backpack; worn copy removed first else backpack; engine hook no longer subtracts artifact stats from the base attributes (it corrupted stats: bonuses are never added to the base) |
 | RemoveHeroCreatures | heroes | 0x005c64a0 | FIXED | count<=0 errors "Quantity cannot be negative"; removing all of a type when the army is only that type keeps one; removal starts at the 4th-arg slot then last->first (FUN_0045a440); returns the number removed (exe value, -1 on an empty army) |
 | ResetHeroCombatScript | heroes | 0x005c72e0 | FIXED | errors "Hero \"%s\" is not exists", "Hero \"%s\" not belongs to any player" |
-| SetHeroCombatScript | heroes | 0x005c6fd0 | GAP | same hero/owner errors. GAP: script resource lookup ("Script \"%s\" is not exists", FUN_00bf6c30/FUN_005d4a70) not reproduced; the combat host does not run the stored script |
+| SetHeroCombatScript | heroes | 0x005c6fd0 | FIXED | same hero/owner errors; the resource lookup 00bf6c30 → 005d4a70 ("Script \"%s\" is not exists"); hero +0x1d8 (vf 0x50 = 00b4fe50) is the hero side's battle script (combat section) |
 | SetHeroLootable | heroes | 0x005c5c80 | FIXED | text "Hero with name \"%s\" doesn't exist"; empty-name check. CSetHeroLootableCmd (Execute 0x00427a00) → hero vf 0xb0 (0x00b4b740) sets CHero +0x218 (HeroState.Lootable, default true); IsHeroLootable reads it (vf 0xac = 0x00b5aa00). Consumer: CFinishCombat 00af64b0 case 1 reads the loser's vf 0xac before the artifact transfer 00af60c0 (`Adventure.LootDefeatedHero`; an unlootable loser gives nothing, T `BattleLootTests.UnlootableHeroGivesNothing`); the other vf 0xac call sites (151 of that slot) were not isolated |
 | SetHeroRoleMode | heroes | 0x005e7260 | GAP | mode mapped like the exe (1->1, 2->2, other->0); text "Hero \"%s\" is not exists". GAP: role effect (AI) not modelled |
 | SetHeroesExpCoef | heroes | 0x005e2c70 | FIXED | (int)(coef*100+0.5) posted as CSetHeroesExpCoefCmd (Execute 0x00428ef0) → world vf 0x1b0 (0x0099e5b0): AdvState.HeroesExpCoef = clamp 0..1000 (world +0x16c, 100 in the ctors 0x00997600/0x009978d0). The only caller of world vf 0x1b4 (0x0099e500: coef·exp/100 unless 100; no other reference) is CMonsterFleeCmd 0x0042ad40: the experience for letting monsters flee (Adventure.ApplyHeroesExpCoef). Battle experience is not scaled (exe) |
@@ -468,7 +476,7 @@ note a residual gap.
 | startThread | presentation/base | 0x004bfe20 | MATCH | texts and behaviour match |
 | AddCreature | combat | 0x00568d90 | FIXED | args side,type,count,x=-1,y=-1,summoned(b, default false),name; exe checks/texts "Invalid side #%i","Invalid creature type #%i","Invalid creature number #%i","Invalid cell (%i,%i)" (x/y -1 or in arena); now honours bool+name args (were ignored); invented duplicate-name error dropped. Exe posts the add as a command (applies later); ours applies immediately; placement for -1/occupied cells is ours (engine pick not traced) |
 | Break | combat | 0x00567660 | MATCH | ICombatArena vf4 (0x00552980): posts a break command for the combat world and releases the arena's world ref; we emit break_combat (engine has no break-combat hook) |
-| EnableAutoFinish | combat | 0x00567210 | MATCH | posts auto-finish(bool) command; sets AutoFinish |
+| EnableAutoFinish | combat | 0x00567210 | GAP | posts a command (ctor 0056f5f0, vtable 00e17e90, execute 004e04f0) → combat vf 0xd0 = 00af1960 sets CCombat +0x144; read by vf 0xcc = 00af7ee0 in the end check 00af4f40: with it off a side without army does not end the combat (00af2380 / vf 0xe0 are skipped) and the script ends it. GAP: we keep AutoFinish, but Battle.CheckEnd does not read it — what Break leaves as the result is not decoded (MMH C2M2: CombatSceipt_VS_Veyer waits for Veyer's army at 0, then sets C2M2_VeyerDefeated and calls Break; our battle has ended first) |
 | EnableDynamicBattleMode | combat | 0x00566b60 | MATCH | posts dynamic-battle(bool) command on the combat world; presentation event emitted |
 | Finish | combat | 0x005673f0 | FIXED | side must be 0/1 else "Invalid side #%i" (was unchecked); posts finish command for that side's army; we end the battle with that side as winner |
 | GetBuildingType | combat | 0x00568b60 | FIXED | error "Building \"%s\" is not exists" for non-buildings (was Creature/returned 0/1); returns BUILDING_* id (WALL1 GATE2 LEFT_TOWER3 BIG_TOWER4 MOAT5 RIGHT_TOWER6 MAGIC_WALL7). GAP: only towers are units in H5.Combat; walls/gate/moat are not named units |

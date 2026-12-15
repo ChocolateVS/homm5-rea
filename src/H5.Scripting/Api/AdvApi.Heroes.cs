@@ -309,19 +309,22 @@ public sealed partial class AdventureScripting
             c.ReturnBool(give);
         });
         Reg("RemoveHeroWarMachine", c => SetWarMachine(Hero(c, 0), c.Int(1), false));
-        // 0x005c6fd0 / 0x005c72e0. TODO(exe): the script resource lookup (FUN_00bf6c30/FUN_005d4a70,
-        // "Script \"%s\" is not exists") is not reproduced.
+        // 0x005c6fd0 / 0x005c72e0: a command (vtable 00e0e6cc, execute 0042bc70) sets the hero's combat script through
+        // hero vf 0x50 (00b4fe50, hero +0x1d8), the one the hero's battles carry (BattleScript); the reference is looked up
+        // first (00bf6c30 → 005d4a70), "Script \"%s\" is not exists" when it does not load. Reset sends the same command
+        // with no script: none, not the map object's.
         Reg("SetHeroCombatScript", c =>
         {
             var h = HeroArg(c, 0, HeroIsNotExists);
             if (h.Owner < 0) throw c.Error($"Hero \"{c.Str(0)}\" not belongs to any player");
+            if (_readFile(H5.Core.Xdb.XdbRef.Parse(c.Str(1)).Path) == null) throw c.Error($"Script \"{c.Str(1)}\" is not exists");
             World.Settings[$"combat_script:{h.Id}"] = c.Str(1);
         });
         Reg("ResetHeroCombatScript", c =>
         {
             var h = HeroArg(c, 0, HeroIsNotExists);
             if (h.Owner < 0) throw c.Error($"Hero \"{c.Str(0)}\" not belongs to any player");
-            World.Settings.Remove($"combat_script:{h.Id}");
+            World.Settings[$"combat_script:{h.Id}"] = "";
         });
         Reg("GiveHeroBattleBonus", c =>
         {

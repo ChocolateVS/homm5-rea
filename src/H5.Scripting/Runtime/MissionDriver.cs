@@ -39,7 +39,24 @@ public sealed class MissionDriver
         _src = scriptSource ?? "";
         h.AutoAnswerUi = true;
         h.HaltWhenFinished = true;
+        // The battles are fought with their combat scripts, as the combat screen fights them (FUN_0054c2f0: single player,
+        // a battle the human takes part in): MMH C2M2's final battle sets C2M2_VeyerDefeated, which the map waits for.
+        g.BattleScripts ??= battle =>
+        {
+            var pb = g.S.Battle;
+            if (pb == null || !CombatScripting.ScriptsAllowed(h.Multiplayer, h.Hotseat)) return null;
+            bool human = g.S.Heroes.Any(x => (x.Id == pb.AttackerHero || x.Id == pb.DefenderHero) && g.Player(x.Owner) is { Human: true })
+                || pb.DefenderObject >= 0 && g.S.Town(pb.DefenderObject) is { } t && g.Player(t.Owner) is { Human: true };
+            if (!human) return null;
+            var cs = h.CreateCombatScripts(battle);
+            cs.SegmentsPerCommand = 1;
+            CombatHosts.Add(cs);
+            return cs;
+        };
     }
+
+    /// <summary>The combat scripts of the battles fought (their errors are the combat's).</summary>
+    public readonly List<CombatScripting> CombatHosts = new();
 
     public enum Outcome { Won, Lost, Stuck }
 
@@ -82,11 +99,14 @@ public sealed class MissionDriver
             if (!busy && !H.World.GameBlocked) break;
             // A blocked game (BlockGame) only advances script time, like the original; the open windows are answered.
             if (H.World.GameBlocked) { if (blockedTicks > 3000) break; H.Tick(10); blockedTicks += 10; }
+            else if (_levelUpAnswered) H.Tick(20);
         }
         if (H.World.GameBlocked && !_blockedNoted) { _blockedNoted = true; Note($"game stays blocked by the scripts ({H.World.GameBlocks}); heroes {string.Join(" ", G.S.Heroes.Where(x => x.Alive && x.Owner == Me).Select(x => $"{x.DefId}@{x.Pos} lvlups {x.PendingLevelUps.Count}"))}; log {string.Join(" | ", H.Log.Where(l => l.Contains("path") || l.Contains("ERROR")).TakeLast(6))}"); }
     }
 
     /// <summary>Answers the open battle, choice and level-ups (a human would); true when something was answered.</summary>
+    bool _levelUpAnswered;
+
     bool Resolve()
     {
         bool busy = false;
@@ -96,8 +116,12 @@ public sealed class MissionDriver
             string who = Verbose ? $"{G.S.Hero(G.S.Battle.AttackerHero)?.DefId} vs {G.BattleDefenderHero(G.S.Battle)?.DefId}" : "";
             if (Verbose && G.S.Choice is { } open)
                 Note($"battle of {G.S.Hero(G.S.Battle.AttackerHero)?.DefId} at {G.S.Battle.Where} while the {open.Kind} choice of {G.S.Hero(open.Hero)?.DefId} is open");
-            var res = H.Apply(QuickCombat.Resolve(G, _seed++));
-            if (Verbose) Note($"battle {who} {(def >= 0 ? G.Map.Objects[def].Name : "")} {(res.Ok ? "resolved" : res.Error)}");
+            ResolveBattleCmd cmd = null!;
+            H5.Combat.Battle? fought = null;
+            foreach (var _ in QuickCombat.ResolveSteps(G, _seed++, null, c => cmd = c, b => fought = b)) { }
+            var res = H.Apply(cmd);
+            if (Verbose) Note($"battle {who} {(def >= 0 ? G.Map.Objects[def].Name : "")} {(res.Ok ? $"resolved, side {cmd.WinnerSide} won ({cmd.EndReason})" : res.Error)}" +
+                (cmd.WinnerSide == 1 && fought != null ? $" phase {fought.State.Phase} turns {fought.State.TurnCounter} units {string.Join(" ", fought.State.Units.Select(u => $"{u.Side}:{u.CreatureId}x{u.Count}"))}" : ""));
             busy = res.Ok;
         }
         else if (G.S.Choice is { } c)
@@ -106,9 +130,13 @@ public sealed class MissionDriver
             if (Verbose) Note($"choice {c.Kind}: {(res.Ok ? "ok" : res.Error)}");
             busy = res.Ok;
         }
+        // One level per answer, then script time goes on (Settle): each level-up box is answered on its own (00b575d0
+        // rolls the next level only after the choice) and a player takes time over it, so a script polling the level
+        // sees every level in turn (MMH C6M1's ZehirGettingLevel waits for GetHeroLevel == 10 exactly; answering a
+        // three-level battle at once jumped from 9 to 12 and the objective never completed).
+        _levelUpAnswered = false;
         foreach (var h in G.S.Heroes.Where(h => h.Alive && h.PendingLevelUps.Count > 0 && G.Player(h.Owner) != null).ToList())
-            for (int i = 0; i < 30 && h.PendingLevelUps.Count > 0; i++)
-                if (H.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner }).Ok) busy = true; else break;
+            if (H.Apply(new ChooseLevelUpCmd(h.Id, 0) { Player = h.Owner }).Ok) busy = _levelUpAnswered = true;
         return busy;
     }
 
@@ -118,7 +146,7 @@ public sealed class MissionDriver
         foreach (var h in G.S.Heroes.Where(h => h.Alive && h.Owner == Me))
         {
             if (h.Army.StackCount() == 0) continue;
-            foreach (var s in h.Army.Live()) if (s.Count < 3000) s.Count = Math.Max(300, s.Count * 100);
+            foreach (var s in h.Army.Live()) if (s.Count < 3000) s.Count = Math.Min(3000, Math.Max(300, s.Count * 100));
         }
     }
 
@@ -191,9 +219,9 @@ public sealed class MissionDriver
             if (parts.Length < 2 || parts[1].Length == 0 || !int.TryParse(parts[0], out int type)) continue;
             if (type is TriggerTypes.RegionEnterAndStop or TriggerTypes.RegionEnterWithoutStop or TriggerTypes.ObjectTouch
                 or TriggerTypes.ObjectCapture or TriggerTypes.HeroTouch or TriggerTypes.TownHeroDeploy)
-                if (ByName(parts[1]) is { } t) list.Add(t);
+                if (ByName(parts[1]) is { } t && !(t is RegionTarget rt && Losing(rt.Region))) list.Add(t);
         }
-        foreach (var r in H.Data.Regions.Where(r => r.EnterAndStop.Length > 0 || r.EnterWithoutStop.Length > 0))
+        foreach (var r in H.Data.Regions.Where(r => (r.EnterAndStop.Length > 0 || r.EnterWithoutStop.Length > 0) && !Losing(r)))
             list.Add(new RegionTarget("R:" + r.Name, r));
         foreach (var o in G.Map.Objects.Where(o => o.Name.Length > 0 && H.Data.ObjectTriggers.ContainsKey(o.Uid)))
             if (ByName(o.Name) is { } t) list.Add(t);
@@ -205,7 +233,7 @@ public sealed class MissionDriver
         foreach (var h in G.S.Heroes.Where(h => h.Alive && h.Owner >= 0 && h.Owner != Me && !G.ArePlayersAllied(h.Owner, Me) && !(Scripted(h) && stuck < 2)))
             list.Add(new HeroTarget("H:" + h.DefId, h.DefId));
         // Names in the script.
-        foreach (var s in Literals()) if (ByName(s) is { } t) list.Add(t);
+        foreach (var s in Literals()) if (ByName(s) is { } t && !(t is RegionTarget rt && Losing(rt.Region))) list.Add(t);
         if (stuck >= 2)
         {
             foreach (var o in G.Map.Objects.Where(o => o.Kind is ObjectKind.Artifact))
@@ -240,7 +268,7 @@ public sealed class MissionDriver
     bool WalkTo(HeroState h, Tile goal, MapRegion? avoid)
     {
         if (!h.Alive || Over) return false;
-        if (goal.Floor == h.Pos.Floor && G.FindPath(h, goal) is { Count: > 1 }) return Walk(h, goal);
+        if (goal.Floor == h.Pos.Floor && NextStop(h, goal) != null) return Walk(h, goal);
         if (!_teleport) return false;
         var starts = new List<Tile>();
         for (int radius = 1; radius <= 6 && starts.Count < 4; radius++)
@@ -265,7 +293,7 @@ public sealed class MissionDriver
                 if (Over || !h.Alive) return true;
                 if (h.Pos != s) continue;
             }
-            if (G.FindPath(h, goal) is not { Count: > 1 }) continue;
+            if (NextStop(h, goal) == null) continue;
             return Walk(h, goal);
         }
         return false;
@@ -274,8 +302,67 @@ public sealed class MissionDriver
     bool TriggerRegion(MapRegion r) => r.EnterAndStop.Length > 0 || r.EnterWithoutStop.Length > 0 ||
         H.World.Triggers.ContainsKey($"{TriggerTypes.RegionEnterAndStop}|{r.Name}") || H.World.Triggers.ContainsKey($"{TriggerTypes.RegionEnterWithoutStop}|{r.Name}");
 
+    readonly Dictionary<string, bool> _losingFn = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A region whose enter trigger runs a map-script function that calls Loose() (MMH C5M1's `pl_fail_regions`: the
+    /// border regions the player must not enter, "fail"): neither a target nor a place to stop. A driver heuristic on the
+    /// handler's text: Loose() called, nothing named Win… in it.
+    /// </summary>
+    bool Losing(MapRegion r)
+    {
+        foreach (int type in new[] { TriggerTypes.RegionEnterAndStop, TriggerTypes.RegionEnterWithoutStop })
+        {
+            string? fn = H.World.Triggers.GetValueOrDefault($"{type}|{r.Name}");
+            if (type == TriggerTypes.RegionEnterAndStop && string.IsNullOrEmpty(fn)) fn = r.EnterAndStop;
+            if (type == TriggerTypes.RegionEnterWithoutStop && string.IsNullOrEmpty(fn)) fn = r.EnterWithoutStop;
+            if (string.IsNullOrEmpty(fn)) continue;
+            if (!_losingFn.TryGetValue(fn, out bool lose))
+            {
+                var m = Regex.Match(_src, @"function\s+" + Regex.Escape(fn) + @"\s*\((.*?)(?=\n\s*function\s|\z)", RegexOptions.Singleline);
+                // A handler that also leads to a win is the finish line, with a loss only for someone else (stock
+                // A2C2M1's "finish": WinCheck loses when the rival arrives with the heads, else opens the WinMission
+                // scene) — not a region to avoid.
+                _losingFn[fn] = lose = m.Success && Regex.IsMatch(m.Groups[1].Value, @"\bLoose\s*\(") && !Regex.IsMatch(m.Groups[1].Value, @"\bWin");
+            }
+            if (lose) return true;
+        }
+        return false;
+    }
+
+    bool InLosingRegion(Tile t) => H.Data.Regions.Any(r => r.Contains(t) && Losing(r));
+
     /// <summary>Cells walked per command on the way to a goal.</summary>
     const int StepCells = 4;
+
+    /// <summary>
+    /// Where the next move command of a walk to <paramref name="goal"/> goes, or null when no way leads there. An ordinary
+    /// path ends at a guarded cell, so a goal behind a neutral guard has none: then the way the guard-ratio pathfinder
+    /// (mode 3, which passes a neutral stack the hero's army matches) takes is walked up to its last cell an ordinary
+    /// move reaches — the guard's zone, where the battle is — as a player clicks his way through the guards, from the first
+    /// day without progress on (MMH C2M2: the driver idled two days at the start fenced in by neutral stacks while Veyer
+    /// walked to the crypt).
+    /// </summary>
+    Tile? NextStop(HeroState h, Tile goal, int stops = 0)
+    {
+        if (goal.Floor != h.Pos.Floor) return null;
+        // A way through a losing region is no way: entering a trigger region stops the walk there (StopMovementAt).
+        if (G.FindPath(h, goal) is { Count: > 1 } path)
+        {
+            if (path.Skip(1).Any(InLosingRegion)) return null;
+            return path.Count > StepCells + 1 && stops < 400 ? path[StepCells] : goal;
+        }
+        // Not on a day that still moves on without: a neutral stack in the way may be a scene's actor (stock A2C1M5's
+        // Assasin, beaten on the way on day 1 before the report scene that names him).
+        if (_stuck < 1 || G.FindPath(h, goal, guardRatio: true) is not { Count: > 1 } way || way.Skip(1).Any(InLosingRegion)) return null;
+        Tile? last = null;
+        for (int i = 1; i < way.Count && i <= StepCells; i++)
+        {
+            if (G.FindPath(h, way[i]) is not { Count: > 1 }) break;
+            last = way[i];
+        }
+        return last;
+    }
 
     bool Walk(HeroState h, Tile goal)
     {
@@ -288,14 +375,13 @@ public sealed class MissionDriver
         {
             Refresh(h);
             var from = h.Pos;
-            var path = G.FindPath(h, goal);
-            var dest = path is { Count: > StepCells + 1 } && stops < 400 ? path[StepCells] : goal;
+            if (NextStop(h, goal, stops) is not { } dest) break;
             var r = H.Apply(new MoveHeroCmd(h.Id, dest) { Player = Me });
             if (dest == goal) { _actions++; leg++; } else stops++;
             Settle(dest == goal ? 25 : 2);
             if (!r.Ok) break;
             any = true;
-            if (!h.Alive || h.Pos == from || G.FindPath(h, goal) is not { Count: > 1 }) break;
+            if (!h.Alive || h.Pos == from) break;
         }
         return any;
     }

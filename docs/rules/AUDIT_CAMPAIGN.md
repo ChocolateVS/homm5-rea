@@ -193,6 +193,26 @@ H55_WeeklyLogTroops / H55_CheckScout index tables that have no entry for a campa
 heroes it removed before a scene names them ("… is not exists", "Player #2 is not active", Win() after the mission's
 end), a touch handler touched again while its first run still sleeps (A2C3M2 `IsClericJoined`).
 
+Sweep of 2026-12-15 (seed 1, main 3eb31c74 + campaigns6; per campaign in parallel): baseline at 3eb31c74 stock 12 of 15
+(A2C3M2, A2C3M3, A2C3M4 lost), MMH55 40 of 60. After: stock 13 of 15 — A2C3M4 is won again (day 7): the driver's ×100
+on every new creature set had grown 120 000-strong stacks whose battle against two hounds ran to the command limit and
+counted as lost; stacks now stop at 3000. MMH55 40 of 60 — won now: C4M5 and A2C2M2 (the guard walk below), C6M1 kept
+(ZehirGettingLevel waits for GetHeroLevel == 10 exactly: the driver answered a three-level battle's boxes at once, 9 → 12;
+it now answers one box and lets script time run, as a player does — the exe rolls each level after the previous choice,
+00b575d0); lost now: A2C1M5 (the guard walk enters Alarm_succubus on day 3 and the mission is lost there; not read
+further) and C6M4 (action limit after C6M3's carry; not read). Driver changes: battles run the script their combat carries
+(SCRIPTS.md "Combat"; MMH C2M2's final battle runs CombatSceipt_VS_Veyer, but the mission stays stuck on the EnableAutoFinish
+GAP — the battle ends before the script sets C2M2_VeyerDefeated); a path through a region whose enter handler calls Loose()
+and nothing named Win… is no path (MMH C5M1's `pl_fail_regions`: it is no longer lost on day 1, now stuck at the day
+limit — Biara is not reached; stock A2C2M1's "finish" handler WinCheck is the finish line); from the first day without
+progress a goal behind a neutral guard is walked to through the guard-ratio pathfinder (the guard is fought) instead of
+counting as unreachable. Not won on MMH55, read: C1M4 (the bridge west of the "block" region is destroyed — dialog 4
+"destroyed bridge"; the way to meeting_place is over water with the crypt's BOOTS_OF_LEVITATION, and the engine has no
+water walking: SIMULTANEOUS.md row 10 GAP), C1M5 (needs C1M4's heroes), C2M2 (EnableAutoFinish, above), A1C2M1 (prim2 wants
+300 Stout Defenders with Wulfstan: the driver hires no creatures), C3M1 (the driver beats the patrol Astral before its
+scene). Not won, not read: C3M3, C4M2, C5M3, C5M5, C6M2, A1C1M4, A1C2M3, A1C2M4, A2C3M2 (action limit), A1C1M5, A1C3M4
+(blocked, as read above), A2C3M3 (lost). Tests: `BattleCombatScriptTests`.
+
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
 BlockGame); building events checked only the owner's objectives (AUDIT_ADVENTURE "Building objective event"). Client

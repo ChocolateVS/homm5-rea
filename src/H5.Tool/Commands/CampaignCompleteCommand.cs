@@ -46,7 +46,7 @@ sealed class CampaignInventoryCommand : ICommand
 sealed class CampaignCompleteCommand : ICommand
 {
     public string Name => "campaign-complete";
-    public string Help => "campaign-complete [CAMPAIGN|all] [FROM_MISSION] [-v] [--days=N] [--seed=N] [--actions=N] [--no-chain] [--one]  - drive every campaign mission to its end headless and chain the campaign (carried heroes)";
+    public string Help => "campaign-complete [CAMPAIGN|all] [FROM_MISSION] [-v] [--days=N] [--seed=N] [--actions=N] [--no-chain] [--one] [--prints]  - drive every campaign mission to its end headless and chain the campaign (carried heroes)";
 
     public int Run(ToolContext ctx, string[] args)
     {
@@ -103,6 +103,7 @@ sealed class CampaignCompleteCommand : ICommand
                     host.Start(map.ScriptPath, src);
                     var drv = new MissionDriver(g, host, src) { MaxDays = days, MaxActions = actions, Verbose = verbose };
                     var res = drv.Run();
+                    foreach (var cs in drv.CombatHosts) host.Errors.AddRange(cs.Errors.Select(e => "combat: " + e));
                     int errs = host.Errors.Count(e => !ScriptRunCommand.IsStockError(e));
                     line += $" {res.Outcome,-5} day {res.Day,3} actions {res.Actions,4} teleports {drv.Teleports,3} errors {errs}";
                     if (res.Reason.Length > 0) line += $" ({res.Reason})";
@@ -113,6 +114,9 @@ sealed class CampaignCompleteCommand : ICommand
                     Console.WriteLine(line);
                     foreach (var e in host.Errors.Where(e => !ScriptRunCommand.IsStockError(e)).Distinct().Take(verbose ? 30 : 4)) Console.WriteLine("    error: " + e);
                     if (verbose || res.Outcome != MissionDriver.Outcome.Won) foreach (var l in drv.Log.TakeLast(verbose ? 200 : 6)) Console.WriteLine("    " + l);
+                    if (args.Contains("--prints")) foreach (var l in host.Log.TakeLast(400)) Console.WriteLine("    lua: " + l);
+                    if (args.Contains("--prints")) Console.WriteLine("    objectives: " + string.Join(" ", g.Objectives.Where(o => o.Player == me).Select(o => $"{o.Name}={o.State}{(o.Secondary ? "s" : "")}")));
+                    if (args.Contains("--prints")) foreach (var cs in drv.CombatHosts) foreach (var l in cs.Log.Take(40)) Console.WriteLine("    combat lua: " + l);
                     if (res.Outcome != MissionDriver.Outcome.Won || args.Contains("--no-chain")) continue;
                     // CampaignFlow.OnMissionEnded: HeroesPool heroes to their target, the extra heroes to the next mission.
                     foreach (var pool in m.HeroesPool)
