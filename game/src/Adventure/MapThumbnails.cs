@@ -51,32 +51,29 @@ public static class MapThumbnails
     }
 
     /// <summary>
-    /// Thumbnails of a generated map: the exe saves the map with one minimap texture per floor as
-    /// minimap_floor_01.., listed in thumbnailImages (map save 00c1dad0; RMGTemp/CurrentMap/map-tag.xdb). H5Reborn
-    /// draws them as its adventure minimap shows the start: terrain colours, impassable ground darker, owned
-    /// objects in their player's colour (the exe's minimap texture rendering is not ported).
+    /// Thumbnails of a generated map: the minimap textures the exe saves with it, one per floor (surface first,
+    /// minimap_floor_01..; 0x0090a380 → 0x00c1d4f0 / 0x00c1dad0, <see cref="H5.Rmg.RmgMinimap"/>), listed in
+    /// thumbnailImages.
     /// </summary>
     public static List<Texture2D> FromGenerated(AdvMap map)
     {
         var list = new List<Texture2D>();
-        foreach (var floor in map.Floors)
-        {
-            if (floor?.Data == null) continue;
-            var img = AdvTerrain.MinimapImage(floor, map.Objects.Where(o => o.Pos.Floor == floor.Index)
-                .SelectMany(o => o.BlockedTiles).Select(t => (t.X, t.Y)));
-            foreach (var o in map.Objects)
-            {
-                if (o.Pos.Floor != floor.Index || o.Kind is ObjectKind.Static or ObjectKind.Hero || o.Owner < 0) continue;
-                var mp = map.Players.ElementAtOrDefault(o.Owner);
-                if (mp == null) continue;
-                var c = AdvColors.Rgb(mp.Colour);
-                foreach (var t in o.BlockedTiles.Append(o.Pos))
-                    if (floor.InBounds(t.X, t.Y)) img.SetPixel(t.X, t.Y, c);
-            }
-            img.FlipY();
-            list.Add(ImageTexture.CreateFromImage(img));
-        }
+        var src = new H5.Rmg.RmgMinimap.Sources(Game.Instance.Xdb);
+        foreach (int f in H5.Rmg.RmgMinimap.Floors(map))
+            list.Add(ImageTexture.CreateFromImage(ToImage(H5.Rmg.RmgMinimap.Build(map, f, src))));
         return list;
+    }
+
+    /// <summary>A 256 × 256 ARGB texture of <see cref="H5.Rmg.RmgMinimap"/> as an RGBA8 image.</summary>
+    public static Image ToImage(uint[] px)
+    {
+        int n = H5.Rmg.RmgMinimap.Size;
+        var data = new byte[px.Length * 4];
+        for (int i = 0; i < px.Length; i++)
+        {
+            data[i * 4] = (byte)(px[i] >> 16); data[i * 4 + 1] = (byte)(px[i] >> 8); data[i * 4 + 2] = (byte)px[i]; data[i * 4 + 3] = (byte)(px[i] >> 24);
+        }
+        return Image.CreateFromData(n, n, false, Image.Format.Rgba8, data);
     }
 }
 

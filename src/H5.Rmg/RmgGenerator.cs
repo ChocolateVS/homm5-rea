@@ -228,45 +228,73 @@ public sealed partial class RmgGenerator
 
     void Mark(string stage) => Counters.Add((stage, Rng.Counter));
 
+    /// <summary>
+    /// The progress callback the generator gets from its screen (0x0090c6c0: the RMG screen's +0x18c, vf 0 = 0x00797850),
+    /// called with the percent the exe reports after each stage: 9 when the editor database is made (0x00904dd0), then
+    /// 10 map created, 11 template loaded, 12 start points set, 40 zones filled, 51 border-distance table, 54 terrain,
+    /// 55 towns, 56 distance-to-towns table, 57 connections, 70 main objects, 75 roads, 78 statics, 80 additional
+    /// objects, 82 treasure blocks, 86 map finished, 93 map saved, 99 temporary database destroyed (0x0090e7e0, vf 0 of
+    /// +0xcc after each "at %g ..." log line).
+    /// </summary>
+    public Action<int>? Progress;
+
+    void Report(int percent) => Progress?.Invoke(percent);
+
     /// <summary>Runs the whole pipeline (exe 0x0090e7e0, "CreateMap") and returns the generated map.</summary>
     public RmgResult Generate()
     {
+        Report(9);
         ResolveOptions();
         Mark("CreateMap");
         CreateMapDraws();
+        Report(10);
         Mark("LoadTemplate");
         BuildZones();
+        Report(11);
         Mark("GenerateGameZones");
         PlaceZoneCenters();
+        Report(12);
         Mark("FillZones");
         FillZones();
+        Report(40);
         Mark("CalcBorderTiles");
         ComputeBorderDistances();
+        Report(51);
         Mark("FillTerrain");
         // 0x00915dc0 (builder +0x8c set): with an underground floor 0x009133e0 draws Next(8) for the floor's +0x78 cell grid
         // (byte 1 = 1, byte 2 = Next(8) + 8). TODO(exe): that grid is not modelled (terrain).
         if ((BuilderDraw & 1) != 0 && Floors.Count > 1) Rng.Next(8);
         var result = new RmgResult(this);
         PaintTerrain();
+        Report(54);
         Mark("PlaceTowns");
         PlaceTowns(result);
+        Report(55);
         // 0x0090e7e0: with the water option (+0xa6) 0x00904770 gives every surface zone its water border (vf 0x24).
         if (HasWater) WaterBorders(result);
         Mark("FillDistToTownsTable");
         FillDistToTowns();
+        Report(56);
         Mark("ZoneConnections");
         CreateConnections(result);
+        Report(57);
         Mark("MainObjects");
         PlaceMainObjects(result);
+        Report(70);
         Mark("Roads");
         CreateRoads(result);
+        Report(75);
         PlaceStatics(result);
+        Report(78);
         Mark("AdditionalObjects");
         PlaceUndergroundTreasures(result);
+        Report(80);
         PlaceTreasureBlocks(result);
+        Report(82);
         FinishMap(result);
         result.TileLayers.AddRange(Floors.Select(TileTypes));
         Finish(result);
+        Report(86);
         Mark("Finished");
         return result;
     }

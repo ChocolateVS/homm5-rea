@@ -408,7 +408,7 @@ public static class GeneratedMaps
     public static List<Texture2D> Thumbnails(RmgSettings s)
     {
         var dir = ProjectSettings.GlobalizePath(Dir);
-        string PathOf(int f) => Path.Combine(dir, $"rmg_{s.Seed}_floor{f}.png");
+        string PathOf(int f) => Path.Combine(dir, $"rmg_{s.Seed}_minimap{f}.png");
         var list = new List<Texture2D>();
         for (int f = 0; File.Exists(PathOf(f)); f++)
         {

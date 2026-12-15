@@ -78,4 +78,33 @@ public static class X87
 
     /// <summary><see cref="Sin"/> for FCOS.</summary>
     public static double Cos(float a) => DetMath.Cos(a);
+    /// <summary>
+    /// The engine's text-to-float conversion for data files (0x00a487b0, used by the XML chunk reader's float field
+    /// 0x009e2a50), every step under the game's control word: an optional '-'; integer digits v = (v·10 + c) − 48 (c the
+    /// character code); after '.', per digit p = p · 0.1f then v = v + d·p (p from 1); the sign multiplies at the end.
+    /// An exponent ('e' / 'E') multiplies by 0x00497b50(10, n), which is not traced: that case takes the correctly rounded
+    /// value, chopped.
+    /// </summary>
+    public static float ParseFloat(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return 0f;
+        var s = text.Trim();
+        int i = 0, sign = 1;
+        if (i < s.Length && s[i] == '-') { sign = -1; i++; }
+        float v = 0f;
+        for (; i < s.Length && s[i] is >= '0' and <= '9'; i++)
+            v = Sub(AddExact(Mul(v, 10.0), s[i]), 48f);
+        if (i < s.Length && s[i] == '.')
+        {
+            float p = 1f;
+            for (i++; i < s.Length && s[i] is >= '0' and <= '9'; i++)
+            {
+                p = Mul(p, 0.1f);
+                v = AddExact(v, Mul(s[i] - '0', p));
+            }
+        }
+        if (i < s.Length && s[i] is 'e' or 'E')
+            return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? Chop(d) : v * sign;
+        return v * sign;
+    }
 }

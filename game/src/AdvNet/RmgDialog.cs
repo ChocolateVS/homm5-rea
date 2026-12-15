@@ -47,7 +47,7 @@ public partial class RmgDialog : UiScreen
 
     readonly Action<RmgSettings, string> _done;
     readonly List<Option> _options = new();
-    readonly TextureRect _minimap = new() { AnchorRight = 1, AnchorBottom = 1, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale };
+    readonly H5Reborn.Adventure.ThumbnailSlideshow _minimap;
     List<RmgTemplate> _templates = new();
     RmgSettings? _generated;
 
@@ -59,9 +59,12 @@ public partial class RmgDialog : UiScreen
         // items. Our container stacks every child of its border, so the templates leave the screen instead.
         foreach (var t in new[] { "SliderTemplate", "ComboTemplate", "DividerTemplate", "CheckBoxTemplate" })
             if (Find(t) is { } node) RemoveInstance(node);
-        Find("Minimap")?.AddChild(_minimap);
+        // The minimap object 0x0079d920 (built by 0x00799b60) runs the thumbnail slideshow 0x006f5520 over its two
+        // windows; 0x0079d8b0 hands it the generated map's thumbnailImages with hold 6000 / fade 3000 ms.
+        _minimap = new H5Reborn.Adventure.ThumbnailSlideshow(Find("Minimap"), Find("MinimapUnderground"));
+        AddChild(_minimap);
         SetVisible("ProgressPanel", false);     // 0x00799b60 hides ProgressBarBox (vf 0x44(0)); the panel shows while generating
-        SetVisible("MinimapUnderground", false);
+        SetVisible("ProgressBarBox", false);
         if (Find("SaveBtn") is { } save) save.Enabled = false;
         // MapNameEdit keeps its empty TextString: 0x00799b60 only looks it up (+0x1a4); 0x00798290 reads it back, and an
         // empty or invalid name falls back to the pattern name (+0x258) built from the Maps/RMG numbers 0x00798e40 scans.
@@ -223,7 +226,9 @@ public partial class RmgDialog : UiScreen
     {
         // Dev/test hook: H5_RMG_CHECKALL=1 checks every row (fixed values) before generating.
         if (System.Environment.GetEnvironmentVariable("H5_RMG_CHECKALL") == "1") CheckAllForTest();
+        _sync = true;
         Generate();
+        _sync = false;
     }
 
     internal void CheckAllForTest()
@@ -252,47 +257,84 @@ public partial class RmgDialog : UiScreen
         }
         o.Seed = (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() & int.MaxValue) | 1;
         bool minimap = Get(Minimap)?.Checked == true;
-        try
+        if (_busy) return;
+        GenerationStarted();
+        var fs = Game.Instance.Fs;
+        bool sync = _sync;
+        // The exe generates inside one frame (screen step 0x0079a760 state 1 → 0x00799780) and repaints the screen from
+        // the progress callback (0x007977d0); Godot draws only between frames, so the generation runs on a worker and
+        // the bar is set from the main loop. The screen takes no input meanwhile, as in the exe's single frame.
+        (H5.Adventure.Map.AdvMap Map, List<uint[]> Minimaps) Work()
         {
-            var res = new RmgGenerator(AdvNetGame.Maps.Rmg, o).Generate();
-            var map = res.ToAdvMap(new H5.Adventure.Map.SharedCatalog(new XdbLoader(Game.Instance.Fs)));
-            _minimap.Texture = minimap ? MinimapImage(map, 0) : null;
+            var gen = new RmgGenerator(AdvNetGame.Maps.Rmg, o) { Progress = sync ? null : p => Callable.From(() => OnProgress(p)).CallDeferred() };
+            var xdb = new XdbLoader(fs);     // the worker's own loader (PakFileSystem reads are thread-safe)
+            var map = gen.Generate().ToAdvMap(new H5.Adventure.Map.SharedCatalog(xdb));
+            // 0x0090a380: with EP_GENERATE_MINIMAP unchecked the map is saved without minimap textures.
+            var src = new RmgMinimap.Sources(xdb);
+            var images = minimap ? RmgMinimap.Floors(map).Select(f => RmgMinimap.Build(map, f, src)).ToList() : new List<uint[]>();
+            return (map, images);
+        }
+        void Done((H5.Adventure.Map.AdvMap Map, List<uint[]> Minimaps)? r, Exception? e)
+        {
+            _busy = false;
+            GenerationFinished();
+            if (e != null) { UiNavigator.ShowOverlay(new MessageNotice(e.Message)); return; }
+            // 0x0079d8b0: the minimap shows the saved map's thumbnailImages, hold 6000 / fade 3000 ms.
+            _minimap.SetImages(r!.Value.Minimaps.Select(px => (Texture2D)ImageTexture.CreateFromImage(H5Reborn.Adventure.MapThumbnails.ToImage(px))).ToList(), 6000, 3000);
             _generated = RmgSettings.From(o);
         }
-        catch (Exception e) { UiNavigator.ShowOverlay(new MessageNotice(e.Message)); }
+        if (_sync)
+        {
+            try { Done(Work(), null); } catch (Exception e) { Done(null, e); }
+            return;
+        }
+        _busy = true;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try { var r = Work(); Callable.From(() => Done(r, null)).CallDeferred(); }
+            catch (Exception e) { Callable.From(() => Done(null, e)).CallDeferred(); }
+        });
     }
 
-    /// <summary>Top-down terrain/blocking preview of a floor. TODO(exe): the exe's minimap object 0x0079d920 is not ported.</summary>
-    static ImageTexture? MinimapImage(H5.Adventure.Map.AdvMap map, int floor)
+    bool _busy, _sync;
+    float _progress;
+
+    /// <summary>0x00796e20, before generating: the minimap windows hidden (0x0079d860(0)), ProgressPanel and ProgressBarBox shown, the bar at 0, the last reported value (+0x3d0) 0.</summary>
+    void GenerationStarted()
     {
-        var f = map.Floor(floor);
-        if (f == null) return null;
-        var img = Image.CreateEmpty(f.Width, f.Height, false, Image.Format.Rgb8);
-        for (int y = 0; y < f.Height; y++)
-            for (int x = 0; x < f.Width; x++)
-            {
-                var c = f.At(x, y).ToString() switch
-                {
-                    "Water" => new Color(0.15f, 0.3f, 0.55f),
-                    "Road" => new Color(0.75f, 0.68f, 0.5f),
-                    "Sand" => new Color(0.8f, 0.72f, 0.45f),
-                    "Snow" => new Color(0.9f, 0.92f, 0.95f),
-                    "Lava" => new Color(0.4f, 0.15f, 0.1f),
-                    "Subterranean" => new Color(0.35f, 0.3f, 0.28f),
-                    _ => new Color(0.3f, 0.5f, 0.25f),
-                };
-                if (f.IsBlocked(x, y)) c = c.Darkened(0.55f);
-                img.SetPixel(x, y, c);
-            }
-        foreach (var o in map.Objects.Where(o => o.Pos.Floor == floor && o.Kind == H5.Adventure.Map.ObjectKind.Town))
-            for (int dy = -1; dy <= 1; dy++)
-                for (int dx = -1; dx <= 1; dx++)
-                    if (f.InBounds(o.Pos.X + dx, o.Pos.Y + dy)) img.SetPixel(o.Pos.X + dx, o.Pos.Y + dy, Colors.White);
-        return ImageTexture.CreateFromImage(img);
+        SetVisible("Minimap", false);
+        SetVisible("MinimapUnderground", false);
+        SetVisible("ProgressPanel", true);
+        SetVisible("ProgressBarBox", true);
+        if (Find("ProgressBar") is { } bar) H5Reborn.Hero.HeroScreen.SetProgress(bar, 0);
+        _progress = 0;
+    }
+
+    /// <summary>0x00796e80, after: the minimap windows shown again (0x0079d860(1)), the panel and the box hidden, +0x3d0 = 0.</summary>
+    void GenerationFinished()
+    {
+        SetVisible("Minimap", true);
+        SetVisible("MinimapUnderground", true);
+        SetVisible("ProgressPanel", false);
+        SetVisible("ProgressBarBox", false);
+        _progress = 0;
+    }
+
+    /// <summary>
+    /// The screen's progress callback 0x00797850: v = max(0, min(percent · 0.01f, 1)); only when v − last ≥ 0.002f the
+    /// bar (+0x220, vf 0) is set to v, the value kept and the screen repainted.
+    /// </summary>
+    void OnProgress(int percent)
+    {
+        float v = Math.Max(0f, Math.Min((float)percent * 0.01f, 1f));
+        if (v - _progress < 0.002f) return;
+        if (Find("ProgressBar") is { } bar) H5Reborn.Hero.HeroScreen.SetProgress(bar, v);
+        _progress = v;
     }
 
     void Close()
     {
+        if (_busy) return;
         UiNavigator.CloseOverlay(this);
         if (_generated != null)
         {
