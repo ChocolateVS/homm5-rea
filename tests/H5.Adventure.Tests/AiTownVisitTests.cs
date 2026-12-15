@@ -255,4 +255,36 @@ public class AiTownVisitTests(Fixture f)
         int machines = (h.Ballista ? 1 : 0) + (h.FirstAidTent ? 1 : 0) + (h.AmmoCart ? 1 : 0);
         Assert.Equal(machines > 0, g.Current.Purse[Purse.Gold] < gold - g.Db.Building(t.Type, "TB_BLACKSMITH", 1)!.Cost.Gold);
     }
+
+    [SkippableFact]
+    public void The_siege_estimate_counts_a_fortress_guard_post_for_the_defender()
+    {
+        // 00bc3af0 siege with a town defender: 00cd0a30's Guard Post pair goes to the defender's 004ea5c0, whose 004ea220
+        // adds ftol(count · ftol(max(Power, 1) · 100) · level · 0.01f).
+        var (g, h, t) = HeroOutsideOwnTown(f);
+        var st = AdventureAiStats.Load(g.Core);
+        var diff = st.Difficulty[1];
+        t.Type = H5.Combat.Towns.Fortress;
+        t.Built["TB_SPECIAL_3"] = 1;
+        int n = g.GuardPostCount(t);
+        Require.That(n > 0, "a Guard Post count");
+        var gp = g.Core.Creatures[g.GuardPostCreature(t)];
+        long mv = (long)(Math.Max((double)gp.Power, 1.0) * 100.0);
+        Assert.Equal((long)H5.Core.Numerics.X87.Mul(n * mv, 0.01f),
+            OriginalAdventureAI.AiArmyPower(g, st, diff, new List<Stack>(), null, 2, (gp.Id, n)));
+        h.Level = 1;
+        h.Experience = 0;
+        var c = g.Core.Creatures.Values.First(x => x.Shots == 0 && !x.Flying && x.Power > 0);
+        var def = new List<Stack> { new(c.Id, 10) };
+        long e0 = OriginalAdventureAI.AiArmyPower(g, st, diff, def, null, 2);
+        long e1 = OriginalAdventureAI.AiArmyPower(g, st, diff, def, null, 2, (gp.Id, n));
+        Assert.True(e1 > e0);
+        // An attacker between the two sums wins without the town and loses against it.
+        int k = 1;
+        while (OriginalAdventureAI.AiArmyPower(g, st, diff, new List<Stack> { new(c.Id, k) }, h, 1) <= e0) k++;
+        var att = new List<Stack> { new(c.Id, k) };
+        Require.That(OriginalAdventureAI.AiArmyPower(g, st, diff, att, h, 1) <= e1, "an attacker between the sums");
+        Assert.True(OriginalAdventureAI.AttackerWins(g, st, diff, att, h, def, null, -1, siege: true));
+        Assert.False(OriginalAdventureAI.AttackerWins(g, st, diff, att, h, def, null, -1, siege: true, defTown: t));
+    }
 }

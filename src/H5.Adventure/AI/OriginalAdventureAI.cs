@@ -459,8 +459,11 @@ public sealed partial class OriginalAdventureAI
     /// With no hero left on the map (exe FUN_00869770 tail): the first of the player's towns, in town order, whose
     /// garrison hero (town vf 0x18(1)) is AI-enabled (vf 0x2ac), not finished, has move points (vf 0xf4 &gt; 0) and at
     /// least one stack (FUN_0045a320) sends it out of the garrison (FUN_00435cc0 with "into garrison" false; executed
-    /// by 004f58e0 as the town's hero swap) and makes it the current hero.
-    /// GAP-detail: our town order is the map's town list.
+    /// by 004f58e0 as the town's hero swap) and makes it the current hero. A visitor of the same player does not stop
+    /// 004f58e0 (its vf 0x18(0) owner test only refuses a foreign one), so with one there the swap is sent as the
+    /// visitor going into the garrison (was: GarrisonHeroCmd out, refused by our engine every day: "a hero is already
+    /// visiting").
+    /// GAP-details: our town order is the map's town list; 004f4200's test is taken as our garrison-room check.
     /// </summary>
     public static HeroState? HeroOutOfGarrison(Engine.Adventure g, int me, HashSet<int> done)
     {
@@ -468,7 +471,10 @@ public sealed partial class OriginalAdventureAI
         {
             var h = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Owner == me && x.Garrisoned && x.InTown == t.Object);
             if (h == null || !h.AiEnabled || done.Contains(h.Id) || h.MovePoints <= 0 || h.Army.StackCount() == 0) continue;
-            if (Send(g, new GarrisonHeroCmd(t.Object, h.Id, false) { Player = me }).Ok) return h;
+            var visitor = g.S.Heroes.FirstOrDefault(x => x.Alive && x != h && x.InTown == t.Object && !x.Garrisoned);
+            if (visitor != null && visitor.Owner != me) continue;
+            var cmd = visitor != null ? new GarrisonHeroCmd(t.Object, visitor.Id, true) : new GarrisonHeroCmd(t.Object, h.Id, false);
+            if (Send(g, cmd with { Player = me }).Ok && !h.Garrisoned) return h;
         }
         return null;
     }

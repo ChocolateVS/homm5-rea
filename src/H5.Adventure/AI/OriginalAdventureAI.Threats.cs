@@ -78,9 +78,9 @@ public sealed partial class OriginalAdventureAI
     /// UNVERIFIED-detail: the mine / garrison / simulated-battle callers use these flags too (their pushes not read).
     /// </summary>
     public static bool AttackerWins(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, IEnumerable<Stack> att, HeroState? attHero,
-                                    IEnumerable<Stack> def, HeroState? defHero, int defOwner = -1, bool siege = false)
+                                    IEnumerable<Stack> def, HeroState? defHero, int defOwner = -1, bool siege = false, TownState? defTown = null)
     {
-        var (state, v) = BattleEstimate(g, st, diff, att, attHero, def, defHero, defOwner, noMinimum: true, siege, unseen: false);
+        var (state, v) = BattleEstimate(g, st, diff, att, attHero, def, defHero, defOwner, noMinimum: true, siege, unseen: false, defTown: defTown);
         return state > 0 || (state == 0 && v > 0);
     }
 
@@ -142,7 +142,7 @@ public sealed partial class OriginalAdventureAI
                     }
                     if (DaysTo(cost, eh.MovePoints, eh.MaxMovePoints) <= 1) defArmy = null;
                     if (!SameTeam(g, town.Owner, e.Index) && defArmy != null && defArmy.Any() &&
-                        !AttackerWins(g, st, diff, eh.Army.Live(), eh, defArmy, defHero, town.Owner, siege: true)) continue;
+                        !AttackerWins(g, st, diff, eh.Army.Live(), eh, defArmy, defHero, town.Owner, siege: true, defTown: town)) continue;
                     double mult = ThreatMultiplier(g, diff, me, town.Owner);
                     double value = town.Owner == me ? TownValue(g, st, diff, town, me) : diff.ValueOfTown;
                     if (!(value > 0.0)) continue;

@@ -210,6 +210,18 @@ public class AiAuditTests(Fixture f)
         h.MovePoints = 1000;
         Assert.Same(h, OriginalAdventureAI.HeroOutOfGarrison(g, me, new HashSet<int>()));
         Assert.False(h.Garrisoned);
+        // 004f58e0 swaps with an own visitor there: the visitor goes into the garrison, the garrison hero comes out.
+        h.Garrisoned = true;
+        var v = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Owner == me && x != h);
+        if (v != null)
+        {
+            v.InTown = t.Object;
+            v.Garrisoned = false;
+            System.Array.Fill(t.Garrison, null);
+            Assert.Same(h, OriginalAdventureAI.HeroOutOfGarrison(g, me, new HashSet<int>()));
+            Assert.False(h.Garrisoned);
+            Assert.True(v.Garrisoned);
+        }
     }
 
     [Fact]

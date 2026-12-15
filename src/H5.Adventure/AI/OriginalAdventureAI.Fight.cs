@@ -22,10 +22,13 @@ public sealed partial class OriginalAdventureAI
     /// (004ea676..004ea684: FILD qword v · k (1.0 otherwise), FILD qword total, FADDP — each chopped to 24 bits, so v and
     /// the running total lose their low bits above 2^24); an army whose hero belongs to a human player is then
     /// ftol(chop(total · chop(CowardiceVersusHuman + 1.0f))) (FUN_00c02ac0, row +0xc; 004ea72e).
-    /// GAP-detail: the war machine part (004ea220) is fed by the town's garrison machines (FUN_00cd0a30) only and is
-    /// not ported.
+    /// The war machine part (004ea6a8..004ea6c8, only the siege estimate passes one: the Fortress Guard Post pair of
+    /// FUN_00cd0a30) adds FUN_004ea220 = ftol(chop(count · ftol(max(Power, 1) · 100.0) · level) · 0.01f) — level the same
+    /// factor as the stacks (ftol(level · row +0x1c + 1.0), 1.0 without the object) — with an integer add before the
+    /// human step.
     /// </summary>
-    public static long AiArmyPower(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, IEnumerable<Stack> stacks, HeroState? hero, int mode = 0)
+    public static long AiArmyPower(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, IEnumerable<Stack> stacks, HeroState? hero, int mode = 0,
+                                   (string Creature, int Count)? machine = null)
     {
         long total = 0, level = HeroLevelFactor(hero, diff);
         foreach (var s in stacks)
@@ -36,6 +39,11 @@ public sealed partial class OriginalAdventureAI
             else if (mode == 1 && c.Flying) k = (float)st.SiegeFlyerCoef;
             long v = Math.Max(c.Power, 1) * level * s.Count;
             total = (long)X87.AddExact(X87.Mul(v, k), total);
+        }
+        if (machine is { Count: > 0 } wm && g.Core.Creatures.TryGetValue(wm.Creature, out var mc))
+        {
+            long mv = (long)(Math.Max((double)mc.Power, 1.0) * 100.0);
+            total = unchecked(total + (long)X87.Mul(unchecked(wm.Count * mv * level), 0.01f));
         }
         if (hero != null && hero.Owner >= 0 && g.Player(hero.Owner) is { Human: true })
             total = (long)X87.Mul(total, X87.Add((float)diff.CowardiceVersusHuman, 1f));
@@ -106,17 +114,22 @@ public sealed partial class OriginalAdventureAI
     /// The attacker wins (FUN_008664c0) when the state is &gt; 0, or 0 with a value &gt; 0.
     /// Callers: monsters 004eee00 (unseen, minimum), hero targets 00bc3ee0 (noMinimum), the danger gate 008672d0
     /// (noMinimum), the threat defence test 0086cd10 (noMinimum, siege).
-    /// GAP-details: the siege war machine part (the town's machines FUN_00cd0a30 → 004ea220) is not added; the
-    /// state change of 009d1250 (attacker hero vf 0x21c == 4 against an owner whose vf 0x21c == 5, FUN_00c214d0) is not
+    /// A siege against a town (arg 4's vf 0x54) gives the defender the town's Guard Post pair (FUN_00cd0a30,
+    /// 00bc3b62..00bc3b93: <see cref="Engine.Adventure.GuardPostCreature"/> × <see cref="Engine.Adventure.GuardPostCount"/>)
+    /// as its war machine (<see cref="AiArmyPower"/>).
+    /// GAP-details: the war machine part's level factor is taken from the defending hero like the stacks' (the exe
+    /// reads the defender object's vf 0x20); the state change of 009d1250 (attacker hero vf 0x21c == 4 against an owner whose vf 0x21c == 5, FUN_00c214d0) is not
     /// identified; the defender's estimate uses this AI's role table (an enemy hero counts as a freelancer).
     /// </summary>
     public static (int State, long Value) BattleEstimate(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff,
         IEnumerable<Stack> att, HeroState? attHero, IEnumerable<Stack> def, HeroState? defHero, int defOwner,
-        bool noMinimum, bool siege, bool unseen, double? coef = null)
+        bool noMinimum, bool siege, bool unseen, double? coef = null, TownState? defTown = null)
     {
         var defList = def.ToList();
         double a = AiArmyPower(g, st, diff, att, attHero, siege ? 1 : 0);
-        double e = AiArmyPower(g, st, diff, defList, defHero, siege ? 2 : 0);
+        (string, int)? machine = siege && defTown != null && g.GuardPostCount(defTown) is > 0 and var n0
+            ? (g.GuardPostCreature(defTown), n0) : null;
+        double e = AiArmyPower(g, st, diff, defList, defHero, siege ? 2 : 0, machine);
         int owner = defHero?.Owner ?? defOwner;
         double c = coef ?? 1.0;
         if (coef == null && owner >= 0 && g.Player(owner) is { } op)
