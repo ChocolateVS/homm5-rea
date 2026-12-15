@@ -183,6 +183,32 @@ public class AdventureSpellTests(Fixture f)
     }
 
     [Fact]
+    public void SummonCreaturesMovesTheStackObjects()
+    {
+        var (g, h) = Setup(f, Engine.Adventure.SpellSummonCreatures);
+        var town = g.S.Towns.First(t => t.Owner == h.Owner);
+        Array.Fill(town.Garrison, null);
+        var own = h.Army.Live().First();
+        var other = g.Db.Core.Creatures.Keys.OrderBy(k => k, StringComparer.Ordinal).First(k => h.Army.Live().All(s => s.Creature != k));
+        for (int i = 2; i < h.Army.Length; i++) if (!ReferenceEquals(h.Army[i], own)) h.Army[i] = null;
+        var same = town.Garrison[1] = new Stack(own.Creature, 3);
+        var moved = town.Garrison[4] = new Stack(other, 5);
+        g.NumberNewStacks();
+        int ownId = own.Id, movedId = moved.Id, ownCount = own.Count;
+        Assert.NotEqual(0, movedId);
+        var r = g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellSummonCreatures, TownObject: town.Object, Stacks: new() { 1, 4 }) { Player = g.Current.Index });
+        Assert.True(r.Ok, r.Error);
+        // CTransferCreaturesCmd 0042ae70: a whole stack is given to the hero's army as the object it is (vf 0xc); a stack
+        // of that creature already there takes the creatures and stays (004bcad0).
+        Assert.Contains(moved, h.Army);
+        Assert.Equal(movedId, moved.Id);
+        Assert.DoesNotContain(same, h.Army);
+        Assert.Equal(ownCount + 3, own.Count);
+        Assert.Equal(ownId, own.Id);
+        Assert.All(town.Garrison, s => Assert.Null(s));
+    }
+
+    [Fact]
     public void UnknownSpellIsRejected()
     {
         var g = f.NewGame();

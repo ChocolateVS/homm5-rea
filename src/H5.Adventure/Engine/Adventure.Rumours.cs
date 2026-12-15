@@ -127,9 +127,7 @@ public sealed partial class Adventure
 
     /// <summary>
     /// A flagged object changes owner (CAdvMapFlagged 004530e0 → slot 4, when the new owner is a player and differs
-    /// from the old one): the object's name (vf 0x94; the custom name of vf 0x3c when it has one).
-    /// GAP-details: the name getter is not traced per class; the name the adventure UI shows is used (town name, the
-    /// first messagesFileRef text, else the type).
+    /// from the old one): the object's name, <see cref="RumourObjectName"/>.
     /// </summary>
     void RumourCaptured(MapObject o, int player) => RecordRumourEvent(player, e => e.Capture = RumourObjectName(o));
 
@@ -149,9 +147,18 @@ public sealed partial class Adventure
     /// <summary>The map-object names of <see cref="RumourObjectName"/> (they come from the data files), shared with simulations.</summary>
     System.Collections.Concurrent.ConcurrentDictionary<MapObject, string>? _objectNames;
 
-    string RumourObjectName(MapObject o)
+    /// <summary>
+    /// A map object's name (IAdvMapObject vf 0x94). Every class but the town answers with the one base getter 00ce1730
+    /// (the slots of CAdvMapObjectBase, Static, Building, BuildingGuarded, Mine, Dwelling, Garrison, Shipyard, Artifact,
+    /// Flagged, BlackMarket, HillFort and SpellShop are adjustor thunks to it): the object's own name text when it has
+    /// one (the text ref before the interface, −0x2c; UNVERIFIED: its map field is not identified, ours has none), else
+    /// the shared's (vf 0x8c) first messagesFileRef text (+0x9c, 004a5020(0) → 006e34b0), else the empty string. A town
+    /// (00cd9030 → 00cd2480): its own name, else its STownSpecialization's (004a63b0), else L"Undefined".
+    /// </summary>
+    public string RumourObjectName(MapObject o)
     {
-        if (o.Kind == ObjectKind.Town && S.Town(o.Index) is { Name.Length: > 0 } t) return t.Name;
+        if (o.Kind == ObjectKind.Town && S.Town(o.Index) is { } t)
+            return t.Name.Length > 0 ? t.Name : Db.TownSpecializationName(t.Specialization) is { Length: > 0 } n ? n : "Undefined";
         var names = _objectNames ??= new(ReferenceEqualityComparer.Instance);
         if (names.TryGetValue(o, out var known)) return known;
         return names[o] = DataObjectName(o);
@@ -162,7 +169,7 @@ public sealed partial class Adventure
         var href = (string?)o.Shared.Raw?.Element("messagesFileRef")?.Elements("Item").FirstOrDefault()?.Attribute("href");
         if (href is { Length: > 0 } && Db.ReadText(href, o.Shared.Path) is { Length: > 0 } name)
             return System.Text.RegularExpressions.Regex.Replace(name, "<[^>]*>", "").Trim();
-        return o.Shared.Type.Replace("BUILDING_", "").Replace('_', ' ');
+        return "";
     }
 
     // ------------------------------------------------------------------ generator 008e85b0
@@ -203,9 +210,10 @@ public sealed partial class Adventure
     /// next: the entry (kind 0: RUMOUR_FORMAT_PLAINTEXT with the text, the plain rumour's told count + 1; kinds 1/3/5:
     /// OBJECT_FLOOR_SURFACE / _UNDERGROUND; kinds 2/4/6 and 7..0x1c: the candidate's format and text, the latter with
     /// the player's id, vf 0x30) is appended unless its format is empty or it equals the list's last entry (008ea5d0).
-    /// Kinds 5/6: <see cref="RumourNotablePlace"/>. GAP: the world flag that suppresses all non-plain candidates
-    /// (world vf 0x14 → +0x88, byte +9 = vf 0x54 of the start-up's session object, 00c9e390) is not identified and
-    /// taken as clear.
+    /// Kinds 5/6: <see cref="RumourNotablePlace"/>. The world flag that suppresses all non-plain candidates
+    /// (world vf 0x14 → +0x88, byte +9) is clear in every map game: the settings constructor 00828b80 zeroes it and
+    /// 00c9e390 sets it only from vf 0x54 of a session object, which the three callers of the map start 00c9fa80
+    /// (00820830, 00c1d4f0, 007e0b0d) pass as null; only the duel start 00826e70 hands one over.
     /// </summary>
     public void GenerateRumour(List<RumourEntry> list, string townType)
     {

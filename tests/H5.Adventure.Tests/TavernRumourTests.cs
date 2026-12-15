@@ -100,6 +100,30 @@ public class TavernRumourTests(Fixture f)
     }
 
     [Fact]
+    public void ObjectNamesAreTheBaseGettersAndATownsOwn()
+    {
+        var (g, t) = Town(0);
+        // Town vf 0x94 (00cd2480): its own name, else the specialization's, else "Undefined".
+        t.Name = "";
+        string spec = g.Db.TownSpecializationName(t.Specialization);
+        Assert.Equal(spec.Length > 0 ? spec : "Undefined", g.RumourObjectName(g.Map.Objects[t.Object]));
+        var keep = t.Specialization;
+        t.Specialization = null;
+        Assert.Equal("Undefined", g.RumourObjectName(g.Map.Objects[t.Object]));
+        t.Specialization = keep;
+        t.Name = "Mine";
+        Assert.Equal("Mine", g.RumourObjectName(g.Map.Objects[t.Object]));
+        // Any other class (00ce1730): the shared's first messagesFileRef text, else nothing — never the type's id.
+        foreach (var o in g.Map.Objects.Where(o => o.Kind != ObjectKind.Town).Take(200))
+        {
+            var href = (string?)o.Shared.Raw?.Element("messagesFileRef")?.Elements("Item").FirstOrDefault()?.Attribute("href");
+            string name = g.RumourObjectName(o);
+            if (string.IsNullOrEmpty(href)) Assert.Equal("", name);
+            else Assert.DoesNotContain("BUILDING_", name);
+        }
+    }
+
+    [Fact]
     public void PlainWeightsAreThreeTimesWeightOverToldPlusOneScaledToThreeTimesTheOthers()
     {
         var (g, t) = Town(0);

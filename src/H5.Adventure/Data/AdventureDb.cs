@@ -264,6 +264,21 @@ public sealed partial class AdventureDb
         }
     }
 
+    readonly Dictionary<string, string> _townSpecNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The name text of a (TownSpecialization) xdb (STownSpecialization NameFileRef, read by 004a63b0), "" without one. Cached.</summary>
+    public string TownSpecializationName(string? specPath)
+    {
+        if (string.IsNullOrEmpty(specPath) || _xdb == null) return "";
+        lock (_townSpecNames)
+        {
+            if (_townSpecNames.TryGetValue(specPath, out var n)) return n;
+            n = _xdb.FileSystem.Exists(specPath)
+                ? _xdb.ReadText((string?)_xdb.Load(specPath).Root?.Element("NameFileRef")?.Attribute("href"), specPath)?.Trim() ?? "" : "";
+            return _townSpecNames[specPath] = n;
+        }
+    }
+
     Dictionary<string, int>? _weekIndex;
     readonly Dictionary<string, int[]?> _calendars = new(StringComparer.OrdinalIgnoreCase);
 

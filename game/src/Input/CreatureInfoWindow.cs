@@ -84,7 +84,7 @@ public static class CreatureInfoWindow
     }
 
     /// <summary>The stack's getter values for the info screen (Adventure.StackInfoValues), when the opener gave the army and the engine.</summary>
-    static (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative)? StackValues(ArmyContext? a)
+    static (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative, int Speed)? StackValues(ArmyContext? a)
     {
         if (a?.Engine == null) return null;
         var h = a.Hero >= 0 ? a.State.Hero(a.Hero) : null;
@@ -94,12 +94,12 @@ public static class CreatureInfoWindow
 
     /// <param name="stackValues">
     /// The info screen of an army stack (0078a4f0 → 0078e700 → 004bd5d0 with the stack and its hero): the record's attack,
-    /// defence, damage, hit points and initiative are the stat getters with the hero and the week (004bb170, 004bb2a0,
-    /// 004bbfb0 / 004bc020, 004bc470, chop(004bc190 + 0.5f)), coloured against the creature record's own like the rest.
+    /// defence, damage, hit points, initiative and speed are the stat getters with the hero and the week (004bb170, 004bb2a0,
+    /// 004bbfb0 / 004bc020, 004bc470, chop(004bc190 + 0.5f), 004bc0b0), coloured against the creature record's own like the rest.
     /// </param>
     public static void Fill(UiScreen info, string root, H5.Core.Data.CreatureDef def, int count, H5.Adventure.State.HeroState? hero,
         string? week = null, (int Morale, int Luck)? stackMoraleLuck = null,
-        (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative)? stackValues = null)
+        (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative, int Speed)? stackValues = null)
     {
         string creatureId = def.Id;
         if (info.Find($"{root}/icon") is { } icon && CombatIcons.Creature(creatureId, true) is { } iconPath)
@@ -122,7 +122,8 @@ public static class CreatureInfoWindow
             hp = H5.Combat.MoonWeek.Health(def.Health, week);
             ini = (int)((float)H5.Combat.MoonWeek.Initiative(def.Initiative, def.Town, week) + 0.5f);
         }
-        if (stackValues is { } sv) (atk, dfn, dmin, dmax, hp, ini) = sv;
+        int spd = def.Speed;
+        if (stackValues is { } sv) (atk, dfn, dmin, dmax, hp, ini, spd) = sv;
         static (string, string)[] Three(string k, int v, int b) => new[]
             { (k + "_normal", v == b ? v.ToString() : ""), (k + "_red", v < b ? v.ToString() : ""), (k + "_green", v > b ? v.ToString() : "") };
         var rows = new List<(int Slot, string Value)>
@@ -131,7 +132,7 @@ public static class CreatureInfoWindow
             (1, Single(dfn, def.Defence)),
             (2, Fmt("double_value", Three("value1", dmin, def.MinDamage).Concat(Three("value2", dmax, def.MaxDamage)).ToArray())),
             (3, Single(hp, def.Health)),
-            (4, Single(def.Speed, def.Speed)),
+            (4, Single(spd, def.Speed)),
             (5, Single(ini, (int)def.Initiative)),
         };
         if (week != null)

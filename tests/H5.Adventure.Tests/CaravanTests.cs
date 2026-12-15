@@ -149,6 +149,35 @@ public class CaravanTests(Fixture f)
     }
 
     [Fact]
+    public void ACaravanThatWinsItsFightKeepsItsStackObjects()
+    {
+        var (g, town, d) = Setup(f);
+        var creature = FirstCreature(g, d);
+        Assert.True(g.Apply(new BuyToCaravanCmd(d.Index, town.Object, creature, 3) { Player = g.Current.Index }).Ok);
+        var c = g.S.Caravans[0];
+        var stack = c.Army.Live().Single();
+        int id = stack.Id;
+        Assert.NotEqual(0, id);
+        var enemy = g.S.Heroes.First(h => h.Alive && h.Owner != c.Owner && !g.S.Players.First(p => p.Index == h.Owner).Team.Equals(g.S.Players.First(p => p.Index == c.Owner).Team));
+        g.S.CurrentPlayer = g.S.Players.FindIndex(p => p.Index == enemy.Owner);
+        var nb = new[] { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1) }.Select(o => c.Pos.Offset(o.Item1, o.Item2))
+            .First(t => g.Map.Floor(t.Floor) is { } fl && fl.InBounds(t.X, t.Y) && !fl.IsBlocked(t.X, t.Y) && !fl.IsWater(t.X, t.Y) && !g.ObjectsAtTile(t).Any() && g.HeroAtTile(t) == null);
+        enemy.Pos = nb; enemy.InTown = -1; enemy.InBoat = false;
+        enemy.MovePoints = enemy.MaxMovePoints = 2000;
+        var r = g.Apply(new MoveHeroCmd(enemy.Id, c.Pos) { Player = enemy.Owner });
+        Assert.True(r.Ok, r.Error);
+        // The defending records name the caravan's stack objects (the generic fight 00433440 → 00432d30).
+        Assert.Contains(r.Events, e => e is BattleRequested br && br.DefenderArmy.Any(s => s.Creature == creature && s.Count == 3));
+        r = g.Apply(new ResolveBattleCmd(1, new List<ArmySlot>(), new List<ArmySlot> { new(creature, 2) }) { Player = enemy.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.Contains(c, g.S.Caravans);
+        // 004dc920 lowers the stack's count (004bad00): the object and its id stay.
+        Assert.Same(stack, c.Army.Live().Single());
+        Assert.Equal(2, stack.Count);
+        Assert.Equal(id, stack.Id);
+    }
+
+    [Fact]
     public void OwnerMeetsAndExchangesWithItsCaravanAndDismissIsTheOwners()
     {
         var (g, town, d) = Setup(f);

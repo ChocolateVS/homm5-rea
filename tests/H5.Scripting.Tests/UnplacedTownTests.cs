@@ -162,6 +162,8 @@ public class UnplacedTownTests
         for (int i = 0; i < 7; i++) p.Purse.R[i] = 100000;
         Assert.True(w.H.Apply(new BuildCmd(t.Object, "TB_TAVERN") { Player = me }).Ok);
         Assert.Equal(0, g.HireTownSlot(p, t));
+        // The caravan flood 00c08be0 refuses a start cell outside the map (0086e1b0): no sources for this town.
+        Assert.Empty(g.CaravanSources(t));
 
         var r = w.H.Apply(new HireHeroCmd(t.Object, 0) { Player = me });
         Assert.True(r.Ok, r.Error);

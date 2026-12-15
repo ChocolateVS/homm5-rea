@@ -721,7 +721,7 @@ public sealed partial class Adventure
         }
         LoseWarMachines(att, c.AttackerOutcome);
         if (defHero != null) LoseWarMachines(defHero, c.DefenderOutcome);
-        if (pb.DefenderCaravan >= 0) ResolveCaravanBattle(pb, attackerWon ? new List<ArmySlot>() : c.DefenderSurvivors);
+        if (pb.DefenderCaravan >= 0) ResolveCaravanBattle(pb, attackerWon ? new List<ArmySlot>() : c.DefenderSurvivors, attackerWon ? null : c.DefenderOutcome);
 
         // Hero kill counters (hero vtable +0x60, read by the Avenger's Guild list check 009a8be0 and KILL_CREATURES
         // quests). The writer is 00af2740, from the winner's rewards 00af5b80 (battle end 00af6680, only when the winning

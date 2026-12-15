@@ -109,12 +109,19 @@ public class ArmyPowerTests(Fixture f)
         g.S.MoonWeek = MoonWeek.Nothing;
         var c = g.Core.Creatures["CREATURE_PEASANT"];
         var s = new Stack("CREATURE_PEASANT", 10);
-        Assert.Equal((c.Attack, c.Defence, c.MinDamage, c.MaxDamage, c.Health, (int)((float)c.Initiative + 0.5f)), g.StackInfoValues(s, null));
+        Assert.Equal((c.Attack, c.Defence, c.MinDamage, c.MaxDamage, c.Health, (int)((float)c.Initiative + 0.5f), c.Speed), g.StackInfoValues(s, null));
         // The hero's attack (vf 0x10) and defence (vf 0x14).
         var hero = Hero();
         hero.Attack = 3; hero.Defence = 2;
         var v = g.StackInfoValues(s, hero);
         Assert.Equal((c.Attack + 3, c.Defence + 2, c.MinDamage, c.MaxDamage, c.Health), (v.Attack, v.Defence, v.MinDamage, v.MaxDamage, v.Health));
+        // Speed 004bc0b0: Fast and Furious + 1, worn Boots of Swiftness + 1 each, worn Whispering Rings − 1 each, the
+        // next-battle bonus, not below 0.
+        Assert.Equal(c.Speed, v.Speed);
+        hero.Perks.Add("HERO_SKILL_FAST_AND_FURIOUS");
+        Assert.Equal(c.Speed + 1, g.StackInfoValues(s, hero).Speed);
+        hero.NextBattleSpeed = -100;
+        Assert.Equal(0, g.StackInfoValues(s, hero).Speed);
     }
 
     /// <summary>

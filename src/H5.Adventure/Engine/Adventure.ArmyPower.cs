@@ -117,14 +117,27 @@ public sealed partial class Adventure
     /// (hero vf 0x10 / 0x14, which the battle adds per strike) are added here. The getters clamp attack and defence at 0
     /// after every term; the context clamps before the hero's own attack / defence is added (differs only for a
     /// next-battle penalty larger than the creature's value).
+    /// Speed (+0x64) = 004bc0b0(hero): the record's speed (+0x58) plus the creature artifact's byte; with a hero + 2 for
+    /// March of the Machines (vf 0x174(0x7d) &gt; 0) on a mechanical creature (00b61ba0), + 1 for Fast and Furious (0x8d),
+    /// + the worn Boots of Swiftness (0x39) − the worn Whispering Rings (0x41) (00ca6680 counts), + the next-battle
+    /// bonus (vf 0x330 → +0x18), and only then — only with a hero — not below 0. The record's shots (+0x6c) and mana
+    /// (+0x78) are the creature's own (00b62230), +0x70 / +0x74 are morale and luck (<see cref="StackInfoMoraleLuck"/>).
     /// </summary>
-    public (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative) StackInfoValues(Stack s, HeroState? hero)
+    public (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative, int Speed) StackInfoValues(Stack s, HeroState? hero)
     {
         var ctx = BattleSetup.GetterContext(Core, hero == null ? null : ToInstance(hero), S.MoonWeek);
         var u = BattleSetup.GetterStack(Core, ctx, s.Creature, s.Artifact);
         var h = ctx.Heroes[0];
+        int speed = (Core.Creatures.TryGetValue(s.Creature, out var c) ? c.Speed : u.BaseSpeed) + (s.Artifact?.Bonus(MicroEffect.Speed) ?? 0);
+        if (h.Present)
+        {
+            if (h.HasPerk(Sk.MarchOfGolems) && u.Has(Ab.Mechanical)) speed += 2;
+            if (h.HasPerk(Sk.AuraOfSwiftness)) speed += 1;
+            speed += h.BattleBonus[6] + h.Artifacts.Count(a => a == "ARTIFACT_BOOTS_OF_SWIFTNESS") - h.Artifacts.Count(a => a == "ARTIFACT_WISPERING_RING");
+            if (speed < 0) speed = 0;
+        }
         return (Math.Max(0, u.BaseAttack + (h.Present ? h.Attack : 0)), Math.Max(0, u.BaseDefence + (h.Present ? h.Defence : 0)),
-            u.BaseMinDamage, u.BaseMaxDamage, u.BaseHealth, (int)((float)u.BaseInitiative + 0.5f));
+            u.BaseMinDamage, u.BaseMaxDamage, u.BaseHealth, (int)((float)u.BaseInitiative + 0.5f), speed);
     }
 
     // Per-unit values without a hero and without a creature artifact depend only on the creature and the week.

@@ -56,23 +56,26 @@ public partial class CreatureTooltip : Control
 
     /// <summary>
     /// The same with the record's getter values (004bd5d0 with a hero: <c>Adventure.StackInfoValues</c>) in place of the
-    /// creature's own attack, defence, damage, health and initiative.
+    /// creature's own attack, defence, damage, health, initiative and speed, coloured against the creature's own.
     /// </summary>
     public static CreatureTooltip? BuildStack(string creatureId, int count,
-        (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative)? values)
+        (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative, int Speed)? values)
     {
         if (Game.Instance.Db.Creatures.GetValueOrDefault(creatureId) is not { } def) return null;
         var t = new CreatureTooltip(Dir + "CommonInfo.(WindowGathering).xdb");
         string name = CombatLogText.Escape(def.Name is { Length: > 0 } n ? n : creatureId);
         var nameTpl = (UiResources.Instance.Text(Dir + "creature_name.txt") ?? "<value=name>").Trim();
         foreach (var nv in t._screen.FindAll("NameTextView")) nv.SetText(nameTpl.Replace("<value=name>", $"{name} ({count})"));
-        var v = values ?? (def.Attack, def.Defence, def.MinDamage, def.MaxDamage, def.Health, def.Initiative);
-        t.Row("Attack", v.Attack, v.Attack);
-        t.Row("Defense", v.Defence, v.Defence);
-        t.Row("Damage", v.MinDamage, v.MinDamage, "Separator2", v.MaxDamage, v.MaxDamage);
-        t.Row("Hitpoints", v.Health, v.Health, "Separator1", v.Health, v.Health);
-        t.Row("Speed", def.Speed, def.Speed);
-        t.Row("Initiative", v.Initiative, v.Initiative);
+        // The converter 00572be0 colours each value (record +0x4c..) against the record's base block (+0x18..), the
+        // creature's own values (00b62230): attack, defence, damage, hit points, speed (+0x30 / +0x64) and initiative;
+        // shots (+0x6c) and mana (+0x78) are shown against themselves.
+        var v = values ?? (def.Attack, def.Defence, def.MinDamage, def.MaxDamage, def.Health, (int)def.Initiative, def.Speed);
+        t.Row("Attack", def.Attack, v.Attack);
+        t.Row("Defense", def.Defence, v.Defence);
+        t.Row("Damage", def.MinDamage, v.MinDamage, "Separator2", def.MaxDamage, v.MaxDamage);
+        t.Row("Hitpoints", def.Health, v.Health, "Separator1", def.Health, v.Health);
+        t.Row("Speed", def.Speed, v.Speed);
+        t.Row("Initiative", (int)def.Initiative, v.Initiative);
         if (def.Shots > 0) t.Row("ShootsLeft", def.Shots, def.Shots); else t.Row("ShootsLeft", -1, -1);
         if (def.SpellPoints > 0) t.Row("Mana", def.SpellPoints, def.SpellPoints, "Separator1", def.SpellPoints, def.SpellPoints); else t.Row("Mana", -1, -1);
         t.Row("Morale", 0, 0);

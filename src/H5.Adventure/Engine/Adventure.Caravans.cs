@@ -96,6 +96,10 @@ public sealed partial class Adventure
         var list = new List<CaravanSource>();
         if (dest.Owner < 0) return list;
         var target = EntranceOf(dest);
+        // The flood 00c08be0 does nothing when its start cell is not one of the map's (0086e1b0: floor below the floor
+        // count, x below the width, y below the height): a town on no floor whose entrance wraps outside the map (C6M5's
+        // records: entrance (1, 1018)) has no caravan sources, so nothing can be sent to it.
+        if (Map.Floor(target.Floor) is not { } startFloor || !startFloor.InBounds(target.X, target.Y)) return list;
         int? Days(Tile at) => CaravanRoute(dest.Owner, target, at) is { } r ? CaravanDays(r.Cost[^1]) : null;
         foreach (var t in S.Towns)
         {
@@ -533,23 +537,24 @@ public sealed partial class Adventure
             return null;
         }
         if (Allied(h.Owner, c.Owner)) return null;
-        StartBattle(h, -1, -1, c.Pos, c.Army.Live().Select(s => new Stack(s.Creature, s.Count)).ToList(), siege: false);
+        StartBattle(h, -1, -1, c.Pos, c.Army.Live().Select(s => s.Snapshot()).ToList(), siege: false);
         S.Battle!.DefenderCaravan = c.Id;
         S.Battle.DefenderCaravanOwner = c.Owner;
         return null;
     }
 
     /// <summary>
-    /// After a battle against a caravan: its survivors stay in it. The combat finish 00af6680 removes the losing
+    /// After a battle against a caravan: its survivors stay in it, as the stack objects they were. The fight is the
+    /// generic one (00433440 picks the arena loader 00436570 for a caravan and runs the same combat 00432d30), so the
+    /// caravan's army is written back like any other (<see cref="SetArmy"/>: the tactics command 004e1880 and the
+    /// finish 004dc920 of the combat army class, vtable 00e17c20). The combat finish 00af6680 removes the losing
     /// side's caravan (side vf 0x24 → world vf 0xec; the attacking side's only when its army count 0045a320 is &lt; 1), so a
     /// caravan left without creatures leaves the map.
     /// </summary>
-    void ResolveCaravanBattle(PendingBattle pb, List<ArmySlot> defenderSurvivors)
+    void ResolveCaravanBattle(PendingBattle pb, List<ArmySlot> defenderSurvivors, ArmyOutcome? outcome)
     {
         if (Caravan(pb.DefenderCaravan) is not { } c) return;
-        Array.Fill(c.Army, null);
-        for (int i = 0; i < defenderSurvivors.Count && i < c.Army.Length; i++)
-            if (defenderSurvivors[i].Count > 0) c.Army[i] = new Stack(defenderSurvivors[i].Creature, defenderSurvivors[i].Count);
+        SetArmy(c.Army, defenderSurvivors, outcome);
         if (!c.Army.Live().Any()) RemoveCaravan(c, "defeated");
         else Emit(new CaravanChanged(c.Id));
     }

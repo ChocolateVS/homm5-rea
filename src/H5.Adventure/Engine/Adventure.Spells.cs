@@ -209,8 +209,12 @@ public sealed partial class Adventure
                     if (!trial.TryAdd(town.Garrison[i]!.Creature, town.Garrison[i]!.Count)) return "not enough army slots";
                 foreach (var i in slots)
                 {
-                    h.Army.TryAdd(town.Garrison[i]!.Creature, town.Garrison[i]!.Count);
+                    // CSummonCreaturesCmd 0042afb0 runs a CTransferCreaturesCmd (0042ae70) from the town's army to the
+                    // hero's: a whole stack goes over as the object it is (army vf 0xc; a stack of that creature
+                    // already there takes the creatures and stays).
+                    var moved = town.Garrison[i]!;
                     town.Garrison[i] = null;
+                    h.Army.AddStack(moved);
                 }
                 h.Mana -= mana + creatures;
                 h.MovePoints -= move;
