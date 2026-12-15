@@ -14,8 +14,8 @@ namespace H5.Combat.AI;
 /// Every generated candidate is evaluated: the exe has no candidate cap. Look-ahead search
 /// (FUN_008d10e0) runs only when lookAheadTime = round(unit vf 0x174 · combat_ai_lookahead) is not 0 (think +0x20,
 /// FUN_008d27a0); the console variable (DAT_00ff699c, registered at 008d761f) is 0 by default, so it is not ported. All randomness
-/// comes from simulations on cloned states, so decisions are deterministic (the exe shuffles the survivors
-/// with the combat RNG before choosing, which only matters for exact ties; ours keep generation order).
+/// comes from simulations on cloned states, so decisions are deterministic; the survivors are visited in an order
+/// shuffled by a generator seeded with the combat generator's state (<see cref="ShuffledOrder"/>), which only matters for exact ties.
 /// Ledger: docs/rules/AUDIT_AI.md, "Combat AI".
 /// </summary>
 public sealed partial class OriginalBattleAI : ISteppedBattleAI
@@ -156,10 +156,42 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         LastCandidates = candidates;
         if (survivors.Count == 0) { yield return Defend(la, side); yield break; }
 
-        var best = survivors[0];
-        for (int i = 1; i < survivors.Count; i++)
-            if (CandidateBetter(best, survivors[i], coefs, mode)) best = survivors[i];
+        var order = ShuffledOrder(survivors.Count, ShuffleSeed(s.Rng));
+        var best = survivors[order[0]];
+        for (int i = 1; i < order.Length; i++)
+            if (CandidateBetter(best, survivors[order[i]], coefs, mode)) best = survivors[order[i]];
         yield return best.Command;
+    }
+
+    /// <summary>
+    /// Seed of the survivors' shuffle (FUN_008d1cb0 0x008d22aa..0x008d22fb): a fresh generator (FUN_008c06c0) is seeded
+    /// (vf 4 = FUN_008c07b0) with the combat generator's current state (combat vf 0xc = FUN_00af80f0 → CCombat +0xd4, vf 0 =
+    /// FUN_00724930: the state, not advanced). The combat's own stream is not consumed. Ours: the low 32 bits of the battle
+    /// generator's first state word (our battle generator is not the exe's, so the order differs from the exe's for the same position).
+    /// </summary>
+    public static int ShuffleSeed(Rng r) => unchecked((int)(uint)r.S0);
+
+    /// <summary>
+    /// The visiting order of the choice (FUN_008d1cb0): indices 0..n−1 shuffled by FUN_008d70f0 — for i = 1..n−1,
+    /// j = rand(i + 1) and swap a[i] with a[j] — with the exe generator's draw FUN_008c0470: two LCG steps
+    /// s1 = s·0x343fd + 0x269ec3, s2 = s1·0x343fd + 0x269ec3, state s2, result ((s1 &gt;&gt; 7) ^ (s2 · 0x40)) mod n (unsigned).
+    /// The best candidate starts as the first index and each later one replaces it when FUN_008d0030 prefers it, so only
+    /// exact ties depend on the order.
+    /// </summary>
+    public static int[] ShuffledOrder(int n, int seed)
+    {
+        var a = new int[n];
+        for (int i = 0; i < n; i++) a[i] = i;
+        int st = seed;
+        for (int i = 1; i < n; i++)
+        {
+            int s1 = unchecked(st * 0x343fd + 0x269ec3);
+            int s2 = unchecked(s1 * 0x343fd + 0x269ec3);
+            st = s2;
+            int j = (int)(unchecked((uint)((s1 >> 7) ^ (s2 * 0x40))) % (uint)(i + 1));
+            (a[i], a[j]) = (a[j], a[i]);
+        }
+        return a;
     }
 
     // ---------------------------------------------------------------- think level and row
@@ -304,6 +336,15 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         var enemies = s.Living.Where(e => b.Controller(e) != side && !e.IsObject).ToList();
         var hero = la.IsHero ? s.Heroes[side] : null;
 
+        // A war machine (FUN_008d6940: actor vf 0x7c, the war-machine interface, record +0x1c): Ballista (1) shots,
+        // Catapult (2) shots at the buildings, First Aid Tent (3) its spells and abilities only; any other machine (the
+        // Ammo Cart) generates nothing and defends.
+        if (!la.IsHero && s.Unit(la.Actor) is { IsWarMachine: true } wm && wm.CreatureId != "WAR_MACHINE_FIRST_AID_TENT")
+        {
+            MachineRecords(b, wm, side, la, list, start);
+            yield break;
+        }
+
         // Spells and abilities (FUN_008d6670).
         foreach (var sp in la.Spells)
         {
@@ -357,6 +398,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         }
 
         yield return false;
+        if (!la.IsHero && s.Unit(la.Actor) is { IsWarMachine: true }) yield break;   // the tent: FUN_008d6670 only
         if (la.IsHero)
         {
             // Hero turn (FUN_008d2e90 "Hero melee"): a strike at every valid target, priority FUN_008d00d0(target, hero, 0).
@@ -371,9 +413,10 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
 
         var u = s.Unit(la.Actor)!;
         // Shooters (FUN_008d6850 → FUN_008d3950 "Shoot"): spells and one shot per target, nothing else.
+        bool catapultAttacking = CatapultAttacking(b, u, start);
         if (la.Shoot.Count > 0)
         {
-            foreach (var t in la.Shoot)
+            foreach (var t in la.Shoot.Where(t => s.Unit(t) is not { } tu0 || !SkipCatapult(tu0, catapultAttacking)))
                 list.Add(new Candidate
                 {
                     Command = new ShootCmd(u.Id, t) { Side = side }, Label = $"shoot->{t}",
@@ -404,12 +447,14 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
             if (diff.UseBlockEnemyMoves && u.Shots != 0) foreach (var c in BlockEnemyMoves(b, u, side, reach, targets, diff)) { list.Add(c); yield return false; }
         }
         if (!shortCombat) foreach (var step in GuardAndBlock()) yield return step;
+        // FUN_008d4330 (attack and approach passes): the think +0x1b6 skip of the enemy catapult.
+        var strikeTargets = targets.Where(t => !SkipCatapult(t, catapultAttacking)).ToList();
         bool defensive = Defensive(b, side, start);
-        foreach (var c in Attacks(b, u, side, la, targets, diff, tooWeak, defensive, guard, shortCombat)) { list.Add(c); yield return false; }
+        foreach (var c in Attacks(b, u, side, la, strikeTargets, diff, tooWeak, defensive, guard, shortCombat)) { list.Add(c); yield return false; }
         foreach (var c in GoblinGuardMoves(b, u, side, reach)) { list.Add(c); yield return false; }
         // FUN_008d5b90: approach records only while the strategy is not defensive (think +0x1ac).
         if (list.Count == before && la.Moves.Count > 0 && !defensive)
-            foreach (var c in ApproachMoves(b, u, side, la, targets, diff, shortCombat)) { list.Add(c); yield return false; }
+            foreach (var c in ApproachMoves(b, u, side, la, strikeTargets, diff, shortCombat)) { list.Add(c); yield return false; }
         // FUN_008d68c0: a short combat that added nothing after the spells clears think +0x1b7 and runs FUN_008d64e0 again.
         if (shortCombat && list.Count == before) foreach (var step in GuardAndBlock()) yield return step;
     }
@@ -523,6 +568,75 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         double scale = !(0.8f <= r) ? 0.5 : !(2.0f <= r) ? r * 7.5 - 5.5 : !(4.0 <= r) ? r * 6.0 - 4.0 : 20.0;
         return scale * value < maxRuneMoneyEstimate;
     }
+
+    /// <summary>
+    /// Records of a Ballista or Catapult turn (FUN_008d6940's war-machine branch). Ballista: FUN_008d3950(1), "Shoot" at
+    /// every target that is neither Blind (effect 0x13) nor asleep (0x150), and when that adds nothing FUN_008d3950(0) at
+    /// every target; priority FUN_008d00d0(target, actor, 0). Catapult: FUN_008d5c00, one "Catapult shot" per building of
+    /// FUN_00b3b6b0 (the catapult targets) with the record defaults (priority 2), so the combat value decides and equal
+    /// values fall to the shuffle. Ours: one shot command (the engine fires every shot of the action at it).
+    /// </summary>
+    void MachineRecords(Battle b, Unit u, int side, LegalActions la, List<Candidate> list, CombatValue start)
+    {
+        var s = b.State;
+        bool catapultAttacking = CatapultAttacking(b, u, start);
+        if (u.CreatureId == "WAR_MACHINE_BALLISTA")
+        {
+            foreach (bool skipHelpless in new[] { true, false })
+            {
+                foreach (var t in la.Shoot)
+                {
+                    if (s.Unit(t) is not { } tu || SkipCatapult(tu, catapultAttacking)
+                        || skipHelpless && (tu.HasEffect("SPELL_BLIND") || tu.HasEffect(Fx.Sleep))) continue;
+                    list.Add(new Candidate
+                    {
+                        Command = new ShootCmd(u.Id, t) { Side = side }, Label = $"shoot->{t}",
+                        Priority = TargetPriority(b, tu, u, false, 0, 0),
+                    });
+                }
+                if (list.Count > 0) break;
+            }
+        }
+        else if (u.CreatureId == "WAR_MACHINE_CATAPULT" && s.Siege != null)
+        {
+            foreach (var bld in b.CatapultTargets())
+                if (bld.Blocked.Count > 0)
+                    list.Add(new Candidate
+                    {
+                        Command = new UseAbilityCmd(u.Id, "CATAPULT_SHOT", null, bld.Blocked[0]) { Side = side },
+                        Label = $"catapult@{bld.Blocked[0].X},{bld.Blocked[0].Y}",
+                    });
+        }
+    }
+
+    /// <summary>
+    /// "Catapult attacking enabled" (FUN_00a2fbe0(actor's army, actor) on the start value; settings +0xa2 → think +0x1b6).
+    /// Unset, the target loops of FUN_008d3950 / FUN_008d4330 skip an enemy whose war-machine record (unit vf 0x80) has type 2:
+    /// the catapult. Set only in a town siege (combat vf 0x50) whose enemy army has a catapult (FUN_00a2fb30), when the actor is
+    /// a creature that is not a shooter (vf 0x1e0) and has an attack pattern (FUN_004bcba0 → FUN_004bda50), or when the actor's
+    /// army holds a gate (army vf 0x7c = FUN_004d9660) still standing (vf 0x5c) and both: the catapult's health (vf 0x1d4)
+    /// ≤ 2.5 (00e57d48) × the actor's expected damage to it (FUN_00a5c870, roll mode 2, ranged = vf 0x1e0) and the enemy
+    /// half's shooter power FUN_00bf9d30 over its damage FUN_00bfc4a0 ≤ 0.2 (00e12ff8; x87, NaN passes).
+    /// </summary>
+    internal static bool CatapultAttacking(Battle b, Unit u, CombatValue start)
+    {
+        var s = b.State;
+        if (s.Siege is not { } sg || sg.Town == "TOWN_NO_TYPE") return false;
+        var cat = s.Living.FirstOrDefault(x => x.Side != u.Side && x.CreatureId == "WAR_MACHINE_CATAPULT");
+        if (cat == null) return false;
+        bool shoots = b.CanShoot(u);
+        if (u.Kind == UnitKind.Creature && !u.IsWarMachine && !shoots && b.Db.Creature(u.CreatureId)?.Pattern != null) return true;
+        if (u.Side != 1 || !sg.Buildings.Any(x => x.Type == "GATE" && !x.Destroyed)) return false;
+        int d = b.ComputeDamage(u, cat, new Battle.Hit { Kind = shoots ? AttackKind.Ranged : AttackKind.Melee, FixedRoll = -1 }, ranged: shoots);
+        float x = d * 2.5f;
+        if (!(cat.TopHealth <= x)) return false;
+        double shooter = start.Enemy.ShooterPowerWithExtras(start.My), dmg = start.Enemy.DamageMeasure(start.My);
+        double r = shooter / dmg;
+        return double.IsNaN(r) || r <= 0.2f;
+    }
+
+    /// <summary>The think +0x1b6 target skip: an enemy catapult while catapult attacking is not enabled.</summary>
+    static bool SkipCatapult(Unit t, bool catapultAttacking) => !catapultAttacking && t.CreatureId == "WAR_MACHINE_CATAPULT";
 
     static IReadOnlyList<Unit> Hit(BattleState s, int target) => s.Unit(target) is { } t ? new[] { t } : Array.Empty<Unit>();
 
@@ -647,7 +761,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
     /// (FUN_008d3c40 arg 4 = 1). ConsiderOnlyShortestPathToEnemy (row +0xb) or think level 2 ends a pass at its first record.
     /// Think +0x1bd (<see cref="GuardsShooter"/>) and the think +0x1bc enemy filter (<see cref="InsideTownOnly"/>, applied by the
     /// caller) are ported. GAP-details: a "Move-no-attack" record with Turns 0 (a strike without the return) has no command here and
-    /// is left out; the war-machine record +0x1c == 2 skip (unit vf 0x80, think +0x1b6 = catapult attacking 00a2fbe0) and the
+    /// is left out (the war-machine record +0x1c == 2 skip, think +0x1b6, is applied by the caller: <see cref="CatapultAttacking"/>); the
     /// adjacency / think +0x1b7 /
     /// FUN_008d0440 skip are not applied. The moat stop (map +0x10 = 2 when think +0x1c8 is clear) and the siege attacker's second
     /// pass are ported (<see cref="IgnoresMoat"/>, <see cref="Battle.AiMoatFlag"/>).

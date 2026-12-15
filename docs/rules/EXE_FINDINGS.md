@@ -257,7 +257,9 @@ match the fan manual's formula (p.137): heal (and resurrect) 10 × level × (1 +
 * **Moat** values and spells are data (`TownTypesInfo`); the stop-on-entry rule and the per-cell single use of
   Academy mines follow the manual (p.308–309) — the moat trigger code was not located.
 * **Not located:** tower initiative and targeting (Initiative 10 and the automatic Ballista's target rule are used),
-  automatic catapult target choice (random valid target), hero / war machine cells.
+  automatic catapult target choice (random valid target), hero / war machine cells. Found since: the exe plays uncontrolled
+  machines and towers with the army's combat AI (FUN_008d6940's war-machine branch, AUDIT_AI.md "War machines of a computer
+  side"); ported for a computer side's Ballista, Tent and Catapult.
 
 ## Still open
 

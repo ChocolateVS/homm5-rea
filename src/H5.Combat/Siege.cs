@@ -380,6 +380,7 @@ public sealed partial class Battle
         var h = HeroOf(u);
         if (S.Siege == null) { FinishTurn(u, 0, allowMorale: false); return false; }
         if (h.HasPerk(Sk.Catapult) && !S.AiControlled[u.Side] && h.Present && CatapultTargets().Count > 0) return true;
+        if (AiDrivesMachine(u) && CatapultTargets().Count > 0) return true;   // the computer side's combat AI (FUN_008d5c00)
         // One action: the aimed building is chosen once and receives all shots (exe FUN_00b3bb50 loop);
         // every shot rolls its own hit chance and may stray (FUN_00b3b7d0).
         var targets = CatapultTargets();

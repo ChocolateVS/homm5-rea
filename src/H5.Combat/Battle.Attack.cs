@@ -1395,6 +1395,7 @@ public sealed partial class Battle
         {
             case "WAR_MACHINE_BALLISTA":
                 if (h.HasPerk(Sk.Ballista) && !S.AiControlled[u.Side] && h.Present) return true;
+                if (AiDrivesMachine(u) && CanShoot(u) && GetLegalActions() is { Shoot.Count: > 0 }) return true;
                 {
                     // Automatic ballista: one action, all its shots at one target (FUN_00a65260 loop).
                     var target = S.Living.Where(o => o.Side != u.Side && o.Kind == UnitKind.Creature && !o.HasEffect(H5.Combat.Fx.Invisible))
@@ -1408,6 +1409,10 @@ public sealed partial class Battle
                 return CatapultTurn(u);
             case "WAR_MACHINE_FIRST_AID_TENT":
                 if (h.HasPerk(Sk.FirstAid) && !S.AiControlled[u.Side] && h.Present && u.Shots > 0) return true;
+                // Only with a stack the tent can treat: the think's records on undead / mechanical stacks fail, and with none
+                // left it defends ("Chose defend"), the turn end below.
+                if (AiDrivesMachine(u) && u.Shots > 0 && (S.LivingOf(u.Side).Any(o => o.Kind == UnitKind.Creature && IsLiving(o))
+                    || h.HasPerk(Sk.PlagueTent) && S.Living.Any(o => o.Side != u.Side && o.Kind == UnitKind.Creature && IsLiving(o)))) return true;
                 var heal = BestTentTarget(u);
                 if (heal != null && u.Shots > 0) TentHeal(u, heal);
                 FinishTurn(u, 0, allowMorale: false);
@@ -1417,6 +1422,16 @@ public sealed partial class Battle
                 return false;
         }
     }
+
+    /// <summary>
+    /// A computer side's Ballista, Catapult and First Aid Tent take their turn from the side's combat AI: the combat screen
+    /// (FUN_0053f400) hands every unit of a computer army to the army's NWorld::CCombatAI (FUN_0056fef0 → FUN_0054b650),
+    /// whose generator FUN_008d6940 has a war-machine branch (OriginalBattleAI.MachineRecords). The engine's own choice
+    /// below stays for a human side's machine without the perk (GAP: the exe hands those to the human army's combat AI too)
+    /// and for the Ammo Cart (the exe AI generates nothing for it and defends). A combat nobody plays (quick combat, the
+    /// exe's simulated combat) is played by the combat AI for both armies, so every machine there goes to it.
+    /// </summary>
+    bool AiDrivesMachine(Unit u) => S.AiControlled[u.Side] || S.Simulated;
 
     Unit? BestTentTarget(Unit tent) =>
         S.LivingOf(tent.Side).Where(o => o.Kind == UnitKind.Creature && IsLiving(o) && (o.TopHealth < o.MaxHealthCache || HeroOf(tent).HasPerk(Sk.FirstAid) && o.Count < o.InitialCount))

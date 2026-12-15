@@ -40,7 +40,7 @@ sealed class CreatureCommand : ICommand
 sealed class DuelSimCommand : ICommand
 {
     public string Name => "duel-sim";
-    public string Help => "duel-sim <presetA> <presetB> [seed] [--games N] [--quiet] [--ai=original|greedy] [--ai0=..] [--ai1=..] [--difficulty=Normal]  - AI vs AI duel from duel presets";
+    public string Help => "duel-sim <presetA> <presetB> [seed] [--games N] [--quiet] [--ai=original|greedy] [--ai0=..] [--ai1=..] [--difficulty=Normal] [--human=0|1]  - AI vs AI duel from duel presets (both computer sides unless --human)";
 
     public int Run(ToolContext ctx, string[] args)
     {
@@ -61,6 +61,7 @@ sealed class DuelSimCommand : ICommand
         for (int g = 0; g < games; g++)
         {
             var state = H5.Combat.BattleSetup.CreateDuel(db, a, b, seed + (ulong)g);
+            AiArgs.MarkSides(state, args);
             var battle = new H5.Combat.Battle(db, state);
             var (ai0, ai1) = AiArgs.Create(args);
             var events = H5.Combat.BattleRunner.RunToEnd(battle, ai0, ai1);
@@ -132,8 +133,10 @@ sealed class DuelMatrixCommand : ICommand
                     ? H5.Combat.TripleDuelSetup.Create(db, new[] { a, a + 1, a + 2 }.Select(i => db.DuelPresets[i % n].Hero).ToList(),
                         new[] { b, b + 1, b + 2 }.Select(i => db.DuelPresets[i % n].Hero).ToList(), gameSeed)
                     : H5.Combat.BattleSetup.CreateDuel(db, a, b, gameSeed);
-                // A triple duel side without a human accepts its army choice at once (TripleDuel.SetDuelArmy).
-                if (triple) s.AiControlled[0] = s.AiControlled[1] = true;
+                // Both sides are computer players (the AI's think level, row and mana limit follow it; a triple duel side
+                // without a human accepts its army choice at once, TripleDuel.SetDuelArmy); --human=N marks side N as a
+                // human side played by auto combat.
+                AiArgs.MarkSides(s, args);
                 var battle = new H5.Combat.Battle(db, s);
                 var (ai0, ai1) = AiArgs.Create(args);
                 var t0 = new TimedAI(ai0, timing);
@@ -225,6 +228,14 @@ static class AiArgs
     {
         var both = Opt(args, "--ai") ?? H5.Combat.AI.BattleAiRegistry.Original;
         return (Opt(args, "--ai0") ?? both, Opt(args, "--ai1") ?? both);
+    }
+
+    /// <summary>Both sides computer players unless --human=0|1 marks one as a human side (auto combat).</summary>
+    public static void MarkSides(H5.Combat.BattleState s, string[] args)
+    {
+        var h = Opt(args, "--human");
+        s.AiControlled[0] = h != "0";
+        s.AiControlled[1] = h != "1";
     }
 
     public static (H5.Combat.IBattleAI, H5.Combat.IBattleAI) Create(string[] args)

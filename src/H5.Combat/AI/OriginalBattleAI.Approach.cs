@@ -13,7 +13,7 @@ public sealed partial class OriginalBattleAI
     /// FUN_008d00d0(enemy, actor, 1) (+0xac); with ConsiderOnlyShortestPathToEnemy (row +0xb) the first record per enemy
     /// ends its scan. The enemy gates of FUN_008d4330: the invisible-enemy test FUN_00a6af50 and the think +0x1b7 skip
     /// (<see cref="ShortCombatSkip"/>) are applied (were not); the FUN_00b3e1c0 filter (think +0x1bc) is applied by the
-    /// caller. GAP-details: the skip of a stack whose vf 0x80 record has +0x1c == 2 (think +0x1b6) is not applied; the
+    /// caller. The skip of the enemy catapult (think +0x1b6, <see cref="CatapultAttacking"/>) is applied by the caller. GAP-details: the
     /// duplicate "Move-no-attack" records (actor ability 0x37, not too weak) carry the same move and are left out.
     /// </summary>
     IEnumerable<Candidate> ApproachMoves(Battle b, Unit u, int side, LegalActions la, List<Unit> enemies, CombatDifficulty diff, bool shortCombat = false)

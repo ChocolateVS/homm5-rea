@@ -48,6 +48,10 @@ Per-decision ledger with addresses and status: `docs/rules/AUDIT_AI.md`, section
   target: a strike now when the plan needs no turn, else a move toward the cell with Turns ≥ 1; ConsiderOnlyShortestPathToEnemy
   keeps the first per enemy), and the approach (FUN_008d5b90,
   same on the whole-path map, planned by FUN_00c540c0 → FUN_00c536f0: Turns, stop cell by danger FUN_00c53310) only when nothing else was added; then invisible enemies (FUN_008d4f70) and FUN_008d4ce0.
+  War machines (actor vf 0x7c, record +0x1c): Ballista FUN_008d3950(1) (not Blind / asleep targets) then (0), Catapult
+  FUN_008d5c00 (one record per building), Tent FUN_008d6670 only, others nothing (`MachineRecords`; a computer side's and
+  quick combat's machines take their turns from the AI, `Battle.AiDrivesMachine`). The enemy catapult is skipped as a
+  target unless FUN_00a2fbe0 ("Catapult attacking enabled", `CatapultAttacking`).
   "Too weak" (FUN_00a2f430) restricts spells to damage spells and a list (FUN_008d0bd0); empty → switches cleared, rerun.
 * **Siege** (FUN_00a30460 → think +0x1b8 / +0x1c8): a town-siege attacker takes FUN_008d4610 ("Move-no-attack" toward
   (field width − 4, own row), stopping before the moat or rising danger) instead of the approach (FUN_00af3cc0, the
@@ -55,7 +59,7 @@ Per-decision ledger with addresses and status: `docs/rules/AUDIT_AI.md`, section
   mines type 2) unless the actor ignores it (strong enough or the gate standing and closed), which also adds a second
   attack pass with the moat stop. **exact** (ported; the gate's open state is not modelled)
 * **Exclusions** (FUN_008d1cb0): type 1 dropped when the start is better, type 2 also when own HP drops ("…by start health
-  value"), spells leaving the actor less mana than the limit FUN_00a2f280 (`ExeManaLimit`); the survivors are shuffled with the combat RNG (not ported)
+  value"), spells leaving the actor less mana than the limit FUN_00a2f280 (`ExeManaLimit`); the survivors are visited in an order shuffled by a fresh exe LCG seeded with the combat generator's state (`ShuffledOrder`; the combat stream is not consumed)
   and scanned with the comparator; nothing left → "End of choose. Chose defend.".
 * **Comparator** FUN_008d0030(cur, cand) — true = cand better: fewer Turns (when both ≥ 0 and different) → lower Priority →
   better combat value (FUN_00bfae20(cur, cand)) → non-spell over spell → lower MovePrice. **exact**
@@ -138,6 +142,11 @@ strike cell in the Heroic row).
 | original | greedy | 75 | 109 | 0 | 0 |
 | greedy | original | 78 | 106 | 0 | 0 |
 | original | original | 84 | 100 | 0 | 0 |
+
+Re-run 2026-12-15 (`duel-matrix 1 --stride 9`, 69 games, original vs original) after the duel tools began to play both sides
+as computer players (before, both were human sides and the mana limit kept every hero from casting), with the survivor
+shuffle and the AI-driven war machines: 0 errors, 0 unfinished, side 0 won 23 and side 1 46 (before those three changes,
+with the sides fixed: 22 / 47); 8348 decisions, mean 183 ms, worst 13 s on a loaded PC (heroes now evaluate every spell).
 
 Overall the original port wins 181 of 368 games against the greedy stand-in (49%); both show the same
 defender-side advantage as original vs original. About 1 s per duel.

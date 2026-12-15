@@ -1,0 +1,144 @@
+using H5.Combat.AI;
+using H5.Core.Data;
+
+namespace H5.Combat.Tests;
+
+/// <summary>
+/// A computer side's war machines are played by its combat AI (FUN_0053f400 → FUN_0054b650; generator FUN_008d6940's
+/// war-machine branch). Ledger: docs/rules/AUDIT_AI.md, "War machines of a computer side".
+/// </summary>
+[Collection("game")]
+public class AiWarMachineTests(GameDataFixture f)
+{
+    // Preset 0 (Ving) brings a Ballista; the enemy preset 3 has its own machines.
+    (Battle b, BattleState s, Unit ballista) Duel(bool computer)
+    {
+        var s = BattleSetup.CreateDuel(f.Db, 0, 3, 5, skipTactics: true, arena: "Grass_Big_01");
+        s.Heroes[0].Perks.RemoveAll(p => p is Sk.Ballista or Sk.TripleBallista);
+        s.AiControlled = new[] { computer, computer };
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        return (b, s, s.Units.Single(u => u.Side == 0 && u.CreatureId == "WAR_MACHINE_BALLISTA"));
+    }
+
+    [Fact]
+    public void AComputerSidesBallistaWaitsForItsAi()   // FUN_0053f400: every unit of a computer army goes to its CCombatAI
+    {
+        foreach (bool computer in new[] { true, false })
+        {
+            var (b, s, ballista) = Duel(computer);
+            var ai = new OriginalBattleAI();
+            bool decided = false;
+            for (int i = 0; i < 60 && s.Phase != BattlePhase.Finished && !decided; i++)
+            {
+                var la = b.GetLegalActions();
+                int side = b.SideToAct ?? 0;
+                if (la != null && la.Actor == ballista.Id)
+                {
+                    decided = true;
+                    var cmd = ai.Decide(b, side);
+                    var shot = Assert.IsType<ShootCmd>(cmd);
+                    Assert.Equal(1, s.Unit(shot.TargetId)!.Side);
+                    Assert.Contains(ai.LastCandidates, c => c.Label.StartsWith("shoot->"));
+                    Assert.All(ai.LastCandidates, c => Assert.IsType<ShootCmd>(c.Command));
+                    break;
+                }
+                var r = b.Apply(ai.Decide(b, side));
+                Assert.True(r.Ok, r.Error);
+            }
+            // Without the perk, a human side's Ballista keeps the engine's automatic turn.
+            Assert.Equal(computer, decided);
+        }
+    }
+
+    [Fact]
+    public void TheBallistaSparesBlindAndSleepingStacksWhileOthersAreLeft()   // FUN_008d3950(1), then FUN_008d3950(0)
+    {
+        var (b, s, ballista) = Duel(true);
+        s.Active = ballista.Id;
+        var enemies = s.Living.Where(u => u.Side == 1 && !u.IsObject).ToList();   // the enemy machines are targets too
+        Assert.True(enemies.Count >= 2);
+        var awake = enemies.Last(u => u.Kind == UnitKind.Creature);
+        foreach (var e in enemies.Where(e => e != awake)) b.AddEffect(e, new Effect { Id = "SPELL_BLIND", Remaining = 5 });
+        var ai = new OriginalBattleAI();
+        var shot = Assert.IsType<ShootCmd>(ai.Decide(b, 0));
+        Assert.Equal(awake.Id, shot.TargetId);
+        Assert.DoesNotContain(ai.LastCandidates, c => c.Command is ShootCmd sc && enemies.Any(e => e != awake && e.Id == sc.TargetId));
+        // Every target helpless: the second pass shoots at any of them.
+        b.AddEffect(awake, new Effect { Id = Fx.Sleep, Remaining = 5 });
+        Assert.IsType<ShootCmd>(ai.Decide(b, 0));
+        Assert.Contains(ai.LastCandidates, c => c.Command is ShootCmd sc && sc.TargetId == awake.Id);
+    }
+
+    [SkippableFact]
+    public void ATentWithOnlyUndeadToTreatEndsItsTurn()   // its records fail; with none left the think defends
+    {
+        var s = BattleSetup.CreateDuel(f.Db, 2, 9, 3, skipTactics: true);   // preset 9: a Necropolis army with a tent
+        var tent = Require.Found(s.Units.SingleOrDefault(u => u.Side == 1 && u.CreatureId == "WAR_MACHINE_FIRST_AID_TENT"), "a tent in preset 9");
+        s.AiControlled = new[] { true, true };
+        var b = new Battle(f.Db, s);
+        var events = new List<BattleEvent>(b.Begin());
+        var ai = new OriginalBattleAI();
+        for (int i = 0; i < 40 && s.Phase != BattlePhase.Finished; i++)
+        {
+            int side = b.SideToAct ?? 0;
+            var r = b.Apply(ai.Decide(b, side));
+            Assert.True(r.Ok, r.Error);
+            events.AddRange(r.Events);
+        }
+        Assert.DoesNotContain(events, e => e is Waited w && w.Actor == tent.Id);
+    }
+
+    [Fact]
+    public void AComputerSidesCatapultShootsAtABuilding()   // FUN_008d5c00: one "Catapult shot" per catapult target
+    {
+        var attacker = ArmySetup.FromHero(f.Db.DuelPresets[0].Hero);
+        var defender = new ArmySetup { Army = { new ArmySlot("CREATURE_ARCHER", 30), new ArmySlot("CREATURE_FOOTMAN", 30) } };
+        var s = BattleSetup.Create(f.Db, attacker, defender, 11, skipTactics: true,
+            siege: new SiegeSetup { Town = "TOWN_HEAVEN", FortLevel = 3, TownLevel = 10, TownMaxLevel = 10 });
+        s.Heroes[0].Perks.Remove(Sk.Catapult);
+        s.AiControlled = new[] { true, true };
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        var catapult = s.Units.Single(u => u.CreatureId == "WAR_MACHINE_CATAPULT");
+        s.Active = catapult.Id;
+        var ai = new OriginalBattleAI();
+        var cmd = Assert.IsType<UseAbilityCmd>(ai.Decide(b, 0));
+        Assert.Equal("CATAPULT_SHOT", cmd.Ability);
+        var targets = b.CatapultTargets();
+        Assert.Equal(targets.Count(t => t.Blocked.Count > 0), ai.LastCandidates.Count);
+        Assert.Contains(targets, t => t.Blocked.Contains(cmd.Cell!.Value));
+        Assert.True(b.Apply(cmd).Ok);
+    }
+
+    [Fact]
+    public void TheEnemyCatapultIsATargetOnlyWhenCatapultAttackingIsEnabled()   // FUN_00a2fbe0, think +0x1b6
+    {
+        var walker = f.Db.Creatures.Values.First(c => c.Pattern == null && c.Shots <= 0 && !c.Flying && c.Id.StartsWith("CREATURE_FOOTMAN"));
+        var pattern = f.Db.Creatures.Values.First(c => c.Pattern != null && c.Shots <= 0);
+        var attacker = ArmySetup.FromHero(f.Db.DuelPresets[0].Hero);
+        var defender = new ArmySetup { Army = { new ArmySlot(walker.Id, 30), new ArmySlot(pattern.Id, 5) } };
+        var s = BattleSetup.Create(f.Db, attacker, defender, 11, skipTactics: true,
+            siege: new SiegeSetup { Town = "TOWN_HEAVEN", FortLevel = 3, TownLevel = 10, TownMaxLevel = 10 });
+        s.AiControlled = new[] { true, true };
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        var catapult = s.Units.Single(u => u.CreatureId == "WAR_MACHINE_CATAPULT");
+        var w = s.Units.Single(u => u.Side == 1 && u.CreatureId == walker.Id);
+        var p = s.Units.Single(u => u.Side == 1 && u.CreatureId == pattern.Id);
+        var start = CombatValue.Of(b, 1);
+        // A non-shooter with an attack pattern always may.
+        Assert.True(OriginalBattleAI.CatapultAttacking(b, p, start));
+        // Without the gate the walker may not, and its records leave the catapult alone.
+        foreach (var g in s.Siege!.Buildings.Where(x => x.Type == "GATE")) g.Destroyed = true;
+        Assert.False(OriginalBattleAI.CatapultAttacking(b, w, start));
+        s.Active = w.Id;
+        var ai = new OriginalBattleAI();
+        ai.Decide(b, 1);
+        Assert.DoesNotContain(ai.LastCandidates, c => c.Command is AttackCmd a && a.TargetId == catapult.Id);
+        // No catapult on the enemy side (a field battle): never.
+        var (fb, fs, _) = Duel(true);
+        var fu = fs.Living.First(u => u.Side == 1 && u.Kind == UnitKind.Creature);
+        Assert.False(OriginalBattleAI.CatapultAttacking(fb, fu, CombatValue.Of(fb, 1)));
+    }
+}

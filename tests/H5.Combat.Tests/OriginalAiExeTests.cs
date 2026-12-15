@@ -42,6 +42,25 @@ public class OriginalAiExeTests(GameDataFixture f)
     }
 
     [Fact]
+    public void SurvivorsAreVisitedInTheExeShuffleOrder()   // FUN_008d1cb0 → FUN_008d70f0, draw FUN_008c0470
+    {
+        // Fisher-Yates from index 1 with j = rand(i + 1) on the exe LCG (two steps per draw); the generator's default
+        // seed 0x75bcd15 (FUN_008c05f0) and two others.
+        Assert.Equal(new[] { 0, 5, 4, 3, 1, 2 }, OriginalBattleAI.ShuffledOrder(6, 0x75bcd15));
+        Assert.Equal(new[] { 3, 1, 0, 2, 5, 4 }, OriginalBattleAI.ShuffledOrder(6, 0));
+        Assert.Equal(new[] { 0, 1, 3, 2, 4 }, OriginalBattleAI.ShuffledOrder(5, -1));
+        Assert.Equal(new[] { 0 }, OriginalBattleAI.ShuffledOrder(1, 7));
+        // The seed is read from the combat generator without advancing it (vf 0 = FUN_00724930): a decision leaves the
+        // battle's random stream where it was.
+        var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
+        b.Begin();
+        b.State.AiControlled = new[] { true, true };
+        var before = (b.State.Rng.S0, b.State.Rng.S1, b.State.Rng.S2, b.State.Rng.S3);
+        new OriginalBattleAI().Decide(b, b.SideToAct ?? 0);
+        Assert.Equal(before, (b.State.Rng.S0, b.State.Rng.S1, b.State.Rng.S2, b.State.Rng.S3));
+    }
+
+    [Fact]
     public void TheCompareAlwaysReadsPowerSavingWeights()   // FUN_00bfae20 0x00bfaf5d..0x00bfaf8a: switch falls through to +0x80
     {
         var st = CombatAiStats.Load(f.Db);

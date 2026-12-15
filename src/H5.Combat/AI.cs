@@ -147,6 +147,13 @@ public sealed class GreedyBattleAI : IBattleAI
                 foreach (var cell in b.GatingAiCells(u0, false).Take(2)) list.Add((new UseAbilityCmd(u0.Id, ab.Ability, null, cell) { Side = side }, 0));
                 continue;
             }
+            if (ab.Ability == "CATAPULT_SHOT")
+            {
+                // A computer side's catapult (Battle.AiDrivesMachine): a shot at a building cell.
+                foreach (var bld in b.CatapultTargets().Where(x => x.Blocked.Count > 0).Take(2))
+                    list.Add((new UseAbilityCmd(u0.Id, ab.Ability, null, bld.Blocked[0]) { Side = side }, 100));
+                continue;
+            }
             if (ab.Targeting == Battle.AbilityTargeting.None)
                 list.Add((new UseAbilityCmd(u0.Id, ab.Ability) { Side = side }, ab.Ability is Ab.Dash or Ab.Invisibility or Ab.RageOfForest ? 50 : 0));
             else if (ab.Targeting == Battle.AbilityTargeting.Cell)
