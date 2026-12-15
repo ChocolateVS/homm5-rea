@@ -123,6 +123,32 @@ public partial class MapChat : Control
         Refresh();
     }
 
+    /// <summary>
+    /// The combat screen's chat (0054c2f0 → 0074d620, enabled with a live session, placed by vf 0x24(3) = the
+    /// ChatToggleCombatPlace window): it reads its keys itself from <paramref name="section"/> (input_a2.cfg combat_screen
+    /// holds the same enter_chat / chat_to_* binds as the adventure section); the combat screen's own keys skip Ctrl chords
+    /// and Backspace, and the edit line holds the keyboard while it is active.
+    /// </summary>
+    public static MapChat ForCombat(Action<string> send, IEnumerable<string> players, string section)
+    {
+        var keys = new UiMessageBus(null);
+        var chat = new MapChat(send, players, keys) { _keySection = section, _keys = keys, ZIndex = 50 };
+        chat.SetPlace("ChatToggleCombatPlace");
+        return chat;
+    }
+
+    string? _keySection;
+    UiMessageBus? _keys;
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (_keySection == null || _keys == null || e is not InputEventKey { Pressed: true, Echo: false } k || !IsVisibleInTree()) return;
+        bool any = false;
+        foreach (var a in Interaction.KeyBindings.Actions(_keySection, k))
+            if (a.StartsWith("enter_chat") || a.StartsWith("chat_to_")) any |= _keys.Dispatch(new UiCommand("GameMessage", a), null);
+        if (any) GetViewport().SetInputAsHandled();
+    }
+
     public void SetPlace(string placeWindow)
     {
         if (_toggle == null || _ui.Find(placeWindow) is not { } place) return;

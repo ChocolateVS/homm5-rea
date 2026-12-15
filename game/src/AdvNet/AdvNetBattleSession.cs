@@ -1,3 +1,4 @@
+using System.Linq;
 using Godot;
 using H5.AdvNet;
 using H5.Combat;
@@ -111,5 +112,22 @@ public static class NetBattleLauncher
         };
         GD.Print($"[advnet] battle started: this player is battle side {replica.MySide}");
         CombatScreen.Open(session);
+        // The combat screen's chat line (0054c2f0 builds it for every battle and enables it with the network session):
+        // added once the screen is built, so it lies over the HUD.
+        if (tree.CurrentScene is CombatScreen screen)
+        {
+            var others = net.Replica.Players.Where(p => p.MapPlayer != net.Replica.MyPlayer).Select(p => p.Name);
+            var chat = H5Reborn.Adventure.MapChat.ForCombat(text => net.Chat(text), others, "combat_screen");
+            chat.Poll = () => net.Replica.Chat.TryDequeue(out var line) ? (line.Name, line.Text) : null;
+            void Attach() { if (GodotObject.IsInstanceValid(screen) && chat.GetParent() == null) screen.AddChild(chat); }
+            if (screen.IsBuilt) Attach();
+            else screen.GetTree().ProcessFrame += WaitBuilt;
+            void WaitBuilt()
+            {
+                if (GodotObject.IsInstanceValid(screen) && !screen.IsBuilt) return;
+                tree.ProcessFrame -= WaitBuilt;
+                Attach();
+            }
+        }
     }
 }

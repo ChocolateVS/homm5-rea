@@ -51,7 +51,7 @@ public partial class AdvNetDevDriver : Node
     enum Step { Connect, Room, Wait, WaitScreen, Playing, Battle, Back, Done }
     Step _step;
     double _t, _stepT;
-    bool _attacked, _battleSeen, _hotSeatEnded;
+    bool _attacked, _battleSeen, _hotSeatEnded, _battleChatSent;
     int _shot;
 
     public override void _Ready()
@@ -148,6 +148,8 @@ public partial class AdvNetDevDriver : Node
             case Step.Battle:
                 if (GetTree().CurrentScene is CombatScreen cs)
                 {
+                    // The guest says one line on the combat screen's chat (shown by both sides' chat lines).
+                    if (_mode == "join" && _stepT > 3 && !_battleChatSent) { _battleChatSent = true; lobby.Adventure?.Chat("a line in battle"); }
                     if (_stepT > 8 && _shot == 1) Shot("battle");
                     if (cs.Session.Ended && _stepT > 3)
                     {
