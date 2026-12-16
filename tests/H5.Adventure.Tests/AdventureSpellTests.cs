@@ -54,6 +54,20 @@ public class AdventureSpellTests(Fixture f)
 
     /// <summary>The cast takes that cost from the hero's mana (008656e0 via 008647d0).</summary>
     [Fact]
+    public void AHeroHeldByAGarrisonOrSanctuaryCannotCast()
+    {
+        // 008652f0: hero vf 0x218 (the holder) must be null for any spell.
+        var (g, h) = Setup(f, Engine.Adventure.SpellSummonBoat);
+        int mana = h.Mana;
+        h.InGarrison = 0;
+        Assert.False(g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellSummonBoat) { Player = g.Current.Index }).Ok);
+        h.InGarrison = null;
+        h.InSanctuary = 0;
+        Assert.False(g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellSummonBoat) { Player = g.Current.Index }).Ok);
+        Assert.Equal(mana, h.Mana);
+    }
+
+    [Fact]
     public void InstantTravelChargesTheModifiedCost()
     {
         var (g, h) = Setup(f, Engine.Adventure.SpellDimensionDoor);

@@ -154,6 +154,10 @@ public sealed partial class Adventure
     {
         if (S.Hero(c.HeroId) is not { Alive: true } h || h.Owner != Current.Index) return "not your hero";
         if (h.Garrisoned) return "the hero is in a garrison";
+        // The cast 008656e0 runs the check 008652f0 first, which refuses every spell while the hero has a holder (hero vf
+        // 0x218 = CHero +0x1d4, set through vf 0x21c only by the holder interfaces of CAdvMapSanctuary (00b49ee0 / 00b4a070)
+        // and CAdvMapGarrison (00ca4910 on leaving): a town is no holder, so its visitor casts).
+        if (h.InGarrison != null || h.InSanctuary != null) return "the hero is held by a garrison or sanctuary";
         if (!BookSpells(h).Contains(c.Spell)) return "the hero does not know this spell";
         int mana = AdventureSpellCost(h, c.Spell);
         switch (c.Spell)
