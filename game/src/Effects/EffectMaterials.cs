@@ -22,6 +22,7 @@ public static class EffectMaterials
         Code = $$"""
             shader_type spatial;
             render_mode {{(lit ? "" : "unshaded, ")}}blend_premul_alpha, cull_back, depth_draw_never, shadows_disabled;
+            {{(lit ? "" : "#define H5_SCREEN_BLEND")}}
             #include "res://src/Render/H5Lit.gdshaderinc"
             uniform sampler2D tex : source_color, filter_linear_mipmap;
             uniform bool two_sided = false;
@@ -33,8 +34,15 @@ public static class EffectMaterials
             void vertex() { war = h5_warfog_at((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz); }
             void fragment() {
                 vec4 t = texture(tex, UV);
+            {{(lit ? """
                 ALBEDO = h5_war_mul(t.rgb, war) * opacity;
                 ALPHA = t.a * opacity;
+            """ : """
+                // ONE / INVSRCALPHA on the 8-bit target, in gamma space (h5_blend_premul).
+                vec4 b = h5_blend_premul(h5_gamma(t.rgb) * war * opacity, t.a * opacity, H5_SCREEN_DST);
+                ALBEDO = b.rgb;
+                ALPHA = b.a;
+            """)}}
             }
             """,
     };
@@ -57,6 +65,7 @@ public static class EffectMaterials
             Code = $$"""
                 shader_type spatial;
                 render_mode unshaded, {{(twoSided ? "cull_disabled" : "cull_back")}}{{(fading && additive ? ", blend_add" : "")}};
+                {{(fading ? "#define H5_SCREEN_BLEND" : "")}}
                 #include "res://src/Render/H5Lit.gdshaderinc"
                 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
                 uniform bool has_tex = false;
@@ -67,8 +76,19 @@ public static class EffectMaterials
                 void fragment() {
                     vec4 t = has_tex ? texture(tex, UV) : vec4(1.0);
                     {{(alphaTest ? "if (t.a < 0.5) discard;" : "")}}
+                {{(!fading ? """
                     ALBEDO = h5_war_mul(t.rgb, war);
-                    {{(fading ? "ALPHA = opacity;" : "")}}
+                """ : additive ? """
+                    // SRCALPHA / ONE in gamma space (h5_blend_add).
+                    vec3 add = h5_gamma(t.rgb) * war;
+                    ALBEDO = h5_blend_add(OUTPUT_IS_SRGB ? add : add * opacity, H5_SCREEN_DST);
+                    ALPHA = OUTPUT_IS_SRGB ? opacity : 1.0;
+                """ : """
+                    // SRCALPHA / INVSRCALPHA in gamma space (h5_blend_mix).
+                    vec4 b = h5_blend_mix(h5_gamma(t.rgb) * war, opacity, H5_SCREEN_DST);
+                    ALBEDO = b.rgb;
+                    ALPHA = b.a;
+                """)}}
                 }
                 """,
         };

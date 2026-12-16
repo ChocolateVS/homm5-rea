@@ -35,13 +35,16 @@ public static class EffectAssets
         Code = """
             shader_type spatial;
             render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+            #define H5_SCREEN_BLEND
+            #include "res://src/Render/H5Lit.gdshaderinc"
             uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
-            vec3 to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
             void fragment() {
                 vec4 t = texture(atlas, UV);
-                // Original modulates texel by vertex colour (both premultiplied/additive-ready).
-                ALBEDO = t.rgb * to_linear(COLOR.rgb);
-                ALPHA = t.a * COLOR.a;
+                // Original modulates texel by vertex colour (both premultiplied/additive-ready), in gamma space, and
+                // blends ONE / INVSRCALPHA on the 8-bit target (h5_blend_premul: Forward+ blends in linear space).
+                vec4 b = h5_blend_premul(h5_gamma(t.rgb) * COLOR.rgb, t.a * COLOR.a, H5_SCREEN_DST);
+                ALBEDO = b.rgb;
+                ALPHA = b.a;
             }
             """,
     };

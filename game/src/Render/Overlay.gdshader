@@ -6,6 +6,7 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabl
 // mode 1 (byte 0x10), AM_OVERLAY_ZWRITE mode 3 (byte 0) — the same mode AM_TRANSPARENT falls back to — and
 // 00899720 queues modes 1..3 alike with the non-additive flags (0x140; AddPlaced gives 0x80, the SRCALPHA/ONE
 // variant, cf. 00899350 blend 4 / 5 in the 009ad560 table). No "overlay" colour formula is involved.
+#define H5_SCREEN_BLEND
 #include "res://src/Render/H5Lit.gdshaderinc"
 
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
@@ -23,6 +24,9 @@ void vertex() {
 
 void fragment() {
 	vec4 t = has_tex ? texture(tex, UV) : vec4(0.5, 0.5, 0.5, 0.0);
-	ALBEDO = h5_war_mul(t.rgb, v_war);
-	ALPHA = t.a * fade;
+	// Mixed with the target in gamma space as D3D9 does (h5_blend_mix; Forward+ alone blends in linear space).
+	float a = t.a * fade;
+	vec4 b = h5_blend_mix(h5_gamma(t.rgb) * v_war, a, H5_SCREEN_DST);
+	ALBEDO = b.rgb;
+	ALPHA = b.a;
 }

@@ -45,9 +45,14 @@ public static class WaterMaterial
                     float fresnel = pow(1.0 - clamp(dot(view, n), 0.0, 1.0), 3.0);
                     vec3 r = reflect(-view, n);
                     float sky = clamp(r.y, 0.0, 1.0);
-                    vec3 refl = mix(deep_color * 2.0, sky_color, sqrt(sky));
-                    ALBEDO = mix(deep_color, refl, 0.35 + 0.65 * fresnel);
-                    ALBEDO *= h5_srgb_to_linear(vec3(war)); // adventure fog of war (1 elsewhere)
+                    // Mixed in linear space in both renderers (the source_color uniforms are sRGB-encoded in the
+                    // Compatibility renderer, see H5Lit.gdshaderinc), then darkened by the adventure fog of war (1
+                    // elsewhere) in gamma space.
+                    vec3 deep = OUTPUT_IS_SRGB ? h5_srgb_to_linear(deep_color) : deep_color;
+                    vec3 sky_c = OUTPUT_IS_SRGB ? h5_srgb_to_linear(sky_color) : sky_color;
+                    vec3 refl_c = mix(deep * 2.0, sky_c, sqrt(sky));
+                    vec3 lin = mix(deep, refl_c, 0.35 + 0.65 * fresnel);
+                    ALBEDO = h5_war_mul(OUTPUT_IS_SRGB ? h5_linear_to_srgb(lin) : lin, war);
                 }
                 """,
         };

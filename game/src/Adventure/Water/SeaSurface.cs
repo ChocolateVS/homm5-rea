@@ -17,14 +17,15 @@ namespace H5Reborn.Adventure.Water;
 /// <item>colour = lerp(Water.rgb, reflection, Water.a) × the fog-of-war w, then distance fog as the lit geometry;
 /// opacity = vertex byte / 255 × c34.z, c34.z = description +0x1c = desc +0x34 = the material's DielMirror
 /// (SMaterial +0x6c, copied by 00b83010): 0.9 in the stock data, 0.6 in MMH 5.5 (MMH55-HDTex.pak overrides the file);</item>
-/// <item>blended (AM_TRANSPARENT) on the 8-bit target in gamma space: done here through the screen texture, since
-/// Godot blends in linear space.</item>
+/// <item>blended (AM_TRANSPARENT) on the 8-bit target in gamma space: the Compatibility renderer blends so itself; in
+/// Forward+, which blends in linear space, through the screen texture (H5Lit.gdshaderinc h5_blend_mix).</item>
 /// </list>
 /// The reflection target is the scene mirrored about the water (<see cref="SeaReflection"/>).
 /// The water layers of the terrain (rivers, lakes) drawn with the same material (<see cref="RiverGeometry"/>, piece P2).
 /// Not ported (GAP rows): the patches' per-tile flag grid, the Surf pieces (M_SURF, 00c15bc0), the pass without a
 /// reflection target (pass 100, gfx_water_reflection = 0).
-/// Shader is Compatibility-renderer safe (docs/WEB_PORT.md): 4 samplers.
+/// Shader is Compatibility-renderer safe (docs/WEB_PORT.md): 4 samplers in Forward+, 3 in the Compatibility renderer
+/// (no screen texture: it blends in gamma space itself).
 /// </summary>
 public static class SeaSurface
 {
@@ -128,11 +129,11 @@ public static class SeaSurface
             Code = """
                 shader_type spatial;
                 render_mode unshaded, cull_disabled, specular_disabled, depth_draw_never, blend_mix;
+                #define H5_SCREEN_BLEND
                 #include "res://src/Render/H5Lit.gdshaderinc"
                 uniform sampler2D bump : filter_linear_mipmap, repeat_enable;      // raw texels, read as bx2 normals
                 uniform sampler2D water_tex : filter_linear_mipmap, repeat_enable; // raw (gamma-space) texels
-                uniform sampler2D reflection : filter_linear, repeat_disable;     // the mirrored scene (SeaReflection)
-                uniform sampler2D screen_tex : hint_screen_texture, filter_nearest; // the opaque scene under the water (linear)
+                uniform sampler2D reflection : filter_linear, repeat_disable;     // the mirrored scene (SeaReflection), sRGB-encoded
                 uniform bool has_reflection = false;
                 uniform float uv_scale = 1.0;     // c6.x
                 uniform float diel_mirror = 0.6;  // c34.z
@@ -155,26 +156,19 @@ public static class SeaSurface
                         float sx = SCREEN_UV.x, sy = 1.0 - SCREEN_UV.y;
                         vec2 r = vec2(sx * (0.1 * n.x + n.z), sy * (0.1 * n.y + n.z));
                         // SeaReflection renders the mirror image flipped left-right (a proper camera); y down in Godot.
+                        // The target's texels are sRGB-encoded in both renderers, i.e. the gamma-space colours the exe's holds.
                         vec3 refl = texture(reflection, vec2(1.0 - r.x, 1.0 - r.y)).rgb;
-                    #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
-                        // The Compatibility renderer leaves a SubViewport's 3D image in linear values (Forward+ stores
-                        // it sRGB-encoded): back to the gamma-space texel the exe's target holds.
-                        refl = h5_linear_to_srgb(refl);
-                    #endif
                         c = mix(w.rgb, refl, w.a);                   // lrp r0.rgb, t3.a, t2, t3
                     }
                     c *= v_war;                                      // mul r0.rgb, r0, v1.a
                     c = mix(h5_fog_color, c, clamp(v_fog + 1.0 - v_war, 0.0, 1.0));
                     float a = COLOR.a * diel_mirror;                 // mov r0.a, v0.a (oD0.w = normal.w · c34.z)
-                    // AM_TRANSPARENT: D3D9 blends lerp(dst, src, a) on the 8-bit target, in gamma space. Godot blends in
-                    // linear space, where the bright sea bed outweighs the dark water (at a = 0.6 a sand bed came out
-                    // about a third brighter). As the blended cards in ModelBuilder: read the opaque scene and write the
-                    // linear value whose blend gives the gamma-space result.
-                    vec3 dst_l = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
-                    vec3 dst_g = h5_linear_to_srgb(dst_l);
-                    vec3 target = h5_srgb_to_linear(mix(dst_g, clamp(c, 0.0, 1.0), a));
-                    ALBEDO = a > 0.001 ? max((target - dst_l * (1.0 - a)) / a, vec3(0.0)) : vec3(0.0);
-                    ALPHA = a;
+                    // AM_TRANSPARENT: D3D9 blends lerp(dst, src, a) on the 8-bit target, in gamma space (h5_blend_mix:
+                    // the Compatibility renderer does the same; Forward+, which blends in linear space, reads the opaque
+                    // scene and writes the linear value whose blend gives that result).
+                    vec4 b = h5_blend_mix(c, a, H5_SCREEN_DST);
+                    ALBEDO = b.rgb;
+                    ALPHA = b.a;
                 }
                 """,
         };

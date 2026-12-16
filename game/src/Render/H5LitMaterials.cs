@@ -27,6 +27,7 @@ public static class H5LitMaterials
             };
         var code = _body.Replace("render_mode specular_disabled, ambient_light_disabled, diffuse_lambert;",
             $"render_mode {mode};" + (blend is Blend.Alpha or Blend.Additive ? "\n#define H5_BLEND" : "")
+            + (blend == Blend.Additive ? "\n#define H5_ADD" : "")
             + (lightmap ? "\n#define H5_LIGHTMAP" : ""));
         s = new Shader { Code = code };
         _shaders[(blend, twoSided, lightmap)] = s;

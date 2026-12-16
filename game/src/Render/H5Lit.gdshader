@@ -2,6 +2,9 @@
 shader_type spatial;
 render_mode specular_disabled, ambient_light_disabled, diffuse_lambert;
 
+#ifdef H5_BLEND
+#define H5_SCREEN_BLEND
+#endif
 #include "res://src/Render/H5Lit.gdshaderinc"
 
 uniform sampler2D tex : filter_linear_mipmap, repeat_enable;   // raw (gamma-space) texels
@@ -32,6 +35,24 @@ varying vec3 v_shadow;
 varying float v_fog;
 varying float v_war;
 varying vec3 v_tex;
+#ifdef H5_BLEND
+varying vec3 v_dst;     // the opaque scene under the fragment (Forward+ only, see h5_blend_mix)
+varying float v_alpha;  // the surface's alpha
+varying float v_alpha2; // the ALPHA written (Forward+: raised by h5_blend_alpha where needed)
+#endif
+
+// A blended variant's gamma-space colour as the value to write (ALBEDO space): AM_TRANSPARENT mixes it with the
+// target in gamma space, AddPlaced (H5_ADD, SRCALPHA / ONE) adds colour × alpha (H5Lit.gdshaderinc h5_blend_mix).
+#ifdef H5_BLEND
+vec3 h5_blended(vec3 c, float a, float a2, vec3 dst) {
+#ifdef H5_ADD
+	return h5_blend_add(OUTPUT_IS_SRGB ? c : c * a, dst);
+#else
+	if (OUTPUT_IS_SRGB) return clamp(c, 0.0, 1.0);
+	return h5_blend_solve(h5_blend_target(c, a, dst), a2, dst);
+#endif
+}
+#endif
 
 void vertex() {
 	vec3 wn = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
@@ -65,16 +86,42 @@ void fragment() {
 	if (alpha_scissor >= 0.0 && t.a < alpha_scissor) discard;
 	v_tex = t.rgb;
 	ALBEDO = vec3(1.0);
-	if (self_illum > 0.5) {
-		// Unlit: no light pass contributes, so emit the texel directly.
-		EMISSION = h5_srgb_to_linear(mix(h5_fog_color, t.rgb * v_war, clamp(v_fog + 1.0 - v_war, 0.0, 1.0)));
-		ALBEDO = vec3(0.0);
-	}
 #ifdef H5_BLEND
 	// Only blended variants write ALPHA: any ALPHA write moves a Godot material into the
 	// transparent pass (no depth write, drawn last), which made opaque scenery cover objects.
-	ALPHA = t.a * opacity;
+	v_alpha = t.a * opacity;
+	v_dst = H5_SCREEN_DST;
+	vec3 e = mix(h5_fog_color, t.rgb * v_war, clamp(v_fog + 1.0 - v_war, 0.0, 1.0));
+#ifdef H5_ADD
+	v_alpha2 = OUTPUT_IS_SRGB ? v_alpha : 1.0;   // Forward+ writes the finished sum (h5_blend_add)
+#else
+	// The light pass picks the lit or the shadowed colour (shadow map): an alpha that serves both.
+#ifdef H5_LIGHTMAP
+	vec3 c_lit = h5_finish_lightmap(t.rgb, v_shadow, v_fog, v_war, v_lm.rgb);
+	vec3 c_sh = c_lit;
+#else
+	vec3 c_lit = h5_finish(t.rgb, v_lit, v_fog, v_war);
+	vec3 c_sh = h5_finish(t.rgb, v_shadow, v_fog, v_war);
 #endif
+	if (self_illum > 0.5) {
+		c_lit = e;
+		c_sh = e;
+	}
+	v_alpha2 = max(h5_blend_alpha(h5_blend_target(c_lit, v_alpha, v_dst), v_alpha, v_dst),
+		h5_blend_alpha(h5_blend_target(c_sh, v_alpha, v_dst), v_alpha, v_dst));
+#endif
+	ALPHA = v_alpha2;
+#endif
+	if (self_illum > 0.5) {
+		// Unlit: no light pass contributes, so emit the texel directly.
+#ifdef H5_BLEND
+		EMISSION = h5_blended(e, v_alpha, v_alpha2, v_dst);
+#else
+		vec3 e = mix(h5_fog_color, t.rgb * v_war, clamp(v_fog + 1.0 - v_war, 0.0, 1.0));
+		EMISSION = h5_albedo(e);
+#endif
+		ALBEDO = vec3(0.0);
+	}
 }
 
 void light() {
@@ -83,9 +130,16 @@ void light() {
 		vec3 vc = mix(v_shadow, v_lit, s);
 #ifdef H5_LIGHTMAP
 		// The shadowed vertex colour plus the lightmap; no shadow map (ps_1_1 0x11 does not sample one).
-		DIFFUSE_LIGHT += h5_srgb_to_linear(h5_finish_lightmap(v_tex, v_shadow, v_fog, v_war, v_lm.rgb));
+		vec3 c = h5_finish_lightmap(v_tex, v_shadow, v_fog, v_war, v_lm.rgb);
 #else
-		DIFFUSE_LIGHT += h5_srgb_to_linear(h5_finish(v_tex, vc, v_fog, v_war));
+		vec3 c = h5_finish(v_tex, vc, v_fog, v_war);
+#endif
+#ifdef H5_BLEND
+		// DIFFUSE_LIGHT is linear in both renderers; h5_blended gives an ALBEDO-space value.
+		vec3 b = h5_blended(c, v_alpha, v_alpha2, v_dst);
+		DIFFUSE_LIGHT += OUTPUT_IS_SRGB ? h5_srgb_to_linear(b) : b;
+#else
+		DIFFUSE_LIGHT += h5_srgb_to_linear(c);
 #endif
 	} else {
 		// Dynamic point lights add to the vertex colour in the original; approximate per pixel.

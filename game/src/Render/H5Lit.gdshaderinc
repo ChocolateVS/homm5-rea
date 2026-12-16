@@ -19,6 +19,13 @@
 // Godot multiplies DIFFUSE_LIGHT by ALBEDO and converts linear -> sRGB on output, so shaders
 // using this file set ALBEDO = 1 and write the finished gamma-space colour, converted to
 // linear, into DIFFUSE_LIGHT from the directional light pass.
+//
+// The two renderers' colour spaces (measured with a probe scene, Godot 4.7.2; docs/rules/ADVENTURE_RENDER.md
+// "Renderer colour spaces"): DIFFUSE_LIGHT is linear in both. ALBEDO / EMISSION values, source_color texture samples
+// and uniforms, and the screen texture are linear in Forward+ but sRGB-encoded (gamma) in the Compatibility renderer
+// (OUTPUT_IS_SRGB; drivers/gles3/shaders/scene.glsl: albedo = srgb_to_linear(albedo) ... linear_to_srgb on output),
+// whose blending also works on the gamma values of the 8-bit target, as D3D9 does in H5_Game.exe. Forward+ blends in
+// linear space. A SubViewport's image is sRGB-encoded in both. Unshaded shaders go through h5_albedo / h5_gamma.
 
 global uniform vec3 h5_sun_dir;       // world space, towards the sun
 global uniform vec3 h5_light_color;
@@ -51,6 +58,72 @@ vec3 h5_linear_to_srgb(vec3 l) {
 	l = clamp(l, 0.0, 1.0);
 	return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l));
 }
+
+// A gamma-space colour as the value an ALBEDO / EMISSION write needs in this renderer.
+vec3 h5_albedo(vec3 g) {
+	return OUTPUT_IS_SRGB ? clamp(g, 0.0, 1.0) : h5_srgb_to_linear(g);
+}
+
+// An ALBEDO-space value (a source_color texture sample, a screen texel) as the gamma-space colour.
+vec3 h5_gamma(vec3 a) {
+	return OUTPUT_IS_SRGB ? clamp(a, 0.0, 1.0) : h5_linear_to_srgb(a);
+}
+
+// An AM_TRANSPARENT surface (blend_mix) of gamma-space colour src and alpha a: the target must get the exe's
+// lerp(dst, src, a) in gamma space (D3D9 SRCALPHA / INVSRCALPHA on the 8-bit target). The Compatibility renderer
+// blends gamma values itself. Forward+ blends in linear space, so there the surface reads the opaque scene under it
+// (dst_l, the screen texture: H5_SCREEN_BLEND below) and writes the linear value whose linear blend gives the result.
+// A dark surface over a bright scene needs a larger alpha than a for that (the gamma blend darkens more than any
+// non-negative linear one at alpha a): h5_blend_alpha raises it just enough, h5_blend_solve gives the value for it.
+// Exact over every opaque background; in Forward+ overlapping blended surfaces combine in linear space.
+vec3 h5_blend_target(vec3 src, float a, vec3 dst_l) {
+	return h5_srgb_to_linear(mix(h5_linear_to_srgb(dst_l), clamp(src, 0.0, 1.0), a));
+}
+
+float h5_blend_alpha(vec3 target, float a, vec3 dst_l) {
+	if (OUTPUT_IS_SRGB) return a;
+	vec3 r = mix(vec3(1.0), target / max(dst_l, vec3(1e-6)), step(vec3(1e-6), dst_l));
+	return max(a, clamp(1.0 - min(r.x, min(r.y, r.z)), 0.0, 1.0));
+}
+
+vec3 h5_blend_solve(vec3 target, float a, vec3 dst_l) {
+	return a > 0.001 ? clamp((target - dst_l * (1.0 - a)) / a, 0.0, 1.0) : vec3(0.0);
+}
+
+// rgb = the value to write (ALBEDO space), a = the ALPHA to write.
+vec4 h5_blend_mix(vec3 src, float a, vec3 dst_l) {
+	if (OUTPUT_IS_SRGB) return vec4(clamp(src, 0.0, 1.0), a);
+	vec3 target = h5_blend_target(src, a, dst_l);
+	float a2 = h5_blend_alpha(target, a, dst_l);
+	return vec4(h5_blend_solve(target, a2, dst_l), a2);
+}
+
+// blend_premul_alpha (the effects' ONE / INVSRCALPHA): dst · (1 − a) + src, src already × alpha, in gamma space; as
+// h5_blend_mix (rgb = the value, a = the ALPHA to write).
+vec4 h5_blend_premul(vec3 src, float a, vec3 dst_l) {
+	if (OUTPUT_IS_SRGB) return vec4(clamp(src, 0.0, 1.0), a);
+	vec3 target = h5_srgb_to_linear(clamp(h5_linear_to_srgb(dst_l) * (1.0 - a) + src, 0.0, 1.0));
+	float a2 = h5_blend_alpha(target, a, dst_l);
+	return vec4(clamp(target - dst_l * (1.0 - a2), 0.0, 1.0), a2);
+}
+
+// ALBEDO for an additive surface (blend_add, ALPHA = 1) adding the gamma-space colour add: dst + add on the 8-bit
+// target (D3D9 ONE / ONE or SRCALPHA / ONE with add = src · alpha), as h5_blend_mix.
+vec3 h5_blend_add(vec3 add, vec3 dst_l) {
+	if (OUTPUT_IS_SRGB) return clamp(add, 0.0, 1.0);
+	return max(h5_srgb_to_linear(clamp(h5_linear_to_srgb(dst_l) + add, 0.0, 1.0)) - dst_l, vec3(0.0));
+}
+
+// H5_SCREEN_DST: the opaque scene under the fragment (linear) for h5_blend_mix / h5_blend_add. Only Forward+ needs it:
+// the Compatibility renderer gets no screen texture (no back-buffer copy in the web build, one sampler fewer).
+#ifdef H5_SCREEN_BLEND
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+#define H5_SCREEN_DST vec3(0.0)
+#else
+uniform sampler2D h5_screen_tex : hint_screen_texture, filter_nearest;
+#define H5_SCREEN_DST textureLod(h5_screen_tex, SCREEN_UV, 0.0).rgb
+#endif
+#endif
 
 void h5_vertex_colors(vec3 world_normal, out vec3 lit, out vec3 shadowed) {
 	float d = dot(normalize(world_normal), normalize(h5_sun_dir));
@@ -155,13 +228,12 @@ float h5_warfog_at(vec3 world_pos) {
 	return h5_warfog_grid(h5_warfog_a, c) * h5_warfog.x + h5_warfog_grid(h5_warfog_b, c) * (1.0 - h5_warfog.x);
 }
 
-// A linear-space colour darkened by the fog of war as the exe does it, in gamma space (vertex colour × w on the
-// gamma texel): for the unlit materials outside H5Lit (effect models, overlays, selection and route marks).
-vec3 h5_war_mul(vec3 linear_rgb, float war) {
-	if (war >= 1.0) return linear_rgb;
-	vec3 l = clamp(linear_rgb, 0.0, 1.0);
-	vec3 g = mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l));
-	return h5_srgb_to_linear(g * war);
+// An ALBEDO-space colour (a source_color sample) darkened by the fog of war as the exe does it, in gamma space
+// (vertex colour × w on the gamma texel): for the unlit materials outside H5Lit (effect models, overlays, selection
+// and route marks).
+vec3 h5_war_mul(vec3 albedo_rgb, float war) {
+	if (war >= 1.0) return albedo_rgb;
+	return h5_albedo(h5_gamma(albedo_rgb) * war);
 }
 
 // Vertex colour times w; fog factor 1 + max(f, 0) - w (clamped by the hardware).

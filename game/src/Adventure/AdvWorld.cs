@@ -1507,6 +1507,7 @@ public partial class AdvWorld : Node3D
         Code = """
             shader_type spatial;
             render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+            #define H5_SCREEN_BLEND
             #include "res://src/Render/H5Lit.gdshaderinc"
             uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_disable;
             uniform bool has_tex = false;
@@ -1514,8 +1515,10 @@ public partial class AdvWorld : Node3D
             void vertex() { war = h5_warfog_at((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz); }
             void fragment() {
                 vec4 t = has_tex ? texture(tex, UV) : vec4(1.0);
-                ALBEDO = h5_war_mul(t.rgb, war);
-                ALPHA = t.a;
+                // Added on the target in gamma space as D3D9 does (h5_blend_add; Forward+ alone adds in linear space).
+                vec3 add = h5_gamma(t.rgb) * war;
+                ALBEDO = h5_blend_add(OUTPUT_IS_SRGB ? add : add * t.a, H5_SCREEN_DST);
+                ALPHA = OUTPUT_IS_SRGB ? t.a : 1.0;
             }
             """,
     };
