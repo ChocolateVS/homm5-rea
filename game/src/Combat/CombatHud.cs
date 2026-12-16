@@ -27,12 +27,15 @@ public partial class CombatHud : Control
     bool _logVisible;
     int _activeActor = int.MinValue;
 
-    const int IconStep = 61;
+    /// <summary>The strip's icon pitch (+0x38): the config variable ATBBar_Icon_Width (DAT_00f32d04, default 59,
+    /// registered by 00563d20; no data cfg sets it) plus the spacing S (+0x6c, DAT_00fd6be4: 0, its setter 005627d0 has
+    /// no caller). Only the combat replay screen (007afe50) changes the variable, to its own prototype's width.</summary>
+    const int IconStep = 59;
     /// <summary>
-    /// Whole icons the strip's clip window (ATBBar/IconView) holds: its width over the icon pitch — stock 592 / 61 → 9,
-    /// MMH 5.5's 1062-wide IconView → 17 (uiM5 sweep: the MMH strip showed 9 icons and an empty dark band).
+    /// The visible icon count (+0x34, 0055fd40 for IconContainer / IconView / IconPrototype): IconView width / (S + pitch),
+    /// plus one when the remainder (width mod pitch) exceeds prototype width − pitch + 1 — stock 592 → 10, MMH 5.5 1062 → 18.
     /// </summary>
-    int IconCount = 9;
+    int IconCount = 10;
 
     static readonly string[] TacticsButtons = { "OnJog-StartCombat", "OnJog-NextCreature" };
 
@@ -175,7 +178,11 @@ public partial class CombatHud : Control
         // exe 00545ae0: the log flag (+0x454, toggled by switch_atb_log 0053de10) shows the LogWindow (+0x448) over the
         // icon strip and, through the bar helper 0055dc70, hides only the helper's two scroll buttons (+0x1c / +0x20,
         // 0055df40: ScrollLeft / ScrollRight); the ATBBar frame, the large icon and the PredictionBox stay.
+        // The same routine gives the ATBBar (vf 0x44 at 00545e28) and the PredictionBox (vf 0x44 at 00545ff2) one value,
+        // shown = the ATB-open flag && !(combat vf 0xb8, the tactics placement): both hide in the tactics phase, the log
+        // line ("Combat started.") and its LogHider button with them.
         Screen.SetVisible("ATBBar", !tactics);
+        Screen.SetVisible("PredictionBox", !tactics);
         Screen.SetVisible("ScrollLeft", !tactics && !_logVisible);
         Screen.SetVisible("ScrollRight", !tactics && !_logVisible);
         Screen.SetVisible("LogWindow", !tactics && _logVisible);
@@ -497,7 +504,8 @@ public partial class CombatHud : Control
         // The strip (IconContainer) slides inside the IconView window, which clips it (FUN_0055df40 binds
         // "IconView"/"IconContainer"; the scroll buttons draw over its ends at Priority 2).
         var view = Screen.Find("IconView")?.Window.Rect ?? containerRect;
-        if (view.W >= IconStep) IconCount = (int)(view.W / IconStep);
+        int viewW = (int)view.W, protoW = (int)protoRect.W;
+        IconCount = viewW / (0 + IconStep) + (viewW % IconStep > protoW - IconStep + 1 ? 1 : 0);
         _atbClip = new Control
         {
             Name = "AtbClip", ClipContents = true, MouseFilter = MouseFilterEnum.Ignore,

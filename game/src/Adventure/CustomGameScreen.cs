@@ -593,22 +593,29 @@ public static partial class AdventureLauncher
         }
         if (_objectiveTest is { } ot) After(1.0).Timeout += () => screen.DevObjective(ot);
         if (_visitTest is { } visit) After(_visitKeep ? 20 : 0.5).Timeout += () => { if (_visitKeep) AdventureScreen.DevAutoCloseBoxes = false; screen.DevVisit(visit); };
-        // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|flee|join|joinpaid|message|warning|question|dig|forge|week|aiattack|owedlevel|capture`: opens that screen (screenshots).
-        if (_open is { } open) After(0.5).Timeout += () =>
+        // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|spellbook|flee|join|joinpaid|message|warning|question|dig|forge|week|aiattack|owedlevel|capture`: opens that screen (screenshots).
+        // A comma list `NAME@SECONDS,...` opens several in turn (one screenshot run for many screens; close each with `--key=Escape@s`).
+        if (_open is { } opens) foreach (var item in opens.Split(','))
         {
-            if (open == "puzzle") screen.ShowPuzzleMap();
-            else if (open.Split('+')[0] is "flee" or "join" or "joinpaid") screen.DevFleeBox(open);
-            else if (open is "message" or "warning" or "question") screen.DevStandardBox(open);
-            else if (open is "forge" or "week") screen.DevDigOrForge(open);
-            else if (open == "aiattack") After(6).Timeout += screen.DevAiAttack;   // after the opening boxes closed (`--adventure-auto-close`)
-            else if (open == "owedlevel") After(6).Timeout += screen.DevOweLevelUp;
-            else if (open == "capture") After(6).Timeout += screen.DevCaptureTown;   // after the opening boxes closed
-            else if (open is "netwon" or "netlost") After(6).Timeout += () => screen.DevNetworkEnd(open == "netwon");
-            else if (open == "dig") After(8).Timeout += () => screen.DevDigOrForge(open);   // after a `--adventure-click … --adventure-go` walk
-            else if (open == "hero") { if (screen.MyHeroes().FirstOrDefault() is { } h) Hero.HeroScreen.Open(screen, h); }
-            else screen.ShowMissionBox(open == "objectives" ? "TabObjectives" : "TabKingdom");
-            if (open == "heroes") screen.GetNode("MissionBox").Call("ShowHeroesForDev");
-        };
+            var tm = item.Split('@');
+            string open = tm[0];
+            After(tm.Length > 1 ? double.Parse(tm[1], System.Globalization.CultureInfo.InvariantCulture) : 0.5).Timeout += () =>
+            {
+                if (open == "puzzle") screen.ShowPuzzleMap();
+                else if (open == "spellbook") screen.DevSpellbook(null);
+                else if (open.Split('+')[0] is "flee" or "join" or "joinpaid") screen.DevFleeBox(open);
+                else if (open is "message" or "warning" or "question") screen.DevStandardBox(open);
+                else if (open is "forge" or "week") screen.DevDigOrForge(open);
+                else if (open == "aiattack") After(6).Timeout += screen.DevAiAttack;   // after the opening boxes closed (`--adventure-auto-close`)
+                else if (open == "owedlevel") After(6).Timeout += screen.DevOweLevelUp;
+                else if (open == "capture") After(6).Timeout += screen.DevCaptureTown;   // after the opening boxes closed
+                else if (open is "netwon" or "netlost") After(6).Timeout += () => screen.DevNetworkEnd(open == "netwon");
+                else if (open == "dig") After(8).Timeout += () => screen.DevDigOrForge(open);   // after a `--adventure-click … --adventure-go` walk
+                else if (open == "hero") { if (screen.MyHeroes().FirstOrDefault() is { } h) Hero.HeroScreen.Open(screen, h); }
+                else screen.ShowMissionBox(open == "objectives" ? "TabObjectives" : "TabKingdom");
+                if (open == "heroes") screen.GetNode("MissionBox").Call("ShowHeroesForDev");
+            };
+        }
         if (_spellbook) After(0.5).Timeout += () => screen.DevSpellbook(null);
         if (_cast is { } cast) After(0.5).Timeout += () => screen.DevSpellbook(cast);
         if (_click is { } click)
