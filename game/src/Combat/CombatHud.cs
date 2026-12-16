@@ -78,6 +78,7 @@ public partial class CombatHud : Control
     public override void _Process(double delta)
     {
         UpdateAtbScroll(delta);
+        UpdateStrip(delta);
         if (CombatLauncher.AtbHold is { } hold && _devHoldStage < 2)
         {
             _devClock += delta;
@@ -485,12 +486,12 @@ public partial class CombatHud : Control
         container.AddChild(_atbClip);
         _atbIconOrigin = new Vector2(protoRect.X - view.X, protoRect.Y - view.Y);
         // One extra icon so a partly scrolled strip has no gap at its right edge.
-        for (int i = 0; i < IconCount + 1; i++)
+        AtbIcon NewIcon()
         {
             var icon = new AtbIcon();
             icon.Root = new Control
             {
-                Position = _atbIconOrigin + new Vector2(i * IconStep, 0),
+                Position = _atbIconOrigin,
                 Size = new Vector2(protoRect.W, protoRect.H), MouseFilter = MouseFilterEnum.Ignore,
             };
             icon.Root.AddChild(new TextureRect { Texture = protoTex, Size = icon.Root.Size, MouseFilter = MouseFilterEnum.Ignore });
@@ -537,6 +538,13 @@ public partial class CombatHud : Control
             catch (Exception e) { GD.PushWarning($"[H5] ATB blind marker: {e.Message}"); }
             icon.Root.AddChild(icon.Count);
             _atbClip.AddChild(icon.Root);
+            return icon;
+        }
+        _newAtbIcon = NewIcon;
+        for (int i = 0; i < IconCount + 1; i++)
+        {
+            var icon = NewIcon();
+            icon.Root.Position = _atbIconOrigin + new Vector2(i * IconStep, 0);
             _icons.Add(icon);
         }
     }
@@ -657,8 +665,8 @@ public partial class CombatHud : Control
     /// </summary>
     public void RebuildAtb()
     {
+        // 00560800: a rebuild while scrolled resets the index and the strip slides back before its phases run (+0x64).
         _atbScroll = 0;
-        _atbPos = 0;
         UpdateAtb();
     }
 
@@ -667,17 +675,17 @@ public partial class CombatHud : Control
         var b = _screen.Session.Battle;
         var order = TurnOrder.Predict(b, IconCount + 1 + MaxAtbScroll);
         int current = b.State.Active ?? (order.Count > 0 ? order[0] : int.MinValue);
-        SetLarge(current);
         _atbUpcoming = (order.Count > 0 && order[0] == current ? order.Skip(1) : order).ToList();
         _atbMaxScroll = Math.Max(0, _atbUpcoming.Count - IconCount);
         if (_atbScroll > _atbMaxScroll) { _atbScroll = _atbMaxScroll; _atbPos = Math.Min(_atbPos, _atbScroll * IconStep); }
+        QueueStrip(current);
         LayoutAtbIcons();
     }
 
     /// <summary>Places the icon strip at the current scroll offset and fills each slot from the prediction.</summary>
     void LayoutAtbIcons()
     {
-        var b = _screen.Session.Battle;
+        if (_stripActive) { foreach (var i in _icons) i.Root.Visible = false; return; }
         int first = (int)Math.Floor(_atbPos / IconStep);
         float frac = _atbPos - first * IconStep;
         for (int i = 0; i < _icons.Count; i++)
@@ -686,8 +694,16 @@ public partial class CombatHud : Control
             int k = first + i;
             icon.Root.Position = _atbIconOrigin + new Vector2(i * IconStep - frac, 0);
             if (k < 0 || k >= _atbUpcoming.Count) { icon.Root.Visible = false; icon.Actor = int.MinValue; icon.Selection.Visible = false; continue; }
-            int a = _atbUpcoming[k];
             icon.Root.Visible = true;
+            FillIcon(icon, _atbUpcoming[k]);
+        }
+    }
+
+    /// <summary>Shows <paramref name="a"/> in an icon (exe 005638e0: count, background, marks).</summary>
+    void FillIcon(AtbIcon icon, int a)
+    {
+        var b = _screen.Session.Battle;
+        {
             icon.Actor = a;
             icon.Selection.Visible = a == _atbHovered;
             icon.Background.Texture = SideBackground(SideOf(a), false);
@@ -751,6 +767,7 @@ public partial class CombatHud : Control
         if (_atbUpcoming.RemoveAll(a => a == actor) == 0) return;
         _atbMaxScroll = Math.Max(0, _atbUpcoming.Count - IconCount);
         if (_atbScroll > _atbMaxScroll) { _atbScroll = _atbMaxScroll; _atbPos = Math.Min(_atbPos, _atbScroll * IconStep); }
+        QueueStrip(_largeActor);
         LayoutAtbIcons();
     }
 

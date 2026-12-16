@@ -30,6 +30,9 @@ public sealed class SpellSchedule
     public double Teff;
     /// <summary>The spell visuals to play: xdb, world point, start.</summary>
     public readonly List<(string Visual, Vector3 At, double Start)> Visuals = new();
+    /// <summary>Chain Lightning's links (00a5c8c0): the shot's line from one unit to the next and the strike visual at
+    /// the next, from Start (the playback takes the units' hit points when it fires them).</summary>
+    public readonly List<(string Shot, int From, int To, double Start)> Links = new();
     /// <summary>When the spell's result lands on each target (damage, a summoned stack); <see cref="Hit"/> for the rest.</summary>
     public readonly Dictionary<int, double> Hits = new();
     public double Hit;
@@ -59,10 +62,14 @@ public partial class CombatScreen
         // current facing; the clip is queued with it (008b8e40 case 3) — no turn interval.
         if (casterPos is { } from && (targetPos ?? cellPos) is { } aim && caster is UnitView)
             sp.Facing = Mathf.Atan2(aim.X - from.X, aim.Z - from.Z);
-        // The clip: "buff" when the caster has one and (the spell's Target is not TARGET_HOSTILE, its school is
-        // MAGIC_SCHOOL_SPECIAL (7) or it is spell 0x43), else "cast". GAP: the extra test for a caster whose vf 0x74
-        // object has vf 0x258 == 4 (both conditions required) is not decoded.
-        bool buffy = def != null && (def.Target != "TARGET_HOSTILE" || def.School == "MAGIC_SCHOOL_SPECIAL" || def.Index == 0x43);
+        // The clip: "buff" when the caster has one and (the spell's Target is not TARGET_HOSTILE (00a34520) or (its school
+        // is MAGIC_SCHOOL_SPECIAL (7) or it is spell 0x43) (00a34610)), else "cast". 00a7158b: when the caster's hero
+        // (vf 0x74 → vf 0) is of class 4 HERO_CLASS_DEMON_LORD (vf 0x258) and is not "Kha-Beleth" (01023348), both
+        // tests are required. Taken for hero casters (GAP: whether a creature's vf 0x74 gives its army's hero).
+        bool notHostile = def?.Target != "TARGET_HOSTILE", special = def?.School == "MAGIC_SCHOOL_SPECIAL" || def?.Index == 0x43;
+        bool demonLord = Actor.IsHero(sc.Caster) && Session.Battle.State.Heroes[Actor.HeroSide(sc.Caster)] is { } hs
+            && hs.Class == "HERO_CLASS_DEMON_LORD" && hs.HeroId != "Kha-Beleth";
+        bool buffy = def != null && (demonLord ? notHostile && special : notHostile || special);
         float key = -1, length = 0;
         if (caster is UnitView u)
         {
@@ -101,6 +108,29 @@ public partial class CombatScreen
         // a cell → at the cell (vf 0x288); neither → the mass case (0085f330): visual[0] at the field's centre
         // (combat vf 0x74) and visual[1] on each target.
         Vector3? at = targetPos ?? cellPos ?? (sc.Affected.Count == 1 ? pos(sc.Affected[0]) : null);
+        // Chain Lightning (0097d7b0 → 0085edb0 → 00a5c8c0): link 0 at Teff; link k at the previous link's time +
+        // DelayBetweenChains (not divided by the speed), the line from unit k − 1, then the strike visual at unit k from
+        // the line's end, the link's time = trunc(that + StrikeDelay); each unit's damage at its link's time.
+        // GAP: Biara's UBER_CHAIN_LIGHTNING (Shot/Heroes/Biara) is not scheduled this way; the first unit's visual is
+        // taken as visual[0] (0085edb0 / 00a5c8c0 play none for it); a resisted link is skipped (Affected order).
+        if (sc.Spell == "SPELL_CHAIN_LIGHTNING" && NamedShot("CHAIN_LIGHTNING") is { } chainPath
+            && Effects.EffectAssets.Loader.LoadShot(chainPath) is { } chainShot && sc.Affected.Count > 0)
+        {
+            double t = sp.Teff;
+            if (visuals.Count > 0 && pos(sc.Affected[0]) is { } p0) sp.Visuals.Add((visuals[0].Path, p0, t));
+            sp.Hits[sc.Affected[0]] = t;
+            for (int k = 1; k < sc.Affected.Count; k++)
+            {
+                t += chainShot.DelayBetweenChainsMs / 1000.0;
+                sp.Links.Add((chainPath, sc.Affected[k - 1], sc.Affected[k], t));
+                if (pos(sc.Affected[k - 1]) is { } a && pos(sc.Affected[k]) is { } b)
+                    t = SpellSchedule.TruncMs(t + Effects.ProjectilePlayer.LineDuration(chainShot, a.DistanceTo(b)));
+                t = SpellSchedule.TruncMs(t + chainShot.StrikeDelayMs / 1000.0);
+                sp.Hits[sc.Affected[k]] = t;
+            }
+            sp.Hit = sp.Teff;
+            return sp;
+        }
         if (at is { } p)
         {
             if (visuals.Count > 0) sp.Visuals.Add((visuals[0].Path, p, sp.Teff));
@@ -110,15 +140,30 @@ public partial class CombatScreen
         {
             if (visuals.Count > 0) sp.Visuals.Add((visuals[0].Path, Arena.Grid.GridCenter, sp.Teff));
             sp.Hit = HitAfter(sp.Teff, 0);
-            // GAP: each target's own time trunc(h + |centre − target| / v), v from RPGStats +0x9d4 (0085e180), is not
-            // traced to a field: every target is taken at h.
-            if (visuals.Count > 1)
-                foreach (var id in sc.Affected)
-                    if (pos(id) is { } tp) sp.Visuals.Add((visuals[1].Path, tp, sp.Hit));
+            // 0085f330: each target's visual[1] (vf 0x27c = 00a706e0) and its damage at t_i = trunc(h + d / v), d the
+            // 3D distance from the field point to the target (world units), v = clamp(BossFirewallSpeed (RPGStats +0x9d4,
+            // DefaultStats Spells; the reader 0095d290) · 0.001, ·, 100) · speed per ms (0085e180; speed 1). The
+            // Armageddon / Holy / Unholy Word WaveSpeed fields are never read.
+            // GAP: Armageddon's second hit near the field point (0085e550: StoneRadius / StoneDelay) is not scheduled.
+            double v = Math.Max(0.001, Math.Min(BossFirewallSpeed * 0.001, 100.0));
+            var centre = Arena.Grid.GridCenter;
+            foreach (var id in sc.Affected)
+                if (pos(id) is { } tp)
+                {
+                    double ti = SpellSchedule.TruncMs(sp.Hit + centre.DistanceTo(tp) / v / 1000.0);
+                    sp.Hits[id] = ti;
+                    if (visuals.Count > 1) sp.Visuals.Add((visuals[1].Path, tp, ti));
+                }
         }
         else sp.Hit = sp.Teff;
         return sp;
     }
+
+    static double? _bossFirewallSpeed;
+    /// <summary>DefaultStats Spells/BossFirewallSpeed (stock 10).</summary>
+    static double BossFirewallSpeed => _bossFirewallSpeed ??= double.TryParse(
+        (string?)Game.Instance.Xdb.Load("GameMechanics/RPGStats/DefaultStats.xdb").Root?.Descendants("BossFirewallSpeed").FirstOrDefault(),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 10.0;
 
     /// <summary>The cast being played: its start on the playback's clock and its schedule (the results wait for it).</summary>
     (double T, SpellSchedule S, UnitView? Caster)? _spell;

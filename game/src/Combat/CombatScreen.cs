@@ -2116,6 +2116,13 @@ public partial class CombatScreen : Control
             At(sp.Th, () => { if (IsInstanceValid(casterNode)) Effects.ProjectilePlayer.Fire(shot, Arena, casterNode, sp.MissileTo); });
         foreach (var (visual, at, start) in sp.Visuals)
             At(start, () => { if (IsInstanceValid(this)) Effects.SpellVisualPlayer.Play(visual, Arena, at); });
+        foreach (var (lshot, lfrom, lto, lstart) in sp.Links)
+            At(lstart, () =>
+            {
+                // 00a71ad0 / 00a71e40 as in PlayChain: the line between the two hit points, the strike visual at its end.
+                if (View(lfrom) is { } fv && View(lto) is { } tv && IsInstanceValid(fv) && IsInstanceValid(tv))
+                    Effects.ProjectilePlayer.Fire(lshot, Arena.Units, fv.HitPoint(tv.GlobalPosition), tv.HitPoint(fv.GlobalPosition));
+            });
         if (sp.Visuals.Count > 0) MaybeCapture(ref _spellCount, CombatLauncher.SpellScreenshot, Math.Max(0, t0 + sp.Visuals[0].Start - Now) + 0.5);
         if (CinematicCameras.Trace || CombatLauncher.MoveFrames != null)
             GD.Print($"[H5] spell {sc.Spell}: clip {sp.Clip ?? "-"} Th {sp.Th:0.000} busy {sp.CasterEnd:0.000} Teff {sp.Teff:0.000} hit {sp.Hit:0.000} end {sp.End:0.000} s, {sp.Visuals.Count} visual(s)");
