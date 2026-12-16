@@ -434,6 +434,11 @@ public partial class AdventureScreen : Control
     public void EndTurn()
     {
         if (InputLocked) return;
+        EndTurnNow();
+    }
+
+    void EndTurnNow()
+    {
         World.ClearPath();
         _plotted = null;
         var r = Session.Apply(new EndTurnCmd());
@@ -515,8 +520,31 @@ public partial class AdventureScreen : Control
     public void JogDialButton()
     {
         if (InGhostMode) { Ghosts!.BeginCast(AdvNet.GhostController.SpellGuard); return; }
+        // 0058fa20: with the movement_reminder option (user_a2.cfg, registered by 005a00a0 at 00f33bc7) and a hero of
+        // the player still able to move (0058dff0), 005a46e0 asks T_EOT_CONFIRMATION_TITLE / _TEXT (the screen's related
+        // texts, box 00679150(1, 0, …)) instead; yes (vtable 00e23024 → 005a5ab0) ends the turn (00604e80), no
+        // (00e23028 → 005a47c0) selects that hero (00606b50) and centres on it.
+        if (!InputLocked && Options.OptionsStore.GetBool("movement_reminder") && ReminderHero() is { } idle)
+        {
+            const string texts = "UI/AdventureScreen-heavy/Texts.(WindowRelatedTexts).xdb";
+            AdvDialogs.YesNo(_dialogLayer, UiGameRoot.RelatedTextAt(texts, "T_EOT_CONFIRMATION_TITLE") ?? "",
+                UiGameRoot.RelatedTextAt(texts, "T_EOT_CONFIRMATION_TEXT") ?? "", null, yes =>
+                {
+                    // (the box is still counted in _modal until its node leaves the tree: InputLocked without that)
+                    if (yes && IsLoaded && !_playing && Session.IsHumanTurn && Session.PendingEvents == 0 && !Autoplay && !Session.ComputerTurnsRunning) EndTurnNow();
+                    else if (MyHeroes().Any(h => h.Id == idle.Id)) Select(idle);
+                });
+            return;
+        }
         EndTurn();
     }
+
+    /// <summary>
+    /// 0058dff0: the first of the player's heroes (player vf 0xc0, world vf 0x100) without the +0xb 0x80 flag whose
+    /// movable interface vf 0x48 holds and that is not asleep (+0x5f0 vf 0x3c, the sleep_wake_hero set of 0058c3a0).
+    /// GAP: vf 0x48 and the 0x80 flag are not decoded; ours takes "movement points left" (as Next Hero).
+    /// </summary>
+    HeroState? ReminderHero() => MyHeroes().FirstOrDefault(h => h.MovePoints > 0 && !_sleepingHeroes.Contains(h.Id));
 
     /// <summary>The SpellBookWindow message (00597990): in ghost mode the dispel (00604e20 cancels, 00604f80 aims 0xF2), else the book.</summary>
     public void SpellBookButton()
