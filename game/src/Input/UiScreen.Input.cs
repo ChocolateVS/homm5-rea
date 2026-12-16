@@ -17,7 +17,9 @@ public partial class UiScreen
     static readonly Dictionary<string, (string Section, string? Esc, string? Enter)> DialogKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         ["GameOptions.(WindowScreen)"] = ("", "back", null),
-        ["EscMenu"] = ("", "return_to_game", null),
+        // 00758130 (the Esc menu's show) activates the "esc_menu" section: close_menu on ESC and E, to which the data's
+        // ReturnToGame button reacts (GameMessageReactions close_menu) by sending return_to_game (0075a6c0 → 00759370).
+        ["EscMenu"] = ("esc_menu", "return_to_game", null),
         ["Save.(WindowScreen)"] = ("saveload", "close", "save"),
         ["Load.(WindowScreen)"] = ("saveload", "close", "load"),
         ["CustomGameCreate.(WindowScreen)"] = ("mpcreate", "back", null),
@@ -36,7 +38,7 @@ public partial class UiScreen
         {
             string? msg = a switch
             {
-                "close_window" or "esc_pressed" or "close" or "back" or "save_load_esc" => keys.Esc,
+                "close_window" or "esc_pressed" or "close" or "back" or "save_load_esc" or "close_menu" => keys.Esc,
                 "confirm_action" or "enter_pressed" or "save_load_enter" or "enter" => keys.Enter,
                 _ => null,
             };

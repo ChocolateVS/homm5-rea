@@ -248,7 +248,9 @@ partial class ParticleInstanceNode
     void SubmitGamma(ParticleGammaPass.Batch? batch)
     {
         if (!ParticleGammaPass.Active) return;
-        var scenario = IsVisibleInTree() && GetWorld3D() is { } w ? w.Scenario : default;
+        // Not yet in the tree (Play builds before the parent enters it): no world, nothing to submit; asking GetWorld3D
+        // there logged "!is_inside_world()". The first _Process after entering the tree submits as before.
+        var scenario = IsInsideTree() && IsVisibleInTree() && GetWorld3D() is { } w ? w.Scenario : default;
         if (_submittedTo.IsValid && _submittedTo != scenario) ParticleGammaPass.Submit(_submittedTo, this, null);
         _submittedTo = scenario;
         if (scenario.IsValid) ParticleGammaPass.Submit(scenario, this, batch);
