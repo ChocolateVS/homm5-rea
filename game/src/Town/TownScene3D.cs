@@ -81,6 +81,7 @@ public partial class TownScene3D : Node3D
             }
             catch (Exception e) { GD.PushWarning($"[H5] scene object {objPath}: {e.Message}"); }
         }
+        AddWaterReflection();
 
         var ambient = desc.Element("AmbientLights")?.Elements("Item").FirstOrDefault();
         var light = xdb.Resolve(ambient, DescPath);
@@ -237,8 +238,75 @@ public partial class TownScene3D : Node3D
         var root = new Node3D { Name = name };
         var mi = new MeshInstance3D { Name = "Mesh", Mesh = ModelBuilder.BuildMesh(asset, skinned: false) };
         ApplyLightmaps(mi);
+        ApplyWater(mi);
         root.AddChild(mi);
         return root;
+    }
+
+    // ------------------------------------------------------------------ reflective water
+
+    readonly Dictionary<Material, ShaderMaterial> _water = new();
+    readonly List<(MeshInstance3D Mesh, int Surface, float Param)> _waterSurfaces = new();
+    Adventure.Water.SeaReflection? _reflection;
+
+    /// <summary>
+    /// M_REFLECT_WATER surfaces (Fortress / Haven rivers, the Preserve lake, Dungeon and Stronghold water) get the
+    /// material the sea has: 00898e10 case 8 builds the same description (0089b720) for every such SMaterial, queued by
+    /// 0089a430 into pass 0x65 with flags that depend only on AffectedByFog / AddPlaced (not on the AlphaMode), drawn
+    /// by 008988b0 (<see cref="Adventure.Water.SeaSurface.ReflectMaterial"/>). The town materials have no Texture
+    /// (Dungeon's River_O carries Rampart/Lake), so the surface is the reflection, opacity = DielMirror (every
+    /// vertex normal's w is 255).
+    /// </summary>
+    void ApplyWater(MeshInstance3D mi)
+    {
+        if (mi.Mesh is not { } mesh) return;
+        for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+        {
+            var src = mesh.SurfaceGetMaterial(s);
+            if (src == null || !src.HasMeta(ModelBuilder.ReflectWaterMeta)) continue;
+            var a = src.GetMeta(ModelBuilder.ReflectWaterMeta).AsGodotArray();
+            if (!_water.TryGetValue(src, out var m))
+            {
+                string tex = a[0].AsString(), bump = a[1].AsString();
+                _water[src] = m = Adventure.Water.SeaSurface.ReflectMaterial(
+                    tex.Length > 0 ? Game.Instance.LoadTexture(tex) : null,
+                    bump.Length > 0 ? Game.Instance.LoadTexture(bump) : null, a[2].AsSingle(), 1f);
+                _reflection?.Bind(m);
+            }
+            mi.SetSurfaceOverrideMaterial(s, m);
+            _waterSurfaces.Add((mi, s, a[3].AsSingle()));
+        }
+    }
+
+    /// <summary>
+    /// The water's reflection target (00c45680, as the adventure sea: <see cref="Adventure.Water.SeaReflection"/>), one
+    /// for all the scene's water. Mirror height: the mean over the water's points of their height, a point of a
+    /// material whose FloatParam (vf 0x70 = 0089abd0, description +0x34) is not 0 counting that value instead (Fortress
+    /// river −6, Haven 6). Not ported: 00c45680's points are those of the visible nodes per frame (vf 0x28, not
+    /// identified); here every vertex of the scene's water surfaces, once.
+    /// </summary>
+    void AddWaterReflection()
+    {
+        if (_waterSurfaces.Count == 0 || _reflection != null) return;
+        double sum = 0; long n = 0;
+        var box = new Aabb();
+        bool first = true;
+        foreach (var (mi, s, param) in _waterSurfaces)
+        {
+            var xf = mi.GlobalTransform;
+            var verts = mi.Mesh.SurfaceGetArrays(s)[(int)Godot.Mesh.ArrayType.Vertex].AsVector3Array();
+            foreach (var v in verts)
+            {
+                var w = xf * v;
+                sum += Mathf.Abs(param) > 1e-12f ? param : w.Y;
+                n++;
+                if (first) { box = new Aabb(w, Vector3.Zero); first = false; } else box = box.Expand(w);
+            }
+        }
+        if (n == 0) return;
+        _reflection = new Adventure.Water.SeaReflection(_water.Values.First(), (float)(sum / n), box) { Name = "WaterReflection" };
+        foreach (var m in _water.Values.Skip(1)) _reflection.Bind(m);
+        AddChild(_reflection);
     }
 
     // ------------------------------------------------------------------ lightmaps

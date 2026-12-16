@@ -332,7 +332,18 @@ public static class SeaSurface
         }
     }
 
-    static ShaderMaterial Material()
+    static ShaderMaterial Material() =>
+        ReflectMaterial(Game.Instance.LoadTexture("Textures/Terrain/Water/Water.xdb"),
+            Game.Instance.LoadTexture("Textures/Terrain/Water/ReflectiveWaterBump.xdb"), DielMirror(), UvScale);
+
+    /// <summary>
+    /// The M_REFLECT_WATER pass 0x65 material (008988b0) for any water: stage 3 = the material's Texture
+    /// (<paramref name="water"/>; none = D3D9's sample of an empty stage, (0, 0, 0, 1), so the colour is the reflection
+    /// alone), stage 0 = its Bump, c34.z = its DielMirror (the opacity with the vertex normal's w). Model meshes give
+    /// float uvs (c6.x · their packed ×2048 texcoords): <paramref name="uvScale"/> 1. Without a reflection target bound
+    /// (<see cref="SeaReflection"/>) the colour is the texture's.
+    /// </summary>
+    public static ShaderMaterial ReflectMaterial(Texture2D? water, Texture2D? bump, float dielMirror, float uvScale)
     {
         _shader ??= new Shader
         {
@@ -345,6 +356,7 @@ public static class SeaSurface
                 uniform sampler2D water_tex : filter_linear_mipmap, repeat_enable; // raw (gamma-space) texels
                 uniform sampler2D reflection : filter_linear, repeat_disable;     // the mirrored scene (SeaReflection), sRGB-encoded
                 uniform bool has_reflection = false;
+                uniform bool has_water_tex = false;
                 uniform float uv_scale = 1.0;     // c6.x
                 uniform float diel_mirror = 0.6;  // c34.z
                 varying float v_fog;
@@ -358,7 +370,10 @@ public static class SeaSurface
                     UV = UV * uv_scale * 0.25 + vec2(float(frame % 4), float(frame / 4)) * 0.25;
                 }
                 void fragment() {
-                    vec4 w = texture(water_tex, UV);                 // tex t3
+                    // Not drawn into its own reflection: the mirrored camera is the one below the clip height (the sea
+                    // is also on SeaLayer, which that camera leaves out; town water shares meshes with other parts).
+                    if (CAMERA_POSITION_WORLD.y < h5_reflect_clip) discard;
+                    vec4 w = has_water_tex ? texture(water_tex, UV) : vec4(0.0, 0.0, 0.0, 1.0); // tex t3
                     vec3 c = w.rgb;
                     if (has_reflection) {
                         vec3 n = texture(bump, UV).rgb * 2.0 - 1.0;  // tex t0, _bx2
@@ -383,12 +398,11 @@ public static class SeaSurface
                 """,
         };
         var m = new ShaderMaterial { Shader = _shader, RenderPriority = 0 };
-        var tex = Game.Instance.LoadTexture("Textures/Terrain/Water/Water.xdb");
-        var bump = Game.Instance.LoadTexture("Textures/Terrain/Water/ReflectiveWaterBump.xdb");
-        if (tex != null) m.SetShaderParameter("water_tex", tex);
+        if (water != null) m.SetShaderParameter("water_tex", water);
+        m.SetShaderParameter("has_water_tex", water != null);
         if (bump != null) m.SetShaderParameter("bump", bump);
-        m.SetShaderParameter("uv_scale", UvScale);
-        m.SetShaderParameter("diel_mirror", DielMirror());
+        m.SetShaderParameter("uv_scale", uvScale);
+        m.SetShaderParameter("diel_mirror", dielMirror);
         return m;
     }
 

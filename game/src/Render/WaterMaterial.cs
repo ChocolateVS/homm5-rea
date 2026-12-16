@@ -3,7 +3,10 @@ using Godot;
 namespace H5Reborn.Render;
 
 /// <summary>
-/// M_REFLECT_WATER (town lakes and rivers, e.g. Arenas/Town/Rampart/Lake.xdb): a texture-less,
+/// Stand-in, invented (GAP): M_REFLECT_WATER on models outside a town scene (the adventure map's Preserve town objects,
+/// _(Material)/dev/ReflectiveWater_Rampart_Adv), which have no reflection target here. Town scenes swap it for the
+/// exe's pass 0x65 material (<see cref="Adventure.Water.SeaSurface.ReflectMaterial"/>, TownScene3D.ApplyWater).
+/// Original note: M_REFLECT_WATER (town lakes and rivers, e.g. Arenas/Town/Rampart/Lake.xdb): a texture-less,
 /// self-illuminated mirror whose normal is perturbed by a scrolling bump map
 /// (/Textures/Terrain/Water/ReflectiveWaterBump). DielMirror = 1 means the surface shows the
 /// reflected environment. The original reflects the scene into a render target; here the sky

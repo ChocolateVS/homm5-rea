@@ -157,9 +157,9 @@ public static class ModelBuilder
     }
 
     /// <summary>Per-material Effect and FloatParam from the (Model) xdb (not carried by MaterialData).</summary>
-    internal static List<(string? Effect, float Param, bool AddPlaced)> MaterialEffects(ModelAsset model)
+    internal static List<(string? Effect, float Param, bool AddPlaced, float DielMirror)> MaterialEffects(ModelAsset model)
     {
-        var list = new List<(string?, float, bool)>();
+        var list = new List<(string?, float, bool, float)>();
         try
         {
             if (string.IsNullOrEmpty(model.SourcePath) || !Game.Instance.Fs.Exists(model.SourcePath)) return list;
@@ -168,7 +168,8 @@ public static class ModelBuilder
             {
                 var mat = xdb.Resolve(item, model.SourcePath);
                 float param = H5.Core.Data.XmlHelpers.FloatValue(mat?.Element("FloatParam"));
-                list.Add(((string?)mat?.Element("Effect"), param, (string?)mat?.Element("AddPlaced") == "true"));
+                list.Add(((string?)mat?.Element("Effect"), param, (string?)mat?.Element("AddPlaced") == "true",
+                    H5.Core.Data.XmlHelpers.FloatValue(mat?.Element("DielMirror"))));
             }
         }
         catch (Exception e) { GD.PushWarning($"[H5] material effects {model.SourcePath}: {e.Message}"); }
@@ -263,10 +264,19 @@ public static class ModelBuilder
     /// </summary>
     public static bool UseOriginalLighting = System.Environment.GetEnvironmentVariable("H5_LIGHTING") != "pbr";
 
-    static Material BuildMaterial(MaterialData m, (string? Effect, float Param, bool AddPlaced) fx)
+    /// <summary>Meta on an M_REFLECT_WATER material: [Texture path or "", Bump path or "", DielMirror, FloatParam]
+    /// (a scene with a reflection target swaps it for <see cref="Adventure.Water.SeaSurface.ReflectMaterial"/>).</summary>
+    public const string ReflectWaterMeta = "h5_reflect_water";
+
+    static Material BuildMaterial(MaterialData m, (string? Effect, float Param, bool AddPlaced, float DielMirror) fx)
     {
         if (fx.Effect == "M_REFLECT_WATER")
-            return WaterMaterial.Create(m.BumpTexture != null ? Game.Instance.LoadTexture(m.BumpTexture) : null);
+        {
+            var water = WaterMaterial.Create(m.BumpTexture != null ? Game.Instance.LoadTexture(m.BumpTexture) : null);
+            water.SetMeta(ReflectWaterMeta, new Godot.Collections.Array
+                { m.DiffuseTexture ?? "", m.BumpTexture ?? "", fx.DielMirror, fx.Param });
+            return water;
+        }
         if (fx.Effect == "M_CLOUDS_H5")
             return CloudsMaterial(m.DiffuseTexture != null ? Game.Instance.LoadTexture(m.DiffuseTexture) : null, fx.Param,
                 m.LightingMode == "L_SELFILLUM", m.AlphaMode is "AM_TRANSPARENT" or "AM_ALPHA_BLEND", fx.AddPlaced, m.TwoSided);

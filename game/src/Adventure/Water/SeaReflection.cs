@@ -18,14 +18,16 @@ namespace H5Reborn.Adventure.Water;
 /// </summary>
 public partial class SeaReflection : Node3D
 {
-    readonly ShaderMaterial _mat;
+    readonly List<ShaderMaterial> _mats = new();
     readonly float _height;
     readonly Aabb _box;
     SubViewport? _vp;
     Camera3D? _cam;
     VisibleOnScreenNotifier3D? _vis;
-    static int _active, _suspended;
-    static float _clip = -1e9f;
+    static int _suspended;
+    /// <summary>The reflections in the tree, newest last: the newest one's clip height is the shader global (a town
+    /// screen's water opened over the adventure map's sea; closing it gives the sea's back).</summary>
+    static readonly List<SeaReflection> _live = new();
 
     /// <summary>
     /// 00c45680 clips the mirrored view with the world plane (0, 0, 1, 0.2 − h) (0x00e12ff8 = 0.2): what lies more
@@ -46,10 +48,24 @@ public partial class SeaReflection : Node3D
     }
 
     static void PushClip() =>
-        RenderingServer.GlobalShaderParameterSet("h5_reflect_clip", _active > 0 && _suspended == 0 ? _clip : -1e9f);
+        RenderingServer.GlobalShaderParameterSet("h5_reflect_clip",
+            _live.Count > 0 && _suspended == 0 ? _live[^1]._height - ClipBelow : -1e9f);
 
-    public SeaReflection(ShaderMaterial mat, float height, Aabb box) { _mat = mat; _height = height; _box = box; }
+    public SeaReflection(ShaderMaterial mat, float height, Aabb box) { _mats.Add(mat); _height = height; _box = box; }
     public SeaReflection() : this(new ShaderMaterial(), 0f, default) { }
+
+    /// <summary>Another water material drawn with this target (00c45680 makes one target for all visible water).</summary>
+    public void Bind(ShaderMaterial mat)
+    {
+        _mats.Add(mat);
+        if (_vp != null) BindTarget(mat);
+    }
+
+    void BindTarget(ShaderMaterial mat)
+    {
+        mat.SetShaderParameter("reflection", _vp!.GetTexture());
+        mat.SetShaderParameter("has_reflection", true);
+    }
 
     public override void _Ready()
     {
@@ -63,15 +79,18 @@ public partial class SeaReflection : Node3D
         AddChild(_vp);
         _vis = new VisibleOnScreenNotifier3D { Name = "OnScreen", Aabb = _box };
         AddChild(_vis);
-        _mat.SetShaderParameter("reflection", _vp.GetTexture());
-        _mat.SetShaderParameter("has_reflection", true);
-        if (_active++ == 0) _clip = _height - ClipBelow;
+        foreach (var m in _mats) BindTarget(m);
+    }
+
+    public override void _EnterTree()
+    {
+        _live.Add(this);
         PushClip();
     }
 
     public override void _ExitTree()
     {
-        --_active;
+        _live.Remove(this);
         PushClip();
     }
 
