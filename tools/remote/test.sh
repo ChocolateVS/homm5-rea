@@ -20,7 +20,9 @@
 # RESULT line per data set, then removes the folder. One build runs on the server at a time (the CI's and everyone's):
 # a second run waits its turn, first come first served. This PC: tools/dev/full.sh, the same steps on a clean checkout
 # of REV in a pool worktree, one run at a time. A failed test is run once more alone; one that passes then is
-# reported, not failed. Runs in line whose commit yours contains (or the other way round) are named; none is skipped.
+# reported, not failed. Full runs in line are coalesced: a waiting full run whose commit another waiting full run
+# contains passes as "covered by <rev>" when that newer one passes (which takes the older one's place in the line); if
+# it fails, the covered runs run themselves, first in line. Filtered, --env, --no-cache and --dirty runs never are.
 # Server result cache: sources that already passed there (same files, image and game data) are answered at once, also
 # while waiting in line; sources that differ from a passed run only in docs/ game/ web/ tools/ beta/ get a short run
 # (the build + the test classes that read the checkout), which goes before the full runs in the line. A newer HEAD /
@@ -67,6 +69,9 @@ if ! h5r_begin; then
   trap - EXIT; exec bash "$FULL" "$LREV" "${LOCAL[@]}"
 fi
 echo "remote test of $H5R_SHA on $H5R_HOST ($SETS${FILTER:+; filter $FILTER})"
+# The commits this one contains, for the server's coalescing of full runs (h5ci.sh coal_step): a waiting full run of one
+# of them passes as "covered by" this one when this one passes.
+[ "$REV" = --dirty ] || git rev-list --max-count=3000 "$H5R_REV" | "${H5R_SSH[@]}" "cat > $H5R_RUN/ancestors" || true
 h5r_queue_note || true
 ARGS=(test "$H5R_RUN" --sets "$SETS")
 [ -n "$FILTER" ] && ARGS+=(--filter "$FILTER")

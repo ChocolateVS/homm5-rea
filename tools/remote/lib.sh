@@ -64,7 +64,7 @@ h5r_end() {
 }
 
 # h5r_queue_note: the server's line, and the runs in it whose commit H5R_REV (or HEAD, for --dirty) contains or is
-# contained in. Nothing is skipped on that account: a pass of a later commit is not a pass of an earlier one.
+# contained in. Full runs are coalesced by the server (h5ci.sh coal_step): the newest commit runs, the ones it contains pass with it.
 h5r_queue_note() {
   local mine id st sha ahead=0 full
   mine=$(git rev-parse -q --verify "$H5R_REV^{commit}" 2>/dev/null || git rev-parse HEAD)
@@ -74,8 +74,8 @@ h5r_queue_note() {
     sha=$(printf '%s\n' "$id" | sed -n 's/^[0-9]\{8\}-[0-9]\{6\}-\([0-9a-f]\{7,40\}\)-[0-9]*$/\1/p; s/^ci-.*-\([0-9a-f]\{7,40\}\)$/\1/p')
     full=$(git rev-parse -q --verify "$sha^{commit}" 2>/dev/null) || continue
     if [ "$full" = "$mine" ]; then echo "note: $id in the server's line ($st) tests this same commit"
-    elif git merge-base --is-ancestor "$full" "$mine" 2>/dev/null; then echo "note: $id in the server's line ($st) tests $sha, which this commit contains (both run)"
-    elif git merge-base --is-ancestor "$mine" "$full" 2>/dev/null; then echo "note: $id in the server's line ($st) tests $sha, which contains this commit (both run)"; fi
+    elif git merge-base --is-ancestor "$full" "$mine" 2>/dev/null; then echo "note: $id in the server's line ($st) tests $sha, which this commit contains (coalesced: it passes with this one)"
+    elif git merge-base --is-ancestor "$mine" "$full" 2>/dev/null; then echo "note: $id in the server's line ($st) tests $sha, which contains this commit (coalesced: this one passes with it)"; fi
   done < <("${H5R_SSH[@]}" "bash $H5R_RUN/ctl/h5ci.sh queue" </dev/null 2>/dev/null)
   [ $ahead -gt 0 ] && echo "server: $ahead run(s) in line before this one"
   return 0

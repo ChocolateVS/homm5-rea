@@ -117,6 +117,7 @@ slot_acquire() {
   t0=$(date +%s)
   while :; do
     [ $k = 0 ] && supersede "$id"
+    [ "${COAL_ME:-0}" = 1 ] && [ "$SLOT_CLASS" = full ] && coal_step "$id"
     if [ $k -gt 0 ] && declare -F slot_hook >/dev/null; then slot_hook || { slot_release; return 10; }; slot_write "$id"; fi
     k=$((k + 1))
     first=$(slot_list | awk '$4 == "short" {print $1; exit} NR == 1 {f = $1} END {if (f != "") print f}' | head -1)
@@ -146,6 +147,127 @@ supersede() {
     [ -d "$BASE/runs/$oid" ] || continue
     echo "$id" > "$BASE/runs/$oid/superseded"; kill -TERM "$pid" 2>/dev/null && echo "superseded: $oid (an older run of this checkout, still in line) is dropped"
   done < <(slot_list)
+}
+
+# ---- Coalescing of full runs (successive commits of one line of history) ----
+# Full runs in line whose commit another full run in line contains are not run on their own: the newest such run (a
+# "head": no run in line contains it) takes the place of the oldest run it covers (its ticket is renamed to sort just
+# before that one's, which every h5ci.sh, also an older one, follows), and when it passes, each run it covered at the
+# moment it got the slot is answered PASS "covered by <rev>" through the result cache (an entry under the covered run's
+# own sources key, so a waiting h5ci.sh of any version picks it up). When it fails (or gives no result), the covered runs
+# are marked "nocover" and run themselves, from their old (front) places in the line. Runs that come in while it runs
+# join the next pick. Only unfiltered runs of a commit (not --dirty) without --env / --no-cache, class full, waiting
+# (no container), whose data sets the head's include. "A contains B": B is in A's run folder's `ancestors` (test.sh,
+# `git rev-list`), else the CI's clone says so (merge-base --is-ancestor). The commit of a run is the one `git archive`
+# wrote into src.tgz (git get-tar-commit-id). H5CI_COALESCE=0 turns it off.
+COAL="$BASE/coal"
+# coal_info RUN_ID PID -> "REV|SETS|OK|IMAGE" (OK 1 = may be coalesced); kept in $COAL/info/RUN_ID.
+coal_info() {
+  local id=$1 pid=$2 f="$COAL/info/$1" rev="" sets="stock mmh" ok=1 img=h5ci-sdk:latest a i args=()
+  [ -s "$f" ] && { cat "$f"; return 0; }
+  [ -f "$BASE/runs/$id/src.tgz" ] || return 1
+  mapfile -d '' args < "/proc/$pid/cmdline" 2>/dev/null || return 1
+  for ((i = 0; i < ${#args[@]}; i++)); do case "${args[i]}" in
+    */h5ci.sh) [ "${args[i+1]:-}" = test ] || ok=0 ;;
+    --sets) sets=${args[i+1]:-} ;; --filter|--env|--no-cache) ok=0 ;; esac; done
+  img=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | sed -n 's/^H5CI_IMAGE=//p' | head -1); img=${img:-h5ci-sdk:latest}
+  rev=$(gzip -dc "$BASE/runs/$id/src.tgz" 2>/dev/null | git get-tar-commit-id 2>/dev/null)
+  [ -n "$rev" ] || ok=0
+  mkdir -p "$COAL/info"; echo "${rev:--}|$sets|$ok|$img" > "$f.$$" && mv "$f.$$" "$f"; cat "$f"
+}
+# coal_contains HEAD_ID HEAD_REV REV -> 0 when HEAD_REV contains REV (or is it).
+declare -A COAL_ANC=()
+coal_contains() {
+  local k="$2 $3" r=1
+  [ -n "${COAL_ANC[$k]:-}" ] && return "${COAL_ANC[$k]}"
+  if [ "$2" = "$3" ]; then r=0
+  elif [ -f "$BASE/runs/$1/ancestors" ]; then grep -qx "$3" "$BASE/runs/$1/ancestors" && r=0
+  fi
+  [ $r = 1 ] && git --git-dir "${H5CI_CI_REPO:-$BASE/ci/repo.git}" merge-base --is-ancestor "$3" "$2" 2>/dev/null && r=0
+  COAL_ANC[$k]=$r; return $r
+}
+# coal_claimed RUN_ID -> 0 when a live run has claimed it (it waits for that run's result).
+coal_claimed() {
+  local by pid; by=$(cat "$COAL/claimed/$1" 2>/dev/null) || return 1
+  pid=$(cat "$BASE/runs/$by/pid" 2>/dev/null)
+  [ -n "$pid" ] && grep -qa h5ci.sh "/proc/$pid/cmdline" 2>/dev/null
+}
+coal_ctrs() { docker ps --filter 'name=^h5ci-(test|web)-' --format '{{.Names}}'; }
+# coal_cands: the waiting full runs that may be coalesced, oldest ticket first: "TICKET RUN_ID REV SETS IMAGE" (sets with ",").
+coal_cands() {
+  local t pid id cls org sig info rev sets ok img ctrs
+  ctrs=$(coal_ctrs)
+  while read -r t pid id cls org sig; do
+    [ "$cls" = full ] && [ ! -e "$COAL/nocover/$id" ] || continue
+    coal_claimed "$id" && continue
+    info=$(coal_info "$id" "$pid") || continue
+    IFS='|' read -r rev sets ok img <<< "$info"
+    [ "$ok" = 1 ] && ! grep -q -- "-$id" <<< "$ctrs" || continue
+    echo "$t $id $rev ${sets// /,} $img"
+  done < <(slot_list)
+}
+# coal_covers "T_HEAD ID REV SETS" "T_OTHER ID REV SETS" -> 0 when the first run covers the second: its commit contains
+# the other's, its sets include the other's, and for the same commit the older ticket covers the newer.
+coal_covers() {
+  local ht hid hrev hsets ot oid orev osets s
+  read -r ht hid hrev hsets _ <<< "$1"; read -r ot oid orev osets _ <<< "$2"
+  [ "$hid" != "$oid" ] || return 1
+  for s in ${osets//,/ }; do case ",$hsets," in *",$s,"*) ;; *) return 1 ;; esac; done
+  if [ "$hrev" = "$orev" ]; then [ "$(basename "$ht")" \< "$(basename "$ot")" ]; return; fi
+  coal_contains "$hid" "$hrev" "$orev"
+}
+# coal_covered_by_me RUN_ID: the candidates this run covers (lines of coal_cands); none when another candidate covers it.
+coal_covered_by_me() {
+  local me="" c cands
+  cands=$(coal_cands)
+  me=$(awk -v id="$1" '$2 == id' <<< "$cands"); [ -n "$me" ] || return 0
+  while IFS= read -r c; do [ -n "$c" ] && coal_covers "$c" "$me" && return 0; done <<< "$cands"
+  while IFS= read -r c; do [ -n "$c" ] && coal_covers "$me" "$c" && echo "$c"; done <<< "$cands"
+}
+# coal_step RUN_ID (in slot_acquire): a head moves its ticket just before the oldest run it covers.
+coal_step() {
+  local cov oldest new
+  cov=$(coal_covered_by_me "$1"); [ -n "$cov" ] || return 0
+  oldest=$(awk '{print $1}' <<< "$cov" | xargs -n1 basename | sort | head -1)
+  [ "$(basename "$SLOT_TICKET")" \< "$oldest" ] && return 0
+  new="$BASE/queue/$(printf '%019d' $((10#${oldest%%-*} - 1)))-$$"
+  mv "$SLOT_TICKET" "$new" 2>/dev/null || return 0
+  SLOT_TICKET=$new
+  echo "coalesced: this run covers $(wc -l <<< "$cov") older run(s) in line ($(awk '{print substr($3, 1, 8)}' <<< "$cov" | paste -sd' ')), and goes in the place of the oldest; they pass with it"
+}
+# coal_claim RUN RUN_ID: the runs covered at the moment this one got the slot -> RUN/covers ("RUN_ID REV SETS IMAGE").
+coal_claim() {
+  local c
+  awk '{print $2, $3, $4, $5}' <<< "$(coal_covered_by_me "$2")" | grep . > "$1/covers" || { rm -f "$1/covers"; return 0; }
+  mkdir -p "$COAL/claimed"
+  for c in $(awk '{print $1}' "$1/covers"); do echo "$2" > "$COAL/claimed/$c"; done
+  echo "coalesced: this run stands for $(grep -c . "$1/covers") older run(s) in line: $(awk '{print substr($2, 1, 8)}' "$1/covers" | paste -sd' ')"
+}
+# coal_finish RUN RUN_ID REV PASS(0|1): on a pass, a cache entry "covered by" for each covered run's sources (unless
+# they are this run's own); otherwise the covered runs are marked nocover and run themselves.
+coal_finish() {
+  local run=$1 id=$2 rev=$3 ok=$4 cid crev csets cimg kf kc s d t salt n=0 names=""
+  [ -s "$run/covers" ] || return 0
+  mkdir -p "$COAL/nocover"
+  while read -r cid crev csets cimg; do
+    if [ "$ok" != 1 ] || [ ! -f "$BASE/runs/$cid/src.tgz" ]; then touch "$COAL/nocover/$cid"; continue; fi
+    salt=$(IMAGE=$cimg cache_salt)
+    read -r kf kc < <(python3 "$CTL/tree-key.py" keys "$BASE/runs/$cid/src.tgz" "$salt" 2>/dev/null) || { touch "$COAL/nocover/$cid"; continue; }
+    for s in ${csets//,/ }; do
+      d="$CACHE/pass/$s-$kf"
+      [ "$kf" = "$KFULL" ] && [ -f "$d/summary.json" ] && continue
+      grep -q '"ok": *true' "$run/$s/out/summary.json" 2>/dev/null || { touch "$COAL/nocover/$cid"; continue 2; }
+      t="$d.tmp$$"; rm -rf "$t"; mkdir -p "$t"
+      cp "$run/$s/out/summary.json" "$t/"; cp "$run/$s/out/results.txt" "$t/" 2>/dev/null
+      { grep -a "^\[$s\]" "$run/console.log" 2>/dev/null; echo "[$s] (the results above are those of ${rev:0:8}, which contains this commit)"; } > "$t/console.txt"
+      echo "covered by ${rev:0:8}: a newer commit that contains this one passed in run $id ($(date '+%Y-%m-%d %H:%M')); this commit itself was not run" > "$t/meta"
+      rm -rf "$d"; mv "$t" "$d"
+    done
+    n=$((n + 1)); names+=" ${crev:0:8}"
+  done < "$run/covers"
+  awk '{print $1}' "$run/covers" | while read -r cid; do [ -n "$cid" ] && rm -f "$COAL/claimed/$cid"; done
+  if [ "$ok" = 1 ]; then echo "coalesced: $n older run(s) in line pass as covered by this one:$names"
+  else echo "coalesced: this run did not pass, so the $(grep -c . "$run/covers") older run(s) it covered run themselves (first in line)"; fi
 }
 
 # run_ctr NAME CPUS MEM_MB [docker run args...] IMAGE CMD...: detached, capped; `docker logs -f` / `docker wait` follow.
@@ -248,6 +370,9 @@ cmd_test() {
   fi
   plan
   SLOT_CLASS=full; [ $MODE != full ] || [ -n "$filter" ] && SLOT_CLASS=short
+  # Coalescing (see coal_step): a run of a commit (src.tgz names it) without filter / --env / --no-cache.
+  local rev; rev=$(gzip -dc "$run/src.tgz" 2>/dev/null | git get-tar-commit-id 2>/dev/null)
+  COAL_ME=0; [ -n "$KFULL" ] && [ -n "$rev" ] && [ "${H5CI_COALESCE:-1}" = 1 ] && COAL_ME=1
   local t0 qrc=0; t0=$(date +%s)
   # While in line: an identical run that passed ahead of this one answers it; a full run of the same code makes it short.
   slot_hook() { plan; [ $MODE = none ] && return 1; [ $MODE != full ] || [ -n "$filter" ] && SLOT_CLASS=short; return 0; }
@@ -255,12 +380,15 @@ cmd_test() {
     slot_acquire "$id" "${H5CI_SLOT_WAIT_S:-14400}" || qrc=$?
     [ $qrc = 75 ] && { echo "remote test: no turn on the build slot in time"; return 75; }
   fi
+  [ $COAL_ME = 1 ] && coal_claim "$run" "$id"
   plan
   local fail=0 norun=0 rc
   for s in $CACHED_SETS; do cache_serve "$run" "$s"; grep -q '"ok": *true' "$run/$s/out/summary.json" || fail=1; done
   if [ $MODE = none ]; then
+    [ $COAL_ME = 1 ] && coal_finish "$run" "$id" "$rev" "$([ $fail = 0 ] && echo 1 || echo 0)"
     slot_release
-    echo "remote test: $([ $fail = 0 ] && echo PASS || echo FAIL) ($sets; from the result cache; $(( $(date +%s) - t0 )) s)"
+    local cov; cov=$(cat "$CACHE"/pass/*-"$KFULL"/meta 2>/dev/null | sed -n 's/^\(covered by [0-9a-f]*\).*/\1/p' | head -1)
+    echo "remote test: $([ $fail = 0 ] && echo PASS || echo FAIL) ($sets; from the result cache${cov:+; $cov}; $(( $(date +%s) - t0 )) s)"
     return $fail
   fi
   local tfilter=$filter
@@ -309,11 +437,13 @@ cmd_test() {
     echo "could not start (memory: $(effective_avail_mb) MB available)"; norun=1
   fi
   kill $wd $cf 2>/dev/null; wait $wd $cf 2>/dev/null
-  slot_release
   [ -e "$WATCHDOG_FLAG" ] && norun=1
   if [ $norun = 0 ]; then
     for s in $RUN_SETS; do cache_store "$run" "$s" "$id" "$MODE"; done
   fi
+  # Before the slot goes: the covered runs waiting behind this one find their answer (or their nocover mark) first.
+  [ $COAL_ME = 1 ] && coal_finish "$run" "$id" "$rev" "$([ $fail$norun = 00 ] && echo 1 || echo 0)"
+  slot_release
   echo "remote test: $([ $fail$norun = 00 ] && echo PASS || echo FAIL) ($sets$([ $MODE = short ] && echo '; short run')$([ -n "$CACHED_SETS" ] && echo "; $CACHED_SETS from the result cache"); $(( $(date +%s) - t0 )) s)"
   [ -e "$WATCHDOG_FLAG" ] && return 75
   [ $fail = 0 ] && [ $norun = 1 ] && return 75
@@ -466,6 +596,8 @@ cmd_sweep() {
   done
   # Result cache entries unused for CACHE_DAYS days.
   find "$CACHE/pass" "$CACHE/code" -mindepth 1 -maxdepth 1 -mtime +"$CACHE_DAYS" -exec rm -rf {} + 2>/dev/null
+  # Coalescing notes of runs long gone.
+  find "$COAL" -mindepth 2 -maxdepth 2 -type f -mtime +2 -delete 2>/dev/null
   return 0
 }
 
