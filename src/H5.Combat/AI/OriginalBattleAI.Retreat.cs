@@ -43,7 +43,7 @@ public sealed partial class OriginalBattleAI
         if (s.Phase != BattlePhase.Combat || s.AiRetreat[side] is not { } info) { yield return new(true, null); yield break; }
         if (b.RetreatRefusal(side, false) != 0) { yield return new(true, null); yield break; }
         bool human = HumanSides is { } hs ? hs[side] : !s.AiControlled[side];
-        int engine = ExeCombatDifficulty;   // combat vf 0x38 = CCombat+0x94 (004f6670): always 4, so this gate never stops it
+        int engine = CombatDifficulty;   // combat vf 0x38 = CCombat+0x94 (004f6670) = world +0x4c via 00af4980
         if (!human && engine is 0 or 1) { yield return new(true, null); yield break; }
         if (CannotReachWalledDefenders(b, side)) { yield return new(true, "rule 1"); yield break; }
         if (info.ArtifactValue < 1000 && info.Experience < 2000) { yield return new(true, null); yield break; }

@@ -23,9 +23,8 @@ namespace H5.Combat.AI;
 public sealed partial class OriginalBattleAI : ISteppedBattleAI
 {
     /// <summary>
-    /// Game difficulty on the script scale (AdvState.Difficulty: 0 Easy, 1 Normal, 2 Hard, 3 Heroic). Not read by the
-    /// exe's combat AI: FUN_008d0840 and the flee decision take the combat's own value (vf 0x38 → CCombat+0x94,
-    /// <see cref="ExeCombatDifficulty"/>), which the game difficulty never reaches.
+    /// Game difficulty on the script scale (AdvState.Difficulty: 0 Easy, 1 Normal, 2 Hard, 3 Heroic). FUN_008d0840 and the
+    /// flee decision read it through the combat (vf 0x38 → CCombat+0x94, <see cref="CombatDifficulty"/>).
     /// </summary>
     public int GameDifficulty { get; init; } = 1;
     /// <summary>
@@ -130,7 +129,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         LastMode = mode;
         var coefs = _stats.CompareCoefs;
         bool human = HumanSides is { } hs ? hs[side] : !s.AiControlled[side];
-        LastLevel = ExeThinkLevel(human, ExeCombatDifficulty);
+        LastLevel = ExeThinkLevel(human, CombatDifficulty);
         LastRow = RowOverride ?? ExeRow(LastLevel);
         var diff = _stats.Difficulty[(int)LastRow];
 
@@ -206,22 +205,21 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
 
     /// <summary>
     /// CCombat+0x94 (combat vf 0x38 = 00af7e70), the "engine difficulty" FUN_008d0840 and the flee decision (004f6670) read:
-    /// the constructor 00af7280 sets 4 (and +0x138 = 0, combat vf 0x110 = 00af7f30); the only other writer is the save
-    /// restore 00af8640 (CCombat's operator&amp; through its +0x19c base: chunk 7 = +0x94 and chunk 0x1f = +0x138, 4 raw
-    /// bytes each, saver vf 0x28), which reloads what the object held. The five callers of the factory 00af7520 (00432d30,
-    /// 007a9e60, 007e1e40, 007e2ca0, 00a77b10) set the combat up through vf 4 (+0x134), vf 0x2c (+0xb4) and the objects
-    /// vf 0xc (+0xd4) / vf 0x10 (+0x174) return, never +0x94 / +0x138, and no store of the exe at +0x94 / +0x138 or at
-    /// those offsets from the +8 / +0x19c / +0x1ac bases reaches a CCombat. So a computer side thinks at level
-    /// FUN_004f66c0(4) = 6 (the DifficultyHeroic row) and its flee test passes the difficulty gate and takes no difficulty offset off the threshold (004f6680: 0 for engine 4), on every game difficulty.
+    /// the constructor 00af7280 sets 4, then the set-up call combat vf 0x2c = 00af4980 stores its 2nd argument there. The
+    /// adventure battle (00432d30, from CAttackHeroCmd / CAttackHeroExCmd / CAttackVirtualHeroExCmd and CHero vf 0x38c; the
+    /// combat the quick-combat loop also plays) passes CWorld vf 0x120 = 00403900 (world +0x4c, the game difficulty on the
+    /// engine scale), so this is <see cref="EngineDifficulty"/>(<see cref="GameDifficulty"/>). Others: CDuelCombatCmd
+    /// (00a77b10) and the arena test 007e1e40 pass 2; 007a9e60 never calls vf 0x2c (stays 4). +0x138 (vf 0x110 = 00af7f30)
+    /// is written only by the constructor (0) and the save restore 00af8640 (chunk 0x1f), so it is always 0.
     /// </summary>
-    public const int ExeCombatDifficulty = 4;
+    public int CombatDifficulty => EngineDifficulty(GameDifficulty);
 
     /// <summary>Engine difficulty (0 Normal, 1 Easy, 2 Hard, 3 Heroic) from the script scale; inverse of the script map 00a33780.</summary>
     public static int EngineDifficulty(int script) => script switch { 0 => 1, 1 => 0, 2 => 2, _ => 3 };
 
     /// <summary>
     /// Think level (think +0x18, set to 4 by the constructor FUN_008d27a0, then FUN_008d0840): a nested look-ahead
-    /// think → 2 (not ported); combat vf 0x110 (CCombat+0x138, always 0: see <see cref="ExeCombatDifficulty"/>) 1 → 3, 2 → 1; otherwise a
+    /// think → 2 (not ported); combat vf 0x110 (CCombat+0x138, always 0: see <see cref="CombatDifficulty"/>) 1 → 3, 2 → 1; otherwise a
     /// human side → max(level, 5) = 5, a computer side → FUN_004f66c0(engine difficulty): 0, 1 → 0; 2 → 4; 3 → 5; 4 → 6.
     /// </summary>
     public static int ExeThinkLevel(bool humanSide, int engineDifficulty)

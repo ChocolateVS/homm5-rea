@@ -35,8 +35,8 @@ Per-decision ledger with addresses and status: `docs/rules/AUDIT_AI.md`, section
   never in normal play, not ported. **exact structure**
 * **Think level and difficulty row**: think +0x18 = 4, then FUN_008d0840: human side → 5, computer side →
   FUN_004f66c0(engine difficulty: 0, 1 → 0; 2 → 4; 3 → 5; 4 → 6). Row getter FUN_00a2f0d0: level ≤ 3 → DifficultyNormal,
-  ≥ 4 → DifficultyHeroic (Easy and Hard rows are never read). **exact** (the engine difficulty's source field CCombat+0x94 is
-  UNVERIFIED)
+  ≥ 4 → DifficultyHeroic (Easy and Hard rows are never read). **exact** (the engine difficulty CCombat+0x94 is
+  the game difficulty, world +0x4c, stored by the set-up call CCombat vf 0x2c = 00af4980 from the adventure battle 00432d30)
 * **Candidate record** (0xd0 bytes, defaults FUN_008d7550): +8 command, +0xc Turns (0), +0x10 MovePrice (0), +0x14 combat value
   after the command, +0xa8 mana after, +0xac Priority (2, set by FUN_008d00d0 / FUN_008d08f0), +0xb0 compare type (0; spells
   FUN_008d02b0: 1 = not worse than the start, 2 = also keep own HP), +0xb4 spell flag, +0xb8 command name, +0xc4 target.

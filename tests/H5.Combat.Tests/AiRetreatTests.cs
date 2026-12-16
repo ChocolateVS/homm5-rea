@@ -44,7 +44,7 @@ public class AiRetreatTests(GameDataFixture f)
     }
 
     [Fact]
-    public void A_hopeless_valuable_hero_retreats_on_every_difficulty()
+    public void A_hopeless_valuable_hero_retreats_on_hard_but_not_on_normal()
     {
         var s = Setup(60, 10, enemyBeforeOurNextTurn: true);
         s.AiRetreat[0] = Valuable;
@@ -55,11 +55,11 @@ public class AiRetreatTests(GameDataFixture f)
         var hard = new OriginalBattleAI { GameDifficulty = 2 };
         Assert.NotNull(hard.RetreatDecision(b, 0));
         Assert.Equal(hash, s.ComputeHash());   // the simulation runs on a copy
-        // The difficulty gate (FUN_004f6670: engine 0 / 1 → no decision for a computer army) reads CCombat+0x94, always 4:
-        // a computer army decides on Normal and Easy too (was: never) …
-        Assert.NotNull(new OriginalBattleAI { GameDifficulty = 1 }.RetreatDecision(b, 0));
-        Assert.NotNull(new OriginalBattleAI { GameDifficulty = 0 }.RetreatDecision(b, 0));
-        // … and a human army (auto combat) does (army vf 0x34 = owner vf 0x190).
+        // engine difficulty 0 / 1 (script Normal / Easy; CCombat+0x94 = world +0x4c through 00af4980): a computer army
+        // never decides (FUN_004f6670) …
+        Assert.Null(new OriginalBattleAI { GameDifficulty = 1 }.RetreatDecision(b, 0));
+        Assert.Null(new OriginalBattleAI { GameDifficulty = 0 }.RetreatDecision(b, 0));
+        // … a human army (auto combat) does (army vf 0x34 = owner vf 0x190).
         Assert.NotNull(new OriginalBattleAI { GameDifficulty = 1, HumanSides = new[] { true, false } }.RetreatDecision(b, 0));
         // the winning side keeps fighting
         s.AiRetreat[1] = Valuable;
@@ -100,7 +100,7 @@ public class AiRetreatTests(GameDataFixture f)
             if (b.SideToAct == 0 && OriginalBattleAI.NextOwnTurnLimit(b, 0) == null && ai.RetreatDecision(b, 0) == "ratio")
             {
                 var v = CombatValue.Of(b, 0);
-                Assert.True(v.MyPower / (v.EnemyPower * 1.1f + (double)v.MyPower) < OriginalBattleAI.RetreatThreshold(20000, 60000, OriginalBattleAI.ExeCombatDifficulty, true));
+                Assert.True(v.MyPower / (v.EnemyPower * 1.1f + (double)v.MyPower) < OriginalBattleAI.RetreatThreshold(20000, 60000, ai.CombatDifficulty, true));
                 s.Heroes[0].Resources = new[] { 0, 0, 0, 0, 0, 0, (int)b.SurrenderCost(0) + 2499 };
                 Assert.Null(ai.RetreatDecision(b, 0));
                 s.Heroes[0].Resources![6] += 1;

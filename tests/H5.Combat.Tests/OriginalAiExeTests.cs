@@ -22,20 +22,20 @@ public class OriginalAiExeTests(GameDataFixture f)
     }
 
     [Fact]
-    public void DecisionsUseTheHeroicRowOnEveryGameDifficulty()   // FUN_008d0840 → FUN_00a2f0d0, CCombat ctor 00af7280 (+0x94 = 4)
+    public void DecisionsUseTheRowOfTheGameDifficultyAndSide()   // FUN_008d0840 → FUN_00a2f0d0; CCombat+0x94 = world +0x4c (00432d30 → 00af4980)
     {
         var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
         b.Begin();
         b.State.AiControlled = new[] { true, true };
         int side = b.SideToAct ?? 0;
-        // A computer side: the combat's own difficulty CCombat+0x94 is always 4 → level 6, the Heroic row, on every game
-        // difficulty (was: the game difficulty, Easy / Normal → the Normal row).
-        foreach (int d in new[] { 0, 1, 2, 3 })
+        // A computer side: CCombat+0x94 is the game difficulty (engine scale): Easy / Normal → level 0, the Normal row;
+        // Hard → 4, Heroic → 5, both the Heroic row.
+        foreach (var (d, level, row) in new[] { (0, 0, AiDifficulty.Normal), (1, 0, AiDifficulty.Normal), (2, 4, AiDifficulty.Heroic), (3, 5, AiDifficulty.Heroic) })
         {
             var ai = new OriginalBattleAI { GameDifficulty = d };
             ai.Decide(b, side);
-            Assert.Equal(6, ai.LastLevel);
-            Assert.Equal(AiDifficulty.Heroic, ai.LastRow);
+            Assert.Equal(level, ai.LastLevel);
+            Assert.Equal(row, ai.LastRow);
         }
         // The same AI playing for a human (auto combat) uses level 5.
         var auto = new OriginalBattleAI { GameDifficulty = 0, HumanSides = new[] { true, true } };
