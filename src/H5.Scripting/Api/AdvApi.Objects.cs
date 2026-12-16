@@ -736,6 +736,9 @@ public sealed partial class AdventureScripting
         return mapHero == null || !World.DisabledObjects.ContainsKey(mapHero.Index);
     }
 
+    /// <summary>SharedTypeName's fields of a shared's xdb, by element and field name.</summary>
+    readonly Dictionary<(System.Xml.Linq.XElement, string), string?> _sharedFields = new();
+
     /// <summary>std::search of the argument in the type name; an empty type name never matches.</summary>
     static bool TypeNameMatches(string typeName, string arg) =>
         typeName.Length > 0 && arg.Length <= typeName.Length && typeName.Contains(arg, StringComparison.Ordinal);
@@ -751,7 +754,11 @@ public sealed partial class AdventureScripting
         var raw = o.Shared.Raw;
         string Field(string name, string dflt)
         {
-            var v = raw?.Elements(name).LastOrDefault()?.Value.Trim();
+            // A shared's xdb never changes once loaded: its field is read once (GetObjectNamesByType goes through every
+            // map object each call, and MMH 5.5's scripts call it tens of thousands of times a mission).
+            string? v = null;
+            if (raw != null && !_sharedFields.TryGetValue((raw, name), out v))
+                _sharedFields[(raw, name)] = v = raw.Elements(name).LastOrDefault()?.Value.Trim();
             return string.IsNullOrEmpty(v) ? dflt : v;
         }
         return o.Shared.Tag switch

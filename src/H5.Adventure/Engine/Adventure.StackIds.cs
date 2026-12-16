@@ -34,7 +34,20 @@ public sealed partial class Adventure
         foreach (var c in S.Caravans) Number(c.Army);
         // Garrison objects' armies (and any other map object's army of stack objects): the exe's garrison constructor
         // registers its filled slots' stacks at the load (AUDIT_ADVENTURE "World object id": garrisons 11 + filled slots).
-        foreach (var k in S.Objects.KeysWhere(o => o.Army.Any(s => s is { Id: 0 })).OrderBy(k => k)) Number(S.Objects[k].Army);
+        // In key order. Every script native ends here (AdvApi Reg), a million times in a long MMH 5.5 mission, and nearly
+        // always nothing is unnumbered: look first without allocating, sort only the keys that need it.
+        List<int>? keys = null;
+        foreach (var (k, o) in S.Objects.ReadOnly)
+            if (o != null && Unnumbered(o.Army)) (keys ??= new()).Add(k);
+        if (keys == null) return;
+        keys.Sort();
+        foreach (var k in keys) Number(S.Objects[k].Army);
+    }
+
+    static bool Unnumbered(Stack?[] army)
+    {
+        foreach (var s in army) if (s is { Id: 0 }) return true;
+        return false;
     }
 
     /// <summary>
