@@ -2251,6 +2251,8 @@ public partial class AdventureScreen : Control
         // CCloseCombat (004e0f10): the combat's duration is credited to the player's turn timer.
         _turnTimer?.AddCombat((long)(Time.GetTicksMsec() - _battleStartMs));
         foreach (var h in Session.S.Heroes) World.SyncHero(h);
+        // Ships follow their heroes' nodes: a sea battle's loser leaves his ship behind, the winner keeps his.
+        World.Boats?.Sync();
         Hud.Refresh();
     }
 
@@ -2463,6 +2465,84 @@ public partial class AdventureScreen : Control
         }
         if (best is not { } dest) { GD.Print("[H5] test attack: no monster in reach"); return; }
         GD.Print($"[H5] test attack: hero {hero.Id} → monster at {dest} (cost {bestCost}/{hero.MovePoints})");
+        Plot(hero, dest);
+        GetTree().CreateTimer(1.0).Timeout += () => SendMove(hero, dest);
+    }
+
+    /// <summary>
+    /// Test helper (`--adventure-test-boat`): a battle fought from a ship. The selected hero sails: he walks to the nearest
+    /// free ship on his floor (a real move, which boards it), then attacks the nearest monster or other player's hero he
+    /// has a path to from the ship. Dev cheat: his movement points are refilled before each leg (boarding spends them).
+    /// </summary>
+    bool _testBoatBuilt;
+
+    public void TestBoatAttack()
+    {
+        if (Selected is not { } hero) { GD.Print("[H5] test boat: no hero"); return; }
+        AutoplayRealCombat = true;
+        var g = Session.Game;
+        int Steps(Tile to) => g.FindPath(hero, to) is { } p ? p.Count : int.MaxValue;
+        if (!hero.InBoat)
+        {
+            hero.MovePoints = 1 << 20;
+            var boat = Session.S.Boats.Where(b => b.HeroId < 0 && b.Pos.Floor == hero.Pos.Floor)
+                .Select(b => (b, n: Steps(b.Pos))).Where(t => t.n != int.MaxValue).OrderBy(t => t.n).Select(t => t.b).FirstOrDefault();
+            if (boat == null && !_testBoatBuilt)
+            {
+                // No free ship: one is built at the nearest working shipyard (map shipyard or the player's town with
+                // TB_SHIPYARD; dev: a map shipyard is given to the player and the cost is put in his purse).
+                var me = Session.S.Players.First(p => p.Index == hero.Owner);
+                var yard = Session.Map.Objects.Where(o => o.Pos.Floor == hero.Pos.Floor && g.ShipyardStatus(o.Index) == "ok"
+                        && (o.Kind == ObjectKind.Shipyard || o.Kind == ObjectKind.Town && Session.S.Town(o.Index) is { } t && t.Owner == me.Index && t.Level("TB_SHIPYARD") > 0))
+                    .OrderBy(o => Math.Max(Math.Abs(o.Pos.X - hero.Pos.X), Math.Abs(o.Pos.Y - hero.Pos.Y))).FirstOrDefault();
+                if (yard == null) { GD.Print("[H5] test boat: no ship and no working shipyard"); return; }
+                if (yard.Kind == ObjectKind.Shipyard) Session.S.Obj(yard.Index).Owner = me.Index;
+                me.Purse[Purse.Gold] += 1000;
+                me.Purse[Purse.Wood] += 10;
+                var built = Session.Apply(new BuildShipCmd(yard.Index, hero.Id));
+                GD.Print($"[H5] test boat: ship built at {yard.Kind} {yard.Pos}: {(built.Ok ? "ok" : built.Error)}");
+                _testBoatBuilt = true;
+                GetTree().CreateTimer(1.0).Timeout += TestBoatAttack;
+                return;
+            }
+            if (boat == null) { GD.Print("[H5] test boat: no ship in reach"); return; }
+            GD.Print($"[H5] test boat: hero {hero.Id} boards the ship at {boat.Pos}");
+            Plot(hero, boat.Pos);
+            GetTree().CreateTimer(1.0).Timeout += () => SendMove(hero, boat.Pos);
+            GetTree().CreateTimer(8.0).Timeout += () => { if (hero.InBoat) TestBoatAttack(); else GD.Print("[H5] test boat: not aboard"); };
+            return;
+        }
+        hero.MovePoints = 1 << 20;
+        var targets = Session.Map.OfKind(ObjectKind.Monster)
+            .Where(o => o.Pos.Floor == hero.Pos.Floor && !(Session.S.Objects.TryGetValue(o.Index, out var os) && os.Removed)).Select(o => o.Pos)
+            .Concat(Session.S.Heroes.Where(h => h.Owner != hero.Owner && h.Owner >= 0 && h.Pos.Floor == hero.Pos.Floor && h.InTown < 0).Select(h => h.Pos))
+            .Where(t => Math.Max(Math.Abs(t.X - hero.Pos.X), Math.Abs(t.Y - hero.Pos.Y)) <= 40)
+            .Select(t => (t, n: Steps(t))).Where(t => t.n != int.MaxValue).OrderBy(t => t.n).ToList();
+        if (targets.Count == 0 && Session.S.Heroes.Where(h => h.Owner != hero.Owner && h.Owner >= 0 && h.InTown < 0 && !h.InBoat)
+                .OrderBy(h => Math.Abs(h.Pos.X - hero.Pos.X) + Math.Abs(h.Pos.Y - hero.Pos.Y)).FirstOrDefault() is { } foe)
+        {
+            // Nothing to fight from the ship (a ship meets only ships): dev, the nearest other player's hero is put aboard
+            // a ship on a free water tile near ours, so the battle is a sea battle (both sides on water).
+            var map = Session.Map.Floor(hero.Pos.Floor)!;
+            var spot = Enumerable.Range(-4, 9).SelectMany(dy => Enumerable.Range(-4, 9).Select(dx => new Tile(hero.Pos.X + dx, hero.Pos.Y + dy, hero.Pos.Floor)))
+                .Where(t => t != hero.Pos && map.InBounds(t.X, t.Y) && map.IsWater(t.X, t.Y)
+                    && !Session.S.Boats.Any(b => b.Pos == t) && !Session.S.Heroes.Any(h => h.Pos == t))
+                .Select(t => (t, n: Steps(t))).Where(t => t.n != int.MaxValue && t.n >= 2).OrderBy(t => t.n).Select(t => (Tile?)t.t).FirstOrDefault();
+            if (spot is { } at)
+            {
+                var ship = new BoatState { Id = Session.S.NextBoatId++, Pos = at, HeroId = foe.Id };
+                Session.S.Boats.Add(ship);
+                foe.InBoat = true;
+                foe.BoatId = ship.Id;
+                g.ScriptTeleportHero(foe, at);
+                World.SyncHero(foe);
+                GD.Print($"[H5] test boat: hero {foe.Id} (player {foe.Owner}) put aboard a ship at {at}");
+                targets.Add((at, Steps(at)));
+            }
+        }
+        if (targets.Count == 0) { GD.Print("[H5] test boat: no target in reach from the ship"); return; }
+        var dest = targets[0].t;
+        GD.Print($"[H5] test boat: hero {hero.Id} at {hero.Pos} (aboard) → {dest} ({targets[0].n} steps)");
         Plot(hero, dest);
         GetTree().CreateTimer(1.0).Timeout += () => SendMove(hero, dest);
     }

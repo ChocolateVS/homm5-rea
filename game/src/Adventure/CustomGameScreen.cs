@@ -441,7 +441,7 @@ public static partial class AdventureLauncher
     static ulong? _seed;
     static bool _quitWhenDone;
     static (string Dir, int Count, double Interval)? _shots;
-    static bool _testAttack;
+    static bool _testAttack, _testBoat;
     static Vector2? _click;
     static float? _yaw;
     static bool _go, _endTurn, _meetTest, _chatTest, _spellbook;
@@ -468,6 +468,8 @@ public static partial class AdventureLauncher
         if (arg == "--adventure-real-combat") { AdventureScreen.AutoplayRealCombat = true; return true; }
         if (arg.StartsWith("--adventure-quick-press=")) { AdventureScreen.DevQuickPress = arg["--adventure-quick-press=".Length..]; Options.OptionsStore.Set("adventure_quick_combat", "1"); return true; }
         if (arg == "--adventure-test-attack") { _testAttack = true; return true; }
+        // `--adventure-test-boat`: the selected hero boards the nearest ship, then attacks from it (dev; refills his moves).
+        if (arg == "--adventure-test-boat") { _testBoat = true; return true; }
         if (arg == "--adventure-end-turn") { _endTurn = true; return true; }
         if (arg == "--adventure-meet-test") { _meetTest = true; return true; }
         // `--adventure-chat-test`: the network game's chat line on a local game; what is sent comes back as a line.
@@ -574,6 +576,7 @@ public static partial class AdventureLauncher
         // `--click=` / `--wheel=` / `--press=` … run relative to the map being up (the main menu is skipped).
         H5Reborn.Ui.DevArgs.ScheduleInput(tree);
         if (_testAttack) After(0.5).Timeout += screen.TestAttackNearest;
+        if (_testBoat) After(0.5).Timeout += screen.TestBoatAttack;
         if (_endTurn) After(0.5).Timeout += screen.EndTurn;
         if (_meetTest) After(0.5).Timeout += screen.MeetTest;
         if (_chatTest)

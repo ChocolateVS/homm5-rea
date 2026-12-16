@@ -41,7 +41,9 @@ public partial class BoatLayer : Node3D
         var sailing = new HashSet<int>();
         foreach (var b in s.Boats)
         {
-            if (!_boats.TryGetValue(b.Id, out var node))
+            // A ship whose node went with its hero's (a hero beaten aboard: his model is freed with the ship under it) is
+            // built anew.
+            if (!_boats.TryGetValue(b.Id, out var node) || !IsInstanceValid(node) || node.IsQueuedForDeletion())
             {
                 node = Build(b);
                 if (node == null) continue;
