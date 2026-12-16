@@ -66,6 +66,34 @@ public class GhostPossessionTests(GameDataFixture f)
         Assert.Equal(g0, (gs.Rng.S0, gs.Rng.S1));
     }
 
+    // 008a19e0 logs every roll of a Ghost Mode game (not in a simulated combat): CREATURE_GHOST immune (00c9ac10), else
+    // the result (00c9acc0) — also with no possessor (empty levels, the failure text).
+    [Fact]
+    public void EachRollIsLoggedUnlessSimulated()
+    {
+        var (s, b) = Setup("CREATURE_IMP");
+        var imp = Of(s, "CREATURE_IMP");
+        s.GhostPossess = new[] { 30 };
+        b._ev.Clear();
+        b.PossessionRoll(imp);
+        Assert.Equal(new GhostPossession(imp.Id, false, true), Assert.Single(b._ev));
+        s.GhostPossess = System.Array.Empty<int>();
+        b._ev.Clear();
+        b.PossessionRoll(imp);
+        Assert.Equal(new GhostPossession(imp.Id, false, false), Assert.Single(b._ev));
+        s.Simulated = true;
+        b._ev.Clear();
+        b.PossessionRoll(imp);
+        Assert.Empty(b._ev);
+
+        var (gs, gb) = Setup("CREATURE_GHOST");
+        gs.GhostPossess = System.Array.Empty<int>();
+        var ghost = Of(gs, "CREATURE_GHOST");
+        gb._ev.Clear();
+        gb.PossessionRoll(ghost);
+        Assert.Equal(new GhostPossession(ghost.Id, true, false), Assert.Single(gb._ev));
+    }
+
     // 008a6c40 rolls at every turn start of a neutral stack (Battle.BeginTurn).
     [Fact]
     public void TheNeutralStackRollsWhenItsTurnBegins()

@@ -252,10 +252,10 @@ public class GhostModeTests
             && g.Engine.S.Objects.ContainsKey(i));
         Assert.Null(g.Touch(g.Waiting, gh, map.Objects[obj].Pos, "touch", obj, hero: false));
         Assert.Equal("GHOST_POSSESS", g.LastSign(me));
-        Assert.Null(g.G.PossessLevels(obj, enemy));   // pending until the next processing
+        Assert.Empty(g.G.PossessLevels(obj, enemy)!);   // pending until the next processing
         g.EndTurn();
         Assert.Equal(new[] { gh.Level(GhostSkills.Possess) }, g.G.PossessLevels(obj, enemy));
-        Assert.Null(g.G.PossessLevels(obj, me));   // the possessor is never on the attacker's team
+        Assert.Empty(g.G.PossessLevels(obj, me)!);   // the possessor is never on the attacker's team
         Assert.Equal(new[] { gh.Level(GhostSkills.Possess) }, g.Engine.GhostPossessHook!(obj, enemy));
     }
 }

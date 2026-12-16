@@ -302,6 +302,19 @@ public static class CombatLogText
     public static string Resisted(CombatScreen s, SpellResisted r) =>
         FillEntry(s, Template("SpellResisted"), null, r.Target, Escape(s.SpellName(r.Spell)), 0, 0);
 
+    /// <summary>
+    /// Ghost Mode possession (008a19e0): CCombatLogGhostImmuneToPossess (ctor 00c9ac10, vt 00e92300, text 00c9a170 =
+    /// COMBAT_LOG_GHOST_IMMUNE_TO_POSSESS index 0) or CCombatLogGhostPossessCreature (ctor 00c9acc0, vt 00e9235c, text
+    /// 00c9a1b0 = COMBAT_LOG_GHOST_POSSESS_CREATURE index 0 when +0x4c (possessed) is set, else 1); the source (+0x2c) is
+    /// the rolling stack.
+    /// </summary>
+    public static string? GhostPossession(CombatScreen s, GhostPossession g)
+    {
+        if (CombatLogTexts(g.Immune ? "COMBAT_LOG_GHOST_IMMUNE_TO_POSSESS" : "COMBAT_LOG_GHOST_POSSESS_CREATURE") is not { } t) return null;
+        int i = g.Immune || g.Possessed ? 0 : 1;
+        return i < t.Count ? FillEntry(s, t[i], g.UnitId, null, null, 0, 0) : null;
+    }
+
     public static string Morale(CombatScreen s, MoraleProc m) =>
         FillEntry(s, Template(m.Good ? "Spells/EffectGoodMorale" : "Spells/EffectBadMorale"), m.UnitId, null, null, 0, 0);
 

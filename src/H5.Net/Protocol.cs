@@ -105,8 +105,9 @@ public static class ProtocolInfo
     /// 50: combat AI: the position value's measures, accumulation, bonus and health terms in x87 steps (single precision,
     /// chopped), the think's own unit without its ATB bonus term, flee rule 1 (FUN_00c97040), the gate open while a unit stands in it.
     /// 51: Ghost Mode possession rolled per activation in combat (<c>BattleState.GhostPossess</c>, <c>Unit.Possessed</c>;
-    /// 008a6c40 → 008a19e0), no longer doubled base stats for the whole battle.</summary>
-    public const int Version = 51;
+    /// 008a6c40 → 008a19e0), no longer doubled base stats for the whole battle.
+    /// 52: Ghost Mode battles against map monsters always carry the possess levels (empty with no possessor) and log each roll.</summary>
+    public const int Version = 52;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

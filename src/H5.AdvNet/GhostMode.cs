@@ -725,17 +725,18 @@ public sealed class GhostMode
     /// <paramref name="attacker"/> starts (<see cref="H5.Combat.BattleState.GhostPossess"/>): the possessor 0044d920 —
     /// among the active enchanters whose player is active (vf 0x6c == 1; taken as every ghost owner) on another team than
     /// the attacker's (combat vf 0x84(1), the attacking army), the player with the largest Σ Possess (strictly larger
-    /// wins, so the lowest index on a tie) — then that player's enchanters in list order (0044db60's loop). Null when no
-    /// ghost possesses it. The roll itself is the combat's, at each activation (008a6c40 → 008a19e0).
+    /// wins, so the lowest index on a tie) — then that player's enchanters in list order (0044db60's loop). Empty when no
+    /// ghost possesses it: in a Ghost Mode game every map monster has the enchant interface (004ef500), so the combat still
+    /// logs each activation's failed possession (008a19e0). The roll itself is the combat's (008a6c40 → 008a19e0).
     /// </summary>
     public int[]? PossessLevels(int obj, int attacker)
     {
-        if (TargetOf(false, obj) is not { Kind: "possess" } t) return null;
+        if (TargetOf(false, obj) is not { Kind: "possess" } t) return [];
         var mine = t.Enchanters.Select(e => Find(e.Ghost)).OfType<Ghost>().Where(x => Enemies(x.Owner, attacker)).ToList();
-        if (mine.Count == 0) return null;
+        if (mine.Count == 0) return [];
         var best = mine.GroupBy(x => x.Owner).Select(g => (Player: g.Key, Sum: g.Sum(x => x.Level(GhostSkills.Possess))))
             .OrderByDescending(x => x.Sum).ThenBy(x => x.Player).First();
-        if (best.Sum <= 0) return null;
+        if (best.Sum <= 0) return [];
         return mine.Where(x => x.Owner == best.Player).Select(x => x.Level(GhostSkills.Possess)).ToArray();
     }
 

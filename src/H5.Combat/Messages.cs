@@ -99,6 +99,7 @@ public sealed record SurrenderCmd : BattleCommand
 [JsonDerivedType(typeof(StackChanged), "stack_changed")]
 [JsonDerivedType(typeof(TurnStarted), "turn")]
 [JsonDerivedType(typeof(MoraleProc), "morale")]
+[JsonDerivedType(typeof(GhostPossession), "ghost_possession")]
 [JsonDerivedType(typeof(LuckProc), "luck")]
 [JsonDerivedType(typeof(Moved), "moved")]
 [JsonDerivedType(typeof(Teleported), "teleported")]
@@ -133,6 +134,9 @@ public sealed record Reserved(int UnitId) : BattleEvent;
 public sealed record StackChanged(int UnitId, string CreatureId, int Count, bool New) : BattleEvent;
 public sealed record TurnStarted(int Actor, double Time) : BattleEvent;
 public sealed record MoraleProc(int UnitId, bool Good) : BattleEvent;
+/// <summary>Ghost Mode possession roll logged at a stack's activation (008a19e0: CCombatLogGhostImmuneToPossess 00c9ac10 /
+/// CCombatLogGhostPossessCreature 00c9acc0, not in a simulated combat).</summary>
+public sealed record GhostPossession(int UnitId, bool Immune, bool Possessed) : BattleEvent;
 public sealed record LuckProc(int UnitId, bool Good) : BattleEvent;
 public sealed record Moved(int UnitId, IReadOnlyList<Cell> Path, bool Flying) : BattleEvent;
 public sealed record Teleported(int UnitId, Cell From, Cell To) : BattleEvent;

@@ -1189,6 +1189,10 @@ public partial class CombatScreen : Control
                 if (View(sr.Target) is { } rv) _signs.Event(rv, rv.SignAnchor, "SpellResisted");
                 break;
 
+            case GhostPossession gp:
+                if (CombatLogText.GhostPossession(this, gp) is { } gpl) Hud.Log.AddLine(gpl);
+                break;
+
             case MoraleProc mp:
                 Hud.Log.AddLine(CombatLogText.Morale(this, mp));
                 if (View(mp.UnitId) is { } moraleView)
