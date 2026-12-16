@@ -165,6 +165,47 @@ public class SessionTests
     }
 
     [Fact]
+    public void MoveWithoutMovementPointsIsRefusedToTheSenderWithTheEngineReason()
+    {
+        // 008dffd0 → 008db000: HERO_NO_MOVEPOINTS; the client shows it on the host's refusal (AdvNetGame.CommandRefused).
+        var h = new Harness(2);
+        var g = h.Session.Game;
+        int p0 = h.Session.MapPlayerOf(0);
+        var a = g.S.Heroes.First(x => x.Owner == p0 && x.Alive && !x.Garrisoned);
+        a.MovePoints = 0;
+        var floor = g.Map.Floor(a.Pos.Floor)!;
+        var spot = Enumerable.Range(-1, 3).SelectMany(dx => Enumerable.Range(-1, 3).Select(dy => a.Pos.Offset(dx, dy)))
+            .First(t => t != a.Pos && floor.InBounds(t.X, t.Y) && !floor.IsBlocked(t.X, t.Y));
+        Assert.False(h.Send(0, AdvNetCommands.Adv(new MoveHeroCmd(a.Id, spot))));
+        Assert.Equal("side 0: not enough movement points", h.Rejections.Single());
+    }
+
+    [Fact]
+    public void LevelUpGainedInAnotherPlayersTurnIsAnsweredByTheOwnerClientOnItsTurn()
+    {
+        // The owner's client sees the owed level-up on its copy (AdventureScreen.OwedLevelUp, network too) and its
+        // answer is taken on its turn; until then the host refuses the owner's end of turn.
+        var h = new Harness(2);
+        var g = h.Session.Game;
+        int p1 = h.Session.MapPlayerOf(1);
+        var hero = g.S.Heroes.First(x => x.Owner == p1 && x.Alive);
+        Assert.NotEqual(p1, g.Current.Index);
+        g.GainExperience(hero, g.Core.Experience.For(hero.Level + 1) - hero.Experience, modifiersApplied: true);
+        Assert.Single(hero.PendingLevelUps);
+        h.Tick(1000);
+        Assert.True(h.Send(0, AdvNetCommands.Adv(new EndTurnCmd())), string.Join("; ", h.Rejections));
+        for (int i = 0; i < 20 && !h.Clients[1].IsMyTurn; i++) h.Tick(1000);
+        Assert.True(h.Clients[1].IsMyTurn);
+        Assert.Single(h.Clients[1].View.Heroes.First(x => x.Id == hero.Id).PendingLevelUps);
+        Assert.False(h.Send(1, AdvNetCommands.Adv(new EndTurnCmd())));
+        Assert.Equal("side 1: a hero has a pending level-up", h.Rejections[^1]);
+        Assert.True(h.Send(1, AdvNetCommands.Adv(new ChooseLevelUpCmd(hero.Id, 0))), string.Join("; ", h.Rejections));
+        Assert.Empty(hero.PendingLevelUps);
+        Assert.Empty(h.Clients[1].View.Heroes.First(x => x.Id == hero.Id).PendingLevelUps);
+        Assert.False(h.Clients[1].Desynced);
+    }
+
+    [Fact]
     public void HumanVersusHumanBattleIsFoughtByBothClients()
     {
         var h = new Harness(2);

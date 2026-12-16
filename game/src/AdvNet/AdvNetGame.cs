@@ -28,6 +28,8 @@ public sealed class AdvNetGame
     public event Action? Updated;
     public event Action<BattleReplica>? BattleStarted;
     public event Action<string>? Rejected;
+    /// <summary>The host refused one of this client's adventure commands (the command as sent, the engine's reason).</summary>
+    public event Action<AdvCommand, string>? CommandRefused;
     /// <summary>"Simultaneous turns finished" must be shown (CEventSimultaneousConflict with the message flag).</summary>
     public event Action? SimultaneousTurnsFinished;
     /// <summary>Network save notices from the host: {"ordered","by"}, {"saved"} (+ "id" on a dedicated server) or {"failed","error"}.</summary>
@@ -55,6 +57,7 @@ public sealed class AdvNetGame
         {
             case GameUpdate u:
             {
+                if (u.ClientSeq is { } done) _sentAdv.Remove(done);
                 int mapEdits = Replica.MapEdits, resyncs = Replica.Resyncs;
                 Replica.Apply(u);
                 // The host changed its map (script edits, spawns) or resent everything: bring every model in line
@@ -85,6 +88,7 @@ public sealed class AdvNetGame
             case CommandRejected rej:
                 GD.Print($"[advnet] command rejected: {rej.Reason}");
                 Rejected?.Invoke(rej.Reason);
+                if (_sentAdv.Remove(rej.ClientSeq, out var refused)) CommandRefused?.Invoke(refused, rej.Reason);
                 break;
         }
     }
@@ -104,7 +108,15 @@ public sealed class AdvNetGame
     }
 
     public bool Busy => _pending() > 0;
-    public int Send(AdvCommand c) => _send(AdvNetCommands.Adv(c));
+    // The adventure commands awaiting the host's answer, by client sequence number (a refusal names only the number).
+    readonly Dictionary<int, AdvCommand> _sentAdv = new();
+
+    public int Send(AdvCommand c)
+    {
+        int seq = _send(AdvNetCommands.Adv(c));
+        _sentAdv[seq] = c;
+        return seq;
+    }
     public int Send(BattleCommand c) => _send(AdvNetCommands.Battle(c));
     public int Chat(string text) => _send(AdvNetCommands.Chat(text));
     /// <summary>Answers a script dialog the host routed to this player (yes / no; OK = yes).</summary>

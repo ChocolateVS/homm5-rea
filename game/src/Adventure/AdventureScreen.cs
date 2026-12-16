@@ -723,6 +723,18 @@ public partial class AdventureScreen : Control
 
     const string NoMovePointsError = "not enough movement points";
 
+    /// <summary>
+    /// The engine refused a move of this player's hero: with "not enough movement points" the sign HERO_NO_MOVEPOINTS
+    /// rises over the hero. In a network game the host's refusal arrives here too (<see cref="AdvNet.AdvNetGame.CommandRefused"/>):
+    /// in the exe the sign is a world message (009c90b0 → 009c8ef0 → NWorld::CMessage 00c20990, posted through 00a7d650),
+    /// so it reaches the player's screen whichever machine ran the move.
+    /// </summary>
+    internal void OnMoveRefused(int heroId, string? error)
+    {
+        if (error != NoMovePointsError || Session.S.Heroes.FirstOrDefault(h => h.Id == heroId) is not { } hero) return;
+        FlyTextAt(World.TileCenter(hero.Pos), AdvTexts.Rpg("HERO_NO_MOVEPOINTS"), reserveMs: 0);
+    }
+
     void SendMove(HeroState hero, Tile dest)
     {
         // The markers stay while the hero walks and vanish as he reaches them (AnimateMove → PassPath, 005b08e0).
@@ -733,8 +745,7 @@ public partial class AdventureScreen : Control
         // 008dffd0: a route of two nodes or more whose first step the hero cannot pay (vf 0x48 = 008dad60: the affordable
         // nodes, vf 0x38 = 008d9c70, + 1 must exceed 1) raises the movable's vf 0x48 = 008db000 instead of moving:
         // HERO_NO_MOVEPOINTS over the hero, started at the world time itself (world vf 0x9c, off the sign clock).
-        if (!moved.Ok && moved.Error == NoMovePointsError)
-            FlyTextAt(World.TileCenter(hero.Pos), AdvTexts.Rpg("HERO_NO_MOVEPOINTS"), reserveMs: 0);
+        if (!moved.Ok) OnMoveRefused(hero.Id, moved.Error);
         // The rest of the route stays with the hero (the engine keeps it; shown again once the move has played).
         _routeDirty = true;
     }
@@ -846,13 +857,16 @@ public partial class AdventureScreen : Control
     /// </summary>
     HeroState? OwedLevelUp()
     {
-        if (Session.IsRemote || !Session.IsHumanTurn || Session.PendingEvents > 0 || Session.S.Battle != null || Session.S.Choice != null) return null;
-        int me = Session.Game.Current.Index;
+        if (!Session.IsHumanTurn || Session.PendingEvents > 0 || Session.S.Battle != null || Session.S.Choice != null) return null;
+        int me = Session.IsRemote ? Session.Human.Index : Session.Game.Current.Index;
         return Session.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner == me && h.PendingLevelUps.Count > 0 && !_levelUpRefused.Contains(h.Id));
     }
 
     /// <summary>Heroes whose owed level-up choice the engine refused (not asked again every frame).</summary>
     readonly HashSet<int> _levelUpRefused = new();
+
+    /// <summary>The host refused this client's level-up choice for the hero (network game): not asked again every frame.</summary>
+    internal void OnLevelUpRefused(int heroId) => _levelUpRefused.Add(heroId);
 
     async void AnswerOwedLevelUp(HeroState h)
     {
@@ -860,7 +874,8 @@ public partial class AdventureScreen : Control
         try
         {
             await LevelUp(h);
-            if (h.PendingLevelUps.Count > 0) _levelUpRefused.Add(h.Id);
+            // Network game: the host's refusal comes later (OnLevelUpRefused); the copy here is replaced by its answer.
+            if (!Session.IsRemote && h.PendingLevelUps.Count > 0) _levelUpRefused.Add(h.Id);
         }
         catch (Exception e) { GD.PushError($"[H5] adventure level-up {h.Id}: {e}"); }
         _playing = false;
@@ -1786,6 +1801,9 @@ public partial class AdventureScreen : Control
             if (Autoplay) pick = 0;
             else await Dialog(done => AdvDialogs.LevelUp(_dialogLayer, h, offer, p => { pick = p; done(); }));
             if (!Session.Apply(new ChooseLevelUpCmd(h.Id, pick)).Ok) break;
+            // Network game: the host answers with an update that replaces the hero; a further level is asked then, on
+            // the fresh copy (OwedLevelUp), not on this one whose list the answer has not reached yet.
+            if (Session.IsRemote) break;
         }
     }
 

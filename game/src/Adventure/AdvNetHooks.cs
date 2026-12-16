@@ -30,6 +30,13 @@ static class AdvNetHooks
             })).CallDeferred();
             net.BattleStarted += StartBattle;
             var screen = AdventureScreen.Open(session);
+            net.CommandRefused += (cmd, reason) =>
+            {
+                if (cmd is H5.Adventure.Engine.MoveHeroCmd m)
+                    Callable.From(() => screen.WhenLoaded(() => screen.OnMoveRefused(m.HeroId, reason))).CallDeferred();
+                else if (cmd is H5.Adventure.Engine.ChooseLevelUpCmd lu)
+                    Callable.From(() => screen.WhenLoaded(() => screen.OnLevelUpRefused(lu.HeroId))).CallDeferred();
+            };
             net.SaveNotice += n => Callable.From(() => screen.WhenLoaded(() => Save.SaveManager.ShowNetSaveNotice(screen, n))).CallDeferred();
             if (net.Replica.Settings.GhostMode) screen.WhenLoaded(() => screen.AddChild(new GhostController(net, screen)));
             screen.WhenLoaded(() => screen.AddChild(new NetScriptDialogs(net, screen)));
