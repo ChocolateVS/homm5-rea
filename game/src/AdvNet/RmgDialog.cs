@@ -16,7 +16,7 @@ namespace H5Reborn.AdvNet;
 /// 4 → CheckBoxTemplate 0x0079e6f0) and added to OptionsContainer. A combo row's CheckBox fixes its value: unchecked,
 /// the combo is disabled (vf 0x2c 0x0079dcf0) and the option is random. Create generates the map with the ported
 /// generator (src/H5.Rmg) and shows its minimap; Close hands the options back. All peers regenerate the same map from
-/// these options and the seed. "Save Map" is disabled: there is no .h5m writer yet.
+/// these options and the seed. "Save Map" writes the generated map to the install's Maps folder (RmgMapSave).
 /// </summary>
 public partial class RmgDialog : UiScreen
 {
@@ -65,11 +65,12 @@ public partial class RmgDialog : UiScreen
         AddChild(_minimap);
         SetVisible("ProgressPanel", false);     // 0x00799b60 hides ProgressBarBox (vf 0x44(0)); the panel shows while generating
         SetVisible("ProgressBarBox", false);
-        if (Find("SaveBtn") is { } save) save.Enabled = false;
+        if (Find("SaveBtn") is { } save) save.Enabled = false;   // Save.(WindowMSButton).xdb: Enabled false until a map exists
         // MapNameEdit keeps its empty TextString: 0x00799b60 only looks it up (+0x1a4); 0x00798290 reads it back, and an
         // empty or invalid name falls back to the pattern name (+0x258) built from the Maps/RMG numbers 0x00798e40 scans.
         Bus.On("create", Generate);
         Bus.On("back", Close);
+        Bus.On("save", SaveMap);
         Update();
     }
 
@@ -264,17 +265,18 @@ public partial class RmgDialog : UiScreen
         // The exe generates inside one frame (screen step 0x0079a760 state 1 → 0x00799780) and repaints the screen from
         // the progress callback (0x007977d0); Godot draws only between frames, so the generation runs on a worker and
         // the bar is set from the main loop. The screen takes no input meanwhile, as in the exe's single frame.
-        (H5.Adventure.Map.AdvMap Map, List<uint[]> Minimaps) Work()
+        (H5.Adventure.Map.AdvMap Map, List<uint[]> Minimaps, RmgResult Result) Work()
         {
             var gen = new RmgGenerator(AdvNetGame.Maps.Rmg, o) { Progress = sync ? null : p => Callable.From(() => OnProgress(p)).CallDeferred() };
             var xdb = new XdbLoader(fs);     // the worker's own loader (PakFileSystem reads are thread-safe)
-            var map = gen.Generate().ToAdvMap(new H5.Adventure.Map.SharedCatalog(xdb));
+            var result = gen.Generate();
+            var map = result.ToAdvMap(new H5.Adventure.Map.SharedCatalog(xdb));
             // 0x0090a380: with EP_GENERATE_MINIMAP unchecked the map is saved without minimap textures.
             var src = new RmgMinimap.Sources(xdb);
             var images = minimap ? RmgMinimap.Floors(map).Select(f => RmgMinimap.Build(map, f, src)).ToList() : new List<uint[]>();
-            return (map, images);
+            return (map, images, result);
         }
-        void Done((H5.Adventure.Map.AdvMap Map, List<uint[]> Minimaps)? r, Exception? e)
+        void Done((H5.Adventure.Map.AdvMap Map, List<uint[]> Minimaps, RmgResult Result)? r, Exception? e)
         {
             _busy = false;
             GenerationFinished();
@@ -282,6 +284,11 @@ public partial class RmgDialog : UiScreen
             // 0x0079d8b0: the minimap shows the saved map's thumbnailImages, hold 6000 / fade 3000 ms.
             _minimap.SetImages(r!.Value.Minimaps.Select(px => (Texture2D)ImageTexture.CreateFromImage(H5Reborn.Adventure.MapThumbnails.ToImage(px))).ToList(), 6000, 3000);
             _generated = RmgSettings.From(o);
+            _result = r.Value.Result;
+            _resultMinimap = minimap;
+            _saves = 0;
+            _guid = Guid.NewGuid().ToString().ToUpperInvariant();
+            if (Find("SaveBtn") is { } save) save.Enabled = true;
         }
         if (_sync)
         {
@@ -297,6 +304,32 @@ public partial class RmgDialog : UiScreen
     }
 
     bool _busy, _sync;
+    RmgResult? _result;
+    bool _resultMinimap;
+    int _saves;
+    string _guid = "";
+
+    /// <summary>
+    /// Save Map (0x00798790 → 0x00798530 → 0x00908da0): the name typed in MapNameEdit, else "RMG Map"; the .h5m goes to
+    /// the install's Maps folder as the name with underscores (".1", ".2" … while taken). Each save of the same map adds
+    /// its caption files (RmgSaveInfo.Saves). Below 10 MB free the save is refused (NotEnoughDiskSpace texts).
+    /// </summary>
+    void SaveMap()
+    {
+        if (_busy || _result == null) return;
+        var name = (Find("MapNameEdit") as UiEditLine)?.Value is { Length: > 0 } typed ? typed : "RMG Map";
+        try
+        {
+            var dir = H5.Core.IO.InstallPath.ResolveOrCombine(Game.Instance.Install.Root, "Maps");
+            var path = RmgMapSave.Save(_result, new RmgSaveInfo(name, _guid, _resultMinimap, _saves + 1), new XdbLoader(Game.Instance.Fs), dir);
+            if (path == null) { UiNavigator.ShowOverlay(new MessageNotice(AdvNetScreens.Text("UI/RMGScreen/NotEnoughDiskSpaceText.txt"))); return; }
+            _saves++;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            UiNavigator.ShowOverlay(new MessageNotice(AdvNetScreens.Text("UI/RMGScreen/CantSaveMapText.txt")));
+        }
+    }
     float _progress;
 
     /// <summary>0x00796e20, before generating: the minimap windows hidden (0x0079d860(0)), ProgressPanel and ProgressBarBox shown, the bar at 0, the last reported value (+0x3d0) 0.</summary>

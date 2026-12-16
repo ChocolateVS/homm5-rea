@@ -106,6 +106,38 @@ public sealed class RmgParams
     public List<string> GroundTerrainLights = new();       // +0x1f4
     public string? Obelisk, Grail;
     public List<string> WaterTreasures = new();
+    /// <summary>The text references of SRMGParams the map save uses (0x0090cb00, 0x00906660), read from the data.</summary>
+    public RmgParamTexts Texts = new();
+}
+
+/// <summary>
+/// SRMGParams text references (RMG/Params/Default.xdb): MapName ("[Random Map] This is MapName"), MapDescription (the
+/// &lt;value=…&gt; pattern 0x00906660 fills), ObjectiveCaption / ObjectiveDescription and their RMG (grail) variants,
+/// DefaultRMGObjective / DefaultGrailObjective, TextWith / TextWithout (underground), TextWithWater / TextWithoutWater,
+/// MapSizeNames and MonsterStrenghtNames. A missing reference or file reads as "".
+/// </summary>
+public sealed class RmgParamTexts
+{
+    public string MapName = "", MapDescription = "", ObjectiveCaption = "", ObjectiveDescription = "",
+        ObjectiveRMGCaption = "", ObjectiveRMGDescription = "", DefaultRMGObjective = "", DefaultGrailObjective = "",
+        TextWith = "", TextWithout = "", TextWithWater = "", TextWithoutWater = "";
+    public List<string> MapSizeNames = new(), MonsterStrenghtNames = new();
+
+    public static RmgParamTexts Load(XdbLoader xdb, XElement r, string path)
+    {
+        string T(XElement? e) => xdb.ReadText((string?)e?.Attribute("href"), path) ?? "";
+        List<string> L(string name) => r.Element(name)?.Elements("Item").Select(T).ToList() ?? new();
+        return new RmgParamTexts
+        {
+            MapName = T(r.Element("MapName")), MapDescription = T(r.Element("MapDescription")),
+            ObjectiveCaption = T(r.Element("ObjectiveCaption")), ObjectiveDescription = T(r.Element("ObjectiveDescription")),
+            ObjectiveRMGCaption = T(r.Element("ObjectiveRMGCaption")), ObjectiveRMGDescription = T(r.Element("ObjectiveRMGDescription")),
+            DefaultRMGObjective = T(r.Element("DefaultRMGObjective")), DefaultGrailObjective = T(r.Element("DefaultGrailObjective")),
+            TextWith = T(r.Element("TextWith")), TextWithout = T(r.Element("TextWithout")),
+            TextWithWater = T(r.Element("TextWithWater")), TextWithoutWater = T(r.Element("TextWithoutWater")),
+            MapSizeNames = L("MapSizeNames"), MonsterStrenghtNames = L("MonsterStrenghtNames"),
+        };
+    }
 }
 
 /// <summary>One weighted pool entry: a building with a point cost and guard level (NewShopBuildings etc.).</summary>
@@ -231,6 +263,7 @@ public sealed class RmgDatabase
         db.Listing = db.Templates.OrderBy(kv => rank.TryGetValue(kv.Key, out var r) ? r : int.MaxValue)
             .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Value).ToList();
         db.Params = ParseParams(xdb.Load(ParamsPath).Root!, ParamsPath);
+        db.Params.Texts = RmgParamTexts.Load(xdb, xdb.Load(ParamsPath).Root!, ParamsPath);
         db.LoadRaces();
         db.LoadCreatures();
         db.LoadArtifacts();

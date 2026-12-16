@@ -35,6 +35,12 @@ public sealed class RmgObject
     public (int X, int Y)? ShipTile; // shipyards: "ShipTile" (0x00915120), the ship's offset from the position
     /// <summary>"pointLights" written by the underground classes (lit statics: one, towns: four); Pos relative to the object.</summary>
     public List<RmgPointLight> PointLights = new();
+    /// <summary>A dwelling's creaturesEnabled (0x0091e910: tiers from the fourth on, without random towns, four entries with [tier − 3] = 1).</summary>
+    public int[]? CreaturesEnabled;
+    /// <summary>A dwelling's LinkToTown (0x0091e910 with random towns: the zone's town once placed, with RndSource RND_TOWN).</summary>
+    public RmgObject? LinkToTown;
+    /// <summary>The Grail's RandomShiftRadius (0x00914a60).</summary>
+    public int RandomShiftRadius;
     public float Rot => Angle ?? Quarter * MathF.PI / 2;
 }
 
@@ -506,7 +512,8 @@ public sealed partial class RmgGenerator
                 float a = QuarterAngle(Rng.Next(4));
                 if (FootprintFits(z, x, y, a, d))
                 {
-                    CreateObject(r, z, g, x, y, a, "graal");
+                    // 0x00914a60 writes RandomShiftRadius (its argument: 5 on every stock grail map).
+                    CreateObject(r, z, g, x, y, a, "graal").RandomShiftRadius = 5;
                     z.RoadNodes.Add((x, y));
                     Floors[z.Floor].Flags[Floors[z.Floor].At(x, y)] = TileFlags.Active;
                     placed = true;
@@ -694,7 +701,17 @@ public sealed partial class RmgGenerator
                 if (_o.RandomTowns) shared = $"MapObjects/Random/RandomDwelling{tier + 1}.xdb";
                 else if (tier >= race.Dwellings.Count) return;
                 else shared = race.Dwellings[tier];
-                if (PlaceRandom(r, z, shared, SpreadCandidates(z, z.Tiles, 2, 3), "dwelling") == null) return;
+                var o = PlaceRandom(r, z, shared, SpreadCandidates(z, z.Tiles, 2, 3), "dwelling");
+                if (o == null) return;
+                // 0x0091e910 after the creation: without random towns a tier from the fourth on (table entry
+                // >= 0x00ff9ba8) gets creaturesEnabled = four zeros with [tier - 3] = 1; with random towns every
+                // dwelling of a zone whose town is placed (+0xf8) gets RndSource 2 (RND_TOWN) and LinkToTown +0xfc.
+                if (!_o.RandomTowns)
+                {
+                    if (tier >= 3) { o.CreaturesEnabled = new int[4]; if (tier - 3 < 4) o.CreaturesEnabled[tier - 3] = 1; }
+                }
+                else if (z.TownPlaced)
+                    o.LinkToTown = r.Objects.FirstOrDefault(t => t.Note == "town" && t.Zone == z.Id);
             }
     }
 

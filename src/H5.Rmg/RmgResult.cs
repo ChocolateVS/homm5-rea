@@ -33,8 +33,14 @@ public sealed class RmgResult
 
     static readonly string[] PlayerColours = { "PCOLOR_RED", "PCOLOR_BLUE", "PCOLOR_GREEN", "PCOLOR_YELLOW", "PCOLOR_ORANGE", "PCOLOR_TEAL", "PCOLOR_PURPLE", "PCOLOR_TAN" };
 
-    /// <summary>Builds the engine's map model (objects with shared descriptors, players, floors with terrain and blocking).</summary>
-    public AdvMap ToAdvMap(SharedCatalog catalog)
+    /// <summary>
+    /// Builds the engine's map model (objects with shared descriptors, players, floors with terrain and blocking), as the
+    /// exe plays a generated map: from its saved descriptor, the objects named "item_%d" (0x009145b0) and the map at
+    /// <paramref name="xdbPath"/> (default the generator's own RMGTemp/CurrentMap/map.xdb, 0x0090cb00; a saved map's
+    /// Maps/RMG/&lt;GUID&gt;/map.xdb when started from the custom-game list), which the random towns' and dwellings'
+    /// DBID hashes (00bf6d60) read.
+    /// </summary>
+    public AdvMap ToAdvMap(SharedCatalog catalog, string xdbPath = MapFiles.GeneratedMapXdb)
     {
         var g = Generator;
         var m = new AdvMap
@@ -48,6 +54,7 @@ public sealed class RmgResult
             HasSurface = true, HasUnderground = g.HasUnderground,
             CustomGameMap = true,
             RandomMoons = true,
+            XdbPath = xdbPath,
         };
         for (int p = 0; p < 8; p++)
         {
@@ -95,9 +102,9 @@ public sealed class RmgResult
                     mo.RandomHero = true;
                     break;
                 case ObjectKind.Artifact: mo.ArtifactId = o.Def.ArtifactId; break;
-                case ObjectKind.Dwelling when Objects.FirstOrDefault(t => t.Note == "town" && t.Zone == o.Zone) is { } zoneTown:
-                    // 0x0091e910: in a zone whose town is placed (zone +0xf8) every dwelling gets RndSource RND_TOWN and
-                    // LinkToTown = that town (+0xfc), which a random dwelling's race follows (0041b9f0).
+                case ObjectKind.Dwelling when o.LinkToTown is { } zoneTown:
+                    // 0x0091e910: with random towns, in a zone whose town is placed (zone +0xf8) every dwelling gets
+                    // RndSource RND_TOWN and LinkToTown = that town (+0xfc), which a random dwelling's race follows (0041b9f0).
                     mo.RndSource = 2;
                     mo.LinkToTownUid = UidOf(Objects.IndexOf(zoneTown), zoneTown);
                     break;
@@ -117,7 +124,8 @@ public sealed class RmgResult
         return m;
     }
 
-    static string UidOf(int index, RmgObject o) => $"item_RMG{index:D5}_{o.X}_{o.Y}_{o.Floor}";
+    /// <summary>The object's id in the saved map.xdb: "item_" + sprintf("%d", ItemId) (0x009145b0).</summary>
+    static string UidOf(int index, RmgObject o) => "item_" + o.ItemId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     static ObjectKind KindOf(string sharedTag) => sharedTag switch
     {

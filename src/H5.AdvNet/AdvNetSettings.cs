@@ -213,10 +213,10 @@ public sealed class AdvMapSource
         if (s.Rmg != null)
         {
             var res = new RmgGenerator(Rmg, s.Rmg.ToOptions()).Generate();
-            var map = res.ToAdvMap(new SharedCatalog(new XdbLoader(_fs)));
-            // Its files: the game data under the generated map's path (MapFiles.Generated), so the map scripts start as
-            // on the exe's RMGTemp/CurrentMap/map.xdb.
-            return new LoadedMap(db, map, MapFiles.Generated(_fs), null);
+            // As the exe: the generated map is saved to RMGTemp/CurrentMap/ (0x0090cb00) and loaded from there, so its
+            // objects are the saved items (item_N) at that path and random towns / dwellings resolve from those names.
+            var (map, mapFiles) = RmgMapSave.Play(res, db.Core, _fs);
+            return new LoadedMap(db, map, mapFiles, null);
         }
         // An uploaded user map (dedicated server) is played even when the host has a map of the same name.
         var uploaded = s.Map!.StartsWith("user:", StringComparison.OrdinalIgnoreCase) ? Upload(s.UserMapHash) : null;

@@ -70,6 +70,13 @@ public sealed class MapFiles : IDisposable
     public static MapFiles Generated(PakFileSystem game) =>
         new(game, GeneratedMapXdb, null, "(generated)") { IsGenerated = true };
 
+    /// <summary>
+    /// A generated map as the exe plays it: saved (an .h5m image in memory, <paramref name="h5m"/>) and loaded from
+    /// <paramref name="mapXdbPath"/> (the generator's <see cref="GeneratedMapXdb"/>); scripts as <see cref="Generated"/>.
+    /// </summary>
+    public static MapFiles GeneratedFrom(PakFileSystem game, byte[] h5m, string mapXdbPath = GeneratedMapXdb) =>
+        new(game, mapXdbPath, new PakArchive(new MemoryRandomAccessSource(h5m, "(generated)")), "(generated)") { IsGenerated = true };
+
     /// <summary>Opens a user map (.h5m). Its first map.xdb entry is the descriptor.</summary>
     public static MapFiles FromH5m(PakFileSystem game, string h5mPath)
     {

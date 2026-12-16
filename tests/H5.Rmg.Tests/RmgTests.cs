@@ -637,6 +637,57 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
         int at = 0;
         while (at < Math.Min(exe.Length, written.Length) && exe[at] == written[at]) at++;
         Assert.True(at == exe.Length && written.Length == exe.Length, $"{name}: GroundTerrain.bin differs at byte {at} of {exe.Length} (ours {written.Length})");
+
+        // map.xdb as the save writes it (RmgMapXdb): byte for byte, with the map's own name and folder GUID.
+        var save = new RmgSaveInfo(System.Net.WebUtility.HtmlDecode(M(xml, @"<MapName>([^<]*)</MapName>")), M(xml, @"<RMGguid>([^<]*)</RMGguid>"), xml.Contains("<Minimap>true<"),
+            zip.Entries.Count(e => Regex.IsMatch(e.Name, @"^caption-text-\d+\.txt$")) / r.Generator.Players - 1);
+        var mine = RmgMapXdb.Write(r, save);
+        var exeXml = ReadBytes(zip, "/map.xdb");
+        var mineBytes = System.Text.Encoding.UTF8.GetBytes(mine);
+        if (!exeXml.AsSpan().SequenceEqual(mineBytes))
+        {
+            var a = System.Text.Encoding.UTF8.GetString(exeXml).Split("\r\n");
+            var b = mine.Split("\r\n");
+            int l = 0;
+            while (l < Math.Min(a.Length, b.Length) && a[l] == b[l]) l++;
+            Assert.Fail($"{name}: map.xdb differs at line {l + 1} of {a.Length} (ours {b.Length}): exe '{a.ElementAtOrDefault(l)}', ours '{b.ElementAtOrDefault(l)}'" +
+                $" near '{string.Join(" | ", a.Skip(Math.Max(0, l - 12)).Take(12).Select(s => s.Trim()))}'");
+        }
+        SaveMatches(name, zip, r, save);
+    }
+
+    /// <summary>
+    /// The whole save (RmgMapSave) against the reference .h5m: the same entries in the same order, each text entry,
+    /// map-tag.xdb, minimap_floor_01.xdb and the terrain byte for byte, the minimap pixels where the map has no random
+    /// towns (AUDIT_RMG "Save minimap: True Random Towns"); caption files of earlier saves (another name) are not compared.
+    /// </summary>
+    void SaveMatches(string name, System.IO.Compression.ZipArchive zip, RmgResult r, RmgSaveInfo save)
+    {
+        var ours = RmgMapSave.Entries(r, save, f.Xdb);
+        var prefix = zip.Entries[0].FullName[..(zip.Entries[0].FullName.LastIndexOf('/') + 1)];
+        Assert.Equal(zip.Entries.Select(e => e.FullName), ours.Keys.Select(k => prefix + k));
+        int players = r.Generator.Players;
+        foreach (var e in zip.Entries)
+        {
+            var key = e.FullName[prefix.Length..];
+            if (Regex.Match(key, @"^caption-text-(\d+)\.txt$") is { Success: true } cm && int.Parse(cm.Groups[1].Value) is var ci && ci >= players && ci < players * save.Saves) continue;
+            if (key.EndsWith(".dds") && r.Generator.Options.RandomTowns) continue;
+            var exe = ReadBytes(zip, "/" + key);
+            Assert.True(exe.AsSpan().SequenceEqual(ours[key]), $"{name}: {key} differs (exe {exe.Length} bytes, ours {ours[key].Length})");
+        }
+        var bytes = RmgMapSave.Zip(ours.Select(kv => (prefix + kv.Key, kv.Value)), new DateTime(2022, 7, 27, 21, 1, 32));
+        using var back = new System.IO.Compression.ZipArchive(new MemoryStream(bytes));
+        // Entry times are each file's own (written at generation or at the save), ours all the save's: names and sizes only.
+        Assert.Equal(zip.Entries.Select(e => (e.FullName, e.Length)), back.Entries.Select(e => (e.FullName, e.Length)));
+    }
+
+    static byte[] ReadBytes(System.IO.Compression.ZipArchive zip, string suffix)
+    {
+        var e = zip.Entries.First(x => x.FullName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+        using var st = e.Open();
+        using var ms = new MemoryStream();
+        st.CopyTo(ms);
+        return ms.ToArray();
     }
 
     /// <summary>

@@ -53,8 +53,10 @@ public static class ProtocolInfo
     /// 27: advmap random() draws on the scripts' own generator (<c>AdvState.ScriptRandom</c>, CWorldScriptSystem +0x10,
     /// seeded with the world seed by 00992d00).
     /// 28: rules sites computed in the exe's chopped x87 steps (docs/rules/audit/x87_sweep.md): Poisoner / Sacred Hammer
-    /// chances, hero strike damage, Death Wail, defend bonus, Power Bargain, Call of the Wasp, Disrupter, Knight training.</summary>
-    public const int Version = 28;
+    /// chances, hero strike damage, Death Wail, defend bonus, Power Bargain, Call of the Wasp, Disrupter, Knight training.
+    /// 29: a generated map is played as the exe plays it, saved to RMGTemp/CurrentMap/ and loaded (objects item_N, players
+    /// as saved, random towns / dwellings hashed from those names).</summary>
+    public const int Version = 29;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
