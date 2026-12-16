@@ -221,6 +221,22 @@ float h5_terrain_height(sampler2D heights, vec2 vertices, vec2 map) {
 	return h11 + (h01 - h11) * (1.0 - f.x) + (h10 - h11) * (1.0 - f.y);
 }
 
+// The adventure terrain's height under a point (009d9bf0 → 009d9df0 / 009d9f40): the record grid (half-tile records,
+// the river / lake beds carved) read bilinearly at p in half-tile units, the cell = trunc(p) clamped to the last cell.
+float h5_record_height(sampler2D records, vec2 size, vec2 p) {
+	vec2 c = clamp(floor(max(p, vec2(0.0))), vec2(0.0), max(size - 2.0, vec2(0.0)));
+	vec2 f = p - c;
+	ivec2 i = ivec2(c);
+	ivec2 m = ivec2(size) - 1;
+	float h00 = texelFetch(records, i, 0).r;
+	float h10 = texelFetch(records, min(i + ivec2(1, 0), m), 0).r;
+	float h01 = texelFetch(records, min(i + ivec2(0, 1), m), 0).r;
+	float h11 = texelFetch(records, min(i + ivec2(1, 1), m), 0).r;
+	float top = h00 + (h10 - h00) * f.x;
+	float bot = h01 + (h11 - h01) * f.x;
+	return top + (bot - top) * f.y;
+}
+
 // Fog-of-war brightness at a world position (1 = explored / no fog of war).
 float h5_warfog_at(vec3 world_pos) {
 	if (h5_warfog.y < 0.5) return 1.0;

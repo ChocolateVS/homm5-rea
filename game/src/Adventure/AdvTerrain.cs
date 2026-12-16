@@ -148,11 +148,18 @@ public static class AdvTerrain
         }
         using var img = Image.CreateFromData(vw, vh, false, Image.Format.Rgb8, data);
         m.SetShaderParameter("terrain_normals", ImageTexture.CreateFromImage(img));
-        // The heights the surface's vertices are laid on (the shader's terrain_heights).
-        var hb = new byte[vw * vh * 4];
-        Buffer.BlockCopy(t.Heights.Data, 0, hb, 0, hb.Length);
-        using var himg = Image.CreateFromData(vw, vh, false, Image.Format.Rf, hb);
+        // The heights the surface's vertices are laid on (the shader's terrain_heights): the record grid with the river /
+        // lake beds carved, the grid the terrain's own vertices are read from (009d9bf0, +0x68 = the grid at +0x9c of the
+        // piece's source; the terrain pieces call it through 009da180, the object's mesh piece directly from 009d9920),
+        // read bilinearly at half-tile resolution. With the tile-vertex heights instead, a CragTerrain rim stood at the
+        // uncarved height where the ground beside it dips into a bed (the sky showed between them, stock A1M5 (33,50)).
+        var rec = RiverGeometry.Records(t);
+        var hb = new byte[rec.Width * rec.Height * 4];
+        Buffer.BlockCopy(rec.Data, 0, hb, 0, hb.Length);
+        using var himg = Image.CreateFromData(rec.Width, rec.Height, false, Image.Format.Rf, hb);
         m.SetShaderParameter("terrain_heights", ImageTexture.CreateFromImage(himg));
+        m.SetShaderParameter("height_records", true);
+        m.SetShaderParameter("record_size", new Vector2(rec.Width, rec.Height));
         return m;
     }
 
@@ -167,6 +174,8 @@ public static class AdvTerrain
         m.SetShaderParameter("tile_size", worldMapped.GetShaderParameter("tile_size"));
         m.SetShaderParameter("map_vertices", worldMapped.GetShaderParameter("map_vertices"));
         m.SetShaderParameter("terrain_heights", worldMapped.GetShaderParameter("terrain_heights"));
+        m.SetShaderParameter("height_records", worldMapped.GetShaderParameter("height_records"));
+        m.SetShaderParameter("record_size", worldMapped.GetShaderParameter("record_size"));
         m.RenderPriority = lit.RenderPriority;
         return m;
     }
@@ -191,7 +200,6 @@ public static class AdvTerrain
             sources.Add(img);
         }
         var images = new Godot.Collections.Array<Image>();
-        var water = new float[MaxLayers];
         for (int i = 0; i < count; i++)
         {
             var img = sources[i] ?? Image.CreateEmpty(4, 4, false, Image.Format.Rgba8);
@@ -200,7 +208,6 @@ public static class AdvTerrain
             img.ClearMipmaps();
             img.GenerateMipmaps();
             images.Add(img);
-            water[i] = Tile(t.Layers[i].TilePath).Water ? 1f : 0f;
         }
         var array = new Texture2DArray();
         array.CreateFromImages(images);
@@ -210,14 +217,13 @@ public static class AdvTerrain
         mat.SetShaderParameter("layers", array);
         mat.SetShaderParameter("layer_count", count);
         mat.SetShaderParameter("tiles_per_texture", TerrainBuilder.TilesPerTexture);
-        mat.SetShaderParameter("layer_water", water);
 
         // One array texture for the weights (four layers per slice), not one texture each: with eight more samplers
         // the shader reached the unit the Compatibility renderer keeps for its shadow map (16 units in WebGL 2; "two
         // textures of different types use the same sampler location", the map's ground stayed black in the browser).
         int vw = t.Heights.Width, vh = t.Heights.Height;
         var slices = new Godot.Collections.Array<Image>();
-        var drawnAsWater = new HashSet<int>(Water.SeaSurface.ReflectiveWaterLayers(t));
+        var drawnAsWater = new HashSet<int>(Water.SeaSurface.DrawnAsWater(t));
         for (int w = 0; w < MaxLayers / 4; w++)
         {
             var data = new byte[vw * vh * 4];

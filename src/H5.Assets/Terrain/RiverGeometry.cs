@@ -15,7 +15,7 @@ namespace H5.Assets.Terrain;
 /// (00b151f0): marked edge midpoint m → (v1,m,v4), (v3,v4,m), (v2,v5,m), (v3,m,v5); unmarked → (v1,v5,v4), (v1,v2,v5),
 /// (v3,v4,v5).</item>
 /// <item>Vertex height (009d9bf0 / 009d9f40, 009da180): the record grid read bilinearly at the vertex (cell = trunc,
-/// clamped to the grid), chopped to a 0.005 grid.</item>
+/// clamped to the grid); the position, not the height, snapped to a 0.005 grid.</item>
 /// <item>Water pieces (piece P2, 009d9270 at 00b6fa0e; 009da9f0): every tile of the patch, per water layer (tile Type
 /// TT_SMALL_WATER / TT_BIG_WATER, kind 1 of 00c0e320), top layer first: z = max(z + lift, 1.5) (DAT_00f48360), lift =
 /// trunc(bilerp chunk 10) / 128 − 0.4 (0x00e66358, 0x00e12fe4); opacity byte = trunc(bilerp(clamp((c10 − 50) · 4, 0,
@@ -79,11 +79,13 @@ public static class RiverGeometry
         return top + (bot - top) * fy;
     }
 
-    /// <summary>Terrain height at a point in half-tile units: the record grid read bilinearly, chopped to 0.005.</summary>
+    /// <summary>
+    /// Terrain height at a point in half-tile units: the record grid read bilinearly (009d9bf0). 009da180 snaps the
+    /// vertex's position (x, y and its z of 0) to a 0.005 grid before (trunc(p · 200) · 0.005); the height added after
+    /// is not snapped.
+    /// </summary>
     public static float HeightAt(Grid<float> rec, float x, float y) =>
-        Chop(Bilerp(rec.Width, rec.Height, (i, j) => rec[i, j], x, y));
-
-    static float Chop(float v) => (float)Math.Truncate(v * 200f) * 0.005f;
+        Bilerp(rec.Width, rec.Height, (i, j) => rec[i, j], x, y);
 
     /// <summary>
     /// The triangles of tile (tx, ty) as 00b15090 makes them, corners in half-tile units; <paramref name="marked"/> tells

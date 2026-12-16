@@ -29,6 +29,9 @@ uniform bool on_terrain = false;
 uniform float tile_size = 2.0;
 uniform vec2 map_vertices = vec2(1.0);
 uniform sampler2D terrain_heights : filter_nearest, repeat_disable;
+// Adventure map: terrain_heights holds the record grid ((2W+1) × (2H+1), record_size) read as the exe does.
+uniform bool height_records = false;
+uniform vec2 record_size = vec2(1.0);
 
 varying vec3 v_lit;
 varying vec3 v_shadow;
@@ -61,7 +64,7 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (on_terrain) {
 		// The same expression as AdvTerrain.gdshader's: the surface must coincide with the CragTerrain copy under it.
-		float lift = h5_terrain_height(terrain_heights, map_vertices, vec2(wp.x, -wp.z) / tile_size) - MODEL_MATRIX[3].y;
+		float lift = (height_records ? h5_record_height(terrain_heights, record_size, 2.0 * vec2(wp.x, -wp.z) / tile_size) : h5_terrain_height(terrain_heights, map_vertices, vec2(wp.x, -wp.z) / tile_size)) - MODEL_MATRIX[3].y;
 		wp.y += lift;
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
 	}

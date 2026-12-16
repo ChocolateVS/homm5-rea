@@ -6,7 +6,6 @@ render_mode cull_back, specular_disabled, ambient_light_disabled, diffuse_lamber
 // Adventure-map terrain. Same blending as the combat terrain (layer 0 is the base,
 // every later layer is laid over the result with its per-vertex weight, in draw
 // order) but with up to 32 layers, as adventure maps use 20+ tile types.
-// Layers whose tile has the ReflectiveWater material are drawn as moving water.
 // Texels are sampled raw (gamma space) and lit like the original renderer
 // (per-vertex colours, shadow selection, fog: see H5Lit.gdshaderinc).
 uniform sampler2DArray layers : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -14,7 +13,6 @@ uniform sampler2DArray layers : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray weights : filter_linear, repeat_disable;
 uniform int layer_count = 1;
 uniform float tiles_per_texture = 8.0;
-uniform float layer_water[32];
 // World-mapped variant (AdvTerrain.WorldMapped): a model surface textured and lit as the terrain under it (the
 // CragTerrain surfaces of terrain objects), its map position taken from the world position (map x = X / tile_size,
 // map y = -Z / tile_size) instead of UV / UV2, its normal from the terrain's vertex normals (xyz * 0.5 + 0.5).
@@ -25,6 +23,9 @@ uniform sampler2D terrain_normals : filter_linear, repeat_disable;
 // World-mapped vertices stand on the terrain: their height above the model's origin is kept and the origin's height
 // replaced by the terrain's (one float per map vertex, interpolated in the vertex's tile) under the vertex.
 uniform sampler2D terrain_heights : filter_nearest, repeat_disable;
+// Adventure map: terrain_heights holds the record grid ((2W+1) × (2H+1), record_size) read as the exe does.
+uniform bool height_records = false;
+uniform vec2 record_size = vec2(1.0);
 
 varying vec3 v_lit;
 varying vec3 v_shadow;
@@ -42,7 +43,7 @@ void vertex() {
 	v_map = vec2(wp.x, -wp.z) / tile_size;
 	vec3 wn = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	if (world_mapped) {
-		float lift = h5_terrain_height(terrain_heights, map_vertices, v_map) - MODEL_MATRIX[3].y;
+		float lift = (height_records ? h5_record_height(terrain_heights, record_size, 2.0 * v_map) : h5_terrain_height(terrain_heights, map_vertices, v_map)) - MODEL_MATRIX[3].y;
 		wp.y += lift;
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
 		wn = normalize(textureLod(terrain_normals, (v_map + 0.5) / map_vertices, 0.0).xyz * 2.0 - 1.0);
@@ -69,9 +70,7 @@ void fragment() {
 		if (c == 0 || i == 1) w4 = weight_texel(i / 4, wuv);
 		float w = c == 0 ? w4.r : (c == 1 ? w4.g : (c == 2 ? w4.b : w4.a));
 		if (w > 0.002) {
-			vec2 luv = uv;
-			if (layer_water[i] > 0.5) luv += vec2(TIME * 0.012, TIME * 0.007);
-			col = mix(col, texture(layers, vec3(luv, float(i))).rgb, w);
+			col = mix(col, texture(layers, vec3(uv, float(i))).rgb, w);
 		}
 	}
 	v_tex = col;

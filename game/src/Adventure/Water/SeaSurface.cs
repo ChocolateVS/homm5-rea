@@ -1,6 +1,7 @@
 using Godot;
 using H5.Adventure.Map;
 using H5.Assets.Terrain;
+using H5.Core.Xdb;
 
 namespace H5Reborn.Adventure.Water;
 
@@ -53,25 +54,47 @@ public static class SeaSurface
     /// <summary>
     /// The water layers drawn by their own material (piece P2 of 00b6df40, <see cref="RiverGeometry"/>): the layers whose
     /// tile is TT_SMALL_WATER / TT_BIG_WATER with the ReflectiveWater material (Water/Water.xdb). The other water tiles
-    /// (Bog, LavaFlow: no Material, the exe's CAnimWaterMaterial, not traced) stay in the terrain's layer blend.
+    /// (Bog, LavaFlow: no Material) get the CAnimWaterMaterial (<see cref="AnimWaterLayers"/>).
     /// </summary>
-    public static List<int> ReflectiveWaterLayers(TerrainData t)
+    public static List<int> ReflectiveWaterLayers(TerrainData t) => WaterLayers(t, true);
+
+    /// <summary>
+    /// The water layers without a Material (Water/Bog, Water/LavaFlow): b6df40 makes them a CAnimWaterMaterial (00898d70)
+    /// and draws them with the same water pieces (P2) as the ReflectiveWater layers (<see cref="BuildAnimWater"/>).
+    /// </summary>
+    public static List<int> AnimWaterLayers(TerrainData t) => WaterLayers(t, false);
+
+    /// <summary>Every layer drawn by the water pieces (P2) and so left out of the land layers' blend (P1).</summary>
+    public static IEnumerable<int> DrawnAsWater(TerrainData t) => WaterLayers(t, true).Concat(WaterLayers(t, false));
+
+    static List<int> WaterLayers(TerrainData t, bool reflective)
     {
         var res = new List<int>();
         for (int i = 0; i < t.Layers.Count; i++)
         {
             var tile = AdvTerrain.Tile(t.Layers[i].TilePath);
-            if (tile.Water && tile.Type is "TT_SMALL_WATER" or "TT_BIG_WATER") res.Add(i);
+            if (tile.Type is not ("TT_SMALL_WATER" or "TT_BIG_WATER")) continue;
+            if (reflective ? tile.Water : !tile.Water && !HasMaterial(t.Layers[i].TilePath)) res.Add(i);
         }
         return res;
     }
+
+    static bool HasMaterial(string tilePath) =>
+        Game.Instance.Fs.Exists(tilePath) && !string.IsNullOrEmpty((string?)Game.Instance.Xdb.Load(tilePath).Root?.Element("Material")?.Attribute("href"));
 
     public static Node3D? Build(TerrainData? data, float unit, bool waterLayers = false)
     {
         if (data == null) return null;
         var patches = SeaGeometry.HasSea(data) ? SeaGeometry.Build(data) : new List<SeaGeometry.Patch>();
         var rivers = waterLayers ? RiverGeometry.BuildWater(data, ReflectiveWaterLayers(data)) : new List<RiverGeometry.Piece>();
-        if (patches.Count == 0 && rivers.Count == 0) return null;
+        var anim = waterLayers ? BuildAnimWater(data).ToList() : new List<MeshInstance3D>();
+        if (patches.Count == 0 && rivers.Count == 0)
+        {
+            if (anim.Count == 0) return null;
+            var only = new Node3D { Name = "Sea" };
+            foreach (var a in anim) only.AddChild(a);
+            return only;
+        }
         var verts = new List<Vector3>();
         var uvs = new List<Vector2>();
         var cols = new List<Color>();
@@ -116,6 +139,7 @@ public static class SeaSurface
         var root = new Node3D { Name = "Sea" };
         root.AddChild(mi);
         if (patches.Count > 0 && BuildSurf(data) is { } surf) root.AddChild(surf);
+        foreach (var a in anim) root.AddChild(a);
         // The mirror plane: 00c45680 averages the visible water's heights (per frame, not ported): the sea's 1.5, or on a
         // map with rivers / lakes only, the mean height of their vertices.
         float mirror = patches.Count > 0 ? SeaGeometry.BaseHeight : (float)rivers.SelectMany(p => p.Vertices).Average(v => v.Height);
@@ -216,6 +240,96 @@ public static class SeaSurface
             Name = "Surf", Mesh = mesh, MaterialOverride = m, Layers = SeaLayer, ExtraCullMargin = 4f,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
+    }
+
+    static Shader? _animShader;
+
+    /// <summary>
+    /// The Bog / LavaFlow layers: the water pieces (P2, <see cref="RiverGeometry.BuildWater"/>) of each such layer with its
+    /// CAnimWaterMaterial (b6df40: a water layer (00c0e320 kind 3 / 4) whose tile has no Material (+0x54 = 0) → 00898d70, Effect M_ANIM_WATER; the tile's Texture and SecondTexture, a
+    /// 4 × 4 frame atlas, or 1 × 1 when both name the same texture (00bf67a0, a case-blind name compare), as both Bog and
+    /// LavaFlow do). Queue 0089a100: pass 100, alpha blend, z test, no z write. Apply 00897cc0 (+0x3e = 0): c31 = the
+    /// frame's corner ((i % cols) / cols, (i / cols) / rows) with i = (time node / 75) % (cols · rows), c32.xy = (1 / cols,
+    /// 1 / rows); VS 00f719f4 (id 49): uv · c32.xy + c31.xy, opacity = the vertex byte × the item colour's alpha (c29);
+    /// PS 00f71b8c (id 9, unshadowed): rgb = sat(lit · t0), a = t0.a · opacity. So with 1 × 1 the texture lies still,
+    /// one copy per patch (uv 0..1 over 8 tiles).
+    /// </summary>
+    static IEnumerable<MeshInstance3D> BuildAnimWater(TerrainData data)
+    {
+        foreach (int layer in AnimWaterLayers(data))
+        {
+            var pieces = RiverGeometry.BuildWater(data, new[] { layer });
+            if (pieces.Count == 0) continue;
+            string tilePath = data.Layers[layer].TilePath;
+            var root = Game.Instance.Xdb.Load(tilePath).Root!;
+            string? Href(string n) => (string?)root.Element(n)?.Attribute("href") is { Length: > 0 } h ? XdbRef.Parse(h, tilePath).Path : null;
+            string? tex = Href("Texture"), second = Href("SecondTexture");
+            int cells = tex != null && second != null && string.Equals(tex, second, StringComparison.OrdinalIgnoreCase) ? 1 : 4;
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var cols = new List<Color>();
+            var idx = new List<int>();
+            foreach (var p in pieces)
+            {
+                int b = verts.Count;
+                foreach (var v in p.Vertices)
+                {
+                    verts.Add(new Vector3(v.X * 0.5f * AdvWorld.Unit, v.Height, -v.Y * 0.5f * AdvWorld.Unit));
+                    uvs.Add(new Vector2(v.U, v.V));
+                    cols.Add(new Color(1, 1, 1, v.Alpha / 255f));
+                }
+                foreach (int i in p.Indices) idx.Add(b + i);
+            }
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
+            arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
+            arrays[(int)Mesh.ArrayType.Color] = cols.ToArray();
+            arrays[(int)Mesh.ArrayType.Index] = idx.ToArray();
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            _animShader ??= new Shader
+            {
+                Code = """
+                    shader_type spatial;
+                    render_mode unshaded, cull_disabled, specular_disabled, depth_draw_never, blend_mix;
+                    #define H5_SCREEN_BLEND
+                    #include "res://src/Render/H5Lit.gdshaderinc"
+                    uniform sampler2D water_tex : filter_linear_mipmap, repeat_enable; // raw (gamma-space) texels
+                    uniform float cells = 1.0;
+                    varying float v_fog;
+                    varying float v_war;
+                    varying vec3 v_lit;
+                    void vertex() {
+                        float n = cells * cells;
+                        float i = mod(floor(TIME * 1000.0 / 75.0), n);
+                        UV = UV / cells + vec2(mod(i, cells), floor(i / cells)) / cells;
+                        vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+                        vec3 lit, shadowed;
+                        h5_vertex_colors(vec3(0.0, 1.0, 0.0), lit, shadowed);
+                        v_lit = lit;
+                        v_fog = h5_fog_factor(-(VIEW_MATRIX * vec4(wp, 1.0)).z, wp.y);
+                        v_war = h5_warfog_at(wp);
+                    }
+                    void fragment() {
+                        vec4 t = texture(water_tex, UV);
+                        vec3 c = clamp(v_lit * t.rgb, 0.0, 1.0) * v_war;
+                        c = mix(h5_fog_color, c, clamp(v_fog + 1.0 - v_war, 0.0, 1.0));
+                        vec4 b = h5_blend_mix(c, t.a * COLOR.a, H5_SCREEN_DST);
+                        ALBEDO = b.rgb;
+                        ALPHA = b.a;
+                    }
+                    """,
+            };
+            var m = new ShaderMaterial { Shader = _animShader, RenderPriority = 1 };
+            m.SetShaderParameter("cells", (float)cells);
+            if (tex != null && Game.Instance.LoadTexture(tex) is { } t) m.SetShaderParameter("water_tex", t);
+            yield return new MeshInstance3D
+            {
+                Name = "AnimWater", Mesh = mesh, MaterialOverride = m, Layers = SeaLayer,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+        }
     }
 
     static ShaderMaterial Material()
