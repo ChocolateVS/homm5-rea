@@ -254,6 +254,21 @@ float h5_record_height(sampler2D records, vec2 size, vec2 p) {
 	return top + (bot - top) * f.y;
 }
 
+// The record grid's slope terms (r2, r3) at p, as h5_record_height (records.gb).
+vec2 h5_record_slopes(sampler2D records, vec2 size, vec2 p) {
+	vec2 c = clamp(floor(max(p, vec2(0.0))), vec2(0.0), max(size - 2.0, vec2(0.0)));
+	vec2 f = p - c;
+	ivec2 i = ivec2(c);
+	ivec2 m = ivec2(size) - 1;
+	vec2 h00 = texelFetch(records, i, 0).gb;
+	vec2 h10 = texelFetch(records, min(i + ivec2(1, 0), m), 0).gb;
+	vec2 h01 = texelFetch(records, min(i + ivec2(0, 1), m), 0).gb;
+	vec2 h11 = texelFetch(records, min(i + ivec2(1, 1), m), 0).gb;
+	vec2 top = h00 + (h10 - h00) * f.x;
+	vec2 bot = h01 + (h11 - h01) * f.x;
+	return top + (bot - top) * f.y;
+}
+
 // Fog-of-war brightness at a world position (1 = explored / no fog of war).
 float h5_warfog_at(vec3 world_pos) {
 	if (h5_warfog.y < 0.5) return 1.0;

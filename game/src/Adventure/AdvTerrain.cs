@@ -153,10 +153,20 @@ public static class AdvTerrain
         // piece's source; the terrain pieces call it through 009da180, the object's mesh piece directly from 009d9920),
         // read bilinearly at half-tile resolution. With the tile-vertex heights instead, a CragTerrain rim stood at the
         // uncarved height where the ground beside it dips into a bed (the sky showed between them, stock A1M5 (33,50)).
+        // Green / blue: the records' slope terms r2 / r3 (RiverGeometry.Gradients), which bend the surface's normals
+        // (009d9bf0: normalize(n + (r3, r2, 0)); H5Lit's on_terrain).
         var rec = RiverGeometry.Records(t);
-        var hb = new byte[rec.Width * rec.Height * 4];
-        Buffer.BlockCopy(rec.Data, 0, hb, 0, hb.Length);
-        using var himg = Image.CreateFromData(rec.Width, rec.Height, false, Image.Format.Rf, hb);
+        var (f2, f3) = RiverGeometry.Gradients(t);
+        var hv = new float[rec.Width * rec.Height * 3];
+        for (int i = 0; i < rec.Width * rec.Height; i++)
+        {
+            hv[i * 3] = rec.Data[i];
+            hv[i * 3 + 1] = f2.Data[i];
+            hv[i * 3 + 2] = f3.Data[i];
+        }
+        var hb = new byte[hv.Length * 4];
+        Buffer.BlockCopy(hv, 0, hb, 0, hb.Length);
+        using var himg = Image.CreateFromData(rec.Width, rec.Height, false, Image.Format.Rgbf, hb);
         m.SetShaderParameter("terrain_heights", ImageTexture.CreateFromImage(himg));
         m.SetShaderParameter("height_records", true);
         m.SetShaderParameter("record_size", new Vector2(rec.Width, rec.Height));

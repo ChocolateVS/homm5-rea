@@ -15,9 +15,8 @@ uniform int layer_count = 1;
 uniform float tiles_per_texture = 8.0;
 // World-mapped variant (AdvTerrain.WorldMapped): a model surface textured and lit as the terrain under it (the
 // CragTerrain surfaces of terrain objects), its map position taken from the world position (map x = X / tile_size,
-// map y = -Z / tile_size) instead of UV / UV2. Its normal is the model's bent by the terrain under it, as the exe's
-// crag pieces (009d9bf0: normalize(model normal + the terrain grid record's two slope terms); here the terrain
-// normal's horizontal part, terrain_normals holding xyz * 0.5 + 0.5).
+// map y = -Z / tile_size) instead of UV / UV2; its normal the model's bent by the record grid's slope terms (009d9bf0;
+// terrain_heights .gb), or with the tile-vertex heights the terrain's vertex normals (xyz * 0.5 + 0.5).
 uniform bool world_mapped = false;
 uniform float tile_size = 2.0;
 uniform vec2 map_vertices = vec2(1.0);
@@ -48,8 +47,11 @@ void vertex() {
 		float lift = (height_records ? h5_record_height(terrain_heights, record_size, 2.0 * v_map) : h5_terrain_height(terrain_heights, map_vertices, v_map)) - MODEL_MATRIX[3].y;
 		wp.y += lift;
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
-		vec3 tn = normalize(textureLod(terrain_normals, (v_map + 0.5) / map_vertices, 0.0).xyz * 2.0 - 1.0);
-		wn = normalize(normalize(wn) + vec3(tn.x, 0.0, tn.z));
+		if (height_records) {
+			// 009d9bf0: the model's normal + the record grid's slope terms (r3, r2, 0), normalized (H5Lit's on_terrain).
+			vec2 sl = h5_record_slopes(terrain_heights, record_size, 2.0 * v_map);
+			wn = normalize(normalize(wn) + vec3(sl.y, 0.0, -sl.x));
+		} else wn = normalize(textureLod(terrain_normals, (v_map + 0.5) / map_vertices, 0.0).xyz * 2.0 - 1.0);
 		NORMAL = (inverse(MODEL_MATRIX) * vec4(wn, 0.0)).xyz;
 	}
 	vec3 lit_c, shadow_c;

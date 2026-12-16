@@ -59,15 +59,22 @@ vec3 h5_blended(vec3 c, float a, float a2, vec3 dst) {
 
 void vertex() {
 	vec3 wn = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
-	vec3 lit_c, shadow_c;
-	h5_vertex_colors(wn, lit_c, shadow_c);
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (on_terrain) {
-		// The same expression as AdvTerrain.gdshader's: the surface must coincide with the CragTerrain copy under it.
-		float lift = (height_records ? h5_record_height(terrain_heights, record_size, 2.0 * vec2(wp.x, -wp.z) / tile_size) : h5_terrain_height(terrain_heights, map_vertices, vec2(wp.x, -wp.z) / tile_size)) - MODEL_MATRIX[3].y;
+		// 009d9bf0: z += the record grid's r0 and the normal = normalize(n + (r3, r2, 0)), r2 / r3 the record's slope terms
+		// (00c0e5b0: f1(x, y - 1) - f1(x, y + 1), f1(x - 1, y) - f1(x + 1, y)), all read bilinearly in the same cell.
+		vec2 mp = vec2(wp.x, -wp.z) / tile_size;
+		float lift = (height_records ? h5_record_height(terrain_heights, record_size, 2.0 * mp) : h5_terrain_height(terrain_heights, map_vertices, mp)) - MODEL_MATRIX[3].y;
 		wp.y += lift;
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
+		if (height_records) {
+			vec2 s = h5_record_slopes(terrain_heights, record_size, 2.0 * mp);   // (r2, r3)
+			wn = normalize(normalize(wn) + vec3(s.y, 0.0, -s.x));   // map (x, y, z) = Godot (x, -z, y)
+			NORMAL = normalize((inverse(MODEL_MATRIX) * vec4(wn, 0.0)).xyz);
+		}
 	}
+	vec3 lit_c, shadow_c;
+	h5_vertex_colors(wn, lit_c, shadow_c);
 	if (static_lights) {
 		if (skin_bounds.w >= 0.0)
 			h5_point_lights_object((MODEL_MATRIX * vec4(skin_bounds.xyz, 1.0)).xyz, skin_bounds.w * length(MODEL_MATRIX[0].xyz), wn, lit_c, shadow_c);
