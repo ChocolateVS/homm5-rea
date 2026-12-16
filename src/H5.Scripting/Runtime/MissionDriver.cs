@@ -580,8 +580,8 @@ public sealed class MissionDriver
             }
             case GrailTarget gt:
             {
-                if (h.Pos != gt.At) return WalkTo(h, gt.At, null);
-                if (!G.CanDig(h)) return false;
+                if (h.Pos != gt.At) { bool w = WalkTo(h, gt.At, null); if (Verbose) Note($"to the grail at ({gt.At.X},{gt.At.Y},{gt.At.Floor}): {h.DefId} at ({h.Pos.X},{h.Pos.Y},{h.Pos.Floor}), path {G.FindPath(h, gt.At)?.Count ?? -1}"); return w; }
+                if (!G.CanDig(h)) { Note($"{h.DefId} cannot dig at ({gt.At.X},{gt.At.Y},{gt.At.Floor}): mp {h.MovePoints}/{h.MaxMovePoints}, objects [{string.Join(",", G.ObjectsAtTile(gt.At).Select(o => o.Kind))}]"); return false; }
                 var r = H.Apply(new DigCmd(h.Id) { Player = Me });
                 Note($"dig by {h.DefId} at ({gt.At.X},{gt.At.Y}): {(r.Ok ? "ok" : r.Error)}");
                 if (r.Ok) Settle(10);
