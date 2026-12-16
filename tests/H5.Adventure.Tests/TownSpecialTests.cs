@@ -38,9 +38,10 @@ public class TownSpecialTests(Fixture f)
         var q = g.TrainingQuote(t, h, 0);
         Assert.Equal(TrainStatus.Ok, q.Status);
         Assert.Equal("CREATURE_ARCHER", q.Target);
-        // Archer 50 gold · BaseCostMultiplier 3 (stock); MMH55 70 gold · "2.2", which the exe reads as 2.1999998f
-        // (0x00a487b0): 5 · 70 · 2.1999998 = 769.99994 → 769.
-        int cost = DataFixture.Pick(5 * 3 * 50, 769);
+        // Archer 50 gold · BaseCostMultiplier 3 (stock): factor chop(300 · 0.01f) = 2.9999998 (00cd3a7c, 0.01f is below
+        // 0.01), scale chop(5 · factor) = 14.999998, 50 · scale = 749.99994 → 749 (009d0d10). MMH55 70 gold · "2.2", which
+        // the exe reads as 2.1999998f (0x00a487b0): 5 · 70 · 2.1999998 = 769.99994 → 769.
+        int cost = DataFixture.Pick(749, 769);
         Assert.Equal(cost, q.Cost.Gold);
         var r = g.Apply(new TrainCreatureCmd(t.Object, h.Id, 0) { Player = g.Current.Index });
         Assert.True(r.Ok, r.Error);
@@ -62,13 +63,14 @@ public class TownSpecialTests(Fixture f)
         h.Skills.Add(new SkillEntry("HERO_SKILL_TRAINING", Mastery.Advanced));
         h.Perks.Add("HERO_SKILL_EXPERT_TRAINER");
         Assert.Equal(DataFixture.Pick(50, 0), g.TrainingDiscount(h));
-        Assert.Equal(DataFixture.Pick(375, 769), g.TrainingQuote(t, h, 0).Cost.Gold);
+        Assert.Equal(DataFixture.Pick(374, 769), g.TrainingQuote(t, h, 0).Cost.Gold);   // stock chop(150 · 0.01f) = 1.4999999 → 374.99997
         // Suzerain at level 10: Base 1 + (9 / 3)·1 = 4 more (MMH55 LevelDivisor 2: 1 + 9 / 2 = 5).
         h.Specialization = "HERO_SPEC_SUZERAIN";
         h.Level = 10;
         Assert.Equal(DataFixture.Pick(54, 5), g.TrainingDiscount(h));
-        // ROUND(50 · (5 · (46·3·0.01f))) = ROUND(345.0) per the x87 path; MMH55 ROUND(70 · (5 · (95·2.2f·0.01f))) = 731.
-        Assert.Equal(DataFixture.Pick(345, 731), g.TrainingQuote(t, h, 0).Cost.Gold);
+        // trunc(chop(50 · chop(5 · chop(138 · 0.01f)))) = trunc(344.99997) = 344 under the chop control word; MMH55
+        // trunc(70 · (5 · (95·2.2f·0.01f))) = 731.
+        Assert.Equal(DataFixture.Pick(344, 731), g.TrainingQuote(t, h, 0).Cost.Gold);
     }
 
     [Fact]

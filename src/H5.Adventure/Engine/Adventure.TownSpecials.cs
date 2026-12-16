@@ -129,9 +129,9 @@ public sealed partial class Adventure
         const string k = "combat/HeroSkills/Knight/Training/";
         float mult = (float)Core.Stats.Get(k + "BaseCostMultiplier", 3);
         // x87: FILD (100 − d), FMUL float mult, FMUL float 0.01 (00e15a80), FSTP float; FUN_00465640 = max(x, 0).
-        float factor = (float)((double)(100 - TrainingDiscount(h)) * mult * (double)0.01f);
+        float factor = H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Mul(100 - TrainingDiscount(h), mult), 0.01f);
         factor = Math.Max(factor, 0f);
-        float scale = (float)(s.Count * (double)factor);
+        float scale = H5.Core.Numerics.X87.Mul(s.Count, factor);
         var td = Core.Creatures.GetValueOrDefault(target);
         var cost = Round(td?.Cost ?? none, scale);
         var p = S.Players.First(x => x.Index == h.Owner);

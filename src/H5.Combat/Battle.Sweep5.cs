@@ -76,7 +76,7 @@ public sealed partial class Battle
         if (h.Specialization == "HERO_SPEC_JOUSTING")
         {
             float p = Math.Clamp((float)Stats.Get("combat/HeroSpecializations/Knight/CavalryCommander_HolyChargeBonus", 0.01), 0f, 100f);
-            dmg = (int)(((double)p * h.Level + 1.0) * dmg);
+            dmg = H5.Core.Numerics.X87.Fist(H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Add(H5.Core.Numerics.X87.Mul(p, h.Level), 1f), dmg));   // 00bc1e19..00bc1e3b
         }
         if (h.HasPerk(Sk.UnstoppableCharge)) dmg *= 3;
         return dmg;

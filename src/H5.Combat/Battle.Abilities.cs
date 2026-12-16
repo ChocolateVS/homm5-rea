@@ -12,14 +12,18 @@ public sealed partial class Battle
 
     // ------------------------------------------------------------------ hero attack (p.302-303)
 
-    /// <summary>Creatures killed by a hero strike: linear in hero level per tier between DefaultStats level-1 and level-31 values.</summary>
+    /// <summary>
+    /// Creatures killed by a hero strike: linear in hero level per tier between DefaultStats level-1 and level-31 values.
+    /// Exe 00bc1a50 (00bc1b09..00bc1b54): chop(chop(chop(chop(l30 − l1) · (level − 1)) · 0.033333335f (00e84984)) + l1),
+    /// every step under the game's x87 control word.
+    /// </summary>
     public double HeroKills(int level, int tier)
     {
         var l1 = Stats.Array("combat/HeroSkills/Melee/HeroDamageLevel1");
         var l30 = Stats.Array("combat/HeroSkills/Melee/HeroDamageLevel30");
         int i = Math.Clamp(tier, 1, 8) - 1;
-        double a = l1.Length > i ? l1[i] : 1, b = l30.Length > i ? l30[i] : 1;
-        return a + (b - a) * (level - 1) / 30.0;
+        float a = l1.Length > i ? (float)l1[i] : 1f, b = l30.Length > i ? (float)l30[i] : 1f;
+        return X87.Add(X87.Mul(X87.Mul(X87.Sub(b, a), level - 1), 0.033333335f), a);
     }
 
     /// <summary>
@@ -28,11 +32,12 @@ public sealed partial class Battle
     /// </summary>
     public int HeroStrikeDamage(HeroState h, Unit t, int levelBonus, bool holyCharge = false)
     {
-        int dmg = Math.Max(1, (int)Math.Floor(HeroKills(h.Level + levelBonus, t.IsObject ? 8 : t.Tier) * MaxHealthOf(t)));
+        // 00bc1b58..00bc1b64: FIMUL health, FISTP under an explicit chop control word
+        int dmg = Math.Max(1, X87.Fist(X87.Mul(HeroKills(h.Level + levelBonus, t.IsObject ? 8 : t.Tier), MaxHealthOf(t))));
         if (holyCharge) dmg = HolyChargeDamage(h, dmg);   // exe 00bc1dc9..00bc1e5f: before the week and Offender
         dmg = MoonWeek.MightDamage(dmg, S.Week);   // exe 00bc1c78: Might weeks, after the base strike
         if (h.Specialization == "HERO_SPEC_OFFENDER")
-            dmg = (int)(((float)h.Level * (float)Stats.Get("combat/HeroSpecializations/Barbarian/Offender_HeroAttackDamageBonusPerLevel", 0.05) + 1f) * dmg);
+            dmg = X87.Fist(X87.Mul(X87.Add(X87.Mul(h.Level, (float)Stats.Get("combat/HeroSpecializations/Barbarian/Offender_HeroAttackDamageBonusPerLevel", 0.05)), 1f), dmg));   // 00bc1d5a..00bc1d7f
         return Math.Max(1, dmg);
     }
 
@@ -449,8 +454,10 @@ public sealed partial class Battle
                              && !IsUndeadLike(o) && !o.Has(Ab.Mechanical) && Distance(u, o) >= 1 && Distance(u, o) <= range).ToList())
                 {
                     int d = Distance(u, v);
-                    int baseDamage = (int)((float)u.Count * (wailConst - MoraleOf(v)) * wailCoef);
-                    DealDamage(v, (int)(baseDamage / DetMath.Pow(wailArg, d - 1)), u.Id, AttackKind.Ability, c.Ability);
+                    // 0085e610: FILD count · FILD (Const (int +0x280) − morale), · Coef (+0x278), FISTP chop; then FILD that /
+                    // 00497b50(Argument (+0x27c), gap − 1), FISTP chop — each step chopped (X87).
+                    int baseDamage = X87.Fist(X87.Mul(X87.Mul(u.Count, (int)wailConst - MoraleOf(v)), wailCoef));
+                    DealDamage(v, X87.Fist(X87.Div(baseDamage, X87.Pow(wailArg, d - 1))), u.Id, AttackKind.Ability, c.Ability);
                 }
                 EndMoment();
                 break;

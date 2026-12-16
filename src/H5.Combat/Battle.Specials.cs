@@ -116,10 +116,21 @@ public sealed partial class Battle
         }
     }
 
-    /// <summary>Poisoner chance (exe 009844e0): trunc(100·clamp(Poisoner_PlagueProb + level·PerLevel, 0, 1)).</summary>
+    /// <summary>
+    /// Poisoner chance (exe 009844e0): FILD level · PerLevel (RPGStats +0x8fc) + PlagueProb (+0x8f8), FSTP float, min 1
+    /// (00465610), max 0 (00465640), FMUL 100.0f (00e182c0), FISTP under chop — <see cref="X87ChancePercent"/>.
+    /// </summary>
     internal int PoisonerChance(int level) =>
-        (int)(100 * Math.Clamp(Stats.Get("combat/HeroSpecializations/Warlock/Poisoner_PlagueProb", 0.1)
-                               + level * Stats.Get("combat/HeroSpecializations/Warlock/Poisoner_PlagueProbPerLevel", 0.02), 0, 1));
+        X87ChancePercent(level, Stats.Get("combat/HeroSpecializations/Warlock/Poisoner_PlagueProbPerLevel", 0.02),
+                         Stats.Get("combat/HeroSpecializations/Warlock/Poisoner_PlagueProb", 0.1));
+
+    /// <summary>
+    /// trunc(chop(clamp(chop(chop(level · per) + base), 0, 1) · 100.0f)): the specialist chance of 009844e0 / 00bbebd0, every
+    /// step under the game's x87 control word (24-bit, chop).
+    /// </summary>
+    internal static int X87ChancePercent(int level, double per, double @base) =>
+        H5.Core.Numerics.X87.Fist(H5.Core.Numerics.X87.Mul(
+            Math.Clamp(H5.Core.Numerics.X87.Add(H5.Core.Numerics.X87.Mul(level, (float)per), (float)@base), 0f, 1f), 100f));
 
     /// <summary>Blooddrinker: each enemy stack killed gives the whole army Attack.</summary>
     void SpecOnEnemyStackKilled(int killerSide)
@@ -153,10 +164,13 @@ public sealed partial class Battle
                + (int)Stats.Get("combat/HeroSpecializations/Demonlord/Bombardier_FireballSpellpower", -1);
     }
 
-    /// <summary>Sacred Hammer chance (exe 00bbebd0): trunc(100·clamp(ChanceToCastBase + level·PerLevel, 0, 1)).</summary>
+    /// <summary>
+    /// Sacred Hammer chance (exe 00bbebd0, 00bbec3b..00bbec86): FILD level · PerLevel (+0x938) + Base (+0x934), FSTP float,
+    /// clamp [0, 1], FMUL 100.0f, FISTP under an explicit chop control word — <see cref="X87ChancePercent"/>.
+    /// </summary>
     internal int SacredHammerChance(int level) =>
-        (int)(100 * Math.Clamp(Stats.Get("combat/HeroSpecializations/Runemage/SacredHammer_ChanceToCastBase", 0.2)
-                               + level * Stats.Get("combat/HeroSpecializations/Runemage/SacredHammer_ChanceToCastPerLevel", 0.03), 0, 1));
+        X87ChancePercent(level, Stats.Get("combat/HeroSpecializations/Runemage/SacredHammer_ChanceToCastPerLevel", 0.03),
+                         Stats.Get("combat/HeroSpecializations/Runemage/SacredHammer_ChanceToCastBase", 0.2));
 
     /// <summary>Sacred Hammer: light spells on friends may also cast a free Righteous Might.</summary>
     void SpecAfterFriendlyLightSpell(HeroState h, Unit target)

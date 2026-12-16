@@ -49,10 +49,12 @@ public sealed partial class Battle
             {
                 float r = (float)Stats.Get("combat/HeroSpecializations/Warlock/PowerBargain_CostReduce", 0);
                 float per = (float)Stats.Get("combat/HeroSpecializations/Warlock/PowerBargain_CostReducePerLevel", 0);
-                float f = (float)(1.0f - (double)r - h.Level * (double)per);
-                c = ExeChop(Math.Clamp((double)f, 0.5, 1.0) * c);
+                // 00a34886: chop(chop(1 − r) − chop(level · per)), clamp [0.5, 1], FIMUL cost, truncated (as the adventure copy)
+                float f = H5.Core.Numerics.X87.Sub(H5.Core.Numerics.X87.Sub(1f, r), H5.Core.Numerics.X87.Mul(h.Level, per));
+                c = (int)H5.Core.Numerics.X87.Mul(Math.Clamp(f, 0.5f, 1f), c);
             }
-            if (h.HasPerk(Sk.ArcaneTraining)) c = ExeChop(Math.Min((double)(float)(c * (double)0.8f), (double)(float)(c - 1.0)));
+            if (h.HasPerk(Sk.ArcaneTraining))   // 00a3498f..00a349c4
+                c = (int)Math.Min(H5.Core.Numerics.X87.Mul(c, 0.8f), H5.Core.Numerics.X87.Sub(c, 1f));
         }
         return Math.Max(0, c);                                                        // 00a349d4 SETL: < 0 → 0
     }

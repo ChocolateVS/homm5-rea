@@ -51,8 +51,10 @@ public static class ProtocolInfo
     /// 26: players keep the start town the new game drew for them (<c>PlayerState.DrawnStartTown</c>, 00c9f7b0), the
     /// computer player's main town on maps without a MainTown.
     /// 27: advmap random() draws on the scripts' own generator (<c>AdvState.ScriptRandom</c>, CWorldScriptSystem +0x10,
-    /// seeded with the world seed by 00992d00).</summary>
-    public const int Version = 27;
+    /// seeded with the world seed by 00992d00).
+    /// 28: rules sites computed in the exe's chopped x87 steps (docs/rules/audit/x87_sweep.md): Poisoner / Sacred Hammer
+    /// chances, hero strike damage, Death Wail, defend bonus, Power Bargain, Call of the Wasp, Disrupter, Knight training.</summary>
+    public const int Version = 28;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

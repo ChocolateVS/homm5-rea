@@ -705,7 +705,8 @@ public sealed partial class Battle
                 if (id == "SPELL_DIVINE_VENGEANCE") dmg *= Math.Sqrt(target.Frags);                        // p.191
                 // Call of the Wasp (exe 00976db0, spec 0x1a): trunc((level·perLevel + 1) · damage).
                 if (id == "SPELL_WASP_SWARM" && hero != null && Spec(hero, "HERO_SPEC_CALL_OF_THE_WASP") is var wl && wl >= 0)
-                    dmg = ExeChop((wl * (double)(float)Stats.Get("combat/HeroSpecializations/Ranger/CallOfTheWasp_DamageBonusPerLevel", 0.05) + 1) * dmg);
+                    dmg = H5.Core.Numerics.X87.Fist(H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Add(H5.Core.Numerics.X87.Mul(wl,
+                        (float)Stats.Get("combat/HeroSpecializations/Ranger/CallOfTheWasp_DamageBonusPerLevel", 0.05)), 1f), dmg));   // chop each step, FISTP chop
                 if (SpellHits(side, baseDef, target, hostile: true, hero))
                 {
                     affected.Add(target.Id);
@@ -943,9 +944,11 @@ public sealed partial class Battle
                     // modifiers (exe FUN_00976db0, spell 0xd + spec 0x2a; chop-mode conversions).
                     if (id == "SPELL_DISRUPTING_RAY" && hero != null && Spec(hero, "HERO_SPEC_DISRUPTER") is var dl && dl >= 0 && target.Alive)
                     {
+                        // chop(chop(chop((level − 1) · PerLevel (+0x8a0)) / FILD trunc(Divisor (+0x89c))) + Damage (+0x898)), FISTP chop
                         double div = Math.Max(1, ExeChop(Stats.Get("combat/HeroSpecializations/Wizard/Disrupter_DamageLevelDivisor", 3)));
-                        double dmg = ExeChop((dl - 1) * Stats.Get("combat/HeroSpecializations/Wizard/Disrupter_DamagePerLevel", 10) / div
-                                              + Stats.Get("combat/HeroSpecializations/Wizard/Disrupter_Damage", 10));
+                        double dmg = H5.Core.Numerics.X87.Fist(H5.Core.Numerics.X87.Add(H5.Core.Numerics.X87.Div(
+                            H5.Core.Numerics.X87.Mul(dl - 1, (float)Stats.Get("combat/HeroSpecializations/Wizard/Disrupter_DamagePerLevel", 10)), div),
+                            (float)Stats.Get("combat/HeroSpecializations/Wizard/Disrupter_Damage", 10)));
                         DealSpellDamage(target, baseDef, dmg, side, ignoreResist: false, hero: hero, mastery: m);
                     }
                 }

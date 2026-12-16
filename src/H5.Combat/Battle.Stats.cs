@@ -127,16 +127,20 @@ public sealed partial class Battle
         return Math.Max(0, (int)Math.Floor(d));
     }
 
-    /// <summary>Exe FUN_008a22f0 defend bonus: max(1, trunc(defence·f + 0.001)) (FPU truncation mode).</summary>
+    /// <summary>
+    /// Exe FUN_008a22f0 defend bonus: x = chop(FILD defence · f) (f = RPGStats +0x538 / +0x2c0), Hold Ground chop(x · +0x55c / +0x560),
+    /// then max(1, FISTP-chop(chop(0.001f (00e155ac) + x))) — every step under the game's x87 control word.
+    /// </summary>
     int DefendPostureBonus(Unit u, HeroState h, double defence)
     {
         bool roots = u.Has(Ab.TakeRoots);
         double f = roots ? Stats.Get("combat/Creatures/Sylvan/DefenceBonusOnTakeRoots", 0.5)
                          : Stats.Get("combat/Creatures/DefenceBonusOnDefend", 0.3);
+        float x = H5.Core.Numerics.X87.Mul(defence, (float)f);
         if (h.Present && h.HasPerk(Sk.HoldGround))
-            f *= roots ? Stats.Get("combat/HeroSkills/Knight/HoldGround_TakeRootsBonusMultiplier", 2)
-                       : Stats.Get("combat/HeroSkills/Knight/HoldGround_DefendBonusMultiplier", 2);
-        return Math.Max(1, (int)(defence * f + 0.001));
+            x = H5.Core.Numerics.X87.Mul(x, (float)(roots ? Stats.Get("combat/HeroSkills/Knight/HoldGround_TakeRootsBonusMultiplier", 2)
+                                                         : Stats.Get("combat/HeroSkills/Knight/HoldGround_DefendBonusMultiplier", 2)));
+        return Math.Max(1, H5.Core.Numerics.X87.Fist(H5.Core.Numerics.X87.Add(0.001f, x)));
     }
 
     /// <summary>

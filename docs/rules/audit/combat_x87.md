@@ -84,6 +84,8 @@ round-to-nearest conversions and the 0.5 roundings.
 
 ## Not yet checked for x87 semantics
 
+The sweep of the remaining rules sites (chances, hero strike, Death Wail, AI valuations, …) is docs/rules/audit/x87_sweep.md.
+
 The ATB tick (already single precision, see the ATB core row). The combat AI's other estimates (src/H5.Combat/AI:
 expected damage, kill counts and value sums in double arithmetic) beyond the target priority above. The rows marked
 UNVERIFIED or GAP above. Integer `(int)` casts of
