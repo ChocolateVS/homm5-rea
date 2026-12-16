@@ -38,6 +38,7 @@ public static class TownLauncher
         }
         if (arg == "--town-open") { OpenTown = true; Callable.From(WaitForAdventure).CallDeferred(); return true; }
         if (arg.StartsWith("--town-goto=")) { Goto = arg["--town-goto=".Length..]; return true; }
+        if (arg.StartsWith("--town-shots=")) { Shots = arg["--town-shots=".Length..]; return true; }
         if (arg == "--town-build-all") { BuildAll = true; return true; }
         if (arg == "--town-relearn-box") { RelearnBox = true; return true; }
         if (arg.StartsWith("--town-tip=")) { Tip = arg["--town-tip=".Length..]; return true; }
@@ -152,6 +153,22 @@ public static class TownLauncher
     }
 
     static string? DevType, DevHero;
+    /// <summary>Dev only (`--town-shots=DIR` with `--town-goto=a+b+…`): opens each sub-screen in turn, saves DIR/a.png … after
+    /// 3 s each, then quits.</summary>
+    static string? Shots;
+
+    static async void ShotSequence(SceneTree tree, TownScreen screen, string[] keys)
+    {
+        await tree.ToSignal(tree.CreateTimer(3, processAlways: true, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
+        foreach (var key in keys.Prepend("town"))
+        {
+            if (key != "town") screen.OpenSub(key);
+            await tree.ToSignal(tree.CreateTimer(3, processAlways: true, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
+            if (tree.Root.GetTexture()?.GetImage() is { } img && !img.IsEmpty()) img.SavePng($"{Shots}/{key}.png");
+            GD.Print($"[H5] --town-shots: {key}");
+        }
+        tree.Quit(0);
+    }
 
     /// <summary>
     /// Dev (screenshots): `--town-dev-hero=avenger` moves the human's first hero into the town as the visiting hero
@@ -346,6 +363,7 @@ public static class TownLauncher
                 }
                 if (Sacrificed is { } sac) town.SacrificedHitPoints = sac;
                 var screen = TownScreen.Open(adv, town);
+                if (Shots != null && Goto != null) { ShotSequence(tree, screen, Goto.Split('+')); return; }
                 if (Goto != null) screen.OpenSub(Goto);
                 if (Tip != null) Callable.From(() => screen.DevBuildingTooltip(Tip)).CallDeferred();
                 if (RelearnBox && adv.Session.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner == town.Owner) is { } rh)
