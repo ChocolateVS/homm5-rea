@@ -152,7 +152,16 @@ thread CPU mean 16 ms and worst 250 ms (wall clock on the loaded PC: mean 166 ms
 the slow decisions are a hero weighing ~140 spell / target candidates, each played on a copy and valued, as the exe does.
 
 Overall the original port wins 181 of 368 games against the greedy stand-in (49%); both show the same
-defender-side advantage as original vs original. About 1 s per duel.
+defender-side advantage as original vs original.
+Correction 2026-12-17 (duelcheck): that "defender-side advantage" was the tool's sample, not the AI. `--stride N` used to take
+the pairs whose side-1 preset is a multiple of N, so presets 0, N, 2N, ... always played side 1; at stride 3 those eight
+average 70.9% wins in the full matrix and the others 39.5%. The full matrix (stride 1, 552 games, MMH55, every pair both
+ways) is balanced: side 0 275, side 1 277, at 0c8bd5a5 (Normal) and at 77b5fa09 (Hard) alike — on MMH55 the duel difficulty
+changes nothing (its four AI/Combat Difficulty* rows are identical and no computer side retreated: the same 79674 decisions).
+Stock 3.1 data, stride 1 at 77b5fa09: Normal 272 / 280, Hard 273 / 279 (there the rows differ, and the results do too).
+`--stride N` now samples the pairs with (a + b) % N == 0, a symmetric set (also 184 games at stride 3 with 24 presets):
+MMH55, Hard: side 0 91, side 1 93; `--human=0` (side 0 a human side by auto combat, whose hero keeps its mana under the
+mana limit, `UseMagicForHuman` off): 85 / 99. About 1 s per duel.
 
 `h5tool adv-sim <map> 28 3 --ai=mixed` (odd players original, even simple): runs 4 weeks on A2M1, A2C1M1 and a
 user map with no errors; same seed gives the same final hash.

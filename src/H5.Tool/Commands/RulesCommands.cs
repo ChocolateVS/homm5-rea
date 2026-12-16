@@ -105,7 +105,7 @@ sealed class DuelSimCommand : ICommand
 sealed class DuelMatrixCommand : ICommand
 {
     public string Name => "duel-matrix";
-    public string Help => "duel-matrix [seed] [--stride N] [--triple] [--slow MS] [--ai=..] [--ai0=..] [--ai1=..] [--difficulty=..]  - AI vs AI for every preset pair (robustness + win rates; with different AIs per side, also reports AI-vs-AI results; decision time per move (wall clock and thread CPU); --slow MS: print each decision over MS ms of CPU; --triple: triple duels of presets a, a+1, a+2 against b, b+1, b+2 with the army switches counted)";
+    public string Help => "duel-matrix [seed] [--stride N: the pairs with (a + b) % N == 0, both ways] [--triple] [--slow MS] [--ai=..] [--ai0=..] [--ai1=..] [--difficulty=..]  - AI vs AI for every preset pair (robustness + win rates; with different AIs per side, also reports AI-vs-AI results; decision time per move (wall clock and thread CPU); --slow MS: print each decision over MS ms of CPU; --triple: triple duels of presets a, a+1, a+2 against b, b+1, b+2 with the army switches counted)";
 
     public int Run(ToolContext ctx, string[] args)
     {
@@ -124,10 +124,12 @@ sealed class DuelMatrixCommand : ICommand
         if (slowI >= 0 && slowI + 1 < args.Length) timing.SlowMs = double.Parse(args[slowI + 1]);
         int chosenSwitches = 0, forcedSwitches = 0, rechosen = 0;
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        // --stride N samples the pairs with (a + b) % N == 0: a symmetric set (b vs a is played whenever a vs b is), so the
+        // side totals compare the sides. (Was: b a multiple of N, which kept presets 0, N, 2N, ... always on side 1.)
         for (int a = 0; a < n; a++)
-        for (int b = 0; b < n; b += stride)
+        for (int b = 0; b < n; b++)
         {
-            if (a == b) continue;
+            if (a == b || (a + b) % stride != 0) continue;
             try
             {
                 ulong gameSeed = seed + (ulong)(a * n + b);
