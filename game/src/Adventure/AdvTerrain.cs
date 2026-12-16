@@ -50,12 +50,13 @@ public static class AdvTerrain
     /// The patch builder 00b6df40 gives each of a patch's 8 × 8 tiles a marker — 0xff when the terrain object's hole
     /// mask (+0x30) is set on the tile — and draws the ground quad only of the tiles whose marker stayed 1.
     /// </summary>
-    public static MeshInstance3D Build(TerrainData t, bool[]? holes = null) =>
-        new() { Name = "Terrain", Mesh = BuildMesh(t, holes, BuildMaterial(t)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+    /// <paramref name="underground"/>: the floor flag STerrainInfo +0x64 (<see cref="RiverGeometry.Records1"/>).
+    public static MeshInstance3D Build(TerrainData t, bool underground, bool[]? holes = null) =>
+        new() { Name = "Terrain", Mesh = BuildMesh(t, underground, holes, BuildMaterial(t)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
 
     /// <summary>Builds the terrain's mesh again with another set of hole tiles (an object with hole tiles came or went), keeping its material.</summary>
-    public static void SetHoles(MeshInstance3D terrain, TerrainData t, bool[]? holes) =>
-        terrain.Mesh = BuildMesh(t, holes, terrain.Mesh.SurfaceGetMaterial(0));
+    public static void SetHoles(MeshInstance3D terrain, TerrainData t, bool underground, bool[]? holes) =>
+        terrain.Mesh = BuildMesh(t, underground, holes, terrain.Mesh.SurfaceGetMaterial(0));
 
     /// <summary>
     /// The land pieces' geometry (patch builder 00b6df40, piece P1; <see cref="RiverGeometry"/>): per tile four triangles
@@ -63,10 +64,10 @@ public static class AdvTerrain
     /// the river / lake beds carved by chunk 10 / 128 (00c0e5b0). Normals: the record grid's f2 / f3 gradients read
     /// bilinearly at the vertex, normalize(r3, r2, 1) (009da180 → 009d9bf0; <see cref="RiverGeometry.NormalAt"/>).
     /// </summary>
-    static ArrayMesh BuildMesh(TerrainData t, bool[]? holes, Material material)
+    static ArrayMesh BuildMesh(TerrainData t, bool underground, bool[]? holes, Material material)
     {
         int vw = t.Heights.Width, vh = t.Heights.Height;
-        var (f2, f3) = RiverGeometry.Gradients(t);
+        var (f2, f3) = RiverGeometry.Gradients(t, underground);
         var rec = RiverGeometry.Records(t);
         var marked = RiverGeometry.Marked(t);
         var verts = new List<Vector3>();
@@ -129,7 +130,7 @@ public static class AdvTerrain
     /// result to the vertex's z, so the surface's rim (z = 0 in the models) meets the ground around the hole tiles.
     /// As the arena's <see cref="TerrainBuilder.WorldMapped"/>.
     /// </summary>
-    public static ShaderMaterial WorldMapped(MeshInstance3D terrain, TerrainData t)
+    public static ShaderMaterial WorldMapped(MeshInstance3D terrain, TerrainData t, bool underground)
     {
         var m = (ShaderMaterial)((ShaderMaterial)terrain.Mesh.SurfaceGetMaterial(0)).Duplicate();
         m.SetShaderParameter("world_mapped", true);
@@ -159,10 +160,12 @@ public static class AdvTerrain
         // 00b6df8d) as their +0x55 byte (00b6e7d1 / 00b6fa20), and with it set 009d9bf0 adds the record's second value
         // plus 18 (0x00e44678) instead of the first (00b6df40's ground pieces keep +0x55 = 0): r1 + 18 with r1 = the
         // record grid's f1 = height − chunk 7 · 1.125 (00c0e5b0; RiverGeometry.Records1), the same as r0 where chunk 7 is
-        // 16. Every map of both data sets has chunk 14 set. Without chunk 7 (its load-time fill not traced) r0 is kept.
+        // 16. +0x64 is "floor ≠ 0", written by the map load over the chunk 14 byte (00c0faa0), so only the underground's
+        // pieces take r1 + 18; the ground floor's take r0. (Was: the chunk 14 byte, set on every map, so a ground-floor
+        // crag on a chunk 7 = 32 plateau sank 18 below its hole tiles and the sky showed through them: A2M5 (60..64, 43..45).)
         var rec = RiverGeometry.Records(t);
-        var lift = t.Flags14 != 0 && t.VertexFlags != null ? RiverGeometry.Records1(t) : null;
-        var (f2, f3) = RiverGeometry.Gradients(t);
+        var lift = underground ? RiverGeometry.Records1(t, true) : null;
+        var (f2, f3) = RiverGeometry.Gradients(t, underground);
         var hv = new float[rec.Width * rec.Height * 3];
         for (int i = 0; i < rec.Width * rec.Height; i++)
         {

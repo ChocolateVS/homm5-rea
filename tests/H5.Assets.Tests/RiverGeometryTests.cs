@@ -34,7 +34,7 @@ public class RiverGeometryTests
     {
         // 2×2 tiles, a ramp of 1 per tile along x: f1 along x = 0, 0.5, 1, 1.5, 2 → f3 = f1(x − 1) − f1(x + 1) = −1 inside.
         var t = new TerrainData { TilesX = 2, TilesY = 2, Heights = new Grid<float>(3, 3, new float[] { 0, 1, 2, 0, 1, 2, 0, 1, 2 }) };
-        var (f2, f3) = RiverGeometry.Gradients(t);
+        var (f2, f3) = RiverGeometry.Gradients(t, false);
         Assert.Equal(-1f, f3[2, 2]);
         Assert.Equal(0f, f2[2, 2]);
         Assert.Equal(0f, f3[0, 2]); // border records: not written by 00c0e5b0
@@ -50,18 +50,38 @@ public class RiverGeometryTests
         // Flat ground, chunk 7 = 16, 8, 0 along y on an underground floor (k = 1.125): f1 rows −18, −13.5, −9, −4.5, 0.
         var t = new TerrainData
         {
-            TilesX = 2, TilesY = 2, Flags14 = 1,
+            TilesX = 2, TilesY = 2,
             Heights = new Grid<float>(3, 3, new float[9]),
             VertexFlags = new Grid<byte>(3, 3, new byte[] { 16, 16, 16, 8, 8, 8, 0, 0, 0 }),
         };
-        var (f2, _) = RiverGeometry.Gradients(t);
+        var (f2, _) = RiverGeometry.Gradients(t, true);
         Assert.Equal(-9f, f2[2, 2]);
         Assert.Equal(-9f, f2[2, 1]);
         // The river's bed (chunk 10 = 255 on half-tile row 8) is carved into f1 as into f0.
-        var (r2, r3) = RiverGeometry.Gradients(River());
+        var (r2, r3) = RiverGeometry.Gradients(River(), true);
         Assert.Equal(255f / 128f, r2[3, 7]);
         Assert.Equal(-255f / 128f, r2[3, 9]);
         Assert.Equal(0f, r3[3, 8]);
+    }
+
+    [Fact]
+    public void TheGroundFloorTakesChunk7AtAnEighthWhateverTheChunk14Byte()
+    {
+        // 00c0faa0 overwrites +0x64 (the chunk 14 byte, 9 on stock A2M5) with "floor ≠ 0": the ground's k is 0.125.
+        var t = new TerrainData
+        {
+            TilesX = 2, TilesY = 2, Flags14 = 9,
+            Heights = new Grid<float>(3, 3, new float[] { 2, 2, 2, 3, 3, 3, 4, 4, 4 }),
+            VertexFlags = new Grid<byte>(3, 3, new byte[] { 16, 16, 16, 24, 24, 24, 32, 32, 32 }),
+        };
+        var f1 = RiverGeometry.Records1(t, false);
+        Assert.Equal(0f, f1[2, 0]);
+        Assert.Equal(0f, f1[2, 4]);
+        Assert.Equal(-32f, RiverGeometry.Records1(t, true)[2, 4]);
+        // A missing chunk 7 is the load's fill: 0x10 on the ground, 0x20 underground.
+        t.VertexFlags = null;
+        Assert.Equal(0f, RiverGeometry.Records1(t, false)[0, 0]);
+        Assert.Equal(2f - 36f, RiverGeometry.Records1(t, true)[0, 0]);
     }
 
     [Fact]

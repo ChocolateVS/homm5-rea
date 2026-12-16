@@ -52,17 +52,20 @@ public static class RiverGeometry
     public static Grid<float> Records(TerrainData t) => Records(t, (x, y) => t.Heights[x, y]);
 
     /// <summary>
-    /// The record grid's f1 (00c0e5b0): the vertex height minus chunk 7 · k (k = 1.125 when STerrainInfo +0x64 — chunk 14,
-    /// the floor flag — is set, else 0.125), its midpoints averaged and the beds carved as f0. Only its differences are
-    /// used here (the gradients f2 / f3), so the absent chunk 7 (a constant fill from the load 00c0faa0) is taken as 0.
+    /// The record grid's f1 (00c0e5b0): the vertex height minus chunk 7 · k (k = 1.125 when STerrainInfo +0x64 is set,
+    /// else 0.125), its midpoints averaged and the beds carved as f0. +0x64 is the floor flag: the map load 00c0faa0
+    /// (called by 00a57d90 with EDX = the floor, 0041e65f / 0041e6b6) overwrites the chunk 14 byte with "floor ≠ 0"
+    /// (<paramref name="underground"/>), so the ground floor always has k = 0.125. A missing chunk 7 is filled by that
+    /// load with 0x10 (underground 0x20).
     /// </summary>
-    public static Grid<float> Records1(TerrainData t)
+    public static Grid<float> Records1(TerrainData t, bool underground)
     {
-        float k = t.Flags14 != 0 ? 1.125f : 0.125f;
+        float k = underground ? 1.125f : 0.125f;
         var c7 = t.VertexFlags;
+        byte fill = underground ? (byte)0x20 : (byte)0x10;
         return Records(t, (x, y) =>
         {
-            float b = c7 == null ? 0f : c7[Math.Min(x, c7.Width - 1), Math.Min(y, c7.Height - 1)];
+            float b = c7 == null ? fill : c7[Math.Min(x, c7.Width - 1), Math.Min(y, c7.Height - 1)];
             return t.Heights[x, y] - b * k;
         });
     }
@@ -72,9 +75,9 @@ public static class RiverGeometry
     /// f2 = f1(x, y − 1) − f1(x, y + 1) and f3 = f1(x − 1, y) − f1(x + 1, y). The border records' f2 / f3 are not
     /// written there (their initial value in the allocation 004f8210 is not traced; 0 here).
     /// </summary>
-    public static (Grid<float> F2, Grid<float> F3) Gradients(TerrainData t)
+    public static (Grid<float> F2, Grid<float> F3) Gradients(TerrainData t, bool underground)
     {
-        var f1 = Records1(t);
+        var f1 = Records1(t, underground);
         int w = f1.Width, h = f1.Height;
         var f2 = new float[w * h];
         var f3 = new float[w * h];

@@ -88,9 +88,9 @@ public partial class AdvWorld : Node3D
             if (floor?.Data != null)
             {
                 _holeMask[f] = TerrainHoles(f);
-                _terrain[f] = AdvTerrain.Build(floor.Data, _holeMask[f]);
+                _terrain[f] = AdvTerrain.Build(floor.Data, f != 0, _holeMask[f]);
                 _floors[f].AddChild(_terrain[f]);
-                _cragMaterial[f] = AdvTerrain.WorldMapped(_terrain[f]!, floor.Data);
+                _cragMaterial[f] = AdvTerrain.WorldMapped(_terrain[f]!, floor.Data, f != 0);
                 H5Reborn.Dev.LoadTrace.Mark($"terrain {f}");
             }
             yield return 1;
@@ -963,7 +963,7 @@ public partial class AdvWorld : Node3D
             var mask = TerrainHoles(f);
             if (mask == null ? _holeMask[f] == null : _holeMask[f] != null && mask.AsSpan().SequenceEqual(_holeMask[f])) continue;
             _holeMask[f] = mask;
-            AdvTerrain.SetHoles(terrain, data, mask);
+            AdvTerrain.SetHoles(terrain, data, f != 0, mask);
         }
     }
 
