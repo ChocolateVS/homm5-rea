@@ -73,6 +73,13 @@ public partial class AdvHud : Control
 
     static readonly string[] JogButtons = { "OnJog-Menu", "OnJog-MoveHero", "OnJog-NextHero", "OnJog-Scenario", "OnJog-Spellbook", "OnJog-Underground" };
     bool _ghostLook;
+    bool _waitingLook;
+
+    // 005921b0 runs from the screen's update (0059d857): re-apply when the local player's state changes.
+    public override void _Process(double delta)
+    {
+        if (!_ghostLook && _waitingLook == _screen.Session.IsHumanTurn) ApplyButtonStates();
+    }
     string? _spellbookTip;
 
     /// <summary>
@@ -104,16 +111,24 @@ public partial class AdvHud : Control
     /// controller mode (vf 0x44): 0 — Menu, JogDialButton on, GhostGuard off, the spell book on with a selected hero
     /// (00603860); 2 (ghost) — Menu, GhostGuard, the spell book on, JogDialButton and DigGrail off. Always: Scenario on,
     /// Underground on when the map has both floors (SAdvMapDesc +0x54 HasUnderground and +0x55 HasSurface, as the
-    /// serializer 00a0b4b0 names them). Mode 1 (every jog button but Menu, Scenario and Underground off) is not mapped.
+    /// serializer 00a0b4b0 names them). Mode 1 — the player vf 0x44 state 1 that GiveTurnToNextPlayers 00998060 gives every
+    /// player but the next one outside Ghost Mode (00998520: a finished simultaneous-turn player), i.e. the local human
+    /// while another player (an AI, a remote human) moves — Menu on; JogDialButton, GhostGuard, Spellbook, NextHero,
+    /// MoveHero and DigGrail off. MoveHero / NextHero have their own enable rules in modes 0 / 2 (0058d9f0; 00594990:
+    /// 006039f0 / 00608040) that are not ported: they are re-enabled when mode 1 ends.
     /// </summary>
     void ApplyButtonStates()
     {
         void Enable(string name, bool on) { if (Screen.Find(name) is { } w && w.Enabled != on) w.Enabled = on; }
+        bool waiting = !_ghostLook && !_screen.Session.IsHumanTurn;
+        _waitingLook = waiting;
         Enable("OnJog-Menu", true);
-        Enable("JogDialButton", !_ghostLook);
+        Enable("JogDialButton", !_ghostLook && !waiting);
         Enable("GhostGuard", _ghostLook);
-        Enable("OnJog-Spellbook", _ghostLook || _screen.SelectedHeroId >= 0 && _screen.Session.S.Hero(_screen.SelectedHeroId) is { Alive: true });
-        if (_ghostLook) Enable("OnJog-DigGrail", false);
+        Enable("OnJog-Spellbook", !waiting && (_ghostLook || _screen.SelectedHeroId >= 0 && _screen.Session.S.Hero(_screen.SelectedHeroId) is { Alive: true }));
+        Enable("OnJog-MoveHero", !waiting);
+        Enable("OnJog-NextHero", !waiting);
+        if (_ghostLook || waiting) Enable("OnJog-DigGrail", false);
         Enable("OnJog-Scenario", true);
         var map = _screen.Session.Map;
         Enable("OnJog-Underground", map.HasUnderground && map.HasSurface);

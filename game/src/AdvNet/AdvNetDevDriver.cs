@@ -199,6 +199,8 @@ public partial class AdvNetDevDriver : Node
             return;
         }
         if (_ghost) { GhostStep(); return; }
+        // Plain game: the joining client waits during the host's first turn (the HUD's mode 1 look, 005921b0).
+        if (_mode == "join" && !_battle && _shots != null && _stepT > 12 && _shot == 0) { Shot("waiting"); Finish(); return; }
         if (_mode != "host" || !_battle || _attacked || _stepT < 6) return;
         if (LobbyService.Instance.Adventure is not { } game || !game.Replica.IsMyTurn || game.Busy) return;
         var v = game.Replica.View;
