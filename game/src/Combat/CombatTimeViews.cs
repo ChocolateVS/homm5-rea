@@ -18,9 +18,9 @@ namespace H5Reborn.Combat;
 /// CActionCountDown 00564830 over CCountDownValue 00562650 / 00562670): shown while the screen waits for this machine's
 /// command on the current actor, the time left in whole seconds.</item>
 /// </list>
-/// The FadeParams' fade in / stable / fade out times are kept; WaitForCommand (all eight are true) holds the message after
-/// its fade in until the screen closes it, then it fades out (the fade-message manager's own handling of WaitForCommand
-/// was not traced: ledger AUDIT_COMBAT_UI "Tactics / preset fade messages").
+/// Each message window runs on its own <see cref="FadeMessageClock"/> (00674e30, fed by 00673760 with the ms since its last
+/// call; the first call gives 0): fade in, held at full alpha for the stable time, and — WaitForCommand (all eight Tactics
+/// FadeParams have it) — held there until closed (vf 4, 00674e50), then faded out over FadeOutTime and removed.
 /// </summary>
 public sealed partial class CombatTimeViews : Control
 {
@@ -28,8 +28,14 @@ public sealed partial class CombatTimeViews : Control
     readonly UiScreen _hud;
     (int Own, int Enemy) _pair;
     Fade? _open;
+    readonly List<Fade> _live = new();
 
-    sealed record Fade(UiScreen Ui, int FadeIn, int FadeOut, bool Wait);
+    sealed class Fade(UiScreen ui, FadeMessageClock clock)
+    {
+        public readonly UiScreen Ui = ui;
+        public readonly FadeMessageClock Clock = clock;
+        public ulong Last;
+    }
 
     public CombatTimeViews(CombatScreen screen, UiScreen hud)
     {
@@ -90,28 +96,48 @@ public sealed partial class CombatTimeViews : Control
         UiScreen ui;
         try { ui = new UiScreen(H5.Core.Xdb.XdbRef.Parse(href, paramsPath).Path); }
         catch (Exception e) { GD.PushWarning($"[H5] fade message {id}: {e.Message}"); return; }
-        int fadeIn = f.Int("FadeInTime"), stable = f.Int("StableTime"), fadeOut = f.Int("FadeOutTime");
-        bool wait = (bool?)f.Element("WaitForCommand") ?? false;
+        var clock = new FadeMessageClock(f.Int("FadeInTime"), f.Int("StableTime"), f.Int("FadeOutTime"),
+            (bool?)f.Element("WaitForCommand") ?? false);
         AddChild(ui);
-        _open = new Fade(ui, fadeIn, fadeOut, wait);
-        ui.Modulate = new Color(1, 1, 1, fadeIn > 0 ? 0 : 1);
-        var tw = ui.CreateTween();
-        if (fadeIn > 0) tw.TweenProperty(ui, "modulate:a", 1f, fadeIn / 1000.0);
-        if (wait) return;
-        tw.TweenInterval(Math.Max(stable, 1) / 1000.0);
-        if (fadeOut > 0) tw.TweenProperty(ui, "modulate:a", 0f, fadeOut / 1000.0);
-        tw.TweenCallback(Callable.From(() => { if (IsInstanceValid(ui)) ui.QueueFree(); }));
+        _open = new Fade(ui, clock) { Last = Time.GetTicksMsec() };
+        _live.Add(_open);
+        Step(_open, 0);
     }
 
+    public override void _Process(double delta)
+    {
+        ulong now = Time.GetTicksMsec();
+        for (int i = _live.Count - 1; i >= 0; i--)
+        {
+            var fade = _live[i];
+            int dt = (int)(now - fade.Last);
+            fade.Last = now;
+            if (!Step(fade, dt)) _live.RemoveAt(i);
+        }
+    }
+
+    /// <summary>00674e30 on one window; false once it is gone.</summary>
+    bool Step(Fade fade, int dt)
+    {
+        if (!IsInstanceValid(fade.Ui)) return false;
+        if (fade.Clock.Tick(dt) is not float alpha)
+        {
+            if (_open == fade) _open = null;
+            fade.Ui.QueueFree();
+            return false;
+        }
+        fade.Ui.Modulate = new Color(1, 1, 1, alpha);
+        return true;
+    }
+
+    /// <summary>00543970 on a changed pair: the open message's vf 4 (00674e50), and when another follows its vf 0x44(0),
+    /// hidden at once.</summary>
     void Close(bool replaced)
     {
         var open = _open;
         _open = null;
         if (open == null || !IsInstanceValid(open.Ui)) return;
-        if (replaced || open.FadeOut <= 0) { open.Ui.QueueFree(); return; }
-        var ui = open.Ui;
-        var tw = ui.CreateTween();
-        tw.TweenProperty(ui, "modulate:a", 0f, open.FadeOut / 1000.0);
-        tw.TweenCallback(Callable.From(() => { if (IsInstanceValid(ui)) ui.QueueFree(); }));
+        open.Clock.Close();
+        if (replaced) { _live.Remove(open); open.Ui.QueueFree(); }
     }
 }
