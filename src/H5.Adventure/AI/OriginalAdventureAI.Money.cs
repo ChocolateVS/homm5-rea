@@ -10,9 +10,13 @@ namespace H5.Adventure.AI;
 // every peer and every simulation copy reads the same numbers. Players that never ran an AI turn keep the defaults.
 public sealed partial class OriginalAdventureAI
 {
-    /// <summary>The weights and the average before the first AI turn (CPlayerAIInformation constructor: weights 1.0).</summary>
+    /// <summary>
+    /// The weights and the average before the first AI turn: the CPlayerAIInformation constructor 00c28ce0 fills the 7
+    /// weights (sub-object +0x40, read by vf 8 = 00c294d0) with 1.0 (00e12e00) and sets the average (+0x4c, read by
+    /// vf 0xc = 00c293a0) to 0.0 (00e0be18); its only other writer is the setter vf 0x18 = 00c28440.
+    /// </summary>
     static readonly double[] DefaultWeights = { 1, 1, 1, 1, 1, 1, 1 };
-    const double DefaultAverage = (1.0 + 1.0 + 1.0 + 1.0 + 1.0 + 1.0) * (1.0 / 7.0);
+    const double DefaultAverage = 0.0;
 
     /// <summary>The player's resource weights (player vf 0x28 → CPlayerAIInformation vf 8(i)).</summary>
     static double[] ResourceWeights(Engine.Adventure g, int player) =>

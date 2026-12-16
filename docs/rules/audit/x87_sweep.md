@@ -70,7 +70,7 @@ X87.ParseInt (XmlFloatScanTests, XmlIntScanTests).
 | Combat AI (AI/CombatValue.cs ≈30 sites, OriginalBattleAI*.cs incl. the retreat ratio 00c97599) | 00bf9b80, 00bf9cc0, 00bf9d30, 00bfa610, 00bfb3d0, 00bfb880, 00a2f280, 0085be20, 00bf9f80 | double; the retreat ratio decides retreats |
 | AI strategic capture bonus (Search.cs `StrategicPropagation`) | 00a79700 (0x00a799e8..0x00a799fb) | ftol(chop(chop(FILD a / FIDIV n) + 1.0) · FILD qword v) read; the bonus itself is a GAP (ownable vf 0x38 / 0x3c unidentified), not ported |
 | AI default average resource value (`DefaultAverage`, Money.cs) | CPlayerAIInformation constructor (not located) | (1 + … + 1) / 7 kept as a double; the constructor's value and its precision are not traced |
-| AI creature transformer tail compare with 100.0 | 00cdef70 (0x00cdf391..0x00cdf4a8) | chop(FILD qword − double) compared with 100.0 (00e0d608); which ported step it belongs to (the arrangement 00cddfd0?) is not identified |
+| AI monster join decision compare with 100.0 (was listed as the transformer tail) | 00cdf1b0 (0x00cdf391..0x00cdf3a8, 0x00cdf4a4..0x00cdf4b8; the address range is past 00cdef70's end) | chop(FILD qword V1 − double V0) stored, compared with 100.0 (00e0d608): > 100.0 keeps the join; ported in `OriginalAdventureAI.AnswerJoin` as X87.AddExact(V1, −V0) > 100.0 (AUDIT_AI "Monster join offer") |
 
 Single products truncated once (probably MATCH by the rule above; read from the source only, exe not yet checked): Battle.Spells.cs 253, 254, 261, 303, 490, 1063, 1362; Battle.Abilities.cs
 491, 492, 501, 653; Battle.RuneAudit.cs 76–79; Battle.Sweep11.cs 20; Battle.Sweep3.cs 43; Battle.Sweep18.cs 174;

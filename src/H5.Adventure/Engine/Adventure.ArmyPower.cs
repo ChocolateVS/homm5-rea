@@ -316,9 +316,12 @@ public sealed partial class Adventure
     /// +0x17c) and on a morale change (00b52e90 / 00b52f60 / 00b53a50 / 00b53dd0 / 00b4be60 / 00b51540); a town garrison on
     /// its slot set / add (00cd6270 / 00cd6310 → 00cd04c0; a garrison hero's army takes his form). Taken here from the
     /// army the stack is in now (the hero's army looked up first: <paramref name="hint"/>).
-    /// GAP-details: a town tavern built after the garrison's last slot change is seen at once (the exe keeps the old base
-    /// until the next 00cd04c0); map-object armies (the vf 0x10 slot set 00b08560 family → 0045b7a0(army, 0)) and
-    /// stacks in no army take 0.
+    /// A map object's army (a flagged garrison / mine holder, <see cref="ObjectState.Army"/>): its slot set (vf 0x10, the
+    /// 00b08560 family) calls 0045b7a0(army, 0) = 0045b4d0(army, race 2, base 0), the race-mix adjustments only. A stack
+    /// in no army keeps 0 (the constructor 004bd2f0).
+    /// GAP-detail: a town tavern built after the garrison's last slot change is seen at once (the exe keeps the old base
+    /// until the next 00cd04c0, whose only callers are the garrison's slot set / add 00cd6270 / 00cd6310 = town army
+    /// vtable slots 00e95808 / 00e95804).
     /// </summary>
     int StackMoraleBase(Stack s, CreatureDef c, HeroState? hint)
     {
@@ -331,6 +334,8 @@ public sealed partial class Adventure
         if (S.UnplacedTowns != null)
             foreach (var t in S.UnplacedTowns)
                 if (Array.IndexOf(t.Garrison, s) >= 0) return ArmyMoraleBase(t.Garrison, c, null, t);
+        foreach (var o in S.Objects.Values)
+            if (Array.IndexOf(o.Army, s) >= 0) return ArmyMoraleBase(o.Army, c, null, null);
         return 0;
     }
 

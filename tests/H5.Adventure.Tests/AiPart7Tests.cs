@@ -134,4 +134,56 @@ public class AiPart7LinkTownTests(Fixture f)
         ai.UpdateLinkTown(g, h, HeroRole.Commander);
         Assert.Equal(-1, ai.LinkTown(h.Id));
     }
+
+    [Fact]
+    public void Join_offer_is_kept_above_100_else_the_monster_is_removed()
+    {
+        // 00cdf1b0: Δ = hero estimate after the trial join − before > 100.0 keeps it; else CRefuseJoinMonsterCmd with
+        // +0x34 = 1 removes the monster (no fight, nothing joins). A monster that does not fit: the weakest slot is
+        // emptied first (00b4e980).
+        var g = f.NewGame();
+        var ai = new OriginalAdventureAI();
+        int me = g.Current.Index;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == me);
+        var mons = g.S.Objects.Keys.Where(k => g.Map.Objects[k].Kind == Map.ObjectKind.Monster).Take(3).ToList();
+        Assert.Equal(3, mons.Count);
+        PendingChoice Offer(string kind, int mon, int gold, params (string C, int N)[] st)
+        {
+            var c = new PendingChoice { Kind = kind, Hero = h.Id, Object = mon, Gold = gold, Creatures = st.Select(x => new Stack(x.C, x.N)).ToList() };
+            g.S.Choice = c;
+            return c;
+        }
+
+        // Strong free join: kept.
+        AiPart7TestsArmy.Set(h, ("CREATURE_PEASANT", 10));
+        ai.AnswerJoin(g, Offer("join_free", mons[0], 0, ("CREATURE_ANGEL", 20)));
+        Assert.Null(g.S.Choice);
+        Assert.Contains(h.Army, s => s is { Creature: "CREATURE_ANGEL", Count: 20 });
+        Assert.True(g.S.Obj(mons[0]).Removed);
+
+        // A paid join the purse cannot pay: the trial gains nothing → refused, the monster is removed, no battle.
+        g.Current.Purse[Purse.Gold] = 0;
+        var before = h.Army.Select(s => s?.Creature).ToArray();
+        ai.AnswerJoin(g, Offer("join_paid", mons[1], 5000, ("CREATURE_ANGEL", 20)));
+        Assert.Null(g.S.Choice);
+        Assert.Null(g.S.Battle);
+        Assert.Equal(before, h.Army.Select(s => s?.Creature).ToArray());
+        Assert.True(g.S.Obj(mons[1]).Removed);
+
+        // A full army: the weakest stack makes room.
+        AiPart7TestsArmy.Set(h, ("CREATURE_PEASANT", 1), ("CREATURE_ARCHER", 50), ("CREATURE_FOOTMAN", 50), ("CREATURE_GRIFFIN", 50),
+            ("CREATURE_PRIEST", 50), ("CREATURE_CAVALIER", 50), ("CREATURE_ANGEL", 50));
+        ai.AnswerJoin(g, Offer("join_free", mons[2], 0, ("CREATURE_ARCHANGEL", 30)));
+        Assert.DoesNotContain(h.Army, s => s?.Creature == "CREATURE_PEASANT");
+        Assert.Contains(h.Army, s => s is { Creature: "CREATURE_ARCHANGEL", Count: 30 });
+    }
+}
+
+static class AiPart7TestsArmy
+{
+    public static void Set(HeroState h, params (string Creature, int Count)[] stacks)
+    {
+        for (int i = 0; i < h.Army.Length; i++) h.Army[i] = null;
+        for (int i = 0; i < stacks.Length; i++) h.Army[i] = new Stack(stacks[i].Creature, stacks[i].Count);
+    }
 }

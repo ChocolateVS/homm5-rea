@@ -991,8 +991,49 @@ public sealed partial class OriginalAdventureAI
                 foreach (var _ in QuickCombat.ResolveSteps(g, seed + (ulong)guard, BattleAI, x => cmd = x)) yield return AiPhase.Within;
                 Send(g, cmd!);
             }
+            else if (g.S.Choice is { Kind: "join_free" or "join_paid" } jc)
+                AnswerJoin(g, jc);
             else if (g.S.Choice is { } c)
-                Send(g, new AnswerChoiceCmd(Accept: c.Kind != "join_paid" || g.Current.Purse[Purse.Gold] >= c.Gold * 2) { Player = g.Current.Index });
+                Send(g, new AnswerChoiceCmd(Accept: true) { Player = g.Current.Index });   // 004e6d30 case 7: "pursues fleeing monster"
         }
+    }
+
+    /// <summary>
+    /// The join offer of a monster (004e6d30 case 9 → FUN_00cdf1b0(player, hero, monster, cost)): V0 = the hero's
+    /// estimate (004eb050, stored as a double); the weakest occupied slot (00b4e980: the lowest stack value 004e9b90
+    /// compared as float, strict, the first on ties); then on a world snapshot (world vf 0x98): when the join info
+    /// (008dd0d0) says the monster does not fit (its flag +4 clear) that slot is emptied (army vf 0x10(slot, 0)), and
+    /// CConvertAndTryJoinRemoveMonstersCmd (00609740, execute 0042be00: the purse test, then the join) runs; Δ = FILD
+    /// qword V1 − V0, chopped (0x00cdf391..0x00cdf399). Δ &gt; 100.0 (00e0d608) keeps it ("joined monster"); else the
+    /// snapshot is rolled back (vf 8) and CRefuseJoinMonsterCmd (006097c0) is sent with +0x34 = 1, whose execute 0042c030
+    /// runs CRemoveJoinMonsterCmd (004356c0 → 0042c0f0) with the cost 009d0910 and the join flag clear: the monster is
+    /// removed and nothing joins ("refused to join monster") — no fight, no experience. Our snapshot is a
+    /// <see cref="StateCopy"/>; the join with the emptied slot is <c>AnswerChoiceCmd(true, Option: 10 + slot)</c>, the
+    /// removal <c>AnswerChoiceCmd(false, Option: 2)</c> (the computer's commands, see Adventure.DoAnswer). GAP-detail: "fits" is our join (every offered stack added to the army,
+    /// <see cref="Army"/>.TryAdd), not 008dd0d0's flag decoded field by field.
+    /// </summary>
+    public void AnswerJoin(Engine.Adventure g, PendingChoice c)
+    {
+        int me = g.Current.Index;
+        if (g.S.Hero(c.Hero) is not { } h) { Send(g, new AnswerChoiceCmd(Accept: true) { Player = me }); return; }
+        var st = AdventureAiStats.For(g.Core);
+        double v0 = HeroEstimate(g, st, h);
+        int weakest = -1;
+        float weakestV = 0f;
+        for (int i = 0; i < h.Army.Length; i++)
+        {
+            if (h.Army[i] is not { } s) continue;
+            float v = StackValue(g, st, s, h);
+            if (weakest == -1 || v < weakestV) { weakest = i; weakestV = v; }
+        }
+        if (weakest < 0) return;   // 00cdf1b0: no slot → nothing is sent (a hero always has a stack)
+        var trial = h.Army.Select(s => s == null ? null : new Stack(s.Creature, s.Count)).ToArray();
+        bool fits = c.Creatures.Where(s => s.Count > 0).All(s => trial.TryAdd(s.Creature, s.Count));
+        var accept = new AnswerChoiceCmd(Accept: true, Option: fits ? 0 : 10 + weakest) { Player = me };
+        var sim = g.Simulation(StateCopy.Of(g.S));
+        sim.Apply(accept);
+        double d = sim.S.Hero(h.Id) is { Alive: true } sh ? X87.AddExact(HeroEstimate(sim, st, sh), -v0) : 0.0;
+        if (d > 100.0) Send(g, accept);
+        else Send(g, new AnswerChoiceCmd(Accept: false, Option: 2) { Player = me });
     }
 }

@@ -1183,6 +1183,19 @@ public sealed partial class Adventure
             // 00607640) joins (CRemoveJoinMonsterCmd: pay, give the stacks, remove the monster); refuse (slot 1, 005aabf0)
             // sends CRefuseJoinMonsterCmd with +0x34 = 0 (0042c030: nothing happens) and opens the Pursue! / Leave them box
             // over the same monster (CFleeFightNotify, 005aa2f0 → 006aeec0) — see OfferFleeFight.
+            // The computer's answer (00cdf1b0, OriginalAdventureAI.AnswerJoin) has two more forms: accept with Option
+            // 10 + slot empties that slot of the hero's army first (army vf 0x10(slot, 0), no command); refuse with
+            // Option 2 is CRefuseJoinMonsterCmd with +0x34 = 1 (0042c030 → CRemoveJoinMonsterCmd with the cost 009d0910
+            // and the join flag clear, 0042c0f0): the monster is removed and nothing joins — no box, no fight.
+            case "join_free" or "join_paid" when !c.Accept && c.Option == 2:
+                RemoveObject(ch.Object);
+                ApplyPendingTeleport(h);
+                break;
+            case "join_free" or "join_paid" when c.Accept && c.Option >= 10 && c.Option - 10 < h.Army.Length
+                                                && (ch.Kind == "join_free" || p.Purse[Purse.Gold] >= ch.Gold):
+                h.Army[c.Option - 10] = null;
+                S.Choice = ch;
+                return DoAnswer(c with { Option = 0 });
             case "join_free":
                 if (c.Accept) { JoinArmy(h, ch.Creatures); RemoveObject(ch.Object); ApplyPendingTeleport(h); }
                 else OfferFleeFight(h, ch.Object, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList());

@@ -139,7 +139,9 @@ public sealed partial class OriginalAdventureAI
             int r = Array.IndexOf(TownTypes, h.Town);
             if (r >= 0) H[r] = X87.AddExact(H[r], 1.0);
         }
-        foreach (var t in g.S.Towns.Where(t => t.Owner == me))
+        // 00868070 walks the player's town list (param 3 vf 0xc4 = 004fb7c0): map order, joined towns after, unplaced
+        // towns included (TownsOf).
+        foreach (var t in g.TownsOf(me).ToList())
         {
             if (TownHeroes(g, t).Garrison == null) foreach (var s in t.Garrison.Live()) AddCre(s.Creature, s.Count, null);
             for (int tier = 1; tier <= 7; tier++) AddCre(TopCreature(g, t, tier), t.Available[tier - 1], 0.1);
