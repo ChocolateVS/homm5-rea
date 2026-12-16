@@ -639,12 +639,11 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         else if (u.CreatureId == "WAR_MACHINE_CATAPULT" && s.Siege != null)
         {
             foreach (var bld in b.CatapultTargets())
-                if (bld.Blocked.Count > 0)
-                    list.Add(new Candidate
-                    {
-                        Command = new UseAbilityCmd(u.Id, "CATAPULT_SHOT", null, bld.Blocked[0]) { Side = side },
-                        Label = $"catapult@{bld.Blocked[0].X},{bld.Blocked[0].Y}",
-                    });
+                list.Add(new Candidate
+                {
+                    Command = new UseAbilityCmd(u.Id, "CATAPULT_SHOT", null, bld.AimCell) { Side = side },
+                    Label = $"catapult@{bld.AimCell.X},{bld.AimCell.Y}",
+                });
         }
     }
 

@@ -128,4 +128,47 @@ public class CombatScriptTests(ScriptDataFixture f)
         Assert.DoesNotContain(cs.Errors, e => e.Contains("can`t cast"));
         Assert.True(h.Mana < 50);
     }
+
+    /// <summary>
+    /// Fortifications are units of the defender's army (GetUnits 00567c70, filter 0056f440 = unit vf 0x84): C6M5's
+    /// sovereign_*.lua takes GetDefenderBuilding(BUILDING_MAGIC_WALL) of the FinalCombat arena and ends the battle in
+    /// DefenderBuildingDeath; the MAGIC_WALL is a catapult target (building vf 0x10 = 00bfc9d0: every type but GATE, the
+    /// side towers and MOAT) aimed at its anchor (no blocked tiles).
+    /// </summary>
+    [Fact]
+    public void TheMagicWallIsAScriptBuildingWhoseFallReachesDefenderBuildingDeath()
+    {
+        var key = f.Db.ArenaTownCombatKey("/Arenas/CombatArena/FinalCombat/FinalCombat.(AdvMapTownCombat).xdb#xpointer(/AdvMapTownCombat)");
+        Assert.NotNull(key);
+        var attacker = ArmySetup.FromHero(f.Db.DuelPresets[0].Hero);
+        var defender = new ArmySetup { Army = { new ArmySlot("CREATURE_IMP", 10) } };
+        var s = BattleSetup.Create(f.Db, attacker, defender, 5, skipTactics: true,
+            siege: new SiegeSetup { Town = "TOWN_NO_TYPE", FortLevel = 1, Arena = key });
+        var b = new Battle(f.Db, s);
+        var startup = Encoding.UTF8.GetString(f.Fs.ReadAllBytes("scripts/combat-startup.lua"));
+        var cs = Session(b, startup, """
+            shield = GetDefenderBuilding(BUILDING_MAGIC_WALL)
+            fallen = nil
+            function DefenderBuildingDeath(name) if name == shield then fallen = name end end
+            """);
+        Assert.True(cs.L.GetGlobal("shield").IsString);
+        var wall = Assert.Single(s.Siege!.Buildings);
+        Assert.Contains(wall, b.CatapultTargets());
+        Assert.True(cs.L.DoString("t = GetUnitType(shield) s = GetUnitSide(shield) k = GetBuildingType(shield)", "t"));
+        Assert.Equal(3, (int)cs.L.GetGlobal("t").N);
+        Assert.Equal(1, (int)cs.L.GetGlobal("s").N);
+        Assert.Equal(7, (int)cs.L.GetGlobal("k").N);
+        b.Begin();
+        var catapult = s.Units.Single(u => u.CreatureId == "WAR_MACHINE_CATAPULT");
+        for (int i = 0; i < 200 && !wall.Destroyed; i++)
+        {
+            s.Active = catapult.Id;
+            var r = cs.Apply(new UseAbilityCmd(catapult.Id, "CATAPULT_SHOT", null, wall.AimCell) { Side = 0 });
+            Assert.True(r.Ok, r.Error);
+        }
+        Assert.True(wall.Destroyed);
+        Assert.True(cs.L.GetGlobal("fallen").IsString);
+        Assert.True(cs.L.DoString("n = table.length(GetDefenderBuildings())", "t"));
+        Assert.Equal(0, (int)cs.L.GetGlobal("n").N);
+    }
 }

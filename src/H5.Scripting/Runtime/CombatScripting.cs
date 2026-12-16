@@ -53,6 +53,7 @@ public sealed class CombatScripting : IBattleScriptSession
         L.Output = Log.Add;
         L.ErrorReported = (msg, label) => Errors.Add($"{label}: {msg}");
         foreach (var u in S.Units) NameOf(u);
+        if (S.Siege is { } sg) foreach (var b in sg.Buildings) BuildingName(b);
     }
 
     string? LoadScript(string path)
@@ -140,6 +141,34 @@ public sealed class CombatScripting : IBattleScriptSession
     /// <summary>BUILDING_* ids of combat-startup.lua (WALL 1 … MAGIC_WALL 7) by our siege building type.</summary>
     static readonly string[] BuildingTypes = { "", "WALL", "GATE", "LEFT_TOWER", "BIG_TOWER", "MOAT", "RIGHT_TOWER", "MAGIC_WALL" };
 
+    // ---- fortifications as script units ----------------------------------------------------------
+    // Every siege building is a unit of the defender's army (GetUnits 00567c70: army vf 0x64 lists its units, filter
+    // 0056f440 keeps the unit-vf-0x84 building interfaces; a town's 00855080 / an ambush arena's 00854540 build them through
+    // 008543c0 for the defender's army). Ours keeps walls, the gate, the moat and MAGIC_WALL outside BattleState.Units, so
+    // they are named here; a tower's name is its shooter unit's (towers without a shooter get their own).
+
+    readonly Dictionary<int, string> _buildingNames = new();
+
+    string BuildingName(SiegeBuilding b)
+    {
+        if (S.Unit(b.TowerUnit) is { } tower) return NameOf(tower);
+        if (_buildingNames.TryGetValue(b.Id, out var n)) return n;
+        n = $"defender-building-{_nextName++}";
+        _buildingNames[b.Id] = n;
+        return n;
+    }
+
+    /// <summary>A named non-unit fortification, standing or destroyed (UnitDeath handlers still ask GetUnitType of it).</summary>
+    SiegeBuilding? BuildingNamed(string name)
+    {
+        if (S.Siege is not { } sg) return null;
+        foreach (var b in sg.Buildings)
+            if (b.TowerUnit < 0 && _buildingNames.TryGetValue(b.Id, out var n) && n == name) return b;
+        return null;
+    }
+
+    static int BuildingTypeId(string type) => Array.IndexOf(BuildingTypes, type) is var i and > 0 ? i : 0;
+
     int SideOf(int actor) => Actor.IsHero(actor) ? Actor.HeroSide(actor) : S.Unit(actor)!.Side;
 
     LuaTable Names(IEnumerable<string> names)
@@ -226,6 +255,11 @@ public sealed class CombatScripting : IBattleScriptSession
                 case UnitDied ud when _names.TryGetValue(ud.UnitId, out var dead):
                     if (L.GetGlobal("UnitDeath").IsFunction) L.CallGlobal("UnitDeath", dead);
                     break;
+                // A fortification without a shooter unit dies like any unit of the defender's army: combat-startup.lua's
+                // UnitDeath dispatches IsBuilding names to DefenderBuildingDeath (C6M5 sovereign_*.lua end on the MAGIC_WALL's).
+                case BuildingDamaged { Destroyed: true } bd when S.Siege?.Buildings.Find(b => b.Id == bd.Building) is { TowerUnit: < 0 } fallen:
+                    if (L.GetGlobal("UnitDeath").IsFunction) L.CallGlobal("UnitDeath", BuildingName(fallen));
+                    break;
             }
         }
     }
@@ -301,8 +335,8 @@ public sealed class CombatScripting : IBattleScriptSession
             Emit("break_combat");
         });
 
-        Reg("GetUnitSide", c => c.Return(SideOf(Resolve(c, 0))));
-        Reg("GetUnitType", c => c.Return(UnitType(Resolve(c, 0))));
+        Reg("GetUnitSide", c => c.Return(BuildingNamed(c.Str(0)) != null ? 1 : SideOf(Resolve(c, 0))));
+        Reg("GetUnitType", c => c.Return(BuildingNamed(c.Str(0)) != null ? 3 : UnitType(Resolve(c, 0))));
         Reg("GetUnits", c =>
         {
             int side = c.Int(0), type = c.Int(1);
@@ -310,11 +344,12 @@ public sealed class CombatScripting : IBattleScriptSession
             if (type is < 0 or > 4) throw c.Error($"Invalid type id #{type}");
             var names = new List<string>();
             if (type == 0) { if (S.Heroes[side].Present) names.Add(HeroName(S.Heroes[side])); }
+            else if (type == 3) { if (side == 1 && S.Siege is { } sg) names.AddRange(sg.Buildings.Where(b => !b.Destroyed).Select(BuildingName)); }
             else names.AddRange(S.Units.Where(u => u.Alive && u.Side == side && UnitType(u.Id) == type).Select(NameOf));
             c.Return(Names(names));
         });
         Reg("unitNames", c => c.Return(Names(S.Units.Where(u => u.Alive).Select(NameOf))));
-        Reg("exist", c => c.ReturnBool(TryResolve(c.Str(0), out _)));
+        Reg("exist", c => c.ReturnBool(TryResolve(c.Str(0), out _) || BuildingNamed(c.Str(0)) is { Destroyed: false }));
         HostCall position = c =>
         {
             int a = Resolve(c, 0);
@@ -341,8 +376,9 @@ public sealed class CombatScripting : IBattleScriptSession
         });
         Reg("GetBuildingType", c =>
         {
+            if (BuildingNamed(c.Str(0)) is { } b) { c.Return(BuildingTypeId(b.Type)); return; }
             var u = KindArg(c, 0, 3, "Building");
-            c.Return(Array.IndexOf(BuildingTypes, u.CreatureId["SIEGE_".Length..]) is var i and > 0 ? i : 0);
+            c.Return(BuildingTypeId(u.CreatureId["SIEGE_".Length..]));
         });
 
         // AddCreature/SummonCreature (0x00568d90/0x00569180): side, type, count, x=-1, y=-1, summoned (false/true), name="".

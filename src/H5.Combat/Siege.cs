@@ -60,6 +60,23 @@ public sealed class SiegeBuilding
     /// <summary>Solid structures that block passage and shots (the moat is neither).</summary>
     public bool IsSolid => Type is "WALL" or "GATE" or "LEFT_TOWER" or "BIG_TOWER" or "RIGHT_TOWER";
     public IEnumerable<Cell> CurrentlyBlocked => Destroyed ? BlockedDestroyed : Blocked;
+    /// <summary>
+    /// The cell a catapult command names for this building: its first blocked tile, or its anchor for a building without
+    /// tiles (FinalCombat's MAGIC_WALL: Pos (15,8), Size 1x1, empty blockedTiles). The exe aims at the building itself.
+    /// </summary>
+    public Cell AimCell => Blocked.Count > 0 ? Blocked[0] : Anchor;
+    public bool IsAimedBy(Cell c) => Blocked.Count > 0 ? Blocked.Contains(c) : Anchor == c;
+    /// <summary>
+    /// Building vf 0x10 (00bfc9d0, +0xa0 interface vtable 00e8832c), the catapult's target test in 00b3b560: GATE (2) while
+    /// not open (+0x14 == 0; ours has no open state), LEFT / RIGHT_TOWER (3 / 6) only with a living shooter (+0x2c: from
+    /// the Castle, <see cref="SiegeBuilder.ShootsAt"/>), MOAT (5) never, every other type — WALL, BIG_TOWER, MAGIC_WALL — always.
+    /// </summary>
+    public bool IsCatapultTarget(BattleState s) => Type switch
+    {
+        "MOAT" => false,
+        "LEFT_TOWER" or "RIGHT_TOWER" => s.Unit(TowerUnit) is { Alive: true },
+        _ => true,
+    };
 }
 
 /// <summary>Siege-specific battle state (null for field battles).</summary>
@@ -352,21 +369,25 @@ public sealed partial class Battle
     public List<SiegeBuilding> CatapultTargets() => CatapultCandidates(includeDestroyed: false, exclude: null);
 
     /// <summary>
-    /// Targetable buildings: walls, gate (while closed) and side towers; the central tower only once no side
-    /// tower is standing. The moat is never a target.
+    /// Catapult candidates (exe 00b3b560 over combat vf 0x84(0) → vf 0x78, the defender's buildings in list order): each
+    /// building passing vf 0x10 (<see cref="SiegeBuilding.IsCatapultTarget"/>) and standing (vf 0x5c), or any with
+    /// <paramref name="includeDestroyed"/>, except <paramref name="exclude"/>; the BIG_TOWER is held back and added last only
+    /// when no standing LEFT / RIGHT_TOWER passed the test.
     /// </summary>
     List<SiegeBuilding> CatapultCandidates(bool includeDestroyed, SiegeBuilding? exclude)
     {
         var list = new List<SiegeBuilding>();
         if (S.Siege is not { } sg) return list;
-        bool sideTowerStands = sg.Buildings.Any(b => b.IsSideTower && !b.Destroyed);
+        bool sideTowerStands = false;
+        SiegeBuilding? big = null;
         foreach (var b in sg.Buildings)
         {
-            if (!b.IsSolid || b == exclude) continue;
-            if (b.Destroyed && !includeDestroyed) continue;
-            if (b.Type == "BIG_TOWER" && sideTowerStands) continue;
-            list.Add(b);
+            if (!b.IsCatapultTarget(S) || b.Destroyed && !includeDestroyed) continue;
+            if (b.Type == "BIG_TOWER") { big = b; continue; }
+            if (!b.Destroyed && b.IsSideTower) sideTowerStands = true;
+            if (b != exclude) list.Add(b);
         }
+        if (!sideTowerStands && big != null && big != exclude) list.Add(big);
         return list;
     }
 
@@ -413,7 +434,7 @@ public sealed partial class Battle
     string? DoCatapultShot(Unit u, UseAbilityCmd c)
     {
         if (c.Cell is not Cell cell) return "needs a target cell";
-        var b = CatapultTargets().Find(t => t.Blocked.Contains(cell));
+        var b = CatapultTargets().Find(t => t.IsAimedBy(cell));
         if (b == null) return "not a valid catapult target";
         // One player action fires every shot at the chosen building (exe FUN_00b3bb50).
         for (int i = 0; i < WarMachineShotsPerAction(u) && u.Alive; i++) CatapultShot(u, b);

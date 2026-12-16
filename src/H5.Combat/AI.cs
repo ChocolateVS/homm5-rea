@@ -150,8 +150,8 @@ public sealed class GreedyBattleAI : IBattleAI
             if (ab.Ability == "CATAPULT_SHOT")
             {
                 // A computer side's catapult (Battle.AiDrivesMachine): a shot at a building cell.
-                foreach (var bld in b.CatapultTargets().Where(x => x.Blocked.Count > 0).Take(2))
-                    list.Add((new UseAbilityCmd(u0.Id, ab.Ability, null, bld.Blocked[0]) { Side = side }, 100));
+                foreach (var bld in b.CatapultTargets().Take(2))
+                    list.Add((new UseAbilityCmd(u0.Id, ab.Ability, null, bld.AimCell) { Side = side }, 100));
                 continue;
             }
             if (ab.Targeting == Battle.AbilityTargeting.None)
