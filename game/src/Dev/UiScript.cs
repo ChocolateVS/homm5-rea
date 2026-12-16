@@ -30,7 +30,7 @@ namespace H5Reborn.Dev;
 /// <item>`log REGEX [T]`: until a printed log line (since the script started) matches.</item>
 /// <item>`lognew REGEX [T]`: the same for lines printed after this step starts.</item>
 /// <item>Network adventure games: `myturn [T]` (until it is this player's turn), `day N [T]` (until day N), `mapclick
-/// hero:mine|hero:enemy|monster:nearest|tile:X,Y` (also in a single player game; centres the camera on the place and clicks it on the map; twice plots and goes).</item>
+/// hero:mine|hero:enemy|monster:nearest|tile:X,Y|rel:DX,DY` (rel = from my hero; also in a single player game; centres the camera on the place and clicks it on the map; twice plots and goes).</item>
 /// <item>`sleep S`, `shot PATH`, `say TEXT`, `hash` (prints the running network game's state hash and desync flag),
 /// `nodesync` (fails if the network game desynced), `dismiss T` (OK on every message box for T seconds), `quit`;
 /// `dump` (the screen's class, visible texts and buttons), `stats` (memory / node counters), `gc` (a full collection).</item>
@@ -87,7 +87,7 @@ public partial class UiScript : Node
             Say($"{i + 1}: {line}");
             string ok;
             try { ok = await Step(line); }
-            catch (Exception e) { ok = $"error {e.Message}"; }
+            catch (Exception e) { ok = $"error {e.Message}"; GD.Print(e.ToString()); }
             if (ok == "stay") { Say("staying"); return; }
             if (ok.Length > 0)
             {
@@ -194,6 +194,7 @@ public partial class UiScript : Node
                         .OrderBy(o => mine == null ? 0 : Math.Abs(o.Pos.X - mine.Pos.X) + Math.Abs(o.Pos.Y - mine.Pos.Y)).Select(o => (H5.Adventure.Map.Tile?)o.Pos).FirstOrDefault(),
                     "hero:enemy" => v.Heroes.Where(h => h.Alive && h.Owner != me && h.Owner >= 0 && !h.Garrisoned && (mine == null || h.Pos.Floor == mine.Pos.Floor))
                         .OrderBy(h => mine == null ? 0 : Math.Abs(h.Pos.X - mine.Pos.X) + Math.Abs(h.Pos.Y - mine.Pos.Y)).FirstOrDefault()?.Pos,
+                    _ when rest.StartsWith("rel:") && mine != null && rest[4..].Split(',') is var dxy => new H5.Adventure.Map.Tile(mine.Pos.X + int.Parse(dxy[0]), mine.Pos.Y + int.Parse(dxy[1]), mine.Pos.Floor),
                     _ when rest.StartsWith("tile:") && rest[5..].Split(',') is var xy => new H5.Adventure.Map.Tile(int.Parse(xy[0]), int.Parse(xy[1]), xy.Length > 2 ? int.Parse(xy[2]) : mine?.Pos.Floor ?? 0),
                     _ => null,
                 };

@@ -1809,77 +1809,40 @@ public partial class AdventureScreen : Control
         // them per side as max(value, 0) (FUN_008da900; setvars registered in FUN_008e45c0).
         float mult = Math.Max(H5Reborn.Options.OptionsStore.GetFloat(human ? "adventure_speed_human" : "adventure_speed_ai", human ? 1 : 2), 0.25f);
         if (Autoplay) mult *= 4;
-        // Ground speed = clip MovementSpeed × SpeedFactor; the clip's own forward drift is stripped
-        // at build time (CharacterBuilder.AddInPlaceTrack), so the node carries the travel.
-        float ground = hero.GroundSpeeds.TryGetValue("move", out var gs) && gs > 0.1f ? gs : World.HeroSpeed(m.HeroId);
-        float speed = ground * mult;
+        // The walk as the exe plans it (hero vf 0x50 = 008db170 → 004b66f0 → 008b8a70, the "move" clip):
+        // speed per ms = the clip's (SBasicSkelAnim) MovementSpeed · SpeedFactor · 0.001, or 0.003 when MovementSpeed ≤ 0
+        // (008b85e0), times the hero animation's speed +0x40 (= the adventure_speed option, 008dffd0 → 004b66a0).
+        // The clip's own forward drift is stripped at build time (CharacterBuilder.AddInPlaceTrack), so the node carries the travel.
+        float msSpeed = (hero.GroundSpeeds.TryGetValue("move", out var gs) && gs > 0 ? gs : 3f) * 0.001f * mult;
         if (hero.Has("move"))
         {
             hero.Play("move", loop: true);
             hero.Player.SpeedScale = hero.SpeedFactor("move") * mult;
         }
 
-        // One continuous route through the tile centres, corners rounded, walked at constant speed
-        // (previously one tween per tile: a stop, a rotation snap and a camera jump at every tile).
-        var start = AdvWorld.WorldToMap(hero.Position);
-        var pts = new List<Vector2> { start };
-        var floors = new List<int> { h?.Pos.Floor ?? m.Path[0].Floor };
+        // The route's points: the hero's position, then each tile's stand point (3D, the heights included).
+        var pts = new List<Vector3> { hero.Position };
         foreach (var t in m.Path)
         {
-            var c = new Vector2(t.X + 0.5f, t.Y + 0.5f);
-            if (c.DistanceSquaredTo(pts[^1]) < 1e-4f) continue;
+            var c = World.StandPoint(t);
+            if (c.DistanceSquaredTo(pts[^1]) < 1e-6f) continue;
             pts.Add(c);
-            floors.Add(t.Floor);
         }
         if (pts.Count < 2) { if (hero.Has("idle00")) hero.Play("idle00", loop: true); return; }
-        var curve = new Curve2D { BakeInterval = 0.05f };
-        for (int i = 0; i < pts.Count; i++)
-        {
-            // Bezier handles along the corner bisector, a quarter of the shorter neighbouring
-            // segment long: straight runs stay straight, 45°/90° turns are rounded off.
-            var hIn = Vector2.Zero; var hOut = Vector2.Zero;
-            if (i > 0 && i < pts.Count - 1)
-            {
-                var a = pts[i] - pts[i - 1]; var b = pts[i + 1] - pts[i];
-                var tangent = (a.Normalized() + b.Normalized()).Normalized();
-                float len = 0.25f * Math.Min(a.Length(), b.Length());
-                hIn = -tangent * len; hOut = tangent * len;
-            }
-            curve.AddPoint(pts[i], hIn, hOut);
-        }
-        float total = curve.GetBakedLength();
         float yaw = hero.Rotation.Y;
 
         // Map +y is Godot −Z; original models face local +Z (see ArenaGrid.FacingYaw).
-        static float YawOf(Vector2 d) => Mathf.Atan2(d.X, -d.Y);
-
-        // Turn on the spot first when the route starts behind the hero, instead of walking a
-        // backwards-curving arc.
-        float wantYaw = YawOf(curve.SampleBaked(Math.Min(0.3f, total), true) - start);
-        float turn = Mathf.Abs(Mathf.AngleDifference(yaw, wantYaw));
-        if (turn > Mathf.Pi / 2)
-        {
-            float from = yaw, elapsed = 0, turnTime = turn / (TurnRate * mult);
-            while (elapsed < turnTime)
-            {
-                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                if (!IsInstanceValid(hero)) return;
-                elapsed += (float)GetProcessDeltaTime();
-                yaw = Mathf.LerpAngle(from, wantYaw, Math.Min(1, elapsed / turnTime));
-                hero.Rotation = new Vector3(0, yaw, 0);
-            }
-        }
+        static float YawOf(Vector3 d) => Mathf.Atan2(d.X, d.Z);
 
         // 005b08e0: a route marker is dropped once the hero's arrival at its cell is less than 200 ms away (008e5080 →
-        // 008e4510). The arrival times come from the move start 008dffd0 → 008de5a0(list, now − 200, points, n): entry i =
-        // 008b8680("move", route points 0..i) = round(3D polyline length / speed) ms, speed = the move clip's (BasicSkelAnim)
-        // MovementSpeed · SpeedFactor · 0.001 (008b85e0, 00e155ac; 0.003 per ms when MovementSpeed ≤ 0) times the hero
-        // animation's speed +0x40 (= the adventure_speed option, 008dffd0 → 004b66a0). The times run from the walk start.
+        // 008e4510). The arrival times come from the move start 008dffd0 → 008de5a0(list, S, points, n): entry i =
+        // S + 008b8680("move", route points 0..i) = round(3D polyline length / speed) ms, where S is also the start the
+        // walk is planned from (vf 0x50 gets the same −0x7c): the turn on the spot below is not in the list, so the
+        // clock starts with the turn and the markers go that much earlier than the hero reaches them.
         bool own = human && m.HeroId == SelectedHeroId;
         var reach = new List<(Tile Tile, float Ms)>();
         if (own)
         {
-            float msPerUnit = 1f / ((hero.GroundSpeeds.TryGetValue("move", out var mv) && mv > 0 ? mv : 3f) * 0.001f * mult);
             var at = hero.Position;
             float len = 0;
             foreach (var t in m.Path)
@@ -1887,7 +1850,7 @@ public partial class AdventureScreen : Control
                 var c = World.StandPoint(t);
                 len += c.DistanceTo(at);
                 at = c;
-                reach.Add((t, Mathf.Round(len * msPerUnit) - 200));
+                reach.Add((t, Mathf.Round(len / msSpeed) - 200));
             }
         }
         int passed = 0;
@@ -1898,36 +1861,70 @@ public partial class AdventureScreen : Control
             while (passed < reach.Count && reach[passed].Ms <= now) World.PassPath(reach[passed++].Tile);
         }
 
-        float s = 0;
-        while (s < total)
+        // 008b8a70 (its "no turn" flag clear, as 008db170 calls it): first a turn on the spot (008b88b0, event type 6)
+        // from the current facing to the first leg's direction, by the shortest way, |Δ| = |fmod(Δ + π, 2π) ∓ π|; it
+        // takes round(|Δ| / π / speed) ms (00a44030: π radians in the time the walk covers one unit), then the walk.
+        // How the turn is eased between its ends (type-6 evaluation) is not traced: ours is linear.
+        float wantYaw = YawOf(pts[1] - pts[0]);
+        float turn = Mathf.Abs(Mathf.AngleDifference(yaw, wantYaw));
+        float turnMs = Mathf.Round(turn / Mathf.Pi / msSpeed);
+        if (turnMs > 0)
+        {
+            float from = yaw;
+            while (true)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (!IsInstanceValid(hero)) return;
+                if (own) Pass();
+                float f = Math.Min(1, (Time.GetTicksMsec() - walkStart) / turnMs);
+                yaw = Mathf.LerpAngle(from, wantYaw, f);
+                hero.Rotation = new Vector3(0, yaw, 0);
+                if (f >= 1) break;
+            }
+        }
+
+        // The walk (event type 4, evaluated by 008b7b70 → 00a449f0 → 00a44150): distance = elapsed ms · speed along a
+        // Catmull-Rom curve through the points (tangent at point i = 0.5 · (P[i+1] − P[i−1]), the end points' own
+        // neighbours repeated), each leg's parameter = the distance into it / its straight length; the hero faces the
+        // curve's tangent (atan2 of its derivative), so he turns while he walks round a corner.
+        var chord = new float[pts.Count - 1];
+        float total = 0;
+        for (int i = 0; i < chord.Length; i++) total += chord[i] = pts[i].DistanceTo(pts[i + 1]);
+        ulong legStart = Time.GetTicksMsec();
+        while (true)
         {
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (!IsInstanceValid(hero)) return;
-            float dt = (float)GetProcessDeltaTime();
-            // The route is in tiles, the clip's ground speed in world units (AdvWorld.Unit per tile).
-            s = Math.Min(total, s + speed * dt / AdvWorld.Unit);
             if (own) Pass();
-            var p = curve.SampleBaked(s, true);
-            // Floor of the leg being walked (a subterranean gate changes floor at a path tile).
-            int leg = Math.Clamp((int)(s / total * (pts.Count - 1)) + 1, 1, pts.Count - 1);
-            // Height sampled continuously along the way, not interpolated between tile centres.
-            hero.Position = World.StandPointAt(p.X, p.Y, floors[leg]);
-            var ahead = curve.SampleBaked(Math.Min(total, s + 0.25f), true) - p;
-            if (ahead.LengthSquared() > 1e-6f)
+            float d = (Time.GetTicksMsec() - legStart) * msSpeed;
+            if (d >= total) break;
+            int leg = 0;
+            while (leg < chord.Length - 1 && d >= chord[leg]) d -= chord[leg++];
+            float u = d / chord[leg];
+            Vector3 p0 = pts[leg], p1 = pts[leg + 1];
+            Vector3 pm = pts[Math.Max(leg - 1, 0)], p2 = pts[Math.Min(leg + 2, pts.Count - 1)];
+            Vector3 m0 = (p1 - pm) * 0.5f, m1 = (p2 - p0) * 0.5f, dd = p1 - p0;
+            Vector3 ca = m0 + m1 - 2 * dd, cb = 3 * dd - 2 * m0 - m1;
+            hero.Position = ((ca * u + cb) * u + m0) * u + p0;
+            var tangent = (2 * cb + 3 * ca * u) * u + m0;
+            if (tangent.X * tangent.X + tangent.Z * tangent.Z > 1e-8f)
             {
-                yaw = Mathf.LerpAngle(yaw, YawOf(ahead), 1f - Mathf.Exp(-TurnEase * dt));
+                yaw = YawOf(tangent);
                 hero.Rotation = new Vector3(0, yaw, 0);
             }
             if (human) World.Camera.Follow(hero.Position);
-            if (Verbose) GD.Print($"[H5] walk t={Time.GetTicksMsec()} s={s:F3}/{total:F3} pos=({hero.Position.X:F3},{hero.Position.Y:F3},{hero.Position.Z:F3}) yaw={Mathf.RadToDeg(yaw):F1} dt={dt:F4}");
+            if (Verbose) GD.Print($"[H5] walk t={Time.GetTicksMsec()} leg={leg} u={u:F3} pos=({hero.Position.X:F3},{hero.Position.Y:F3},{hero.Position.Z:F3}) yaw={Mathf.RadToDeg(yaw):F1}");
+            DevWalkFrame?.Invoke();
         }
-        hero.Position = World.StandPoint(m.Path[^1]);
+        hero.Position = pts[^1];
         if (human) World.Camera.StopFollow();
+        // 004b66f0 then turns the hero on the spot to the move's final facing (008b8e40 type 6, the angle from the hero's
+        // vf 0xa8 / 008df7e0): not ported (GAP), ours keeps the last leg's facing.
         if (hero.Has("idle00")) hero.Play("idle00", loop: true);
     }
 
-    /// <summary>On-the-spot turn rate (rad/s) and the easing rate for turning while walking.</summary>
-    const float TurnRate = 2.5f * Mathf.Pi, TurnEase = 14f;
+    /// <summary>Dev (`--adventure-walk-shots`): called on every frame of a walk.</summary>
+    public static Action? DevWalkFrame;
 
     async Task LevelUp(HeroState h)
     {

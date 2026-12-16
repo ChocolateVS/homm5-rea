@@ -524,6 +524,33 @@ public static partial class AdventureLauncher
             _shots = (spec[..c0], int.Parse(spec[(c0 + 1)..c1]), double.Parse(spec[(c1 + 1)..], System.Globalization.CultureInfo.InvariantCulture));
             return true;
         }
+        if (arg.StartsWith("--adventure-walk-shots="))
+        {
+            // --adventure-walk-shots=DIR:COUNT:INTERVAL — once a hero starts walking (after his turn on the spot), a
+            // screenshot every INTERVAL seconds (walk_NN.png); with --adventure-click + --adventure-go.
+            var spec = arg["--adventure-walk-shots=".Length..];
+            int c1 = spec.LastIndexOf(':'), c0 = spec.LastIndexOf(':', c1 - 1);
+            var (dir, count, every) = (spec[..c0], int.Parse(spec[(c0 + 1)..c1]), double.Parse(spec[(c1 + 1)..], System.Globalization.CultureInfo.InvariantCulture));
+            AdventureScreen.DevWalkFrame = () =>
+            {
+                AdventureScreen.DevWalkFrame = null;
+                Directory.CreateDirectory(dir);
+                var tree = (SceneTree)Engine.GetMainLoop();
+                for (int i = 0; i < count; i++)
+                {
+                    int n = i;
+                    void Shot()
+                    {
+                        var path = Path.Combine(dir, $"walk_{n:00}.png");
+                        tree.Root.GetViewport().GetTexture().GetImage().SavePng(path);
+                        GD.Print($"[H5] walk shot {path} t={Time.GetTicksMsec()}");
+                        if (n == count - 1 && _quitWhenDone) tree.CreateTimer(0.5).Timeout += () => tree.Quit();
+                    }
+                    if (n == 0) Shot(); else tree.CreateTimer(every * n).Timeout += Shot;
+                }
+            };
+            return true;
+        }
         // `--adventure-time-limit=MINUTES`: the turn time limit of the custom game / hot-seat options (TurnTimerView).
         if (arg == "--adventure-auto-close") { AdventureScreen.DevAutoCloseBoxes = true; return true; }
         if (arg.StartsWith("--adventure-time-limit=")) { _timeLimit = int.Parse(arg["--adventure-time-limit=".Length..]); return true; }
