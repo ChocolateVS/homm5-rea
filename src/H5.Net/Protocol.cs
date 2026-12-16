@@ -123,8 +123,9 @@ public static class ProtocolInfo
     /// 62: a player in ghost mode is sent what stands on tiles only its ghosts saw (004fbf80); network saves keep Ghost Mode.
     /// 63: SetObjectOwner on a hero runs objective slot 2 for the new owner (00426fe0 → player vf 0xb8 → 004fea50).
     /// 64: ghosts keep a route (CSetWalkPathCmd / CMoveCmd, 006007f0) searched by the ghost flood (00ceb540, kind 3); the ghost
-    /// layer is saved.</summary>
-    public const int Version = 64;
+    /// layer is saved.
+    /// 65: siege buildings are combat script units (DefenderBuildingDeath); catapult targets per 00b3b560 / 00bfc9d0.</summary>
+    public const int Version = 65;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
