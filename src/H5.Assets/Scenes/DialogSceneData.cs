@@ -81,14 +81,21 @@ public sealed class DialogSceneDef
     public Dictionary<string, SceneActor> Actors = new(StringComparer.Ordinal);
     /// <summary>Actors listed in the scene's objects (present from the start), in file order.</summary>
     public List<string> PresentActors = new();
+    /// <summary>The scene's other objects (statics, buildings, dwellings, treasures, …): set dressing placed on the map.</summary>
+    public List<SceneProp> Props = new();
     public List<SceneSentence> Sentences = new();
 }
+
+/// <summary>A non-actor object of the scene's objects list (AdvMapStatic, AdvMapBuilding, …): its shared descriptor and placement.</summary>
+public sealed record SceneProp(string Kind, string SharedPath, float X, float Y, float Z, float Rot, int Floor, string Name);
 
 /// <summary>
 /// Loads DialogScenes/**/DialogScene.xdb: a small map (Maps/SmallSpecialArenas/…) plus a
 /// list of sentences, each with subtitle text, voice, speaker, camera set and timed
 /// sounds/effects/actor animations. Actors are AdvMapHero/AdvMapMonster objects declared
-/// inline anywhere in the file and referenced by id (#xpointer(id(item_…)/AdvMapHero)).
+/// inline anywhere in the file and referenced by id (#xpointer(id(item_…)/AdvMapHero)), or kept in
+/// their own files next to the scene (Isabell.3.xdb#xpointer(/AdvMapHero), as in the C1–C6 and
+/// Single scenes, whose objects list also brings the set's statics and buildings).
 /// </summary>
 public static class DialogSceneLoader
 {
@@ -115,11 +122,19 @@ public static class DialogSceneLoader
         foreach (var e in root.Descendants())
             if ((string?)e.Attribute("id") is { Length: > 0 } id) byId[id] = e;
 
-        SceneActor? Actor(XElement? link)
+        // An object link: inline (#n:inline), by id (#xpointer(id(…)/Kind)) or a file of its own (File.xdb#xpointer(/Kind)).
+        // Returns the object element and the key that identifies it across links.
+        (XElement Obj, string Key)? Object(XElement? link)
         {
             if (link == null) return null;
-            XElement? holder = null;
             var href = (string?)link.Attribute("href") ?? "";
+            if (href.Length > 0 && !href.StartsWith('#'))
+            {
+                var file = XdbRef.Parse(href, path).Path;
+                if (string.IsNullOrEmpty(file) || !xdb.FileSystem.Exists(file)) return null;
+                return xdb.Load(file).Root is { } r ? (r, file) : null;
+            }
+            XElement? holder = null;
             if (href.StartsWith("#n:inline")) holder = link;
             else if (href.Contains("id(") && href.IndexOf("id(", StringComparison.Ordinal) is var i and >= 0)
             {
@@ -128,16 +143,24 @@ public static class DialogSceneLoader
                 byId.TryGetValue(id, out holder);
             }
             if (holder == null) return null;
-            var obj = holder.Elements().FirstOrDefault(e => e.Name.LocalName is "AdvMapHero" or "AdvMapMonster");
+            var obj = holder.Elements().FirstOrDefault();
             var key = (string?)holder.Attribute("id") ?? "";
             if (obj == null || key.Length == 0) return null;
+            return (obj, key);
+        }
+
+        static bool IsActor(XElement obj) => obj.Name.LocalName is "AdvMapHero" or "AdvMapMonster";
+
+        SceneActor? Actor(XElement? link)
+        {
+            if (Object(link) is not ({ } obj, { } key) || !IsActor(obj)) return null;
             if (d.Actors.TryGetValue(key, out var existing)) return existing;
             var pos = obj.Element("Pos");
             var a = new SceneActor
             {
                 Id = key,
                 IsHero = obj.Name.LocalName == "AdvMapHero",
-                SharedPath = CampaignLoader.Href(obj.Element("Shared"), path) ?? "",
+                SharedPath = CampaignLoader.Href(obj.Element("Shared"), key.Contains('/') ? key : path) ?? "",
                 X = F(pos?.Element("x"), 0), Y = F(pos?.Element("y"), 0), Z = F(pos?.Element("z"), 0),
                 Rot = F(obj.Element("Rot"), 0),
                 Floor = (int)F(obj.Element("Floor"), 0),
@@ -148,7 +171,15 @@ public static class DialogSceneLoader
         }
 
         foreach (var item in root.Element("objects")?.Elements("Item") ?? Enumerable.Empty<XElement>())
-            if (Actor(item) is { } a && !d.PresentActors.Contains(a.Id)) d.PresentActors.Add(a.Id);
+        {
+            if (Actor(item) is { } a) { if (!d.PresentActors.Contains(a.Id)) d.PresentActors.Add(a.Id); continue; }
+            if (Object(item) is not ({ } obj, { } key) || IsActor(obj)) continue;
+            var file = key.Contains('/') ? key : path;
+            if (CampaignLoader.Href(obj.Element("Shared"), file) is not { } shared) continue;
+            var pos = obj.Element("Pos");
+            d.Props.Add(new SceneProp(obj.Name.LocalName, shared, F(pos?.Element("x"), 0), F(pos?.Element("y"), 0), F(pos?.Element("z"), 0),
+                F(obj.Element("Rot"), 0), (int)F(obj.Element("Floor"), 0), (string?)obj.Element("Name") ?? ""));
+        }
 
         foreach (var s in root.Element("sentences")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {

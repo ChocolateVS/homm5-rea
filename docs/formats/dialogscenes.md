@@ -28,6 +28,31 @@ the speech gestures `spneutral`, `sporator`, `speech_knee`…; the hero's name i
 character with its arena anim set). `Pos` is in tiles (heroes may be fractional), `Rot` radians about +Z;
 like other map objects the origin is the centre of tile `floor(Pos)`.
 
+### MMH 5.5: the Heroes V and Hammers of Fate scenes
+
+MMH 5.5 (`UserMODs/MMH55-Cam-*.h5u`) adds the scenes of the C1–C6 and A1C1–A1C3 campaigns and of `Single`
+/ `A1Single`, all listed in `AllDialogScenes` and started by their maps' scripts (C1M1 → `C1/M1/D1`). They
+are written differently from the A2 scenes:
+
+- The C1–C6 and `Single` scenes keep each actor in a file of its own next to the scene and link it by file:
+  `heroLink href="Isabell.3.xdb#xpointer(/AdvMapHero)"`, `objects/Item href="Paladin.1.xdb#xpointer(/AdvMapMonster)"`.
+  The file names are the editor's (`Isabell.3.xdb` holds Brem = Rutger, `Isabell.4.xdb` Sarge = Klaus,
+  `Agrael.xdb` Jazaz = Nebiros); the speaker is whoever the file's `Shared` names. Loader key: the file path.
+- Their map is a bare `SmallSpecialArena_*` and the scene's `objects` brings the whole set: every tree, bush,
+  mountain and building (`AdvMapStatic`, `AdvMapBuilding`, `AdvMapDwelling`, `AdvMapTreasure`, … — C1/M1/D1 has
+  659 objects), by file or inline (the A1 scenes inline thousands of statics). The player places every
+  non-actor object like a map object (the `Shared` descriptor's `Model`, `Pos` in tiles, `Rot`, `TerrainAligned`,
+  objects on the map's floor only) as `SceneProp`s. Town exteriors use the shared descriptor's plain `Model`
+  (no upgrade state in a scene).
+- Many of their lines are wordless establishing shots (`text href=""`, no `sound`, `duration` 1–7 s: 42 of
+  73 in C1/M1/D1, whose first spoken line is #13); the panel stays empty on those.
+- Gestures are written as `ActorAnimationIndex` / `AnimationIndex` only (`AnimName` empty). Where both are
+  written (C1–C6, `Single`, index > 0) the index is the kind's position in the hero's arena anim set
+  (`animations/Item` order) in 539 of 622 lines; the misses are heroes whose anim sets changed later
+  (`MapObjects/DialogScenes/Freyda.xdb`, `Godrik_ds`). **GAP:** how the exe plays a line with an index and no
+  `AnimName` is not traced (the runtime reader of the sentence fields was not found from the serializer
+  00b31280); such gestures are not played.
+
 ## Sentence
 
 | Field | Meaning |

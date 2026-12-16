@@ -128,6 +128,17 @@ public partial class DialogScenePlayer : Control
     {
         _set = ArenaDefinition.FromScenery(Def.MapPath, 0, 0, ArenaGrid.Width, ArenaGrid.Height);
         if (Def.AmbientLight != null && LightReader.Read(Def.AmbientLight) is { } light) _set.Light = light;
+        // The scene's own set dressing (objects list: statics, buildings, dwellings, … — the C1–C6 and Single
+        // scenes stand on a bare SmallSpecialArena and bring every tree and building this way), placed like map objects.
+        foreach (var p in Def.Props)
+        {
+            if (p.Floor != _set.Floor || !Game.Instance.Fs.Exists(p.SharedPath)) continue;
+            var shared = Game.Instance.Xdb.Load(p.SharedPath).Root;
+            var href = (string?)shared?.Element("Model")?.Attribute("href");
+            if (string.IsNullOrEmpty(href)) continue;
+            _set.Statics.Add(new ArenaStatic(XdbRef.Parse(href, p.SharedPath).Path, p.X, p.Y, p.Z, p.Rot,
+                (string?)shared!.Element("TerrainAligned") == "true", p.Name));
+        }
         var arena = ArenaScene.Create(_set);
         _world.AddChild(arena);
         // The combat-only parts of the arena builder are not part of a dialog set.

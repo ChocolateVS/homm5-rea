@@ -165,3 +165,43 @@ public class MovieListTests(GameFixture g) : IClassFixture<GameFixture>
         Assert.Empty(MovieList.Parse(File.ReadAllText(Path.Combine(g.Install.Root, "video", "outro_a1.xml"))));
     }
 }
+
+public class DialogSceneActorTests(GameFixture g) : IClassFixture<GameFixture>
+{
+    static bool Campaign(string path) =>
+        System.Text.RegularExpressions.Regex.IsMatch(path, @"^DialogScenes/(A1C\d|A2C\d|C\d|A1Single|A2Single|Single)/", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The C1–C6 / Single scenes keep their actors in files of their own (Isabell.3.xdb#xpointer(/AdvMapHero)) and bring the set's statics in objects.</summary>
+    [Fact]
+    public void EveryCampaignSceneResolvesItsSpeakersAndProps()
+    {
+        int scenes = 0, props = 0;
+        foreach (var path in DialogSceneLoader.ListAll(g.Fs).Where(Campaign))
+        {
+            var d = DialogSceneLoader.Load(g.Xdb, path);
+            scenes++;
+            props += d.Props.Count;
+            foreach (var s in d.Sentences)
+            {
+                var link = s.SpeakerId;
+                if (link.Length > 0) Assert.True(d.Actors.ContainsKey(link), $"{path}: speaker {link} unresolved");
+            }
+            Assert.True(d.Sentences.Count(s => s.SpeakerId.Length > 0) * 2 >= d.Sentences.Count, $"{path}: most lines have no speaker");
+            foreach (var a in d.Actors.Values) Assert.True(g.Fs.Exists(a.SharedPath), $"{path}: actor shared {a.SharedPath} missing");
+            foreach (var p in d.Props) Assert.True(g.Fs.Exists(p.SharedPath), $"{path}: prop shared {p.SharedPath} missing");
+        }
+        // Stock ships the A2 (Tribes of the East) scenes only; MMH 5.5 adds the Heroes V and Hammers of Fate campaigns' scenes.
+        Assert.True(scenes >= (g.Install.IsMmh55 ? 150 : 30), $"{scenes} scenes");
+        Assert.True(props >= (g.Install.IsMmh55 ? 5000 : 0), $"{props} props");
+    }
+
+    [SkippableFact]
+    public void MmhHeroesVSceneLinksActorsByFileAndBringsItsSet()
+    {
+        Require.Mmh55("the C1–C6 scenes come with the MMH55 campaign mod");
+        var c1 = DialogSceneLoader.Load(g.Xdb, "/DialogScenes/C1/M1/D1/DialogScene.xdb#xpointer(/DialogScene)");
+        Assert.Contains("Brem", c1.Actors[c1.Sentences[0].SpeakerId].SharedPath);
+        Assert.Contains(c1.Props, p => p.Kind == "AdvMapBuilding" && p.SharedPath.Contains("Sanctuary", StringComparison.OrdinalIgnoreCase));
+        Assert.True(c1.Props.Count > 500 && c1.PresentActors.Count > 10, $"{c1.Props.Count} props, {c1.PresentActors.Count} actors");
+    }
+}
