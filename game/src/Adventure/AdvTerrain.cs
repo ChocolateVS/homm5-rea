@@ -155,12 +155,18 @@ public static class AdvTerrain
         // uncarved height where the ground beside it dips into a bed (the sky showed between them, stock A1M5 (33,50)).
         // Green / blue: the records' slope terms r2 / r3 (RiverGeometry.Gradients), which bend the surface's normals
         // (009d9bf0: normalize(n + (r3, r2, 0)); H5Lit's on_terrain).
+        // Red: the height the vertices are lifted by. The crag and ProjectOnTerrain pieces get STerrainInfo +0x64 (chunk 14,
+        // 00b6df8d) as their +0x55 byte (00b6e7d1 / 00b6fa20), and with it set 009d9bf0 adds the record's second value
+        // plus 18 (0x00e44678) instead of the first (00b6df40's ground pieces keep +0x55 = 0): r1 + 18 with r1 = the
+        // record grid's f1 = height − chunk 7 · 1.125 (00c0e5b0; RiverGeometry.Records1), the same as r0 where chunk 7 is
+        // 16. Every map of both data sets has chunk 14 set. Without chunk 7 (its load-time fill not traced) r0 is kept.
         var rec = RiverGeometry.Records(t);
+        var lift = t.Flags14 != 0 && t.VertexFlags != null ? RiverGeometry.Records1(t) : null;
         var (f2, f3) = RiverGeometry.Gradients(t);
         var hv = new float[rec.Width * rec.Height * 3];
         for (int i = 0; i < rec.Width * rec.Height; i++)
         {
-            hv[i * 3] = rec.Data[i];
+            hv[i * 3] = lift != null ? lift.Data[i] + 18f : rec.Data[i];
             hv[i * 3 + 1] = f2.Data[i];
             hv[i * 3 + 2] = f3.Data[i];
         }
