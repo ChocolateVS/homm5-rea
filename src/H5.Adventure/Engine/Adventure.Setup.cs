@@ -356,6 +356,8 @@ public sealed partial class Adventure
     readonly Dictionary<HeroInstance, Stack?[]> _preRolledArmies = new(ReferenceEqualityComparer.Instance);
     /// <summary>The CCreatures of each army <see cref="PreRollArmy"/> generated (world ids).</summary>
     readonly Dictionary<HeroInstance, int> _generatedCreatures = new(ReferenceEqualityComparer.Instance);
+    /// <summary>The CCreatures of each reserve hero's generated army (0041c600 → vf 0x1f0(1)), for the world ids.</summary>
+    readonly Dictionary<HeroInstance, int> _reserveArmies = new(ReferenceEqualityComparer.Instance);
     /// <summary>The guard variant each abandoned mine of the pass drew (world ids).</summary>
     readonly Dictionary<int, int> _mineVariants = new();
 
@@ -589,7 +591,16 @@ public sealed partial class Adventure
             {
                 if (hi.Shared == null || S.Heroes.Any(x => x.DefId == hi.Shared.Id) || S.OffMapHeroes.Any(x => x.DefId == hi.Shared.Id)) continue;
                 var h = HeroFromInstance(hi, p.Index, default);
+                // 0041c4b0 → 009aaed0: with an empty army its second army pass (009aa440 flag 1) generates one (009a96d0 →
+                // vf 0x1f0(1), its draws on the tracker) before 0041c600's own vf 0x1f0(1) replaces it.
+                int chainArmy = 0;
+                if (hi.ExeArmyCreatures == 0)
+                {
+                    GiveStartingArmy(h);
+                    chainArmy = h.Army.Count(x => x != null);
+                }
                 GiveStartingArmy(h);
+                _reserveArmies[hi] = chainArmy + h.Army.Count(x => x != null);   // world ids: one CCreature per stack (0045a290)
                 S.OffMapHeroes.Add(h);
                 S.HeroPool.Remove(h.DefId);
             }
@@ -678,17 +689,35 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// The order of the heroes pool's list (+0x48) as 00ce8220 fills it: the map's AvailableHeroes (+0x2f4 list), or, when it
-    /// is empty, the RPGRoot group HEROES_ANY in its order (hero id → position). UNVERIFIED: the heroes the map load put in
-    /// the pool before it (map heroes, prisoners, reserves) are left out, which keeps the relative order of the others.
+    /// The order of the heroes pool's list (+0x48) as 00ce8220 fills it (<see cref="PoolList"/>; hero id → position).
+    /// UNVERIFIED: the heroes the map load put in the pool before it (map heroes, prisoners, reserves) are left out, which
+    /// keeps the relative order of the others.
     /// </summary>
     Dictionary<string, int> PoolListOrder()
     {
         var res = new Dictionary<string, int>(StringComparer.Ordinal);
-        IEnumerable<string> ids = Map.AvailableHeroes.Count > 0 ? Map.AvailableHeroes
-            : Db.SharedGroup("HEROES_ANY").Select(path => Core.HeroByPath(path)?.Id).OfType<string>();
-        foreach (var id in ids) res.TryAdd(id, res.Count);
+        foreach (var d in PoolList()) res.TryAdd(d.Id, res.Count);
         return res;
+    }
+
+    /// <summary>
+    /// The pool build's argument list in order: 00c9f410 copies the map's AvailableHeroes (+0x204) and, on a map under
+    /// Maps/Multiplayer (00c9d9e0) with a non-empty list, appends per 00c9f330 the HEROES_ANY heroes of town type 9
+    /// (Fortress) then 10 (Stronghold) for Version 1, of 10 for Version 2 — not ScenarioHero (+0x1fc), not listed yet
+    /// (00ca0d30), in HEROES_ANY order; 00ce8220 takes HEROES_ANY instead when the list is empty. Unresolved entries are
+    /// left out (004a6740 / the cast give null).
+    /// </summary>
+    internal List<HeroDef> PoolList()
+    {
+        var any = Db.SharedGroup("HEROES_ANY").Select(path => Core.HeroByPath(path)).OfType<HeroDef>().ToList();
+        if (Map.AvailableHeroes.Count == 0) return any;
+        var list = Map.AvailableHeroes.Select(id => Heroes.TryGetValue(id, out var d) ? d : null).OfType<HeroDef>().ToList();
+        bool multiplayer = Map.Id.Contains("Maps/Multiplayer", StringComparison.Ordinal) || Map.Id.Contains("Maps\\Multiplayer", StringComparison.Ordinal);
+        if (multiplayer)
+            foreach (var town in Map.Version == 1 ? new[] { "TOWN_FORTRESS", "TOWN_STRONGHOLD" } : Map.Version == 2 ? new[] { "TOWN_STRONGHOLD" } : Array.Empty<string>())
+                foreach (var d in any)
+                    if (d.Town == town && !Db.IsScenarioHero(d) && !list.Any(x => ReferenceEquals(x, d))) list.Add(d);
+        return list;
     }
 
     static bool IsHireable(HeroDef d, MapPlayer mp) =>

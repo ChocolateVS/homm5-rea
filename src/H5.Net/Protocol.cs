@@ -61,8 +61,11 @@ public static class ProtocolInfo
     /// that left (<c>PlayerState.AiNoticeHeroes</c>, 00c288a0; written only when non-empty).
     /// 31: Deadeye Shot's favoured doubling before Offender (00bc1c7d), Set Snares' roll (009bb340 → 00c506f0), siege side
     /// towers from fort level 1 (00855080), Ballista-only hero damage multiplier (004bc710), native terrain by the battle's
-    /// ground type (00af1380; BattleState.GroundType).</summary>
-    public const int Version = 31;
+    /// ground type (00af1380; BattleState.GroundType).
+    /// 32: a new game keeps the heroes' world ids (<c>AdvState.HeroWorldIds</c>, the Horn of Plenty's key, hero +8); the
+    /// map's AvailableHeroes are read (shared references: the pool and the start heroes' order follow them); a reserve hero
+    /// with an empty army draws the chain's generated army first (009aaed0 → 009a96d0).</summary>
+    public const int Version = 32;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

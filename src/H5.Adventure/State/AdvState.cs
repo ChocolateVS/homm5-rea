@@ -888,6 +888,12 @@ public sealed class AdvState
     /// the end (and in older saves): the streams then key on the map index.
     /// </summary>
     public int[]? WorldIds;
+    /// <summary>
+    /// The exe's CHero id (hero +8) by hero id, as the new game gives them (<see cref="Engine.WorldIds.Trace.HeroIds"/>:
+    /// map, prison, garrison, reserve and pool heroes); the key of a hero's hashed streams (the Horn of Plenty's). Null
+    /// when the map's ids are not traced (and in older saves); a hero without an entry keys on its own id.
+    /// </summary>
+    public Dictionary<string, int>? HeroWorldIds;
     /// <summary>CWorld +0x100: the moon calendar (null only for states saved before it existed).</summary>
     public MoonCalendarState? Moon;
     /// <summary>CWorld +0x198: players that bought a week at a Tower of Astrologer this week.</summary>

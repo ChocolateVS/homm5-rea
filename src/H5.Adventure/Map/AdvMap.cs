@@ -75,7 +75,13 @@ public sealed class AdvMap
     public string? ScriptPath;
     public string? ScriptSource;
     /// <summary>Spells/artifacts banned or enabled at map level (raw ids from map.xdb).</summary>
-    public List<string> SpellIds = new(), ArtifactIds = new(), AvailableHeroes = new();
+    public List<string> SpellIds = new(), ArtifactIds = new();
+    /// <summary>
+    /// map.xdb AvailableHeroes (AdvMapDesc +0x204), in the map's order, duplicates kept: the hero ids of its shared references
+    /// (href items; a text item is taken as an id). An item that resolves to no shared hero is left out, as 004a6740 gives
+    /// the pool build 00ce8220 a null shared for it.
+    /// </summary>
+    public List<string> AvailableHeroes = new();
     /// <summary>map.xdb AdditionallyRollableHeroes (AdvMapDesc +0x2f4): ScenarioHero heroes the hero pool still takes (00ce8220).</summary>
     public List<string> AdditionallyRollableHeroes = new();
     /// <summary>
@@ -96,6 +102,11 @@ public sealed class AdvMap
     /// location parameter names (00b422c0: world vf 0x140 → vf 0x30 by name, then the region's vf 0xc on a position).
     /// </summary>
     public Dictionary<string, MapRect> Regions = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The Floor of every &lt;regions&gt; item in the map's order, unnamed and same-named ones included (the raw list
+    /// map +0xb0, 0x60-byte records, Floor at +4: 0041e600 makes a region (00999040) per record whose floor exists).
+    /// </summary>
+    public List<int> RegionFloors = new();
 
     public IEnumerable<MapObject> OfKind(ObjectKind k) => Objects.Where(o => o.Kind == k);
     public MapFloor? Floor(int f) => f >= 0 && f < Floors.Length ? Floors[f] : null;

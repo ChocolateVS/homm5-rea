@@ -18,6 +18,8 @@ public sealed partial class Adventure
     {
         WorldIdTrace = WorldIds.Compute(Map, new WorldFacts(this));
         if (S.WorldIds == null) return;
+        // The heroes' own ids (hero +8: the Horn of Plenty's hash, 00b4e2e5), as far as the replay traced them.
+        if (WorldIdTrace.Gap == null && WorldIdTrace.HeroIds.Count > 0) S.HeroWorldIds = new(WorldIdTrace.HeroIds, StringComparer.Ordinal);
         if (WorldIdTrace.Gap != null || !WorldIdTrace.ObjectId.SequenceEqual(S.WorldIds))
             throw new InvalidOperationException($"world ids: the set-up's ids differ from the replay ({WorldIdTrace.Gap})");
     }
@@ -76,6 +78,16 @@ public sealed partial class Adventure
         }
         public int SkillIndex(string id) => g.Db.Perks.TryGetValue(id, out var p) ? p.Index : -1;
         public bool? PlaceholderFilled(MapObject o) => g.PlaceholderFilled(o);
+        public int? HeroShips() => g.Map.Objects.Count(o => o.Kind == ObjectKind.Hero && g.PlayerByIndex(o.Owner) != null
+            && o.Hero is { Shared: { } d } hi && hi.Class is not ("" or "HERO_CLASS_NONE") && g.IsWaterTile(o.Pos)
+            && g.Db.Catalog.Get(State.BoatState.ModelShared[ShipModelFor(d.Town)]).Raw != null);
+        // vf 0x1f0(1) after the passes: the rolled army's stacks while the pass replays every draw; else only a count that
+        // does not hang on the draw.
+        public int? ReserveArmy(H5.Core.Data.HeroInstance h) =>
+            h.Shared == null ? null
+            : g.FirstVisualGap == int.MaxValue && g._reserveArmies.TryGetValue(h, out var n) ? n
+            : g.StartingArmyCreatures(h.Town, h.Shared.Specialization) is { } k ? (h.ExeArmyCreatures == 0 ? 2 * k : k) : null;
+        public IReadOnlyList<H5.Core.Data.HeroDef>? PoolList() => g.PoolList();
         public bool? OnWater(MapObject o) => g.Map.Floor(o.Pos.Floor) is { Data: { } t } f
             ? TerrainPassability.IsWater(t, f.Index != 0, f.LayerTypes, (int)o.RawX, (int)o.RawY) : null;
     }

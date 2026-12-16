@@ -29,6 +29,17 @@ public static class WorldIds
         public string? Gap;
         /// <summary>The map object the replay stopped at (-1 = none, or before the objects).</summary>
         public int GapObject = -1;
+        /// <summary>
+        /// The CHero ids (hero +8: the first registration of the hero chain 00b595a0 → 00b58dc0) by hero id, as far as
+        /// traced: the map, prison and garrison heroes of the passes, then (<see cref="AfterPasses"/>) the reserve heroes
+        /// and the pool heroes. The first hero of an id keeps it.
+        /// </summary>
+        public readonly Dictionary<string, int> HeroIds = new(StringComparer.Ordinal);
+        /// <summary>Why the replay after the passes stopped before the end of the pool fill (null = traced to its end; also
+        /// null while <see cref="Gap"/> is set, which stops it first).</summary>
+        public string? AfterGap;
+        /// <summary>The shared heroes (paths) the heroes pool holds (vf 0 = 00ce8570, keyed by the shared resource).</summary>
+        internal readonly HashSet<string> Pool = new(StringComparer.OrdinalIgnoreCase);
 
         internal void Add(string what, string exe, int count, int obj = -1)
         {
@@ -110,6 +121,15 @@ public static class WorldIds
         /// <summary>A HERO_CLASS_NONE placeholder map hero (0041ce20 → 0041cc60): whether it is filled by a campaign extra
         /// hero (game vf 0x54 and an extra left: the campaign record count +0x28); false = no hero, no object, no id.</summary>
         bool? PlaceholderFilled(MapObject o) => null;
+        /// <summary>0041ad00: the map heroes on a water tile (tile game info +8 == 2) whose town's ship shared exists
+        /// (008e3500 → 008e3320, 11 registrations each).</summary>
+        int? HeroShips() => null;
+        /// <summary>0041c600: the CCreatures of a reserve hero's generated armies — with an empty army the chain's own
+        /// (009aaed0's second army pass → 009a96d0), then vf 0x1f0(1) = 00b57de0's —, null when not known.</summary>
+        int? ReserveArmy(HeroInstance h) => null;
+        /// <summary>The pool build's list (00c9f410 → 00ce8220): the shared heroes in order (the map's AvailableHeroes, then
+        /// the appended races; HEROES_ANY when that list is empty), null when not known.</summary>
+        IReadOnlyList<HeroDef>? PoolList() => null;
     }
 
     /// <summary>
@@ -377,8 +397,97 @@ public static class WorldIds
             if (gap != null) { t.Gap = gap; t.GapObject = o.Index; return t; }
             if (n == 0) continue;
             t.ObjectId[o.Index] = t.Next + own;
+            if (facts != null) NoteHero(t, o, t.Next, n, facts);
             t.Add($"#{o.Index} {o.Kind} {o.Shared.Type}", exe, n, o.Index);
         }
+        if (!staticsOnly && facts != null) AfterPasses(t, map, facts);
         return t;
+    }
+
+    /// <summary>The CHero of a pass-3 object that makes one (its rule's order): a map hero's chain comes first (0041ce20 →
+    /// 0041c4b0), a prison's after the prison (00455ea0), a garrison hero's after the town's own parts (00cd79d0).</summary>
+    static void NoteHero(Trace t, MapObject o, int first, int n, IFacts facts)
+    {
+        switch (o.Kind)
+        {
+            case ObjectKind.Hero when o.Hero?.Shared is { } d:
+                t.HeroIds.TryAdd(d.Id, first);
+                t.Pool.Add(d.SourcePath);                           // 0041ce20: pool vf 0
+                break;
+            case ObjectKind.Prison when !o.RandomHero && n > Interactive && o.Hero?.Shared is { } d:
+                t.HeroIds.TryAdd(d.Id, first + Interactive);
+                t.Pool.Add(d.SourcePath);                           // 00455ea0: pool vf 0
+                break;
+            case ObjectKind.Town when o.GarrisonHero?.Shared is { } d && facts.PlayerInGame(o.Owner) == true:
+            {
+                var shared = o.PlacedShared ?? o.Shared;
+                if (shared.TownType == "TOWN_RANDOM_TYPE" && facts.RandomTown(o) is { } picked) shared = picked;
+                // No pool add on this path (00cd79d0 → 009aae90, then 0063ee50: a CPtr store at town +0x6c), unlike 0041ce20,
+                // 00455ea0 and 0041c600: the pool fill makes a CHero of its own for his shared when its list has it.
+                t.HeroIds.TryAdd(d.Id, first + TownBase(shared));
+                break;
+            }
+        }
+    }
+
+    /// <summary>A town's registrations before its garrison hero (00cd6bc0 / 00cd5be0): flagged, 3 per exterior upgrade, 3.</summary>
+    static int TownBase(SharedDef shared) =>
+        Flagged + (shared.TownType != "TOWN_SPECIAL" && shared.TownExteriorUpgrades > 0 ? 3 * shared.TownExteriorUpgrades : 0) + 3;
+
+    /// <summary>
+    /// After the passes, up to the end of the pool fill (0041e600 tail, then 0041ecd0; docs/rules/WORLD_IDS.md "After the
+    /// passes"): the regions (per record of map +0xb0 whose floor exists: CAdvMapRegion 009972e0 + 3 CTriggers 00a7f3a0),
+    /// CTileGameInfoMap (world vf 0x148), the map heroes' ships (0041ad00), the reserve heroes (0041c600: per map player
+    /// 1..8 — every slot, in the game or not —, per ReserveHeroes entry that resolves: 0041c4b0 with the new game's flag 0
+    /// → 009aaed0 (two army passes), set-up vf 0x30, player vf 0x16c (CHeroArmyRestoreResurrector), vf 0x1f0(1) the
+    /// generated army; pool vf 0), ghost mode 00bc8910 (none outside it), then the pool fill 00ce8220: per list entry whose
+    /// shared the pool does not hold (vf 0x14, keyed by the shared), 009aafa0 → 009aa5f0 with an editable cleared by
+    /// 00420600 and combined (009a9cf0, mask 0 from 00420980) with the shared's own Editable (shared +0x168): CHero,
+    /// CRandomGenerator, CKillsCounter (+ CKillsCounter, CAvenger with HERO_SKILL_AVENGER), CArmyPlacement, the catapult and
+    /// the shared's Ballista / FirstAidTent / AmmoCart (009a94e0 on Editable +0x50..+0x52); no artifacts (009aa300 is
+    /// 009aacb0's), no army, no set-up.
+    /// </summary>
+    static void AfterPasses(Trace t, AdvMap map, IFacts f)
+    {
+        if (t.Gap != null) return;
+        int regions = 0;
+        foreach (int floor in map.RegionFloors)
+        {
+            if (floor == 0 || floor == 1 && map.HasUnderground) regions++;
+            else { t.AfterGap = $"a region on floor {floor}: world vf 0x28 on a floor the map does not have is not traced"; return; }
+        }
+        t.Add($"{regions} regions (map +0xb0)", "0041e942 -> 00999040 -> 009972e0", 4 * regions);
+        t.Add("CTileGameInfoMap (world vf 0x148)", "0041e9b1", 1);
+        if (f.HeroShips() is not { } ships) { t.AfterGap = "the map heroes' ships (0041ad00)"; return; }
+        t.Add($"{ships} map heroes' ships", "0041ad00 -> 008e3500 -> 008e3320", 11 * ships);
+        for (int p = 0; p < Math.Min(map.Players.Count, 8); p++)
+        {
+            var mp = map.Players[p];
+            if (mp.ReserveHeroes.Count != mp.ReserveHeroInstances.Count)
+            { t.AfterGap = $"player {p + 1}: a reserve entry that is not an AdvMapHero record with a shared hero (0041c600 / 00420bd0)"; return; }
+            foreach (var hi in mp.ReserveHeroInstances)
+            {
+                if (hi.Shared is not { } d || HeroChain(hi, 2) is not { } chain)
+                { t.AfterGap = $"player {p + 1}: a reserve hero without a shared hero, a placeholder or an unread army"; return; }
+                if (f.ReserveArmy(hi) is not { } army)
+                { t.AfterGap = $"reserve hero {d.Id}: the generated army (vf 0x1f0(1)) is not known"; return; }
+                t.HeroIds.TryAdd(d.Id, t.Next);
+                t.Pool.Add(d.SourcePath);
+                t.Add($"reserve hero {d.Id} (player {p + 1})", "0041c6d9 -> 009aaed0; vf 0x30; player vf 0x16c; vf 0x1f0(1)",
+                    chain + SetUp30(hi) + 1 + army);
+            }
+        }
+        if (f.PoolList() is not { } list) { t.AfterGap = "the pool build's list (00c9f410)"; return; }
+        foreach (var d in list)
+        {
+            if (t.Pool.Contains(d.SourcePath)) continue;
+            t.Pool.Add(d.SourcePath);
+            const string Avenger = "HERO_SKILL_AVENGER";
+            bool avenger = d.PrimarySkill?.SkillId == Avenger || d.Perks.Contains(Avenger)
+                || d.Skills.Any(k => k.SkillId == Avenger && k.Mastery != 0);
+            int n = 5 + (avenger ? 2 : 0) + 1 + (d.Ballista ? 1 : 0) + (d.FirstAidTent ? 1 : 0) + (d.AmmoCart ? 1 : 0);
+            t.HeroIds.TryAdd(d.Id, t.Next);
+            t.Add($"pool hero {d.Id}", "00ce8220 -> 009aafa0 -> 009aa5f0", n);
+        }
     }
 }

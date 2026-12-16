@@ -224,6 +224,9 @@ public sealed partial class Adventure
     /// gold rounded down to 25, no moon factor, drawn on the hero's stream; gold per creature with ABILITY_TAXPAYER (0x46, 00b61ba0) in the hero's
     /// army, ×2 for HERO_SPEC_PEASANTS (spec 4). Gold parts go through 00bcda40; heroes are not halved by festivals.
     /// </summary>
+    /// <summary>A hero's world id (hero +8, docs/rules/WORLD_IDS.md) when the new game traced it, else our hero id.</summary>
+    public int HeroWorldId(HeroState h) => S.HeroWorldIds != null && S.HeroWorldIds.TryGetValue(h.DefId, out int id) ? id : h.Id;
+
     public Purse HeroIncome(HeroState h, bool display = true)
     {
         var inc = new Purse();
@@ -246,8 +249,9 @@ public sealed partial class Adventure
                 _ => (500, 750, Purse.Gold, 25),
             };
             // 00b4e2db..00b4e332: 008e7840(H(world seed, hero +8, moon week (the income's 4th argument, also 00bcda40's),
-            // day % 7 + 1) via 008e7a40, min·1000, max·1000); the hero's world id +8 is taken as our hero id.
-            int seed = ExeHashRandom.Hash(S.WorldSeed, h.Id, Db.MoonWeekIndex(S.MoonWeek), (S.Day - 1) % 7 + 1);
+            // day % 7 + 1) via 008e7a40, min·1000, max·1000): hero +8 is the CHero's world id (AdvState.HeroWorldIds); a
+            // hero the new game's replay did not trace keys on our hero id (GAP).
+            int seed = ExeHashRandom.Hash(S.WorldSeed, HeroWorldId(h), Db.MoonWeekIndex(S.MoonWeek), (S.Day - 1) % 7 + 1);
             int v = (ExeHashRandom.Range(seed, lo * 1000, hi * 1000) + 0x17e) / 1000;
             if (step > 1) v -= v % step;
             inc[res] += v;

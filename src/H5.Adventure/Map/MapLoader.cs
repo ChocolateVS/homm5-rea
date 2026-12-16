@@ -58,7 +58,6 @@ public sealed class MapLoader
             Name = files.ReadText(root.Href("NameFileRef"))?.Trim() ?? "",
             Description = files.ReadText(root.Href("DescriptionFileRef"))?.Trim() ?? "",
             SpellIds = root.StrItems("spellIDs"), ArtifactIds = root.StrItems("artifactIDs"), UntransferableFlags = root.StrItems("isUntransferable"),
-            AvailableHeroes = root.Items("AvailableHeroes").Select(i => i.Value.Trim()).Where(s => s.Length > 0).ToList(),
             AdditionallyRollableHeroes = root.Items("AdditionallyRollableHeroes").Select(i => i.Value.Trim()).Where(s => s.Length > 0).ToList(),
             Rumours = root.Items("MapRumours")
                 .Select(i => new H5.Adventure.Data.RumourDef(files.ReadText(i.Href("Text"))?.Trim() ?? "", i.Int("Weight"), i.Str("TownType")))
@@ -68,6 +67,7 @@ public sealed class MapLoader
         ReadPlayers(root, m, files);
         foreach (var r in root.Items("regions"))
         {
+            m.RegionFloors.Add(r.Int("Floor"));
             var rect = r.Element("Rect");
             int x1 = rect.Int("x1"), y1 = rect.Int("y1"), x2 = rect.Int("x2"), y2 = rect.Int("y2");
             if (r.Str("Name") is { Length: > 0 } rn)
@@ -117,6 +117,15 @@ public sealed class MapLoader
             catch (Exception ex) { m.Warnings.Add($"object {e.Name.LocalName}: {ex.Message}"); }
         }
         ApplyStaticBlocking(m);
+        // AvailableHeroes (+0x204) holds shared hero references (href items), resolved after the objects so a map's own
+        // shared heroes are known; was: the items' text, empty for every map, so every map took HEROES_ANY.
+        foreach (var i in root.Items("AvailableHeroes"))
+        {
+            string? id = (string?)i.Attribute("href") is { Length: > 0 } ah && !ah.StartsWith('#')
+                ? heroes.ByPath(XdbRef.Parse(ah, files.MapXdbPath).Path)?.Id
+                : i.Value.Trim() is { Length: > 0 } t ? t : null;
+            if (id != null) m.AvailableHeroes.Add(id);
+        }
         m.OwnHeroes.AddRange(heroes.Own);
         return m;
     }

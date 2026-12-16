@@ -103,6 +103,7 @@ public static partial class StateCopy
     {
         var d = (global::H5.Adventure.State.AdvState)Memberwise(s);
         F_H5_Adventure_State_AdvState_WorldIds(d) = F_H5_Adventure_State_AdvState_WorldIds(s) is { } vWorldIds ? (vWorldIds.GetType() == typeof(int[]) ? (int[])CopyArray<int>(vWorldIds) : (int[])Copy(vWorldIds)) : null;
+        F_H5_Adventure_State_AdvState_HeroWorldIds(d) = F_H5_Adventure_State_AdvState_HeroWorldIds(s) is { } vHeroWorldIds ? (vHeroWorldIds.GetType() == typeof(global::System.Collections.Generic.Dictionary<string, int>) ? (global::System.Collections.Generic.Dictionary<string, int>)CopyDict<string, int>(vHeroWorldIds) : (global::System.Collections.Generic.Dictionary<string, int>)Copy(vHeroWorldIds)) : null;
         F_H5_Adventure_State_AdvState_Moon(d) = F_H5_Adventure_State_AdvState_Moon(s) is { } vMoon ? C_H5_Adventure_Engine_MoonCalendarState(vMoon) : null;
         F_H5_Adventure_State_AdvState_AstrologerPlayers(d) = F_H5_Adventure_State_AdvState_AstrologerPlayers(s) is { } vAstrologerPlayers ? (vAstrologerPlayers.GetType() == typeof(global::System.Collections.Generic.List<int>) ? (global::System.Collections.Generic.List<int>)CopyList<int>(vAstrologerPlayers) : (global::System.Collections.Generic.List<int>)Copy(vAstrologerPlayers)) : null;
         F_H5_Adventure_State_AdvState_Rng(d) = F_H5_Adventure_State_AdvState_Rng(s) is { } vRng ? C_H5_Combat_Rng(vRng) : null;
@@ -133,6 +134,7 @@ public static partial class StateCopy
         return d;
     }
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "WorldIds")] static extern ref int[] F_H5_Adventure_State_AdvState_WorldIds(global::H5.Adventure.State.AdvState o);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "HeroWorldIds")] static extern ref global::System.Collections.Generic.Dictionary<string, int> F_H5_Adventure_State_AdvState_HeroWorldIds(global::H5.Adventure.State.AdvState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Moon")] static extern ref global::H5.Adventure.Engine.MoonCalendarState F_H5_Adventure_State_AdvState_Moon(global::H5.Adventure.State.AdvState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "AstrologerPlayers")] static extern ref global::System.Collections.Generic.List<int> F_H5_Adventure_State_AdvState_AstrologerPlayers(global::H5.Adventure.State.AdvState o);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Rng")] static extern ref global::H5.Combat.Rng F_H5_Adventure_State_AdvState_Rng(global::H5.Adventure.State.AdvState o);
