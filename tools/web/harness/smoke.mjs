@@ -1,6 +1,6 @@
 // Headless smoke test of the web build: serves <dist>, opens it in a headless Chromium (never a visible window),
 // feeds it the local game install through the page's folder picker, and screenshots each scenario.
-//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,saves,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,online,online-e2e,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit] [--server H5.Server.dll] [--timeout s]
+//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,saves,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,online,online-e2e,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit,soak-map] [--soak s] [--server H5.Server.dll] [--timeout s]
 //                         [--map-arg --adventure=<map>] [--duel-arg --combat-vs-ai=1,2] [--det-arg --determinism-check=trace] [--gpu] [--coi] [--init extra-init-script.js]
 //                         [--record-shaders web/game/H5Reborn.web/wwwroot/h5shaders.json]
 // --pick-delay <s>: seconds between the page being ready and the folder being picked.
@@ -123,6 +123,21 @@ const PERF_SCENARIOS = {
       return { perf: { ...perfCommon(wall, t0), battle: await frameStats(page, a, b),
         gameFrameStats: lines.filter((l) => /\[H5\] frame stats/.test(l)).pop()?.replace(/^.*frame stats /, ''),
         finished: lines.find((l) => /combat finished/.test(l))?.replace(/^.*combat finished: /, '') } };
+    } },
+  // soak-map: a long-running tab (leak check): the adventure map under --adventure-autoplay (moves, battles, end
+  // turns) for --soak seconds (default 300); results.json `soak` samples the wasm heap (linear memory, never shrinks)
+  // and the JS heap every 30 s; `soakGrowthMB` is the wasm heap's growth after the first sample.
+  'soak-map': { query: '?args=' + encodeURIComponent(PERF_MAP + ' --adventure-autoplay'), marker: /\[H5\] web: adventure on screen/, settle: 1,
+    after: async (page, log, stamp) => {
+      const secs = Number(opt('--soak', '300')), soak = [];
+      const mb = (b) => (b ? Math.round(b / 1048576) : null);
+      for (let t = 0; t < secs; t += 30) {
+        await page.waitForTimeout(Math.min(30, secs - t) * 1000);
+        const m = await page.evaluate(() => ({ wasm: globalThis.h5WasmHeapBytes?.(), js: performance.memory?.usedJSHeapSize }));
+        soak.push({ s: Math.min(t + 30, secs), wasmMB: mb(m.wasm), jsMB: mb(m.js) });
+        log.push(`[${stamp()}] soak: ${soak.at(-1).s} s wasm ${soak.at(-1).wasmMB} MB js ${soak.at(-1).jsMB} MB`);
+      }
+      return { soak, soakGrowthMB: soak.length > 1 && soak[0].wasmMB != null ? soak.at(-1).wasmMB - soak[0].wasmMB : null };
     } },
 };
 Object.assign(SCENARIOS, PERF_SCENARIOS);
