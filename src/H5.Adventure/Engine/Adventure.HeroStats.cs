@@ -58,13 +58,14 @@ public sealed partial class Adventure
         int v = h.Attack + WornSum(Core, h, a => a.WornAttackDefence(h.Town).Attack);
         if (KingdomTerms(h) && GrailFlag(h, Towns.Stronghold) > 0)
             v += (int)Core.Stats.Get("adventure/TownBuildingBonuses/Stronghold_TowerOfHeroes_OffenceBonus", 4);
+        v -= GhostCurse(h, 0x38);
         return v < 1 ? 0 : v;
     }
 
     /// <summary>vf 0x14 = 00b4ccc0: base + worn, below 1 → 0.</summary>
     public int HeroDefence(HeroState h)
     {
-        int v = h.Defence + WornSum(Core, h, a => a.WornAttackDefence(h.Town).Defence);
+        int v = h.Defence + WornSum(Core, h, a => a.WornAttackDefence(h.Town).Defence) - GhostCurse(h, 0x38);
         return v < 1 ? 0 : v;
     }
 
@@ -81,6 +82,7 @@ public sealed partial class Adventure
             int b = (int)Core.Stats.Get("ArtifactsSetsEffectsConsts/Dwarven_2Dwarf_SpellpowerPercents", 10) * v / 100;
             v += b < 2 ? 1 : b;
         }
+        v -= GhostCurse(h, 0x38);
         return v < 2 ? 1 : v;
     }
 
@@ -95,6 +97,7 @@ public sealed partial class Adventure
         if (KingdomTerms(h) && h.Town == Towns.Dungeon)
             v += Math.Clamp((int)Core.Stats.Get("adventure/TownBuildingBonuses/Dungeon_HallOfIntrigueKnowledgeBoost", 1), 0, 1000)
                  * OwnedWith(h, Towns.Dungeon, "TB_SPECIAL_6");
+        v -= GhostCurse(h, 0x38);
         return v < 2 ? 1 : v;
     }
 
@@ -103,7 +106,7 @@ public sealed partial class Adventure
     {
         int v = h.ScriptMorale + WornSum(Core, h, a => a.Morale) + Math.Max(0, (int)h.MasteryOf("HERO_SKILL_LEADERSHIP"));
         if (h.HasPerk("HERO_SKILL_PARIAH")) v -= 1;
-        return v;
+        return v - GhostCurse(h, 0x3c);
     }
 
     /// <summary>
@@ -113,7 +116,7 @@ public sealed partial class Adventure
     /// </summary>
     public int HeroLuckStat(HeroState h)
     {
-        int v = h.ScriptLuck + WornSum(Core, h, a => a.Luck) + Math.Max(0, (int)h.MasteryOf("HERO_SKILL_LUCK"));
+        int v = h.ScriptLuck + WornSum(Core, h, a => a.Luck) + Math.Max(0, (int)h.MasteryOf("HERO_SKILL_LUCK")) - GhostCurse(h, 0x40);
         if (KingdomTerms(h))
         {
             const string k = "adventure/TownBuildingBonuses/";
@@ -126,6 +129,24 @@ public sealed partial class Adventure
     /// <summary>vf 0x23c = 00b4c190: base attack / defence (below 0 → 0), spell power / knowledge (below 1 → 1), morale (+0x44), luck (+0x40).</summary>
     public static (int Attack, int Defence, int SpellPower, int Knowledge, int Morale, int Luck) HeroStatBases(HeroState h) =>
         (Math.Max(0, h.Attack), Math.Max(0, h.Defence), Math.Max(1, h.SpellPower), Math.Max(1, h.Knowledge), h.ScriptMorale, h.ScriptLuck);
+
+    /// <summary>
+    /// Ghost Mode curse: hero +0x228 (CGhostEnchanted, interface vtable 00e0fd94) is subtracted by every getter above —
+    /// attack / defence / spell power / knowledge vf 0x38 = 0044d5e0 (Σ over the active enchanters +0x8 of ghost vf 0x6c =
+    /// 00ca1580, max(1, Curse / 2)), before their clamps; morale vf 0x3c = 0044d620 (Σ 00ca15d0(m) = (Curse / 2 − m + 1) / 2)
+    /// and luck vf 0x40 = 0044d670 (Σ 00ca15f0(m) = (Curse / 2 − m) / 2), m = hero vf 0x240 = 00b4c070 (<see cref="LowestPrimary"/>);
+    /// C division (toward zero), so a term may be negative. The sums come from <see cref="GhostCurseHook"/> (H5.AdvNet GhostMode).
+    /// </summary>
+    int GhostCurse(HeroState h, int slot) => GhostCurseHook?.Invoke(h, slot, slot == 0x38 ? 0 : LowestPrimary(h)) ?? 0;
+
+    /// <summary>(hero, vf slot 0x38 / 0x3c / 0x40, argument m) → the curse sum; null outside Ghost Mode.</summary>
+    public Func<HeroState, int, int, int>? GhostCurseHook { get; set; }
+
+    /// <summary>vf 0x240 = 00b4c070: the lowest of base + worn attack, defence (below 0 → 0), spell power, knowledge (below 1 → 1).</summary>
+    public int LowestPrimary(HeroState h) => Math.Min(
+        Math.Min(Math.Max(0, h.Attack + WornSum(Core, h, a => a.WornAttackDefence(h.Town).Attack)),
+                 Math.Max(0, h.Defence + WornSum(Core, h, a => a.WornAttackDefence(h.Town).Defence))),
+        Math.Min(Math.Max(1, h.SpellPower + WornSum(Core, h, a => a.SpellPower)), Math.Max(1, h.Knowledge + WornSum(Core, h, a => a.Knowledge))));
 
     int SetPieces(HeroState h, string set) => Core.ArtifactSets.GetValueOrDefault(set)?.Count(h.Artifacts.Contains) ?? 0;
 }

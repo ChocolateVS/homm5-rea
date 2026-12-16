@@ -373,10 +373,10 @@ public class SessionTests
         // The active player cannot use ghosts.
         var active = h.Clients.Single(c => c.IsMyTurn);
         Assert.False(h.Send(active.MySide, AdvNetCommands.GhostMove((int)gh["ghost"]!, 0, 0, 0)));
-        // Energy regenerates per minute of the enemy turn.
+        // The energy is set only at the handover (00998060 → 0098d7d0), it does not grow during the turn.
         h.Tick(61_000);
-        var regen = waiting.Ghosts!["ghosts"]!.AsArray().First(g => (int)g!["ghost"]! == (int)gh["ghost"]!)!;
-        Assert.True((int)regen["energy"]! > (int)after["energy"]!);
+        var later = waiting.Ghosts!["ghosts"]!.AsArray().First(g => (int)g!["ghost"]! == (int)gh["ghost"]!)!;
+        Assert.Equal((int)after["energy"]!, (int)later["energy"]!);
     }
 }
 

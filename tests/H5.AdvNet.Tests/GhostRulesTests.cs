@@ -43,6 +43,16 @@ public class GhostRulesTests
     }
 
     [Fact]
+    public void CurseMoraleAndLuckTermsUseTheLowestPrimarySkill() // 00ca15d0 / 00ca15f0, C division
+    {
+        Assert.Equal(2, GhostRules.Curse(10, 0x3c, 1));   // (5 − 1 + 1) / 2
+        Assert.Equal(2, GhostRules.Curse(10, 0x40, 1));   // (5 − 1) / 2
+        Assert.Equal(-1, GhostRules.Curse(2, 0x3c, 4));   // (1 − 4 + 1) / 2 = −1: a weak curse raises morale
+        Assert.Equal(-1, GhostRules.Curse(2, 0x40, 4));   // (1 − 4) / 2 = −1 (toward zero)
+        Assert.Equal(5, GhostRules.Curse(10, 0x38, 99));
+    }
+
+    [Fact]
     public void CursePenaltyIsHalfTheLevelAtLeastOne() // 00ca1580
     {
         Assert.Equal(1, GhostRules.CursePenalty(1));

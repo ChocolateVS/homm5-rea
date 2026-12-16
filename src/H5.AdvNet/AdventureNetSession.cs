@@ -841,7 +841,6 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             }
         }
 
-        if (_ghosts != null && _ghosts.Regenerate(nowMs)) changed = true;
         if (!changed) return null;
         return BuildResult(-1);
     }

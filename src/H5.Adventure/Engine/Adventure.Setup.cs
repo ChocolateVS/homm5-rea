@@ -936,7 +936,8 @@ public sealed partial class Adventure
         return tierBase;
     }
 
-    uint NextRand32() => (uint)(S.Rng.NextU64() >> 32);
+    /// <summary>The world's generator (world vf 0x94 → vf 0x20): one 32-bit draw.</summary>
+    public uint NextRand32() => (uint)(S.Rng.NextU64() >> 32);
 
     void PutStack(HeroState h, string creature, int count)
     {

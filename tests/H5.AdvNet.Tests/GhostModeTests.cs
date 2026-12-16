@@ -54,22 +54,25 @@ public class GhostModeTests
         var g = new Game();
         int enemy = g.Active.MyPlayer, me = g.Waiting.MyPlayer;
         var hero = g.Engine.S.Heroes.First(h => h.Alive && h.Owner == enemy);
-        int atk = hero.Attack;
+        int atk = g.Engine.HeroAttack(hero), mor = g.Engine.HeroMoraleStat(hero), baseAtk = hero.Attack;
         var gh = g.GhostOf(me);
         Assert.Null(g.Touch(g.Waiting, gh, hero.Pos, "touch", hero.Id, hero: true));
         Assert.Equal("GHOST_CURSE", g.LastSign(me));
         Assert.Equal(GhostRules.Revive(g.G.Data, 0) - g.G.Data.TouchObjectCost, gh.Available);
-        Assert.Equal(atk, hero.Attack);   // pending until the next processing
+        Assert.Equal(atk, g.Engine.HeroAttack(hero));   // pending until the next processing
         // Touching it again is refused before any energy is spent.
         Assert.Equal("side " + g.Waiting.MySide + ": GHOST_CANT_CURSE", g.Touch(g.Waiting, gh, hero.Pos, "touch", hero.Id, hero: true));
         Assert.Equal(GhostRules.Revive(g.G.Data, 0) - g.G.Data.TouchObjectCost, gh.Available);
         g.EndTurn();
         int pen = GhostRules.CursePenalty(gh.Level(GhostSkills.Curse));
-        Assert.Equal(atk - pen, hero.Attack);
+        Assert.Equal(Math.Max(0, atk - pen), g.Engine.HeroAttack(hero));
+        Assert.Equal(baseAtk, hero.Attack);   // read live by the getters (00b4cc50 − hero +0x228 vf 0x38), base untouched
+        int low = g.Engine.LowestPrimary(hero);
+        Assert.Equal(mor - GhostRules.Curse(gh.Level(GhostSkills.Curse), 0x3c, low), g.Engine.HeroMoraleStat(hero));
         // The curse stays over the turns until the hero's owner dispels it.
         g.EndTurn();
         g.EndTurn();
-        Assert.Equal(atk - pen, hero.Attack);
+        Assert.Equal(Math.Max(0, atk - pen), g.Engine.HeroAttack(hero));
         // The cursing player moves: the hero's owner waits and dispels with its ghost.
         Assert.Equal(me, g.Active.MyPlayer);
         var mine = g.GhostOf(enemy);
@@ -77,7 +80,41 @@ public class GhostModeTests
         Assert.Equal("GHOST_DISPELED", g.LastSign(enemy));
         Assert.Equal("side " + g.Waiting.MySide + ": GHOST_CANT_DISPEL", g.Touch(g.Waiting, mine, hero.Pos, "dispel", hero.Id, hero: true));
         g.EndTurn();
-        Assert.Equal(atk, hero.Attack);
+        Assert.Equal(atk, g.Engine.HeroAttack(hero));
+        Assert.Equal(mor, g.Engine.HeroMoraleStat(hero));
+    }
+
+    [Fact]
+    public void LevelLossPrefersTheContestGroupOrTheCurseSkill() // 00ca2db0 group {Devour, Revenge, Speed}; 00ca2cc0 the type's skill
+    {
+        var g = new Game();
+        var gh = g.GhostOf(g.Waiting.MyPlayer);
+        foreach (var s in GhostSkills.All) gh.Levels[s] = 2;
+        gh.Levels[GhostSkills.Haunt] = 9;
+        gh.Levels[GhostSkills.Speed] = 4;
+        g.G.LoseLevels(gh, 2, null);     // a Devour contest: Speed (the group's highest) before the higher Haunt
+        Assert.Equal(2, gh.Level(GhostSkills.Speed));
+        Assert.Equal(9, gh.Level(GhostSkills.Haunt));
+        g.G.LoseLevels(gh, 1, GhostSkills.Curse);   // a dispel of a curse: the Curse skill
+        Assert.Equal(1, gh.Level(GhostSkills.Curse));
+        g.G.LoseLevels(gh, 1, GhostSkills.Curse);   // Curse at 1: the highest above 1
+        Assert.Equal(8, gh.Level(GhostSkills.Haunt));
+    }
+
+    [Fact]
+    public void EnergyIsSetAtTheHandoverFromTheTurnLengths() // 00998060 → 0098d7d0 → 00ca1890 / 00ca1790
+    {
+        var g = new Game();
+        int a = g.Active.MyPlayer, w = g.Waiting.MyPlayer;
+        var humans = new HashSet<int> { a, w };
+        g.G.BeginTurn(a, humans, 100_000);
+        g.G.BeginTurn(w, humans, 250_000);   // a's turn lasted 150 s
+        g.G.BeginTurn(a, humans, 320_000);   // w's turn lasted 70 s
+        // w just became a ghost: the turn before its own (a's, 150 s → 2 whole minutes).
+        Assert.Equal(GhostRules.Revive(g.G.Data, 150_000), g.GhostOf(w).Available);
+        Assert.Equal(0, g.GhostOf(a).Available);
+        g.G.BeginTurn(w, humans, 330_000);   // a's turn lasted 10 s; a was active: the turn before its own, w's 70 s
+        Assert.Equal(GhostRules.Revive(g.G.Data, 70_000), g.GhostOf(a).Available);
     }
 
     [Fact]
@@ -143,6 +180,10 @@ public class GhostModeTests
             var mine = g.G.Ghosts.Where(x => x.Owner == me).ToList();
             Assert.Equal(n, mine.Count);
             if (n <= g.G.Data.Classes.Count) Assert.Equal(n, mine.Select(x => x.Class).Distinct().Count());
+            // 00ca1c90: the last class of the table the player does not own yet, at the soulstone's tile.
+            var owned = mine.Take(n - 1).Select(x => x.Class).ToHashSet();
+            Assert.Equal(g.G.Data.Classes.Last(c => !owned.Contains(c.Id)).Id, mine[^1].Class);
+            Assert.Equal(at, mine[^1].Pos);
         }
         Assert.False(g.Engine.SoulstoneHook!(me, at));
         Assert.Equal("GHOST_CANT_TAKE_TOO_MANY", g.LastSign(me));

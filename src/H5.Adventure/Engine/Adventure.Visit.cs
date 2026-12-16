@@ -183,7 +183,7 @@ public sealed partial class Adventure
         switch (o.Shared.Type)
         {
             case "TREASURE_SOULSTONE":
-                if (SoulstoneHook?.Invoke(p.Index, h.Pos) == true) RemoveObject(o.Index);
+                if (SoulstoneHook?.Invoke(p.Index, o.Pos) == true) RemoveObject(o.Index);
                 break;
             case "TREASURE_CAMPFIRE":
             {
