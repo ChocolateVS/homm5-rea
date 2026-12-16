@@ -14,9 +14,13 @@ Inputs: tools/re/audit/out/vc_*.txt (FindVCall maps), tools/re/out/enum_*.txt, e
 """
 import collections, glob, os, re, sys
 
-ROOT = 'G:/H5Reborn'
+# TREE: the checkout whose sources / fragments are read and whose docs/rules/AUDIT_COMBAT.md is WRITTEN: the repo this
+# script runs from (a helper's worktree writes into its own worktree, never into the main checkout), or H5_TREE.
+TREE = os.environ.get('H5_TREE', os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../..')).replace('\\', '/'))
+# ROOT: where the git-ignored inputs live (tools/re/out/enum_*.txt, tools/re/audit/out/vc_*.txt), only read: TREE when
+# it has them, else the main checkout (H5_RE_INPUTS overrides).
+ROOT = os.environ.get('H5_RE_INPUTS') or (TREE if os.path.isdir(TREE + '/tools/re/audit/out') else 'G:/H5Reborn')
 OUT = ROOT + '/tools/re/audit/out'
-TREE = os.environ.get('H5_TREE', ROOT)   # checkout whose sources / fragments / ledger are used (default: ROOT)
 EXTRACT = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('H5_EXTRACT', '')
 
 def enum(name):
