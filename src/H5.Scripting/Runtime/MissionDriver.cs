@@ -126,7 +126,9 @@ public sealed class MissionDriver
         }
         else if (G.S.Choice is { } c)
         {
-            var res = H.Apply(new AnswerChoiceCmd(true) { Player = G.Current.Index });
+            // A Sanctuary is not entered: inside, the hero's movement is 0 (00b49ee0) and every further walk that day ends
+            // at its door with the same question (MMH55 C5M1: Heam held at (64,69) with 0 MP, answering "yes" all day).
+            var res = H.Apply(new AnswerChoiceCmd(c.Kind != "sanctuary") { Player = G.Current.Index });
             if (Verbose) Note($"choice {c.Kind}: {(res.Ok ? "ok" : res.Error)}");
             busy = res.Ok;
         }
@@ -195,7 +197,7 @@ public sealed class MissionDriver
     {
         if (H.Data.RegionByName.TryGetValue(name, out var r)) return new RegionTarget("R:" + name, r);
         if (G.HeroByName(name) is { } h)
-            return h.Owner == Me || Scripted(h) && _stuck < 2 && !H.World.Triggers.ContainsKey($"{TriggerTypes.HeroTouch}|{name}") ? null : new HeroTarget("H:" + name, name);
+            return h.Owner == Me || MustSurvive(h.DefId) || Scripted(h) && _stuck < 2 && !H.World.Triggers.ContainsKey($"{TriggerTypes.HeroTouch}|{name}") ? null : new HeroTarget("H:" + name, name);
         // An object the scripts disabled (SetObjectEnabled nil) without a touch trigger is scenery for a cut-scene: leave it
         // (A2C2M3's civil-war soldiers; the scene errors when one is gone and keeps the game blocked).
         if (G.ObjectByName(name) is { } o && o.Kind != ObjectKind.Hero &&
@@ -230,7 +232,7 @@ public sealed class MissionDriver
             list.Add(new ObjectTarget("T:" + t.Object, t.Object));
         // A hostile hero the scripts took from the AI (EnableHeroAI nil) is an actor of a scene to come: fought only when
         // nothing else moves on (A1C1M5's Sarge: killed early, the scene that walks him errors and never unblocks the game).
-        foreach (var h in G.S.Heroes.Where(h => h.Alive && h.Owner >= 0 && h.Owner != Me && !G.ArePlayersAllied(h.Owner, Me) && !(Scripted(h) && stuck < 2)))
+        foreach (var h in G.S.Heroes.Where(h => h.Alive && h.Owner >= 0 && h.Owner != Me && !G.ArePlayersAllied(h.Owner, Me) && !MustSurvive(h.DefId) && !(Scripted(h) && stuck < 2)))
             list.Add(new HeroTarget("H:" + h.DefId, h.DefId));
         // Names in the script.
         foreach (var s in Literals()) if (ByName(s) is { } t && !(t is RegionTarget rt && Losing(rt.Region))) list.Add(t);
@@ -327,11 +329,56 @@ public sealed class MissionDriver
                 // A handler that also leads to a win is the finish line, with a loss only for someone else (stock
                 // A2C2M1's "finish": WinCheck loses when the rival arrives with the heads, else opens the WinMission
                 // scene) — not a region to avoid.
-                _losingFn[fn] = lose = m.Success && Regex.IsMatch(m.Groups[1].Value, @"\bLoose\s*\(") && !Regex.IsMatch(m.Groups[1].Value, @"\bWin");
+                // Or one that removes the hero who entered (MMH A2C1M5's "Fire_hug", armed by Alarm_succubus:
+                // RemoveObject(DevastatorName), the name the Alarm handler kept; the main hero's loss is Loose()).
+                _losingFn[fn] = lose = m.Success && !Regex.IsMatch(m.Groups[1].Value, @"\bWin")
+                    && (Regex.IsMatch(m.Groups[1].Value, @"\bLoose\s*\(") || RemovesEnteringHero(m.Groups[1].Value));
             }
             if (lose) return true;
         }
         return false;
+    }
+
+    HashSet<string>? _mustSurvive;
+
+    /// <summary>
+    /// A hero whose death the script answers with a failed objective or Loose() (`if IsHeroAlive(X) == nil then …
+    /// OBJECTIVE_FAILED / Loose …`, X a name or a constant holding one): not a target, even when hostile (stock and
+    /// MMH55 A2C3M3's Hangvul, player 2's: the driver beat him on day 17 and pri3 failed).
+    /// </summary>
+    bool MustSurvive(string hero)
+    {
+        if (_mustSurvive == null)
+        {
+            _mustSurvive = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Match m in Regex.Matches(_src, @"IsHeroAlive\s*\(\s*(\w+|'[^']*'|""[^""]*"")\s*\)\s*==\s*nil\s*\)?\s*then(.*?)\bend\b", RegexOptions.Singleline))
+            {
+                string body = m.Groups[2].Value;
+                if (!Regex.IsMatch(body, @"OBJECTIVE_FAILED|\bLoose\s*\(|f_loose") || Regex.IsMatch(body, @"\bWin|OBJECTIVE_COMPLETED")) continue;
+                string arg = m.Groups[1].Value;
+                if (arg[0] is '\'' or '"') _mustSurvive.Add(arg[1..^1]);
+                else if (Regex.Match(_src, @"(?<![\w.])" + Regex.Escape(arg) + @"\s*=\s*['""]([^'""]+)['""]") is { Success: true } c) _mustSurvive.Add(c.Groups[1].Value);
+            }
+        }
+        return _mustSurvive.Contains(hero);
+    }
+
+    HashSet<string>? _heroVars;
+
+    /// <summary>The handler body (from its parameter list on) calls RemoveObject of its own parameter or of a global some
+    /// handler set from its parameter.</summary>
+    bool RemovesEnteringHero(string body)
+    {
+        if (_heroVars == null)
+        {
+            _heroVars = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Match f in Regex.Matches(_src, @"function\s+\w+\s*\(\s*(\w+)\s*\)(.*?)(?=\n\s*function\s|\z)", RegexOptions.Singleline))
+                foreach (Match g in Regex.Matches(f.Groups[2].Value, @"(?<![\w.])(\w+)\s*=\s*" + Regex.Escape(f.Groups[1].Value) + @"\s*(;|\n)"))
+                    if (!g.Groups[1].Value.Equals("local", StringComparison.Ordinal)) _heroVars.Add(g.Groups[1].Value);
+        }
+        var vars = new HashSet<string>(_heroVars, StringComparer.Ordinal);
+        if (Regex.Match(body, @"^\s*(\w+)\s*\)") is { Success: true } p) vars.Add(p.Groups[1].Value);
+        return vars.Count > 0 && Regex.IsMatch(body, @"\bRemoveObject\s*\(\s*(" + string.Join("|", vars.Select(Regex.Escape)) + @")\s*\)");
     }
 
     bool InLosingRegion(Tile t) => H.Data.Regions.Any(r => r.Contains(t) && Losing(r));
@@ -353,7 +400,8 @@ public sealed class MissionDriver
         // A way through a losing region is no way: entering a trigger region stops the walk there (StopMovementAt).
         if (G.FindPath(h, goal) is { Count: > 1 } path)
         {
-            if (path.Skip(1).Any(InLosingRegion)) return null;
+            // Nor one that walks into a hero who must survive (a battle with him there).
+            if (path.Skip(1).Any(t => InLosingRegion(t) || G.S.Heroes.Any(x => x.Alive && x.Owner != Me && x.Pos == t && MustSurvive(x.DefId)))) return null;
             if (path.Count <= StepCells + 1 || stops >= 400) return goal;
             // A levitating / flying hero's move ends only where a move may end (00ce9fa0): the stop goes on past the crossing.
             int at = StepCells;

@@ -213,6 +213,111 @@ water walking: SIMULTANEOUS.md row 10 GAP), C1M5 (needs C1M4's heroes), C2M2 (En
 scene). Not won, not read: C3M3, C4M2, C5M3, C5M5, C6M2, A1C1M4, A1C2M3, A1C2M4, A2C3M2 (action limit), A1C1M5, A1C3M4
 (blocked, as read above), A2C3M3 (lost). Tests: `BattleCombatScriptTests`.
 
+Sweep of 2026-12-16 (seed 1, main 3abcab44 + campaigns8; `tools/dev/campaign-sweep.sh OUT [--compare PREV]` builds h5tool,
+plays every campaign per data set and writes this table, one row per mission: outcome, day, then the stop reason or the
+failed primaries; `--compare` lists the missions whose outcome changed). MMH55 43 of 60 won, stock 13 of 15. Against
+campaigns7's lists (MMH55 40 of 59, A2C0 left out; the 12-15 sweep had 40 of 60 with A2C0M1): won since then C1M4, C2M2,
+A1C2M1 (water walking, EnableAutoFinish, hired goal creatures), C3M1 and C3M5 (below); lost since the 12-15 sweep C3M5 and
+C6M5. Causes read:
+C3M1 — engine: experience grew past the map's level cap (HeroMaxLevel 12; Berein 52658 xp at level 12), so `ObjectiveExp`'s
+GetExpToLevel(13) − experience was negative and ChangeHeroStat refused it ("Experience can`t be negative"; the 12-10 reading
+of a pending level-up was wrong: none was pending). Hero vf 0x198 (00b50220) caps every gain at the cap level's threshold
+(AUDIT_TOWN "Level cap"). Won (day 20), and the chain carries Berein on.
+C3M5 — the campaigns7 loss: `desentir` moves Isabell's creatures to Godric's reinforcement game vars, so the driver's
+3000-strong stacks became Godric's (3005 Angels), and the final battle's AddCreature(DEFENDER, …, 15, 3·j) was refused as
+"Invalid cell (15,0)" — engine: script cells are the arena grid with its 2-column / 1-row margin (combat vf 0x44 = 00af1450;
+SCRIPTS.md "AddCreature"), which also ends MMH55's C55_FreeSummon errors (x 14). Won (day 6).
+C6M5 — engine GAP: StartCombat's AdvMapTownCombat arena (FinalCombat, a MAGIC_WALL whose DefenderBuildingDeath ends the
+battle) is not built (SCRIPTS.md "StartCombat"); since EnableAutoFinish(nil) is honoured (ba6a5d67) the Sovereign battle on an
+open field never ends and counts as lost — it was won only while the auto-finish was ignored.
+A2C1M5 — `f_succubus` (Alarm_succubus) arms "Fire_hug" with `f_show_message_fire_hug_017`, which RemoveObject(DevastatorName)
+the hero who entered the alarm; PLAYER_REMOVE_HERO → `f_check_player_main_hero_death` fails pri1 and calls Loose(), and
+OrnellaNecro goes with the player ("player eliminated"). The map's rule, met by the driver: a region whose handler removes
+the entering hero is now no path (`MissionDriver.RemovesEnteringHero`); stuck at the action limit now (day 13).
+After the sweep (not in the table): C5M1 — Heam stood at (64,69) with 0 MP because the driver answered every Sanctuary
+question "enter" (00b49ee0 sets the movement to 0); it now declines. The "Hero \"Straker\" is already deployed" error of
+H55_TriggerDaily's random DeployReserveHero: the map has two Strakers (an unnamed AdvMapHero of PLAYER_2 at (13,24) and a
+reserve hero named Straker); 005c27f0 errors so only when the one hero the name finds (map vf 0x14) is in its owner's reserve
+(vf 0x164) and on his hero list (vf 0xc0); our name lookup finds the map hero — GAP: the exe's name of an AdvMapHero without
+a Name (and which of two same-named heroes the name table keeps) is not traced. prim2–prim4 wait for Biara, deployed on day
+30–43 by difficulty (prim1 "Hold the borders" completes on day m + 2). A2C3M3 (both data sets) — the driver beats Hangvul
+(player 2's, `IsHeroAlive(HANGVUL) == nil` fails pri3 and loses): heroes whose death a script answers with a failed objective
+or Loose() are no target and no path now (`MissionDriver.MustSurvive`); a battle with him still comes on day 34 (from where
+is not read). The action-limit list, read (`--one` runs; not fixed yet): engine — C1M5: the prison's `PrisonedHero` is an href to
+a separate AdvMapHero file (Isabell.xdb), MapLoader reads only an inline one, so the prison is empty and prim1 never
+completes (then prim3 wants the grail dug); C5M5: PLAYER_REMOVE_HERO never passes the winner (BattleDeath has it, 00af64b0 →
+004fe5b0, but `HeroDeath(h, "defeated")` drops it), so `ressurect(heroname, winner)` always redeploys Nikolay; A1C2M3:
+CreateCaravan (00429250 → 00ce5b30) makes a named map object that AddObjectCreatures (005ccec0) finds by name, our name
+lookups skip caravans ("Object caravan doesn't exist"), and the driver has no caravan target; A1C2M4 (probable):
+MoveHeroRealTime (005cf310 → command vtable 00e0d730) is walked over game time while `MeetingWithDuncan` polls the distance,
+ours walks and fights at once (step rate not traced). Driver — grail digging (C4M2, A2C3M2, C1M5), creature totals written as
+sums / garrison tests (C3M3 dragons, C5M3), MANUAL objectives on GetTownBuildingLevel (C6M2), an army shaped to a script's
+composition test (A1C1M4 `garrison2`), region order (C6M4: region1 before "deploy" runs RaelagTalks on an undeployed
+Raelag — the exe would break the same way). A1C1M5 / A1C3M4 blocked, as read above.
+
+| Mission | MMH55 | stock 3.1 |
+|---|---|---|
+| A1C1M1 | Won d1 | — |
+| A1C1M2 | Won d6 | — |
+| A1C1M3 | Won d4 | — |
+| A1C1M4 | Stuck d41 action limit | — |
+| A1C1M5 | Stuck d5 blocked by scripts | — |
+| A1C2M1 | Won d3 | — |
+| A1C2M2 | Won d12 | — |
+| A1C2M3 | Stuck d31 action limit | — |
+| A1C2M4 | Stuck d30 action limit | — |
+| A1C2M5 | Won d2 | — |
+| A1C3M1 | Won d4 | — |
+| A1C3M2 | Won d1 | — |
+| A1C3M3 | Won d11 | — |
+| A1C3M4 | Stuck d16 blocked by scripts | — |
+| A1C3M5 | Won d38 | — |
+| A2C0M0 | Won d4 | Won d4 |
+| A2C1M1 | Won d20 | Won d15 |
+| A2C1M2 | Won d31 | Won d23 |
+| A2C1M3 | Won d1 | Won d1 |
+| A2C1M4 | Won d22 | Won d11 |
+| A2C1M5 | Stuck d13 action limit | Won d5 |
+| A2C2M1 | Won d1 | Won d1 |
+| A2C2M2 | Won d43 | Won d25 |
+| A2C2M3 | Won d11 | Won d7 |
+| A2C2M4 | Won d4 | Won d4 |
+| A2C2M5 | Won d9 | Won d5 |
+| A2C3M1 | Won d11 | Won d8 |
+| A2C3M2 | Stuck d31 action limit | Stuck d17 action limit |
+| A2C3M3 | Lost d13 failed pri3 | Lost d17 failed pri3 |
+| A2C3M4 | Won d6 | Won d10 |
+| C1M1 | Won d5 | — |
+| C1M2 | Won d5 | — |
+| C1M3 | Won d18 | — |
+| C1M4 | Won d19 | — |
+| C1M5 | Stuck d40 action limit | — |
+| C2M1 | Won d8 | — |
+| C2M2 | Won d5 | — |
+| C2M3 | Won d4 | — |
+| C2M4 | Won d19 | — |
+| C2M5 | Won d4 | — |
+| C3M1 | Won d20 | — |
+| C3M2 | Won d25 | — |
+| C3M3 | Stuck d57 action limit | — |
+| C3M4 | Won d14 | — |
+| C3M5 | Won d6 | — |
+| C4M1 | Won d33 | — |
+| C4M2 | Stuck d37 action limit | — |
+| C4M3 | Won d12 | — |
+| C4M4 | Won d4 | — |
+| C4M5 | Won d20 | — |
+| C5M1 | Stuck d151 day limit | — |
+| C5M2 | Won d29 | — |
+| C5M3 | Stuck d46 action limit | — |
+| C5M4 | Won d9 | — |
+| C5M5 | Stuck d50 action limit | — |
+| C6M1 | Won d5 | — |
+| C6M2 | Stuck d61 action limit | — |
+| C6M3 | Won d17 | — |
+| C6M4 | Stuck d48 action limit | — |
+| C6M5 | Lost d2 failed prim4 | — |
+
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
 BlockGame); building events checked only the owner's objectives (AUDIT_ADVENTURE "Building objective event"). Client
