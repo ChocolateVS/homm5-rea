@@ -88,6 +88,26 @@ depth-sorted batch. Exported texture data decides the look under a single premul
 (`dst = src + dst·(1 − src.a)`): the particle pass 0x0087e7e0 selects blend mode 8 (0x009ae9c0), which the state
 switch 0x009ad560 (jump table 0x009ad79c, case 8 → 0x009ad698) sets as ALPHABLENDENABLE, SRCBLEND = ONE (2),
 DESTBLEND = INVSRCALPHA (6); its pass type 2 uses mode 6 (SRCBLEND = ZERO, DESTBLEND = ONE).
+The source is premultiplied by the vertex colour's own alpha, so the colour keys are straight-alpha:
+* Shader path (draw set-up 0x009b1190 via `PTR 0x00e4d518`, vertices by 0x00881b40, 32 B: pos, packed
+  normal, i16 uv (×c6.x = 1/2048), i16 light-texel uv, D3DCOLOR colour, 0): vs 0x29 (bytecode 0x00f56840)
+  `oD0.xyz = colour.xyz · colour.w`, `oD0.w = colour.w`, `oD1 = fog`; ps 0x2a (0x00f63210)
+  `r0 = t0 · v0` (rgb and a), `r0.rgb = 4 · r0.rgb · t1` (stage 1: a per-particle light texel), then
+  `lerp(v1.a, r0, v1.rgb · r0.a)` (fog towards v1 in premultiplied form). With global 0x00f47b84 set,
+  ps 0x2b (0x00f633f8): `r0 = t0 · v0 · v1.a`.
+* Fixed-function path (0x009b1130 via `PTR 0x00e4d510`: ps 0x29 0x00f63080 `rgb = 4 · t0 · v0`,
+  `a = t0.a · v0.a`, no vertex shader; vertices by 0x00881d70): the CPU does the same premultiply in MMX —
+  per channel `((c·256+255)>>1 · (k·256+255)>>1) >> 16`, × `((a>>1)·256+255) >> 16` on r, g, b
+  (alpha lane × 0x7fff), `>> 5`, saturate — c = the colour key, k = the instance colour +0xa0.
+* So `src = 4 · L · t.rgb · c.rgb · c.a`, `src.a = t.a · c.a`, blended ONE / INVSRCALPHA, all in gamma space
+  on the 8-bit target, where L = the stage-1 texel (shader path: the texture at draw context +8, bound by
+  0x009b11ca; each quad gets its own texel rect from the sink counters +0x54..+0x64) or the instance colour
+  (fixed-function: sink +0xa0 = renderer +0xe0 = arg 5 of renderer vf 0x34 (0x008822d0 → 0x00882020), passed
+  by 0x0087f070 from pass +0x118 = +0x144 (lit) / +0x148, set by the pass ctor 0x0087fad0 from
+  `[[EDI+0x78]+0x2c]` / `+0x28` (call sites 0x00a8de80, 0x00a91af9, 0x00a91b3b; 0x00a8cc94 passes 0, 0)).
+  L is not traced: H5Reborn draws `t.rgb · c.rgb` (no `c.a`, no 4 · L). Porting the `c.a` factor alone
+  (tried: scratchpad particles/cap) whitens nothing any more but also removes most fire (menu fire band,
+  adventure fire glow): the fire keys have a low alpha, so the exe's 4 · L must restore them.
 * `CONVERT_TRANSPARENT` — RGB premultiplied by alpha (RGB ≤ A in every pixel).
 * `CONVERT_TRANSPARENT_ADD` — alpha = 0 everywhere, so the colour adds.
 * `CONVERT_ORDINARY` — straight alpha (colour where A = 0); premultiplied on load by H5Reborn so the
@@ -113,6 +133,10 @@ exists in the original.
 ## Open items
 * `AM_TRANSPARENT` effect-model blend not traced in the exe (render states are set through engine
   wrappers; no shader files); premultiplied/straight-alpha as above is assumed.
+* `CONVERT_ORDINARY` premultiply on load is H5Reborn's: the runtime reads `ConversionType` into the
+  Texture description +0x50 (reader 0x00c7a680); no consumer of it was traced.
+* Particle vertex-alpha premultiply and light term `4 · L` (above) not ported until L is traced; the particle
+  fog (vs 0x29 oD1) not ported.
 * `L_LIT` particle lighting, `IsCrown`, `GlueToBone`, wind, decals (`SpellVisual.Decal`) not implemented.
 * Whether instance `Scale` affects bake positions: the exe passes Scale as the size factor; the data
   (creature hit bakes ~2.7 units authored at Scale 0.5–0.7) indicates positions scale too, which
