@@ -223,7 +223,24 @@ public sealed class MapLoader
         Caption = files.ReadText(o.Href("CaptionFileRef"))?.Trim(),
         Description = files.ReadText(o.Href("DescriptionFileRef"))?.Trim(),
         ObscureCaption = files.ReadText(o.Href("ObscureCaptionFileRef"))?.Trim(),
+        Award = o.Element("Award") is { } aw ? ReadAward(aw, new ObjectiveAward()) : null,
     };
+
+    /// <summary>SObjective's Award (00adae90 "Award"; the effect's fields, CObjectiveAwardEffect 00a7e2c0).</summary>
+    static T ReadAward<T>(XElement? aw, T a) where T : ObjectiveAward
+    {
+        static string? Id(string? v, string none) => string.IsNullOrEmpty(v) || v == none ? null : v;
+        var awardRes = aw?.Element("Resources");
+        a.AwardType = aw.Str("Type") is { Length: > 0 } at ? at : "AWARD_NONE";
+        a.Experience = aw.Int("Experience");
+        a.Resources = new[] { "Wood", "Ore", "Mercury", "Crystal", "Sulfur", "Gem", "Gold" }.Select(r => awardRes.Int(r)).ToArray();
+        a.Attribute = aw.Str("Attribute"); a.AttributeAmount = aw.Int("AttributeAmount");
+        a.Artifact = Id(aw.Str("ArtifactID"), "ARTIFACT_NONE"); a.Spell = Id(aw.Str("SpellID"), "SPELL_NONE");
+        a.Creature = Id(aw?.Element("ArmySlot").Str("Creature"), "CREATURE_UNKNOWN"); a.CreatureCount = aw?.Element("ArmySlot").Int("Count") ?? 0;
+        a.SpellPoints = aw.Int("SpellPoints"); a.Morale = aw.Int("Morale"); a.Luck = aw.Int("Luck");
+        a.Skill = Id(aw?.Element("SkillWithMastery").Str("SkillID"), "HERO_SKILL_NONE"); a.Mastery = aw?.Element("SkillWithMastery").Str("Mastery") ?? "MASTERY_NONE";
+        return a;
+    }
 
     static void ReadScript(XElement root, AdvMap m, MapFiles files)
     {
@@ -483,9 +500,6 @@ public sealed class MapLoader
                 break;
             case ObjectKind.SeerHut when e.Element("Quest") is { } q:
             {
-                var aw = q.Element("Award");
-                var awardRes = aw?.Element("Resources");
-                string? Id(string? v, string none) => string.IsNullOrEmpty(v) || v == none ? null : v;
                 o.Quest = new SeerQuest
                 {
                     Objective = ReadObjective(q, false, -1, files),
@@ -494,15 +508,8 @@ public sealed class MapLoader
                     CanUncomplete = q.Bool("CanUncomplete"),
                     AllowMultipleActivations = q.Bool("AllowMultipleActivations", false),
                     AllowMultipleCompletions = q.Bool("AllowMultipleCompletions", true),
-                    AwardType = aw.Str("Type") is { Length: > 0 } at ? at : "AWARD_NONE",
-                    Experience = aw.Int("Experience"),
-                    Resources = new[] { "Wood", "Ore", "Mercury", "Crystal", "Sulfur", "Gem", "Gold" }.Select(r => awardRes.Int(r)).ToArray(),
-                    Attribute = aw.Str("Attribute"), AttributeAmount = aw.Int("AttributeAmount"),
-                    Artifact = Id(aw.Str("ArtifactID"), "ARTIFACT_NONE"), Spell = Id(aw.Str("SpellID"), "SPELL_NONE"),
-                    Creature = Id(aw?.Element("ArmySlot").Str("Creature"), "CREATURE_UNKNOWN"), CreatureCount = aw?.Element("ArmySlot").Int("Count") ?? 0,
-                    SpellPoints = aw.Int("SpellPoints"), Morale = aw.Int("Morale"), Luck = aw.Int("Luck"),
-                    Skill = Id(aw?.Element("SkillWithMastery").Str("SkillID"), "HERO_SKILL_NONE"), Mastery = aw?.Element("SkillWithMastery").Str("Mastery") ?? "MASTERY_NONE",
                 };
+                ReadAward(q.Element("Award"), o.Quest);
                 break;
             }
             case ObjectKind.AbandonedMine:

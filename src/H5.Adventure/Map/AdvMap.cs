@@ -162,6 +162,8 @@ public sealed class MapObjective
     public string? Description;
     /// <summary>ObscureCaptionFileRef text: the caption while the objective is unknown (00c5f5b0).</summary>
     public string? ObscureCaption;
+    /// <summary>The Award element (null when the record has none: no award object, 00a7e910).</summary>
+    public ObjectiveAward? Award;
 }
 
 /// <summary>One "pointLights" entry of a map object: Pos relative to the object, Radius, Color.</summary>
@@ -331,7 +333,7 @@ public sealed record MapRect(int Floor, int X1, int Y1, int X2, int Y2)
 }
 
 /// <summary>A Seer Hut's quest: an objective (OBJECTIVE_KIND_*) with enum-index parameters and its award.</summary>
-public sealed class SeerQuest
+public sealed class SeerQuest : ObjectiveAward
 {
     public MapObjective Objective = new();
     public string? Description;
@@ -343,6 +345,14 @@ public sealed class SeerQuest
     /// (00afbc20: +0x3c / +0x3d) and read by its state listener 00afb410.
     /// </summary>
     public bool AllowMultipleActivations, AllowMultipleCompletions = true;
+}
+
+/// <summary>
+/// SObjective's Award (reader 00adae90; the CObjectiveAwardEffect the objective keeps at +0xa8, made by 00a7e910 in the
+/// objective ctor 00c60eb0): a seer hut's quest award, or a map objective's (given once on completion, 00c5fc90).
+/// </summary>
+public class ObjectiveAward
+{
     public string AwardType = "AWARD_NONE";
     public int Experience;
     public int[] Resources = new int[7];

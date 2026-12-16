@@ -167,7 +167,11 @@ public sealed partial class Adventure
         if (o.State == ObjActive && (flags & 3) != 0)
         {
             var (decided, met) = Evaluate(o, hero);
-            if (decided && o.State == ObjActive) ObjSetState(o, met ? ObjCompleted : ObjFailed);
+            if (decided && o.State == ObjActive)
+            {
+                ObjSetState(o, met ? ObjCompleted : ObjFailed);
+                if (met) ObjAward(o, hero);   // 00c603f0: met → state 3, then the award with the checked hero
+            }
         }
         else if (o.State == ObjCompleted && o.CanUncomplete && (flags & 2) != 0)
         {
@@ -283,7 +287,23 @@ public sealed partial class Adventure
     /// </summary>
     public void ScriptSetObjectiveState(string name, int player, int state)
     {
-        if (Objective(name, player) is { } o) ObjSetState(o, state);
+        if (Objective(name, player) is not { } o) return;
+        ObjSetState(o, state);
+        // 00c60350: after the setter, state 3 gives the award with the command's hero argument, 0 from a script (00427b20).
+        if (o.State == ObjCompleted) ObjAward(o, null);
+    }
+
+    /// <summary>
+    /// 00c5fc90: the objective's award object (+0xa8, made from the record's Award by 00a7e910) is applied (00a7e2c0 with
+    /// world, player, hero) and dropped, so it is given once. The survival completions of vf 0x7c (00c605d0 → the bare
+    /// setter 00c5fec0) give none.
+    /// </summary>
+    void ObjAward(ObjectiveRt o, HeroState? hero)
+    {
+        if (o.AwardGiven || o.Def < 0 || o.Def >= Map.Objectives.Count || Map.Objectives[o.Def].Award is not { } a) return;
+        if (PlayerByIndex(o.Player) is not { } p) return;
+        o.AwardGiven = true;
+        GiveAward(hero, p, a);
     }
 
     /// <summary>SetObjectiveVisible (objective vf 0x14 = 00c5f5f0): a hidden objective keeps its flag.</summary>

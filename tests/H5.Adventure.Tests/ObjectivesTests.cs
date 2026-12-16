@@ -341,6 +341,52 @@ public class ObjectivesTests(Fixture f)
     }
 
     [Fact]
+    public void ACompletedMapObjectiveGivesItsAwardOnce()
+    {
+        // SObjective's Award (00adae90) becomes the objective's award object (+0xa8, 00a7e910 in the ctor 00c60eb0);
+        // 00c5fc90 applies it (00a7e2c0) when the state reaches 3 and drops it. No shipped map objective carries one,
+        // so the map's records are crafted here. A script's SetObjectiveState (00427b20 → vf 0x58 = 00c60350) passes no
+        // hero: a resource award reaches the player, a hero award gives nothing. A check completes with its hero
+        // (00c603f0): an OBTAIN_ARTIFACT objective completed by a hero's new artifact gives that hero the experience.
+        var (g, me, _) = BareFresh("A2M13", m =>
+        {
+            m.Objectives.Add(new MapObjective { Name = "gold", Kind = "OBJECTIVE_KIND_MANUAL", Award = new ObjectiveAward { AwardType = "AWARD_RESOURCE", Resources = new[] { 0, 0, 0, 0, 0, 0, 777 } } });
+            m.Objectives.Add(new MapObjective { Name = "xp", Kind = "OBJECTIVE_KIND_MANUAL", Award = new ObjectiveAward { AwardType = "AWARD_EXPERIENCE", Experience = 500 } });
+            m.Objectives.Add(new MapObjective { Name = "art", Kind = "OBJECTIVE_KIND_OBTAIN_ARTIFACT", Award = new ObjectiveAward { AwardType = "AWARD_EXPERIENCE", Experience = 1234 } });
+        });
+        ObjectiveRt FromDef(string name, int kind, params string[] prm)
+        {
+            var o = Custom(me.Index, kind, prm);
+            o.Name = name; o.Secondary = true; o.Def = g.Map.Objectives.FindIndex(d => d.Name == name);
+            g.S.Objectives!.Add(o);
+            return o;
+        }
+        var gold = FromDef("gold", Engine.Adventure.KindManual);
+        var xp = FromDef("xp", Engine.Adventure.KindManual);
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == me.Index);
+        int artId = Enumerable.Range(1, 200).First(i => f.Db.EnumName("ArtifactEffect", i) is { } a && f.Db.ArtifactClass.ContainsKey(a) && !h.HasArtifact(a));
+        var art = f.Db.EnumName("ArtifactEffect", artId)!;
+        var obtain = FromDef("art", Engine.Adventure.KindObtainArtifact, artId.ToString());
+
+        int gold0 = me.Purse.R[6];
+        g.ScriptSetObjectiveState("gold", me.Index, Engine.Adventure.ObjCompleted);
+        Assert.Equal(gold0 + 777, me.Purse.R[6]);
+        Assert.True(gold.AwardGiven);
+        g.ScriptSetObjectiveState("gold", me.Index, Engine.Adventure.ObjActive);
+        g.ScriptSetObjectiveState("gold", me.Index, Engine.Adventure.ObjCompleted);
+        Assert.Equal(gold0 + 777, me.Purse.R[6]);   // once
+
+        long exp0 = h.Experience;
+        g.ScriptSetObjectiveState("xp", me.Index, Engine.Adventure.ObjCompleted);
+        Assert.Equal(Engine.Adventure.ObjCompleted, xp.State);
+        Assert.Equal(exp0, h.Experience);   // no hero from a script
+
+        g.RunScriptAction(() => g.ScriptGiveArtifact(h, art));
+        Assert.Equal(Engine.Adventure.ObjCompleted, obtain.State);
+        Assert.True(h.Experience > exp0);
+    }
+
+    [Fact]
     public void ManualObjectivesDecideTheGame()
     {
         // MANUAL objectives change only by script (SetObjectiveState → 00c60350): a failed primary loses, all needed

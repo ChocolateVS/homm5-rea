@@ -870,6 +870,8 @@ public sealed class ObjectiveRt
     public int DelayStart = -1;
     /// <summary>KILL_CREATURES (init 00b427f0): the kill count at activation.</summary>
     public int KillBase;
+    /// <summary>+0xa8 cleared: the map objective's award was given (00c5fc90, once).</summary>
+    public bool AwardGiven;
 }
 
 public sealed class AdvState

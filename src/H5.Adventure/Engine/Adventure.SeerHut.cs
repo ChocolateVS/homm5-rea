@@ -367,14 +367,23 @@ public sealed partial class Adventure
     /// TODO(exe): vf 0x1cc (the per-level refusal) and the hero vf 0x80 artifact test are not decoded; MASTERY_EXTRA_EXPERT
     /// is capped at Expert here.
     /// </summary>
-    void GiveSeerAward(HeroState h, PlayerState p, SeerQuest q)
+    void GiveSeerAward(HeroState h, PlayerState p, SeerQuest q) => GiveAward(h, p, q);
+
+    /// <summary>
+    /// 00a7e2c0 with its hero argument: AWARD_RESOURCE (2) goes to the player first, whatever the hero; every other type
+    /// needs a hero (a null one gives nothing), as a map objective's award from a check with no hero or from a script.
+    /// </summary>
+    void GiveAward(HeroState? h, PlayerState p, ObjectiveAward q)
     {
+        if (q.AwardType == "AWARD_RESOURCE")
+        {
+            for (int i = 0; i < 7; i++) if (q.Resources[i] != 0) GiveOne(p, i, q.Resources[i]);
+            return;
+        }
+        if (h == null) return;
         switch (q.AwardType)
         {
             case "AWARD_EXPERIENCE": GainExperience(h, q.Experience); break;
-            case "AWARD_RESOURCE":
-                for (int i = 0; i < 7; i++) if (q.Resources[i] != 0) GiveOne(p, i, q.Resources[i]);
-                break;
             case "AWARD_ATTRIBUTE":
                 AddStat(h, q.Attribute switch
                 {
