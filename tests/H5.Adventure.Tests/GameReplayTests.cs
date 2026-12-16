@@ -8,8 +8,15 @@ namespace H5.Adventure.Tests;
 [Collection("adv")]
 public class GameReplayTests(Fixture f)
 {
-    /// <summary>A game of the bot (the human side) and the original AI, battles included, recorded from its start.</summary>
-    (GameReplay Replay, string Hash) Record()
+    /// <summary>
+    /// A game of the bot (the human side) and the original AI, battles included, recorded from its start: played once for
+    /// the class (the same seeds give the same game; each test reads it through its own copy, <see cref="GameReplay.FromBytes"/>).
+    /// </summary>
+    (GameReplay Replay, string Hash) Record() => Recorded.GetValue(f, fx => new(() => Play(fx))).Value;
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Fixture, Lazy<(GameReplay, string)>> Recorded = new();
+
+    static (GameReplay Replay, string Hash) Play(Fixture f)
     {
         var g = f.NewGame("A2M1", seed: 23, humans: 1);
         var rec = GameReplayRecorder.Start(g, "A2M1");

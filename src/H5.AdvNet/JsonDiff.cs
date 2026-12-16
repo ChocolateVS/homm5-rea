@@ -98,17 +98,49 @@ public static class JsonDiff
     /// </summary>
     public static string CanonicalHash(JsonNode? n)
     {
-        ulong h = 14695981039346656037UL;
-        void Byte(byte b) { h ^= b; h *= 1099511628211UL; }
-        void Str(string s) { foreach (var c in s) { Byte((byte)c); Byte((byte)(c >> 8)); } Byte(0); }
-        void Walk(JsonNode? x)
+        var h = new Fnv();
+        h.Walk(n);
+        return h.Value.ToString("x16");
+    }
+
+    /// <summary>
+    /// FNV-1a over the canonical form: per UTF-16 char its low then high byte, 0 after each string; tags 1-6 for
+    /// null / object start / object end / array start / array end / scalar. A scalar is hashed as its
+    /// <see cref="JsonNode.ToJsonString"/> text, written here into one reused buffer (the same writer options, so the
+    /// same bytes) instead of a new string per value: the soak tests hash whole views after every update.
+    /// </summary>
+    sealed class Fnv
+    {
+        public ulong Value = 14695981039346656037UL;
+        readonly System.Buffers.ArrayBufferWriter<byte> _buf = new(256);
+        System.Text.Json.Utf8JsonWriter? _writer;
+
+        void Byte(byte b) { Value ^= b; Value *= 1099511628211UL; }
+
+        void Str(string s)
+        {
+            ulong h = Value;
+            foreach (var c in s) { h ^= (byte)c; h *= 1099511628211UL; h ^= (byte)(c >> 8); h *= 1099511628211UL; }
+            Value = h;
+            Byte(0);
+        }
+
+        public void Walk(JsonNode? x)
         {
             switch (x)
             {
                 case null: Byte(1); break;
                 case JsonObject o:
                     Byte(2);
-                    foreach (var (k, v) in o.OrderBy(kv => kv.Key, StringComparer.Ordinal)) { Str(k); Walk(v); }
+                    {
+                        // Keys are unique: a sort gives the order OrderBy(Key, Ordinal) gave.
+                        int n = o.Count, i = 0;
+                        var keys = System.Buffers.ArrayPool<KeyValuePair<string, JsonNode?>>.Shared.Rent(n);
+                        foreach (var kv in o) keys[i++] = kv;
+                        Array.Sort(keys, 0, n, KeyOrder.Instance);
+                        for (i = 0; i < n; i++) { Str(keys[i].Key); Walk(keys[i].Value); }
+                        System.Buffers.ArrayPool<KeyValuePair<string, JsonNode?>>.Shared.Return(keys, clearArray: true);
+                    }
                     Byte(3);
                     break;
                 case JsonArray a:
@@ -118,11 +150,36 @@ public static class JsonDiff
                     break;
                 default:
                     Byte(6);
-                    Str(x.ToJsonString());
+                    Scalar(x);
                     break;
             }
         }
-        Walk(n);
-        return h.ToString("x16");
+
+        void Scalar(JsonNode x)
+        {
+            _buf.ResetWrittenCount();
+            if (_writer == null) _writer = new System.Text.Json.Utf8JsonWriter(_buf);
+            else _writer.Reset(_buf);
+            x.WriteTo(_writer);
+            _writer.Flush();
+            var bytes = _buf.WrittenSpan;
+            ulong h = Value;
+            bool ascii = true;
+            foreach (var b in bytes) { if (b >= 0x80) { ascii = false; break; } }
+            if (ascii)
+            {
+                // The default encoder escapes everything outside ASCII: one char per byte, high byte 0.
+                foreach (var b in bytes) { h ^= b; h *= 1099511628211UL; h *= 1099511628211UL; }
+                Value = h;
+                Byte(0);
+            }
+            else Str(System.Text.Encoding.UTF8.GetString(bytes));
+        }
+    }
+
+    sealed class KeyOrder : IComparer<KeyValuePair<string, JsonNode?>>
+    {
+        public static readonly KeyOrder Instance = new();
+        public int Compare(KeyValuePair<string, JsonNode?> a, KeyValuePair<string, JsonNode?> b) => string.CompareOrdinal(a.Key, b.Key);
     }
 }
