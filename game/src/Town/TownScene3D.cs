@@ -28,6 +28,10 @@ public partial class TownScene3D : Node3D
         public List<(string? Model, string? AnimSet, List<(string Effect, string Locator)> Effects)> Levels = new();
         public Node3D Root = null!;
         public int ShownLevel = -1;
+        /// <summary>The mod object's level (CArenaTownModObject +0xb4, set by vf 0x10) and the build screen's preview
+        /// flag (+0xc0, vf 0x24); the shown level is <see cref="VisibleLevel"/>.</summary>
+        public int ObjectLevel;
+        public bool Preview;
         public Node3D? Current;
         public StaticBody3D? Pick;
     }
@@ -127,6 +131,7 @@ public partial class TownScene3D : Node3D
         {
             Name = (string?)obj.Element("Name") ?? System.IO.Path.GetFileNameWithoutExtension(objPath),
             DefLevel = obj.Int("DefUpgLevel", 0),
+            ObjectLevel = obj.Int("DefUpgLevel", 0),
             Root = new Node3D { Name = System.IO.Path.GetFileNameWithoutExtension(objPath) },
         };
         b.Root.Transform = ParsePlacement(obj.Element("placement")?.Value);
@@ -170,8 +175,30 @@ public partial class TownScene3D : Node3D
     {
         if (!Buildings.TryGetValue(modObjectName, out var b)) return;
         int before = b.ShownLevel;
-        ShowLevel(b, level);
+        b.ObjectLevel = level;
+        ShowLevel(b, VisibleLevel(b));
         if (appear && b.ShownLevel > before && b.Current != null) Appear(b.Current);
+    }
+
+    /// <summary>
+    /// 00a85700: the level a mod object shows — its level +0xb4 plus the preview flag +0xc0 when the town scene has a
+    /// model for that level (scene vf 0x20(level, name)), else its level. No fader for the previewed model.
+    /// </summary>
+    public static int VisibleLevel(Building b)
+    {
+        int up = b.ObjectLevel + (b.Preview ? 1 : 0);
+        return up != b.ObjectLevel && up < b.Levels.Count && b.Levels[up].Model != null ? up : b.ObjectLevel;
+    }
+
+    /// <summary>
+    /// The build screen's preview (ITownBuildingsVisualizer slot 0, 006168f0(name, level)): the flag is set when the
+    /// level is above the building's built level (level −1 clears it), then the scene is refreshed.
+    /// </summary>
+    public void SetPreview(string modObjectName, bool on)
+    {
+        if (!Buildings.TryGetValue(modObjectName, out var b) || b.Preview == on) return;
+        b.Preview = on;
+        ShowLevel(b, VisibleLevel(b));
     }
 
     // ------------------------------------------------------------------ build appear (fade-in)

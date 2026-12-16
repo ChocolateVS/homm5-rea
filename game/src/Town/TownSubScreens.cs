@@ -99,17 +99,28 @@ public sealed partial class TownBuildScreen : TownSubScreen
         Ui.Bus.On("jd_button_3", BuildPlan);
         Ui.Bus.On("jd_button_2_reaction", Build);
         Ui.Bus.On("jd_button_2", Build);
-        // Dev (screenshots): `--town-build-dev=select` selects the first buildable cell, `=build` also presses Build.
+        // Dev (screenshots): `--town-build-dev=select` selects buildable cells until one previews in the scene, `=build` also presses Build.
         if (OS.GetCmdlineUserArgs().FirstOrDefault(x => x.StartsWith("--town-build-dev=")) is { } dev)
-            Callable.From(() =>
+            Callable.From(async () =>
             {
-                // `=full` / `=full-select`: press the view toggle (jog button 4) first.
+                // `=full` / `=full-select`: press the view toggle (jog button 4) first. `--town-build-dev-shots=DIR`: save
+                // DIR/preview_before.png / preview_after.png 6 s / 7 s after the screen opens, around the selection.
                 if (dev.Contains("full")) ToggleView();
-                for (int x = 1; x <= 5 && _selected == null; x++)
-                    for (int y = 1; y <= 6 && _selected == null; y++)
+                var shots = OS.GetCmdlineUserArgs().FirstOrDefault(x => x.StartsWith("--town-build-dev-shots="))?["--town-build-dev-shots=".Length..];
+                async System.Threading.Tasks.Task Shot(string name, double after)
+                {
+                    if (shots == null) return;
+                    await ToSignal(GetTree().CreateTimer(after), SceneTreeTimer.SignalName.Timeout);
+                    await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                    GetViewport().GetTexture().GetImage().SavePng($"{shots}/preview_{name}.png");
+                }
+                await Shot("before", 6);
+                for (int x = 1; x <= 5 && _preview == null; x++)
+                    for (int y = 1; y <= 6 && _preview == null; y++)
                         if (CellDef((x, y)) is { } d && Owner.Town.Level(d.Type) < d.Level
                             && TownData.Check(Owner.Session, Owner.Town, d) == BuildDenial.CanBuild) ClickCell((x, y));
-                GD.Print($"[H5] --town-build-dev: selected {_selected}, build enabled {_jog.Find("button_2")?.Enabled}");
+                GD.Print($"[H5] --town-build-dev: selected {_selected}, preview {_preview}, build enabled {_jog.Find("button_2")?.Enabled}");
+                await Shot("after", 1);
                 if (dev.EndsWith("=build")) { var before = Owner.Town.Built.Values.Sum(); Build(); GD.Print($"[H5] --town-build-dev: built, levels {before} -> {Owner.Town.Built.Values.Sum()}"); }
             }).CallDeferred();
         LoadDefinition();
@@ -436,10 +447,32 @@ public sealed partial class TownBuildScreen : TownSubScreen
 
     void ClickCell((int X, int Y) cell)
     {
-        if (CellDef(cell) == null) return;
+        if (CellDef(cell) is not { } def) return;
         _selected = cell;
+        // 0065a4c0: the previous selection's preview is cleared (visualizer slot 0 with level −1); the new selection's
+        // building name is kept only when town vf 0xac gives 0 for it and its built level is below the cell's, and
+        // then slot 0(name, cell level) shows the building's next level in the town scene.
+        ClearPreview();
+        if (Owner.Town.Level(def.Type) < def.Level && TownData.Check(Owner.Session, Owner.Town, def) == BuildDenial.CanBuild
+            && TownData.View(def).ModObjectName is { Length: > 0 } obj)
+        {
+            _preview = obj;
+            Owner.PreviewBuilding(obj, true);
+        }
         Refresh();
     }
+
+    string? _preview;
+
+    /// <summary>Visualizer slot 0(name, −1): before a new selection (0065a4c0), before the build command (0065c530
+    /// case 2) and on leaving the screen (00659400, also the close handler 00659470 the constructor registers).</summary>
+    void ClearPreview()
+    {
+        if (_preview != null) Owner.PreviewBuilding(_preview, false);
+        _preview = null;
+    }
+
+    public override void _ExitTree() => ClearPreview();
 
     /// <summary>
     /// 0065c530 case 2: the build command (005e91f0) for the selection, then the selection is cleared, jog button 2
@@ -449,6 +482,7 @@ public sealed partial class TownBuildScreen : TownSubScreen
     void Build()
     {
         if (SelectedBuildable() is not { } def) return;
+        ClearPreview();
         if (Apply(new BuildCmd(Owner.Town.Object, def.Type))) { _selected = null; _checkNow = true; UpdateJog(); UpdateFrames(); }
     }
 

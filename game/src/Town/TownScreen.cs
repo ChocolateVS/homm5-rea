@@ -159,6 +159,9 @@ public partial class TownScreen : Control
     }
     TownScene3D? _sceneSynced;
 
+    /// <summary>The build screen's preview of a building's next level (ITownBuildingsVisualizer slot 0, 006168f0).</summary>
+    public void PreviewBuilding(string modObjectName, bool on) => _scene?.SetPreview(modObjectName, on);
+
     // ------------------------------------------------------------------ HUD
 
     void WireHud()
