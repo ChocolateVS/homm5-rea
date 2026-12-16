@@ -3,6 +3,7 @@ using H5.AdvNet;
 using H5.Adventure.Engine;
 using H5.Adventure.Map;
 using H5.Net;
+using H5.TestSupport;
 using Xunit;
 using Message = H5.Net.Message;
 
@@ -240,7 +241,7 @@ public class SimultaneousTests
         for (int i = 0; i < 2; i++)
         {
             int k = i;
-            clients[i] = new NetClient { IdleTimeout = Env.NoIdleTimeout };
+            clients[i] = new NetClient { IdleTimeout = Env.NoIdleTimeout, ConnectTimeout = Patience.Connect };
             clients[i].MessageReceived += m =>
             {
                 switch (m)
@@ -252,12 +253,9 @@ public class SimultaneousTests
             };
             await clients[i].ConnectAsync("127.0.0.1", server.Port, $"P{i}", "");
         }
-        async Task Pump(Func<bool> until, int ms = 60000)
-        {
-            var end = DateTime.UtcNow.AddMilliseconds(ms);
-            while (!until() && DateTime.UtcNow < end) { foreach (var c in clients) c.Poll(); await Task.Delay(2); }
-            Assert.True(until(), "timed out");
-        }
+        // Waits fail only when no message arrives for Patience.Stall: on a loaded PC the game start alone takes minutes.
+        long Progress() => inbox.Sum(i => i.Count);
+        Task Pump(Func<bool> until) => Patience.Until(until, () => { foreach (var c in clients) c.Poll(); }, progress: Progress);
         await Pump(() => clients.All(c => c.Connected));
         clients[0].Send(new CreateRoom("simul", "adventure", 2, null, Env.Settings(s => { s.SimultaneousTurns = true; s.Pest = true; })));
         await Pump(() => inbox[0].OfType<RoomState>().Any());
@@ -266,13 +264,17 @@ public class SimultaneousTests
         clients[1].Send(new SetReady(true));
         await Pump(() => inbox[0].OfType<RoomState>().Any(r => r.Players.Count == 2 && r.Players[1].Ready));
         clients[0].Send(new StartGame());
-        await Pump(() => replicas.All(r => r != null), 120000);
+        await Pump(() => replicas.All(r => r != null));
         Assert.True(replicas[0]!.IsMyTurn && replicas[1]!.IsMyTurn, "both humans play the first day at once");
 
         var bots = new[] { new ClientBot(1), new ClientBot(2) };
-        var end = DateTime.UtcNow.AddMinutes(3);
-        while (replicas[0]!.View.Day < 3 && DateTime.UtcNow < end)
+        // Play to day 3: CPU-bound (every command costs host and replica work), so the limit is progress, not a budget.
+        var cap = DateTime.UtcNow.AddMinutes(30);
+        var lastProgress = DateTime.UtcNow;
+        long seen = Progress();
+        while (replicas[0]!.View.Day < 3 && DateTime.UtcNow < cap && DateTime.UtcNow - lastProgress < Patience.Stall)
         {
+            if (Progress() != seen) { seen = Progress(); lastProgress = DateTime.UtcNow; }
             for (int i = 0; i < 2; i++)
             {
                 clients[i].Poll();

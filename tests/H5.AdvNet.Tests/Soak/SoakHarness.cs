@@ -7,6 +7,7 @@ using H5.Combat;
 using H5.Net;
 using H5.Net.Transport;
 using H5.Save;
+using H5.TestSupport;
 using GameEnded = H5.Net.GameEnded;
 using Message = H5.Net.Message;
 
@@ -121,7 +122,7 @@ sealed class SoakClient : IAsyncDisposable
 {
     public readonly string Name;
     public readonly int Index;
-    public readonly NetClient Net = new() { IdleTimeout = Env.NoIdleTimeout };
+    public readonly NetClient Net = new() { IdleTimeout = Env.NoIdleTimeout, ConnectTimeout = Patience.Connect };
     public readonly ConcurrentQueue<Message> Log = new();
     public readonly List<Message> Inbox = new();
     public AdventureNetReplica? Replica;
@@ -155,8 +156,8 @@ sealed class SoakClient : IAsyncDisposable
     }
 
     public Task ConnectAsync() => Net.ConnectAsync(async ct => Channel = _webSocket
-        ? await WebSocketFrameChannel.ConnectAsync(_wsUri ?? new Uri($"ws://{_host}:{_port}/"), TimeSpan.FromSeconds(8), ct)
-        : await TcpFrameChannel.ConnectAsync(_host, _port, TimeSpan.FromSeconds(8), ct), Name, _fingerprint);
+        ? await WebSocketFrameChannel.ConnectAsync(_wsUri ?? new Uri($"ws://{_host}:{_port}/"), Patience.Connect, ct)
+        : await TcpFrameChannel.ConnectAsync(_host, _port, Patience.Connect, ct), Name, _fingerprint);
 
     void OnMessage(Message m)
     {

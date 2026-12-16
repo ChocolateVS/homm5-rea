@@ -55,9 +55,12 @@ public sealed class NetClient : IAsyncDisposable
     /// <summary>Commands sent but not yet answered by a GameUpdate or CommandRejected.</summary>
     public int PendingCommands => _pending.Count;
 
+    /// <summary>How long a TCP connect to host:port (<see cref="ConnectAsync(string, int, string, string, CancellationToken)"/>) may take.</summary>
+    public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(8);
+
     /// <summary>Connects over TCP to host:port (LAN / direct IP).</summary>
     public Task ConnectAsync(string host, int port, string playerName, string dataFingerprint, CancellationToken ct = default) =>
-        ConnectAsync(async c => await TcpFrameChannel.ConnectAsync(host, port, TimeSpan.FromSeconds(8), c), playerName, dataFingerprint, ct);
+        ConnectAsync(async c => await TcpFrameChannel.ConnectAsync(host, port, ConnectTimeout, c), playerName, dataFingerprint, ct);
 
     /// <summary>Connects through an arbitrary transport connector (used again for reconnects).</summary>
     public async Task ConnectAsync(Func<CancellationToken, Task<IFrameChannel>> connector, string playerName, string dataFingerprint, CancellationToken ct = default)

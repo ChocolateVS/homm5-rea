@@ -5,6 +5,7 @@ using H5.Adventure.Map;
 using H5.Adventure.State;
 using H5.Combat;
 using H5.Net;
+using H5.TestSupport;
 using Message = H5.Net.Message;
 
 namespace H5.AdvNet.Tests;
@@ -420,7 +421,7 @@ public class LoopbackTests
         for (int i = 0; i < 2; i++)
         {
             int k = i;
-            clients[i] = new NetClient { IdleTimeout = Env.NoIdleTimeout };
+            clients[i] = new NetClient { IdleTimeout = Env.NoIdleTimeout, ConnectTimeout = Patience.Connect };
             clients[i].MessageReceived += m =>
             {
                 switch (m)

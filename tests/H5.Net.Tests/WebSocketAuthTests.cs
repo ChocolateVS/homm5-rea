@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using H5.Net.Transport;
+using H5.TestSupport;
 
 namespace H5.Net.Tests;
 
@@ -30,7 +31,9 @@ public class WebSocketAuthTests
             await s.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
             return sb.ToString();
         });
-        await Assert.ThrowsAnyAsync<Exception>(() => WebSocketFrameChannel.ConnectAsync(new Uri($"ws://rowan:p%40ss@127.0.0.1:{port}/play/"), TimeSpan.FromSeconds(5)));
+        // Refused by the 401, not by the connect timeout: a short one gave up (and reset the connection) before the
+        // fake server, starved on a loaded PC, had read the request.
+        await Assert.ThrowsAnyAsync<Exception>(() => WebSocketFrameChannel.ConnectAsync(new Uri($"ws://rowan:p%40ss@127.0.0.1:{port}/play/"), Patience.Connect));
         var text = await request;
         listener.Stop();
         Assert.StartsWith("GET /play/ HTTP/1.1", text);

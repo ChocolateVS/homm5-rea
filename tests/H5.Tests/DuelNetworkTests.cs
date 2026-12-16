@@ -5,6 +5,7 @@ using H5.Core.Data;
 using H5.Core.IO;
 using H5.Duel;
 using H5.Net;
+using H5.TestSupport;
 
 namespace H5.Tests;
 
@@ -14,7 +15,7 @@ public class DuelNetworkTests
 
     sealed class Player(string name, int preset)
     {
-        public readonly NetClient Net = new();
+        public readonly NetClient Net = new() { ConnectTimeout = Patience.Connect, IdleTimeout = Patience.NoIdleTimeout };
         public readonly List<Message> Inbox = new();
         public readonly string Name = name;
         public readonly int Preset = preset;
@@ -24,9 +25,9 @@ public class DuelNetworkTests
         public int Rejections;
     }
 
-    static async Task Pump(Player p, Func<bool> until, int timeoutMs = 20000)
+    static async Task Pump(Player p, Func<bool> until)
     {
-        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        var deadline = DateTime.UtcNow + Patience.Wait;
         while (!until())
         {
             if (DateTime.UtcNow > deadline) throw new TimeoutException($"{p.Name}: {string.Join(",", p.Inbox.Select(m => m.GetType().Name))}");
@@ -39,7 +40,7 @@ public class DuelNetworkTests
     public async Task TwoClientsPlayAFullDuelInLockstep()
     {
         var db = Db.Value;
-        await using var server = new LobbyServer(new[] { new DuelSessionFactory(db) });
+        await using var server = new LobbyServer(new[] { new DuelSessionFactory(db) }) { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
 
         var alice = new Player("Alice", 0);
@@ -74,12 +75,14 @@ public class DuelNetworkTests
         foreach (var p in players) await Pump(p, () => p.Replica != null);
         Assert.Equal(new[] { 0, 3 }, alice.Replica!.Presets);
 
-        // Each client decides with the AI on its own replica, exactly as a human UI would.
+        // Each client decides with the AI on its own replica, exactly as a human UI would. CPU-bound: the loop gives up
+        // when no command was sent for Patience.Stall (a duel of ~7 s alone takes minutes on a loaded PC), not on a budget.
         var ai = new GreedyBattleAI { MaxCandidates = 12 };
-        int sent = 0;
-        var deadline = DateTime.UtcNow.AddMinutes(2);
-        while (players.Any(p => p.Ended == null) && DateTime.UtcNow < deadline)
+        int sent = 0, seen = 0;
+        var lastProgress = DateTime.UtcNow;
+        while (players.Any(p => p.Ended == null) && DateTime.UtcNow - lastProgress < Patience.Stall)
         {
+            if (sent != seen) { seen = sent; lastProgress = DateTime.UtcNow; }
             foreach (var p in players)
             {
                 p.Net.Poll();
@@ -117,7 +120,7 @@ public class DuelNetworkTests
     public async Task TripleDuelStartsFromBothPagesAndStaysInLockstep()
     {
         var db = Db.Value;
-        await using var server = new LobbyServer(new IGameSessionFactory[] { new DuelSessionFactory(db), new TripleDuelSessionFactory(db) });
+        await using var server = new LobbyServer(new IGameSessionFactory[] { new DuelSessionFactory(db), new TripleDuelSessionFactory(db) }) { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
         var alice = new Player("Alice", 0);
         var bob = new Player("Bob", 1);
@@ -161,13 +164,10 @@ public class DuelNetworkTests
 
         foreach (var p in players) p.Net.SendCommand(JsonNode.Parse(MessageJson.Serialize(new EndTacticsCmd()))!);
         var ai = new GreedyBattleAI { MaxCandidates = 8 };
-        for (int step = 0; step < 400 && players.All(p => p.Replica!.Battle.State.Phase != BattlePhase.Combat || p.Net.PendingCommands > 0); step++)
-        {
-            foreach (var p in players) p.Net.Poll();
-            await Task.Delay(2);
-        }
+        await Patience.Until(() => players.Any(p => p.Replica!.Battle.State.Phase == BattlePhase.Combat && p.Net.PendingCommands == 0),
+            () => { foreach (var p in players) p.Net.Poll(); });
         int sent = 0;
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var deadline = DateTime.UtcNow + Patience.Wait;
         while (sent < 12 && DateTime.UtcNow < deadline)
         {
             foreach (var p in players)
@@ -182,7 +182,7 @@ public class DuelNetworkTests
         }
         foreach (var p in players) await Pump(p, () => p.Net.PendingCommands == 0);
         // Both copies take every update (the last one may still be on its way to the other player).
-        for (int i = 0; i < 2000 && alice.Replica.Battle.State.ComputeHash() != bob.Replica!.Battle.State.ComputeHash(); i++)
+        for (var until = DateTime.UtcNow + Patience.Wait; DateTime.UtcNow < until && alice.Replica.Battle.State.ComputeHash() != bob.Replica!.Battle.State.ComputeHash();)
         {
             foreach (var p in players) p.Net.Poll();
             await Task.Delay(2);

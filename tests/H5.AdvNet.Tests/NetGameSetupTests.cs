@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using H5.AdvNet;
 using H5.Net;
+using H5.TestSupport;
 
 namespace H5.AdvNet.Tests;
 
@@ -104,7 +105,7 @@ public class NetGameSetupTests
         var factory = new AdventureSessionFactory(Env.Maps);
         await using var server = new LobbyServer(new IGameSessionFactory[] { factory }) { IdleTimeout = Env.NoIdleTimeout };
         server.Start(0, System.Net.IPAddress.Loopback);
-        var clients = new[] { new NetClient { IdleTimeout = Env.NoIdleTimeout }, new NetClient { IdleTimeout = Env.NoIdleTimeout } };
+        var clients = new[] { new NetClient { IdleTimeout = Env.NoIdleTimeout, ConnectTimeout = Patience.Connect }, new NetClient { IdleTimeout = Env.NoIdleTimeout, ConnectTimeout = Patience.Connect } };
         var inbox = new[] { new List<Message>(), new List<Message>() };
         for (int i = 0; i < 2; i++)
         {
@@ -112,16 +113,9 @@ public class NetGameSetupTests
             clients[i].MessageReceived += m => { lock (inbox[k]) inbox[k].Add(m); };
             await clients[i].ConnectAsync("127.0.0.1", server.Port, $"P{i}", "");
         }
-        async Task Until(Func<bool> cond)
-        {
-            var end = DateTime.UtcNow.AddSeconds(60);
-            while (!cond())
-            {
-                foreach (var c in clients) c.Poll();
-                Assert.True(DateTime.UtcNow < end, "timed out");
-                await Task.Delay(5);
-            }
-        }
+        // Fails only when no message arrives for Patience.Stall (the game start is minutes on a loaded PC).
+        Task Until(Func<bool> cond) => Patience.Until(cond, () => { foreach (var c in clients) c.Poll(); },
+            progress: () => inbox.Sum(i => { lock (i) return i.Count; }), pollMs: 5);
         RoomState? Last(int k) { lock (inbox[k]) return inbox[k].OfType<RoomState>().LastOrDefault(); }
         AdvNetSettings Rows(int k) => AdvNetSettings.From(Last(k)!.Settings);
 

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using H5.Net;
 using H5.Net.Transport;
+using H5.TestSupport;
 
 namespace H5.Tests;
 
@@ -39,7 +40,7 @@ public class LobbyServerTests
 
     static async Task<T> WaitFor<T>(NetClient c, List<Message> log, Func<T, bool>? pred = null) where T : Message
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow + Patience.Wait;
         while (DateTime.UtcNow < deadline)
         {
             c.Poll();
@@ -52,7 +53,7 @@ public class LobbyServerTests
 
     static async Task<(NetClient, List<Message>)> Join(int port, string name, string fp = "FP")
     {
-        var c = new NetClient();
+        var c = new NetClient { ConnectTimeout = Patience.Connect, IdleTimeout = Patience.NoIdleTimeout };
         var log = new List<Message>();
         c.MessageReceived += log.Add;
         await c.ConnectAsync("127.0.0.1", port, name, fp);
@@ -68,7 +69,7 @@ public class LobbyServerTests
         public SessionResult Apply(int side, JsonNode command)
         {
             if (command["boom"] != null) throw new InvalidOperationException("boom");
-            if (command["hold"] != null) { f.Holding.Set(); f.Release.Wait(TimeSpan.FromSeconds(30)); }
+            if (command["hold"] != null) { f.Holding.Set(); f.Release.Wait(TimeSpan.FromMinutes(10)); }   // longer than any wait of the test
             return new SessionResult.Accepted(new JsonObject(), "");
         }
         public SessionResult? Tick(long nowMs) => f.TickThrows ? throw new InvalidOperationException("tick boom") : null;
@@ -95,7 +96,7 @@ public class LobbyServerTests
         // A long computer turn holds the server lock; LAN beacon replies and master heartbeats (GameHost) ask for the
         // counts meanwhile and must get them at once.
         var f = new HeldFactory(new List<string>());
-        await using var server = new LobbyServer(new[] { f });
+        await using var server = new LobbyServer(new[] { f }) { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
         var (a, _, b, _) = await StartedGame(server);
         await using var _a = a; await using var _b = b;
@@ -103,8 +104,9 @@ public class LobbyServerTests
         a.SendCommand(new JsonObject { ["hold"] = true });
         try
         {
-            Assert.True(f.Holding.Wait(TimeSpan.FromSeconds(10)));
-            var stats = await Task.Run(server.Stats).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(f.Holding.Wait(Patience.Wait));
+            // Stats waiting for the lock would wait for the release, which only comes after this check.
+            var stats = await Task.Run(server.Stats).WaitAsync(Patience.Wait);
             Assert.Equal((2, 0, 1), stats);
         }
         finally { f.Release.Set(); }
@@ -115,7 +117,7 @@ public class LobbyServerTests
     {
         var log = new List<string>();
         var f = new HeldFactory(log);
-        await using var server = new LobbyServer(new[] { f });
+        await using var server = new LobbyServer(new[] { f }) { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
         var (a, aLog, b, bLog) = await StartedGame(server);
         await using var _a = a; await using var _b = b;
@@ -151,7 +153,7 @@ public class LobbyServerTests
     {
         var serverLog = new List<string>();
         var f = new HeldFactory(new List<string>());
-        await using var server = new LobbyServer(new[] { f }, log: l => { lock (serverLog) serverLog.Add(l); });
+        await using var server = new LobbyServer(new[] { f }, log: l => { lock (serverLog) serverLog.Add(l); }) { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
         var (a, aLog, b, bLog) = await StartedGame(server);
         await using var _a = a; await using var _b = b;
@@ -172,7 +174,7 @@ public class LobbyServerTests
     public async Task SessionThatCannotTakeOverALeaverIsStopped()
     {
         var f = new HeldFactory(new List<string>()) { LeaveThrows = true };
-        await using var server = new LobbyServer(new[] { f });
+        await using var server = new LobbyServer(new[] { f }) { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
         var (a, aLog, b, _) = await StartedGame(server);
         await using var _a = a;
@@ -190,9 +192,11 @@ public class LobbyServerTests
     {
         // The lobby's Player List (NUI::NLobbyPlayers): the server says it answers, lists the lobby members of the asked
         // channel and the players in rooms of that mode; a null channel lists everyone.
-        await using var server = new LobbyServer(new IGameSessionFactory[] { new CountingFactory() });
+        await using var server = new LobbyServer(new IGameSessionFactory[] { new CountingFactory() })
+        { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
-        var a = new NetClient(); var aLog = new List<Message>(); a.MessageReceived += aLog.Add;
+        var a = new NetClient { ConnectTimeout = Patience.Connect, IdleTimeout = Patience.NoIdleTimeout };
+        var aLog = new List<Message>(); a.MessageReceived += aLog.Add;
         await a.ConnectAsync("127.0.0.1", server.Port, "Alice", "");
         Assert.True((await WaitFor<Welcome>(a, aLog)).PlayerList);
         var (b, bLog) = await Join(server.Port, "Bob", "");
@@ -234,7 +238,7 @@ public class LobbyServerTests
     public async Task EndedGameIsDroppedOnce()
     {
         var log = new List<string>();
-        await using var server = new LobbyServer(new[] { new HeldFactory(log) });
+        await using var server = new LobbyServer(new[] { new HeldFactory(log) }) { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
         var (a, aLog, b, bLog) = await StartedGame(server);
         await using var _a = a; await using var _b = b;
@@ -248,7 +252,7 @@ public class LobbyServerTests
     public async Task ServerShutdownDropsRunningGames()
     {
         var log = new List<string>();
-        var server = new LobbyServer(new[] { new HeldFactory(log) });
+        var server = new LobbyServer(new[] { new HeldFactory(log) }) { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
         var (a, _, b, _) = await StartedGame(server);
         await using var _a = a; await using var _b = b;
@@ -260,7 +264,7 @@ public class LobbyServerTests
     [Fact]
     public async Task FullLobbyAndGameFlow()
     {
-        await using var server = new LobbyServer(new[] { new CountingFactory() }, requiredFingerprint: "FP");
+        await using var server = new LobbyServer(new[] { new CountingFactory() }, requiredFingerprint: "FP") { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
 
         var (a, aLog) = await Join(server.Port, "Alice");
@@ -331,31 +335,51 @@ public class LobbyServerTests
         var (a, aLog) = await Join(server.Port, "Alice", "");
         var (b, bLog) = await Join(server.Port, "Bob", "");
         await using var _a = a; await using var _b = b;
-        a.Send(new CreateRoom("", "slow", 2, null, null));
-        var room = await WaitFor<RoomState>(a, aLog);
-        b.Send(new JoinRoom(room.RoomId, null));
-        b.Send(new SetReady(true));
-        await WaitFor<RoomState>(a, aLog, r => r.Players.Count == 2 && r.Players[1].Ready);
-        a.Send(new StartGame());
-        await WaitFor<GameStarted>(a, aLog);
-        await WaitFor<GameStarted>(b, bLog);
+        // Both clients are polled (and so ping) from a thread of their own, not from this test's loop: the runner's
+        // worker threads are shared with the other test classes and may not come back to it within the 5 s idle limit,
+        // and the clients' silence would then be real. Alice stays silent from her command until its update is out.
+        bool aliceQuiet = false, stop = false;
+        var poller = new Thread(() =>
+        {
+            while (!Volatile.Read(ref stop))
+            {
+                lock (bLog) b.Poll();
+                lock (aLog) if (!aliceQuiet) a.Poll();
+                Thread.Sleep(20);
+            }
+        }) { IsBackground = true, Name = "client poller" };
+        poller.Start();
+        Task Seen<T>(List<Message> l, Func<T, bool>? pred = null) where T : Message =>
+            Patience.Until(() => { lock (l) return l.OfType<T>().Any(m => pred?.Invoke(m) ?? true); }, pollMs: 20);
+        try
+        {
+            a.Send(new CreateRoom("", "slow", 2, null, null));
+            await Seen<RoomState>(aLog);
+            int roomId; lock (aLog) roomId = aLog.OfType<RoomState>().First().RoomId;
+            b.Send(new JoinRoom(roomId, null));
+            b.Send(new SetReady(true));
+            await Seen<RoomState>(aLog, r => r.Players.Count == 2 && r.Players[1].Ready);
+            a.Send(new StartGame());
+            await Seen<GameStarted>(aLog);
+            await Seen<GameStarted>(bLog);
 
-        a.SendCommand(new JsonObject());
-        var deadline = DateTime.UtcNow.AddMilliseconds(SlowFactory.DelayMs + 10000);
-        while (!bLog.OfType<GameUpdate>().Any() && DateTime.UtcNow < deadline) { b.Poll(); await Task.Delay(20); }
-        Assert.Contains(bLog, m => m is GameUpdate);
-        // A few sweeps after the busy stretch (Alice keeps quiet; Bob keeps polling and pinging).
-        var until = DateTime.UtcNow.AddSeconds(2);
-        while (DateTime.UtcNow < until) { b.Poll(); await Task.Delay(20); }
+            lock (aLog) { aliceQuiet = true; a.SendCommand(new JsonObject()); }
+            await Seen<GameUpdate>(bLog);
+            lock (aLog) aliceQuiet = false;
+            // A few sweeps after the busy stretch.
+            var until = DateTime.UtcNow.AddSeconds(2);
+            while (DateTime.UtcNow < until) await Task.Delay(20);
+        }
+        finally { Volatile.Write(ref stop, true); poller.Join(); }
         lock (log) Assert.DoesNotContain(log, l => l.Contains(" closed"));
     }
 
     [Fact]
     public async Task RejectsMismatchedGameData()
     {
-        await using var server = new LobbyServer(new[] { new CountingFactory() }, requiredFingerprint: "FP");
+        await using var server = new LobbyServer(new[] { new CountingFactory() }, requiredFingerprint: "FP") { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
-        var c = new NetClient();
+        var c = new NetClient { ConnectTimeout = Patience.Connect, IdleTimeout = Patience.NoIdleTimeout };
         var log = new List<Message>();
         c.MessageReceived += log.Add;
         await c.ConnectAsync("127.0.0.1", server.Port, "Mallory", "OTHER");
@@ -366,7 +390,7 @@ public class LobbyServerTests
     [Fact]
     public async Task DisconnectForfeitsRunningGameAfterGrace()
     {
-        await using var server = new LobbyServer(new[] { new CountingFactory() }) { ReconnectGrace = TimeSpan.FromMilliseconds(300) };
+        await using var server = new LobbyServer(new[] { new CountingFactory() }) { IdleTimeout = Patience.NoIdleTimeout, ReconnectGrace = TimeSpan.FromMilliseconds(300) };
         server.Start(0, IPAddress.Loopback);
         var (a, aLog) = await Join(server.Port, "Alice");
         var (b, bLog) = await Join(server.Port, "Bob");
@@ -409,15 +433,15 @@ public class LobbyServerTests
     {
         // An update that arrived but was not polled yet when the connection dropped is replayed again after the resume
         // (the client asks from the last update it polled); the client must still hand it to the game only once.
-        await using var server = new LobbyServer(new[] { new CountingFactory() });
+        await using var server = new LobbyServer(new[] { new CountingFactory() }) { IdleTimeout = Patience.NoIdleTimeout };
         server.Start(0, IPAddress.Loopback);
         CountingChannel? first = null, second = null;
-        var a = new NetClient();
+        var a = new NetClient { ConnectTimeout = Patience.Connect, IdleTimeout = Patience.NoIdleTimeout };
         var aLog = new List<Message>();
         a.MessageReceived += aLog.Add;
         await a.ConnectAsync(async ct =>
         {
-            var ch = new CountingChannel(await TcpFrameChannel.ConnectAsync("127.0.0.1", server.Port, TimeSpan.FromSeconds(8), ct));
+            var ch = new CountingChannel(await TcpFrameChannel.ConnectAsync("127.0.0.1", server.Port, Patience.Connect, ct));
             if (first == null) first = ch; else second = ch;
             return ch;
         }, "Alice", "");
@@ -440,13 +464,13 @@ public class LobbyServerTests
         // Bob moves; Alice receives the update but does not poll before her connection drops and is resumed.
         b.SendCommand(new JsonObject { ["add"] = 1 });
         Assert.Equal(2, (await WaitFor<GameUpdate>(b, bLog)).Seq);
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var deadline = DateTime.UtcNow + Patience.Wait;
         while (Volatile.Read(ref first!.Updates) < 2 && DateTime.UtcNow < deadline) await Task.Delay(5);
         Assert.Equal(2, Volatile.Read(ref first.Updates));
         await first.DisposeAsync();
 
         // The client redials on its own; still without polling, wait for the resumed connection's replay.
-        deadline = DateTime.UtcNow.AddSeconds(30);
+        deadline = DateTime.UtcNow + Patience.Wait;
         while ((second == null || Volatile.Read(ref second.Resumes) == 0) && DateTime.UtcNow < deadline) await Task.Delay(5);
         Assert.Equal(1, second?.Resumes);
         await WaitFor<Resumed>(a, aLog);

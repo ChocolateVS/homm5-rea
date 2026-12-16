@@ -7,6 +7,7 @@ using H5.Duel;
 using H5.Master;
 using H5.Net;
 using H5.Net.Transport;
+using H5.TestSupport;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,7 +22,7 @@ static class Db
 /// <summary>A test player: a NetClient plus the duel replica it maintains, driven by the AI.</summary>
 sealed class TestPlayer : IAsyncDisposable
 {
-    public readonly NetClient Net = new();
+    public readonly NetClient Net = new() { ConnectTimeout = Patience.Connect, IdleTimeout = Patience.NoIdleTimeout };
     public readonly List<Message> Inbox = new();
     public readonly string Name;
     public readonly int Preset;
@@ -56,9 +57,9 @@ sealed class TestPlayer : IAsyncDisposable
         await Pump(() => Net.Connected);
     }
 
-    public async Task Pump(Func<bool> until, int timeoutMs = 20000)
+    public async Task Pump(Func<bool> until)
     {
-        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        var deadline = DateTime.UtcNow + Patience.Wait;
         while (!until())
         {
             if (DateTime.UtcNow > deadline) throw new TimeoutException($"{Name}: {string.Join(",", Inbox.Select(m => m.GetType().Name))}");
@@ -87,11 +88,13 @@ static class DuelDriver
         a.Net.Send(new StartGame());
         foreach (var p in players) await p.Pump(() => p.Replica != null);
 
+        // CPU-bound: gives up when no command was sent for Patience.Stall, not on a wall-clock budget.
         var ai = new GreedyBattleAI { MaxCandidates = 8 };
-        int sent = 0;
-        var deadline = DateTime.UtcNow.AddMinutes(3);
-        while (players.Any(p => p.Ended == null) && DateTime.UtcNow < deadline)
+        int sent = 0, seen = 0;
+        var lastProgress = DateTime.UtcNow;
+        while (players.Any(p => p.Ended == null) && DateTime.UtcNow - lastProgress < Patience.Stall)
         {
+            if (sent != seen) { seen = sent; lastProgress = DateTime.UtcNow; }
             foreach (var p in players)
             {
                 p.Net.Poll();

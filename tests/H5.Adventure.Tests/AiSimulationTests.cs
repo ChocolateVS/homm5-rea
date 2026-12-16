@@ -66,12 +66,18 @@ public class AiSimulationTests(Fixture f)
         var g = f.NewGame("A2M1", 5);
         StateCopy.Of(g.S);
         g.S.Clone();
-        var sw = Stopwatch.StartNew();
-        for (int i = 0; i < 20; i++) StateCopy.Of(g.S);
-        long copy = sw.ElapsedTicks;
-        sw.Restart();
-        for (int i = 0; i < 20; i++) g.S.Clone();
-        long json = sw.ElapsedTicks;
+        // Best of 5 interleaved rounds of 4 each (as many as the 20 of one round before): on a loaded PC a round can lose
+        // the CPU part-way, which is not the code's speed.
+        long copy = long.MaxValue, json = long.MaxValue;
+        for (int round = 0; round < 5; round++)
+        {
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < 4; i++) StateCopy.Of(g.S);
+            copy = Math.Min(copy, sw.ElapsedTicks);
+            sw.Restart();
+            for (int i = 0; i < 4; i++) g.S.Clone();
+            json = Math.Min(json, sw.ElapsedTicks);
+        }
         Assert.True(copy * 3 < json, $"copy {copy} vs json {json} ticks");
     }
 
