@@ -534,6 +534,7 @@ public sealed partial class Adventure
             if (winner != null && PlayerByIndex(winner.Owner) is { } wp) GiveOne(wp, Purse.Gold, (int)Math.Min(int.MaxValue, cost));
         }
         else GiveStartingArmy(h, full: false);
+        RemoveHeroShip(h);   // world vf 0xf0 = 00994040
         h.Alive = false;
         h.Retreat = surrender ? 2 : 1;
         h.InTown = -1;

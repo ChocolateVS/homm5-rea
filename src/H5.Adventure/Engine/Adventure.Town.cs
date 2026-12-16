@@ -655,6 +655,7 @@ public sealed partial class Adventure
         // the hero. A hero beaten by a hero lost it already with the loot (00af60c0), so nothing is checked then.
         if (reason is "defeated" or "army destroyed" && (BagRemove(h, GrailArtifact) || h.Artifacts.Remove(GrailArtifact)))
             ObjEventGrailLost(h);
+        RemoveHeroShip(h);   // world vf 0xf0 = 00994040
         h.Alive = false;
         if (toPool && h.DefId.Length > 0 && !S.HeroPool.Contains(h.DefId)) S.HeroPool.Add(h.DefId);
         // 004fe000 tells the owner's script sink (vf 0xc, PLAYER_REMOVE_HERO) the hero and the killer.

@@ -296,6 +296,21 @@ public class BoatTests(Fixture f)
     }
 
     [Fact]
+    public void A_sailing_hero_who_leaves_the_map_takes_his_ship_with_him()
+    {
+        // World vf 0xf0 = 00994040 (every removal of a map hero: battle lost / fled / surrendered via 00996820, dismiss via
+        // CRemoveObjectCmd 0042d080): a hero aboard lands (vf 0x30 → 008e0ed0) and the world removes his ship (vf 0x118 =
+        // 00993e00). The ship is not left behind empty.
+        var (g, h, b, _) = HeroAtShipyard(snatch: false);
+        Assert.True(Do(g, new MoveHeroCmd(h.Id, b.Pos)).Ok);
+        Assert.True(h.InBoat);
+        Assert.True(Do(g, new DismissHeroCmd(h.Id)).Ok);
+        Assert.DoesNotContain(g.S.Boats, x => x.Id == b.Id);
+        Assert.False(h.InBoat);
+        Assert.Equal(-1, h.BoatId);
+    }
+
+    [Fact]
     public void BoatsSurviveSaveAndLoad()
     {
         var (g, h, b, _) = HeroAtShipyard(snatch: false);

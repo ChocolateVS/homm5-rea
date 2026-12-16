@@ -107,6 +107,24 @@ public sealed partial class Adventure
         h.MaxMovePoints = ComputeMaxMovePoints(h);
     }
 
+    /// <summary>
+    /// A sailing hero leaving the map takes his ship off it. Every removal of a hero's map object goes through world vf 0xf0
+    /// = 00994040 (a battle lost, fled or surrendered: CFinishCombat 00af64b0 → world vf 0xf4 / 0xf8 / 0xfc = 009968b0 /
+    /// 00996900 / 00996940 → 00996820, which removes the map hero first; a dismiss: CRemoveObjectCmd 0042d080): a hero
+    /// aboard (IAdvMapHero vf 0x24 = 008e5170) gives his ship (vf 0x2c = 008e50f0, the CAdvMapShip at +0x170), lands
+    /// (vf 0x30 → 008e0ed0, the ship pointer dropped) and the world takes the ship out (vf 0x118 = 00993e00: off the
+    /// ship list +0x68, off the object grid (+0x80 vf 0x1c) and the object-removed notice vf 0xe4). The ship does not
+    /// stay behind empty and keeps no owner. (The "sunkship" sinking, ship vf 2 = 008e0f40, belongs to IAdvMapHero vf
+    /// 0x34 = 008de180, which is not on this path.)
+    /// </summary>
+    void RemoveHeroShip(HeroState h)
+    {
+        if (!h.InBoat) return;
+        if (BoatOf(h) is { } b) S.Boats.Remove(b);
+        h.InBoat = false;
+        h.BoatId = -1;
+    }
+
     /// <summary>Keeps a sailing hero's ship under him after any position change (moves, teleports, spells).</summary>
     void SyncBoat(HeroState h)
     {

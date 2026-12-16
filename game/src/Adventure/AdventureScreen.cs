@@ -1531,6 +1531,7 @@ public partial class AdventureScreen : Control
                 break;
             case HeroRemoved hr:
                 if (s.Heroes.Find(h => h.Id == hr.HeroId) is { } dead) World.SyncHero(dead);
+                World.Boats?.Sync();   // a sailing hero's ship leaves with him (00994040)
                 if (hr.HeroId == SelectedHeroId) { SelectedHeroId = -1; World.ShowSelection(null); if (MyHeroes().FirstOrDefault() is { } nh) Select(nh); }
                 Hud.Refresh();
                 break;
@@ -2598,6 +2599,7 @@ public partial class AdventureScreen : Control
                 foe.BoatId = ship.Id;
                 g.ScriptTeleportHero(foe, at);
                 World.SyncHero(foe);
+                World.Boats?.Sync();
                 GD.Print($"[H5] test boat: hero {foe.Id} (player {foe.Owner}) put aboard a ship at {at}");
                 targets.Add((at, Steps(at)));
             }
