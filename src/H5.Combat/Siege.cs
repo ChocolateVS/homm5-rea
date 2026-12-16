@@ -93,6 +93,13 @@ public static class SiegeBuilder
     /// of the town's layout for its fortification level, adds tower units and the attacker's catapult.
     /// Must run before the armies are placed.
     /// </summary>
+    /// <summary>
+    /// Town vf 0x74 = 00cd21c0, the factor of the tower and moat damage: over the town's building records, built = Σ level
+    /// (+0x14), max = Σ data maximum (+0x18); min(built, max) / max as an FDIV of the two integers (chopped to 24 bits
+    /// under the game's control word), 0.0 (DAT_00e0be10) when max ≤ 0.
+    /// </summary>
+    public static float TownLevelFactor(int built, int max) => max > 0 ? X87.Div(Math.Min(built, max), max) : 0f;
+
     public static void Prepare(GameDatabase db, BattleState s, SiegeSetup setup)
     {
         if (setup.FortLevel <= 0 || !db.TownCombat.TryGetValue(setup.Town, out var layout)) return;
@@ -100,7 +107,7 @@ public static class SiegeBuilder
         {
             Town = setup.Town,
             FortLevel = Math.Clamp(setup.FortLevel, 1, 3),
-            TownLevelRatio = setup.TownMaxLevel > 0 ? Math.Clamp((double)setup.TownLevel / setup.TownMaxLevel, 0, 1) : 1,
+            TownLevelRatio = TownLevelFactor(setup.TownLevel, setup.TownMaxLevel),
             ArenaDesc = layout.ArenaDesc,
             Scenery = layout.Scenery,
         };

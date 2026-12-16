@@ -5,9 +5,9 @@ using H5.Core.Data;
 
 namespace H5.Adventure.Engine;
 
-// Effects of visiting adventure-map objects. Numbers come from the fan manual
-// "Map Locations" chapter (p.260-270) and DefaultStats.xdb; behaviour that the manual
-// does not pin down is marked TODO(exe).
+// Effects of visiting adventure-map objects: the visit dispatch 00b02740 (switch on the building type) and the
+// classes' own visit slots, with numbers from DefaultStats.xdb and the objects' data. Each rule cites its exe
+// address; what is not traced is marked TODO(exe).
 public sealed partial class Adventure
 {
     /// <summary>Handles whatever is on the hero's tile (towns, pickups, buildings). Returns false if nothing was there.</summary>

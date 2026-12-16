@@ -21,8 +21,18 @@ public class SiegeHandOffTests(Fixture f)
     [InlineData("TOWN_NECROMANCY", 36)]
     [InlineData("TOWN_FORTRESS", 39)]
     [InlineData("TOWN_STRONGHOLD", 39)]
-    public void TownMaxLevelMatchesManual(string town, int expected) =>
+    public void TownMaxLevelIsEveryDefinedLevel(string town, int expected) =>
         Assert.Equal(expected, f.NewGame().TownMaxLevel(town));
+
+    [Fact]
+    public void TownLevelFactorIsAChoppedQuotient()
+    {
+        // 00cd21c0: min(built, max) / max as an FDIV chopped to 24 bits; 0.0 (DAT_00e0be10) without records.
+        Assert.Equal(MathF.BitDecrement((float)(1.0 / 3)), SiegeBuilder.TownLevelFactor(1, 3));   // nearest rounds 1/3 up
+        Assert.Equal(1f, SiegeBuilder.TownLevelFactor(40, 36));
+        Assert.Equal(0f, SiegeBuilder.TownLevelFactor(0, 36));
+        Assert.Equal(0f, SiegeBuilder.TownLevelFactor(5, 0));
+    }
 
     static (Engine.Adventure G, TownState Town, HeroState Attacker) Assault(Fixture f)
     {

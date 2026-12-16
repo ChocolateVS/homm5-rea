@@ -6,18 +6,16 @@ using H5.Core.Data;
 namespace H5.Adventure.Engine;
 
 // Adventure-map spells (GameMechanics/Spell/Adventure_Spells, MAGIC_SCHOOL_ADVENTURE). Mana costs are the
-// spells' TrainedCost; the rules are the stock spell texts (Text/Game/Spells/Adventure/*) and the fan
-// manual's Adventure Magic section (p.184):
-//   Instant Travel (SPELL_DIMENSION_DOOR, 15 mana): exe 008652f0 / 008656e0 case 0x32: same floor, dx² + dy² ≤ 64,
+// spells' TrainedCost; the rules are the can-cast check 008652f0 and the cast 008656e0 (switch on the spell id):
+//   Instant Travel (SPELL_DIMENSION_DOOR, 15 mana): case 0x32: same floor, dx² + dy² ≤ 64,
 //     needs half the day's movement (vf 0xfc / 2 ≤ vf 0xf4) and takes it (clamped at 0); land to land or sea to sea
-//     only (FUN_008649f0). (Was: within 800 movement points per the fan manual.)
-//   Town Portal (SPELL_TOWN_PORTAL, 20 mana): to the nearest own town (see PortalTown); all movement points are lost.
-//   Summon Creatures (SPELL_SUMMON_CREATURES, 0 + 1 mana per creature): chosen stacks from the nearest own
-//     town's garrison; takes 75% of the hero's starting movement points.
-//   Vessel of Shalassa (SPELL_SUMMON_BOAT, 4 mana): brings the nearest empty ship next to the hero
-//     (see Adventure.Boats.cs for the exe evidence).
-// TODO(exe): exact tie-breaks for "nearest" (straight-line distance across floors is assumed here) and
-// whether a spell may be cast with fewer movement points than it costs (rejected here).
+//     only (FUN_008649f0).
+//   Town Portal (SPELL_TOWN_PORTAL, 20 mana): case 0x33: not in a boat (vf 0x24), to the town of 00865170 / 00ccf6e0
+//     (see PortalTown); no movement test; the cast sets the movement to 0 (vf 0x100(0)).
+//   Summon Creatures (SPELL_SUMMON_CREATURES): case 0xea: the movement left ≥ SummonMoveCost (00864830) and a town
+//     (00ccf6e0); the creatures' mana SummonManaCost (00864b30).
+//   Vessel of Shalassa (SPELL_SUMMON_BOAT, 4 mana): case 0x31 (see Adventure.Boats.cs for the exe evidence).
+// A spell whose movement test fails is refused by the can-cast check, as here.
 
 public sealed record CastAdventureSpellCmd(int HeroId, string Spell, Tile? Target = null, int TownObject = -1, List<int>? Stacks = null) : AdvCommand;
 
@@ -118,7 +116,8 @@ public sealed partial class Adventure
     public bool CanDimensionDoorTo(HeroState h, Tile t) =>
         t.Floor == h.Pos.Floor && DistSq(h.Pos, t) <= DimensionDoorRadiusSq && DimensionDoorLandingOk(h, t, h.InBoat);
 
-    /// <summary>The nearest town of the hero's owner (straight-line distance, other floors last), or null.</summary>
+    /// <summary>The nearest town of the hero's owner (straight-line distance, other floors last), or null. Only the
+    /// legacy one-step Summon Creatures replay path uses it; the exe's pick is <see cref="PortalTown"/>.</summary>
     public TownState? NearestOwnTown(HeroState h, Func<TownState, bool>? filter = null) =>
         S.Towns.Where(t => t.Owner == h.Owner && (filter?.Invoke(t) ?? true))
             .OrderBy(t => (t.Pos.Floor == h.Pos.Floor ? 0 : 1_000_000) + FlatMoveCost(h.Pos, t.Pos))
@@ -223,7 +222,9 @@ public sealed partial class Adventure
             }
             case SpellSummonCreatures:
             {
-                // A save or replay from before the summon screen (TownObject / Stacks): the old one-step summon.
+                // A save or replay from before the summon screen (TownObject / Stacks): the old one-step summon, kept
+                // only so old replays still run; its nearest-town pick and 3/4 movement are not the exe's (GAP, see
+                // docs/rules/audit/manual_sweep.md). New casts take the case above.
                 var town = c.TownObject >= 0 ? S.Town(c.TownObject) : NearestOwnTown(h, t => t.Garrison.StackCount() > 0);
                 if (town == null || town.Owner != h.Owner) return "no friendly town with a garrison";
                 var slots = (c.Stacks ?? Enumerable.Range(0, State.Army.Slots).ToList()).Distinct()

@@ -6,8 +6,8 @@ namespace H5.Adventure.Engine;
 
 // Town assaults: the SiegeSetup handed to the combat engine and the combat bonuses that
 // town buildings and town specialisations give to the troops guarding (or assaulting) a
-// town. Values come from DefaultStats `adventure/TownBuildingBonuses` and the fan manual
-// (Tavern p.224-243 building lists, grails "A Tear of Asha is required", specialisations p.244).
+// town. TownBonuses is NOT traced in the exe (GAP, docs/rules/AUDIT_COMBAT.md "Town combat bonuses"): its values
+// are DefaultStats `adventure/TownBuildingBonuses` and the stock building / specialisation texts.
 public sealed partial class Adventure
 {
     /// <summary>Stat modifiers for one battle side, split by what the engine applies them to.</summary>
@@ -26,11 +26,11 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// "Town level" maximum: every building level defined for the town type, i.e. the town level
-    /// with everything built (reproduces the fan manual p.309 table for all eight factions).
+    /// "Town level" maximum: the denominator of town vf 0x74 = 00cd21c0, the sum over the town's building records of
+    /// their data maximum level (+0x18; the build check's already_build limit), i.e. every level the town type defines.
     /// </summary>
     public int TownMaxLevel(string townType) =>
-        Db.Buildings.TryGetValue(townType, out var list) ? Math.Max(1, list.Count) : 1;
+        Db.Buildings.TryGetValue(townType, out var list) ? list.Count : 0;
 
     /// <summary>Fortification layout and siege modifiers of a town under attack.</summary>
     public SiegeSetup SiegeFor(TownState t)
@@ -40,8 +40,9 @@ public sealed partial class Adventure
         {
             Town = t.Type,
             FortLevel = Math.Clamp(t.Level("TB_FORT"), 0, 3),
-            TownLevel = Math.Max(1, t.DevLevel),
-            TownMaxLevel = Math.Max(1, TownMaxLevel(t.Type)),
+            // 00cd21c0: (built levels, +0x14) / (max levels, +0x18) over the same records — see SiegeState.TownLevelRatio.
+            TownLevel = t.DevLevel,
+            TownMaxLevel = TownMaxLevel(t.Type),
             Stoneworks = t.Type == Towns.Fortress && t.Level("TB_SPECIAL_4") > 0,
             WallsSpecialization = spec == "TOWN_BONUS_WALLS",
             TowersSpecialization = spec == "TOWN_BONUS_TOWERS",

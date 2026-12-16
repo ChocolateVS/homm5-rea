@@ -33,8 +33,8 @@ public sealed record ArtifactSold(int HeroId, string Artifact, int Gold) : AdvEv
 // Marketplace count: the town market screen (0062d690 → 0062c870 → model 0062b870 +0x2c) takes
 // max(1, CPlayer vf 0xf8 = FUN_004fbd80): over the player's towns (vf 0xc4) +1 for a built marketplace
 // (town vf 0x34(2)) and +1 for the specialisation TOWN_BONUS_MARKETPLACE (town vf 0xdc = 6), the latter
-// whether or not that town has a marketplace. A Trading Post trades at the 3-marketplace rates (fan
-// manual "Adventure Map Locations"; its opener 005a5d90 → 0062d770 passes the count, not traced here).
+// whether or not that town has a marketplace. A Trading Post trades at the 3-marketplace rates: its opener
+// 005a5d90 calls 0062d770 (at 005a7d3e) with the pushed constant 3 as the count.
 // Week: the rate row gets the world's week (vf 0xb0, MoonWeekID) — the screen (0062b760) and the
 // command (0062bb40 stores it at +0x20, 004f4c10 passes it) alike; 0x34 WEEK_OF_TRADE (00bcdf70) halves
 // every rate (009d0e00, integer division) and raises any result below 2 to 1.

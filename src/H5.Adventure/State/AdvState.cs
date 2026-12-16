@@ -441,7 +441,8 @@ public sealed class HeroState
     /// 0 for a hero whose join appended him to the state's list.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public long ListKey;
-    /// <summary>Morale/luck bonuses that last until the next battle (fan manual p.261-264).</summary>
+    /// <summary>Morale/luck bonuses that last until the next battle: the exe's next-battle bonus struct (hero vfunc 0x200
+    /// adds, 0x330 reads in combat), filled by the visit dispatch 00b02740 (FUN_00af9a10) and cases 0x76 / 0x77.</summary>
     public int NextBattleMorale, NextBattleLuck;
     /// <summary>The rest of the exe's next-battle bonus struct (hero vfunc 0x200 adds, 0x330 reads in combat): creature
     /// attack, defence, hit points percent, initiative, speed (Mother Earth Shrine, Fortuitous Sanctuary, GiveHeroBattleBonus).</summary>
@@ -529,7 +530,7 @@ public sealed class ArtifactInstance
     public int Charges, MaxCharges;
 }
 
-/// <summary>The choices offered on a level up (fan manual p.294): up to 2 skills and 2 perks.</summary>
+/// <summary>The choices offered on a level up (offer 00b52810): up to 2 skills and 2 perks.</summary>
 public sealed class LevelUpOffer
 {
     public int NewLevel;
@@ -622,7 +623,8 @@ public sealed class TownState
     [System.Text.Json.Serialization.JsonIgnore] public bool Unplaced => Object < -1;
 
     public int Level(string type) => Built.TryGetValue(type, out var l) ? l : 0;
-    /// <summary>Town level = number of buildings built, counting each upgrade (fan manual p.224 "Town Level").</summary>
+    /// <summary>Town level = number of buildings built, counting each upgrade: town vf 0x78 = 00cd2120 (the sum of the
+    /// building records' level +0x14).</summary>
     public int DevLevel => Built.Values.Sum();
 }
 

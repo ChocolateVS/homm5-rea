@@ -289,7 +289,4 @@ public sealed partial class Adventure
         a[kind] = amount;
         return new Resources(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
     }
-
-    /// <summary>Nival rounding used throughout the original: ceil(x) − 1 (fan manual p.300, p.321).</summary>
-    public static int NivalFloor(double x) => (int)Math.Ceiling(x) - 1;
 }

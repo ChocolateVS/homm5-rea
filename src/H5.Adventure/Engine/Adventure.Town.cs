@@ -51,7 +51,6 @@ public sealed partial class Adventure
         // (the town army's vf 0xc0 false) and a visitor who is not an ally (00a85030) changes the owner at once
         // (004530e0, or the plain capture 004522a0) — no combat is made, and the experience routine 00af3430 is only
         // CCombat vf 0xf8 (its one reference is the vtable slot 00e79e34); 004530e0 / 004522a0 / 00451f90 give none.
-        // (The manual's p.298 "+500 for a town" is the battle's.)
         // CAdvMapFlagged::SetOwner (00cd1010 / 00cd5400 → 004530e0 → 00451f90): the new owner's 12 around the town.
         if (PlayerByIndex(h.Owner) is { } np) RevealCaptured(np, t.Pos);
         if (prev != h.Owner) ObjEventTownCaptured(prev, h.Owner);   // checker slot 12

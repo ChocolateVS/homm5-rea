@@ -134,7 +134,8 @@ public sealed class SharedCatalog(XdbLoader xdb)
         }
     }
 
-    /// <summary>Movement class of a tile type (fan manual p.299: roads, native terrains, water).</summary>
+    /// <summary>Label of a tile type (types.xml TerrainType names). Movement and sailing use the exe's passability tile
+    /// (<see cref="TerrainPassability"/>: ground type 00c0f070, road type 00c0f0a0, kind +8), not this label.</summary>
     public static TerrainClass Classify(string tileType) => tileType switch
     {
         "TT_GRASS" => TerrainClass.Grass,

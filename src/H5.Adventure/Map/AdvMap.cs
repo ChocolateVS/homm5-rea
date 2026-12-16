@@ -19,7 +19,8 @@ public enum ObjectKind
     Prison, Garrison, Shipyard, Tent, Sign, HillFort, SeerHut, DwarvenWarren, Cartographer, Sphinx, Stand, Unknown,
 }
 
-/// <summary>Terrain classes that matter to rules (fan manual p.260, p.299).</summary>
+/// <summary>Labels of the exe's tile ground types (<see cref="TerrainPassability.TypeNames"/>); the rules read the
+/// passability tile's ground / road type and kind (<see cref="TerrainPassability"/>, Adventure.StepCost.cs).</summary>
 public enum TerrainClass { Grass, Dirt, Sand, Lava, Snow, Taiga, Subterranean, DwarvenSubterranean, Water, River, Road, Unknown }
 
 public sealed class AdvMap

@@ -42,7 +42,8 @@ public sealed class BuildingDef
     public List<string> DependencyPaths = new();
     public List<(string Type, int Level)> Dependencies = new();
     public string? Creature, Creature2;
-    /// <summary>"Town Level" required: number of buildings already built (fan manual p.224).</summary>
+    /// <summary>"Town Level" required (record +0x58): the build check 00cd6a90 denies (town_points) while the town's level,
+    /// town vf 0x78 = 00cd2120 (the sum of every built level), is below it.</summary>
     public int DevLevelNeeded;
     public override string ToString() => $"{Type}:{Level} {Name}";
 }
@@ -50,7 +51,7 @@ public sealed class BuildingDef
 /// <summary>
 /// Skill/perk with per-class prerequisites (Skills.xdb SkillPrerequisites: each item is a
 /// hero class and the perks it must already know). A special perk is only offered to the
-/// classes listed there (fan manual p.294 "advanced, faction specific with requirements").
+/// classes listed there whose dependencies are all known (perk unlock 00876160 → 008766a0 → 00875b30 / 00875a40).
 /// </summary>
 public sealed class PerkDef
 {
@@ -537,14 +538,16 @@ public sealed partial class AdventureDb
         }
     }
 
-    /// <summary>Building type → DefaultStats bank id (creature banks / battle sites).</summary>
+    /// <summary>
+    /// Building type → DefaultStats bank id (creature banks / battle sites): the bank's record lookup 009cc570 switches
+    /// on the object's building type (+0x10c) to the RPGStats CreatureBanks field of that type (0x24-byte records from
+    /// +0xf30 in the field order of types.xml CreatureBanks); any other type gets an empty record.
+    /// </summary>
     public static string? BankFor(string buildingType) => buildingType switch
     {
         "BUILDING_CRYPT" => "BankCrypt",
         "BUILDING_PYRAMID" => "BankPyramid",
-        // The only NAGA_BANK descriptor is MapObjects/MagiVault_Snow; its guards in the
-        // manual (p.265, Vault of the Mages) match BankMagiVault.
-        "BUILDING_NAGA_BANK" => "BankMagiVault",
+        "BUILDING_NAGA_BANK" => "BankMagiVault",              // 0x2f → +0xf78
         "BUILDING_DRAGON_UTOPIA" => "BankDragonUtopia",
         "BUILDING_CYCLOPS_STOCKPILE" => "BankElementalsStockpile",
         // Wrecked ships (MapObjects/Water/Damaged_Boats_2); BUILDING_SHIP_GALEON is a boardable ship, not a bank.
@@ -555,6 +558,8 @@ public sealed partial class AdventureDb
         "BUILDING_TREANT_THICKET" => "BankTreantThicket",
         "BUILDING_GARGOYLE_STONEVAULT" => "BankGargoyleStonevault",
         "BUILDING_SUNKEN_TEMPLE" => "BankSunkenTemple",
+        // 0x7f → +0x10e0. No stock object has it; MMH 5.5's Cyclops_Stockpile shared descriptor does.
+        "BUILDING_NAGA_TEMPLE" => "BankNagaTemple",
         _ => null,
     };
 }

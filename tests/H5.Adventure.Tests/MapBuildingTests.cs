@@ -38,6 +38,63 @@ public class MapBuildingTests(Fixture f)
         Assert.Equal(corner, ex[0]);
     }
 
+    [Fact]
+    public void CartographerWithoutCostAsksNothing()
+    {
+        // 004b9330 copies the instance's Cost (+0x98) with no default; types.xml gives Cost no DefaultValue → 0.
+        var g = f.NewGame("A2S1");
+        var o = g.Map.Objects.First(o => o.Kind == Map.ObjectKind.Cartographer && o.ActiveTiles.Any());
+        Assert.True(g.CartographerCost(o.Index) > 0);
+        o.Props.Remove("Cost");
+        Assert.Equal(0, g.CartographerCost(o.Index));
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        p.Purse[Purse.Gold] = 0;
+        h.Pos = o.ActiveTiles.First();
+        h.InTown = -1;
+        Assert.True(g.Apply(new BuyCartographerMapCmd(h.Id, o.Index) { Player = p.Index }).Ok);
+        Assert.True(g.CartographerBought(p, o.Index));
+    }
+
+    [Fact]
+    public void WarMachineFactoryChargesTheRecordsGoldOnly()
+    {
+        // 00cd3f50 with no town: the record's gold (+0x88); CBuyWarMachineCmd 004f4d10 spends a gold-only purse (00423c20).
+        var g = f.NewGame("A2S1");
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        h.InTown = -1;
+        h.Ballista = false;
+        var o = new Map.MapObject { Kind = Map.ObjectKind.Building, Tag = "AdvMapBuilding", Pos = h.Pos, Name = "factory",
+            Shared = new Map.SharedDef { Type = "BUILDING_WARMACHINE_FACTORY" } };
+        g.ScriptAddObject(o);
+        var wm = g.Core.WarMachines["WAR_MACHINE_BALLISTA"];
+        var cost = wm.Cost;
+        try
+        {
+            wm.Cost = new Resources(5, 0, 0, 0, 0, 0, 1500);
+            for (int i = 0; i < 7; i++) p.Purse[i] = 0;
+            p.Purse[Purse.Gold] = 1500;
+            Assert.True(g.Apply(new BuyFactoryWarMachineCmd(h.Id, o.Index, "WAR_MACHINE_BALLISTA") { Player = p.Index }).Ok);
+            Assert.True(h.Ballista);
+            Assert.Equal(0, p.Purse[Purse.Gold]);
+            Assert.Equal(0, p.Purse[0]);
+        }
+        finally { wm.Cost = cost; }
+    }
+
+    [Theory]
+    [InlineData("BUILDING_NAGA_BANK", "BankMagiVault")]
+    [InlineData("BUILDING_CYCLOPS_STOCKPILE", "BankElementalsStockpile")]
+    [InlineData("BUILDING_NAGA_TEMPLE", "BankNagaTemple")]
+    [InlineData("BUILDING_SHIP_GALEON", null)]
+    public void BankRecordFollowsTheBuildingType(string type, string? bank)
+    {
+        // 009cc570: building type (+0x10c) → the RPGStats CreatureBanks field of that type (0x2f → +0xf78, 0x7f → +0x10e0).
+        Assert.Equal(bank, Data.AdventureDb.BankFor(type));
+        if (bank != null) Assert.True(f.Db.Banks.ContainsKey(bank));
+    }
+
     static Resources Diff(Resources a, Resources b) => new(a.Wood - b.Wood, a.Ore - b.Ore, a.Mercury - b.Mercury,
         a.Crystal - b.Crystal, a.Sulfur - b.Sulfur, a.Gem - b.Gem, a.Gold - b.Gold);
 

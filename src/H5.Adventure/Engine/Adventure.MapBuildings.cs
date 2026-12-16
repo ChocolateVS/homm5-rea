@@ -30,8 +30,12 @@ public sealed partial class Adventure
     /// </summary>
     static readonly float[] HillFortRatio = { 0f, 0.5f, 1f, 1.25f, 1.5f, 1.75f, 2f };
 
-    /// <summary>Gold cost a Cartographer asks when the map instance does not set one (fan manual p.266).</summary>
-    const int DefaultCartographerCost = 1000;
+    /// <summary>
+    /// Gold cost a Cartographer asks when the map instance does not set one: its constructor 004b9330 copies the
+    /// instance's Cost (+0x98) to the object (+0xc8, read by the visit 004b9c80 at −0x2c) with no default of its own,
+    /// and types.xml gives AdvMapCartographer.Cost no DefaultValue, so a missing Cost reads 0.
+    /// </summary>
+    const int DefaultCartographerCost = 0;
 
     /// <summary>The hero visits the object as if it had stepped on it (Lua MakeHeroInteractWithObject; tests).</summary>
     public void InteractWithObject(HeroState h, int obj) => Visit(h, O(obj));
@@ -248,7 +252,12 @@ public sealed partial class Adventure
         return null;
     }
 
-    /// <summary>War Machine Factory: every machine at its standard price (fan manual p.266).</summary>
+    /// <summary>
+    /// War Machine Factory: the screen's price list 00cd3f50 (from 006ee160) with no town takes each machine's record
+    /// gold (+0x88, FUN_0089fc10) — the town's ×3 rule (town vf 0xec = 00cceae0) is not asked; the screen builds
+    /// CBuyWarMachineCmd (006ecdd0) with that gold, and its execute 004f4d10 refuses a machine the hero has (vf 0x70),
+    /// spends a purse of that gold alone (00423c20, player vf 0xe0) and gives the machine (vf 0x68).
+    /// </summary>
     string? DoBuyFactoryWarMachine(BuyFactoryWarMachineCmd c)
     {
         var p = Current;
@@ -266,8 +275,9 @@ public sealed partial class Adventure
             default: return "not for sale";
         }
         if (owned) return "already owned";
-        if (!p.Purse.CanAfford(wm.Cost)) return "not enough resources";
-        Give(p, Purse.Scale(wm.Cost, -1));
+        var price = new Resources(0, 0, 0, 0, 0, 0, wm.Cost.Gold);
+        if (!p.Purse.CanAfford(price)) return "not enough resources";
+        Give(p, Purse.Scale(price, -1));
         owned = true;
         Emit(new ArmyChanged(h.Id, -1));
         return null;

@@ -94,8 +94,11 @@ public static class ProtocolInfo
     /// 44: the puzzle's frozen visit count (<c>PlayerState.PuzzleVisits</c>, 00a7f880 not reached without a live Tear) and
     /// no Town Portal from a town (008652f0 case 0x33, hero vf 0x1c).
     /// 45: Consume Artifact takes the stack's whole artifact away (004bcb50): its stats, luck, morale and protection too.
-    /// 46: a map objective's Award is given once on completion (00c5fc90; saved objective flag <c>AwardGiven</c>).</summary>
-    public const int Version = 46;
+    /// 46: a map objective's Award is given once on completion (00c5fc90; saved objective flag <c>AwardGiven</c>).
+    /// 47: War Machine Factory charges the record's gold only (00cd3f50), a Cartographer without Cost asks 0 (004b9330),
+    /// BUILDING_NAGA_TEMPLE is a creature bank (BankNagaTemple, 009cc570), the siege tower / moat factor is the chopped
+    /// FDIV of 00cd21c0 with no minimum town level.</summary>
+    public const int Version = 47;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
