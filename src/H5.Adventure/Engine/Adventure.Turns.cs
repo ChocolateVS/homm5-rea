@@ -738,14 +738,30 @@ public sealed partial class Adventure
         return null;
     }
 
+    /// <summary>
+    /// A player's elimination, player vf 0x7c = 004fef30: his towns are let go first (player vf 0xc4 list, vf 0xd0 each);
+    /// then every hero of his (vf 0xc0 list) leaves through world vf 0xf4(hero, no winner) = 009968b0, the beaten-hero
+    /// path: 00996820 takes the map hero off (a sailing hero's ship with him, world vf 0xf0 = 00994040) and the owner's
+    /// hero death 004fe5b0 (player vf 0x148) follows — a hero of the pool's return set goes the flight path (vf 0x140 =
+    /// 004fe770), else the death (Grail taken off, the one-creature army, back to the pool unless in the player's list),
+    /// as a dismiss (<see cref="DismissHero"/>); then the flagged objects of both floors (world vf 0x28(0 / 1), owner vf 4
+    /// = the player → vf 8(world, 0, 0)) and his caravans (world caravan list +0x174 = vf 0x90, owner vf 0x24) come off
+    /// the map (world vf 0xec = 00993f90: off the list and the grid, the object-removed notice). GAP-detail: the closing
+    /// world vf 0x180 → vf 0x30(player, flag) call (skipped under world vf 0x138) is not identified.
+    /// </summary>
     void Eliminate(PlayerState p)
     {
         if (!p.Alive) return;
         p.Alive = false;
-        foreach (var h in S.Heroes.Where(h => h.Owner == p.Index && h.Alive)) { h.Alive = false; Emit(new HeroRemoved(h.Id, "player eliminated")); }
         foreach (var t in S.Towns.Where(t => t.Owner == p.Index)) { t.Owner = -1; t.OwnedSinceDay = S.Day; }
         ReleaseUnplacedTowns(p.Index);
+        foreach (var h in S.Heroes.Where(h => h.Owner == p.Index && h.Alive).ToList())
+        {
+            if (S.TavernReturnAfterDeath.Contains(h.DefId)) RetreatHero(h, surrender: false, new List<ArmySlot>(), null, reason: "player eliminated");
+            else HeroDeath(h, "player eliminated");
+        }
         foreach (var os in S.Objects.Values.Where(o => o.Owner == p.Index)) os.Owner = -1;
+        foreach (var c in S.Caravans.Where(c => c.Owner == p.Index).ToList()) RemoveCaravan(c, "player eliminated");
         // A ship's flagged owner refresh (00451c90) keeps an owner only while that player's state (vf 0x6c) is not 4.
         foreach (var b in S.Boats.Where(b => b.Owner == p.Index)) b.Owner = null;
         Emit(new PlayerEliminated(p.Index));

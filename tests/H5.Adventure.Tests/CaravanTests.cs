@@ -87,6 +87,20 @@ public class CaravanTests(Fixture f)
     }
 
     [Fact]
+    public void AnEliminatedPlayersCaravansLeaveTheMap()
+    {
+        // Player vf 0x7c = 004fef30: the world caravan list (+0x174, vf 0x90) entries whose owner (vf 0x24) is the player
+        // are removed (world vf 0xec = 00993f90).
+        var (g, town, d) = Setup(f);
+        var tiles = g.CaravanStartTiles(d.Index);
+        Assert.True(tiles.Count > 0);
+        var c = g.CreateScriptCaravan("doomed", town.Owner, tiles[0], town.Pos);
+        Assert.NotNull(c);
+        g.ScriptEliminate(town.Owner);
+        Assert.DoesNotContain(g.S.Caravans, x => x.Id == c!.Id);
+    }
+
+    [Fact]
     public void PurchaseNeedsTheSourceOwnerAndMoney()
     {
         var (g, town, d) = Setup(f);

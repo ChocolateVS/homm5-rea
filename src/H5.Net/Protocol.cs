@@ -116,8 +116,10 @@ public static class ProtocolInfo
     /// 56: the hot-seat Surrender (<c>SurrenderCmd</c>, 0042f460; saved <c>PlayerState.Surrendered</c>).
     /// 57: <c>summon_creatures</c> carries <c>ByAi</c> / <c>Back</c>: the computer's Summon Creatures (00869430 → 00cdf570).
     /// 58: a sailing hero leaving the map (beaten, fled, surrendered, dismissed) takes his ship off it (world vf 0xf0 = 00994040).
-    /// 59: the Ghost Mode view carries the player's ghost fog layer (player +0xc8: "fogRev", "fog") and "inGhostMode".</summary>
-    public const int Version = 59;
+    /// 59: the Ghost Mode view carries the player's ghost fog layer (player +0xc8: "fogRev", "fog") and "inGhostMode".
+    /// 60: a player's elimination (004fef30) lets his towns go first, sends each hero through the beaten-hero path
+    /// (009968b0: his ship off the map, the owner's hero death 004fe5b0 / the flight path for the return set) and removes his caravans.</summary>
+    public const int Version = 60;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

@@ -311,6 +311,22 @@ public class BoatTests(Fixture f)
     }
 
     [Fact]
+    public void An_eliminated_players_sailing_hero_takes_his_ship_off_the_map()
+    {
+        // Player vf 0x7c = 004fef30: every hero of the player leaves through world vf 0xf4(hero, 0) = 009968b0 → 00996820,
+        // which removes a sailing hero's ship (world vf 0xf0 = 00994040), then the owner's hero death 004fe5b0.
+        var (g, h, b, _) = HeroAtShipyard(snatch: false);
+        Assert.True(Do(g, new MoveHeroCmd(h.Id, b.Pos)).Ok);
+        Assert.True(h.InBoat);
+        var r = g.Apply(new SurrenderCmd { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.False(h.Alive);
+        Assert.DoesNotContain(g.S.Boats, x => x.Id == b.Id);
+        Assert.False(h.InBoat);
+        Assert.Contains(r.Events, e => e is HeroRemoved hr && hr.HeroId == h.Id);
+    }
+
+    [Fact]
     public void BoatsSurviveSaveAndLoad()
     {
         var (g, h, b, _) = HeroAtShipyard(snatch: false);
