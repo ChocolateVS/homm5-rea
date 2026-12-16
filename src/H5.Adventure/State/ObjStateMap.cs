@@ -103,6 +103,8 @@ public sealed class ObjStateMap : IDictionary<int, ObjState>, IReadOnlyDictionar
     public readonly struct ReadOnlyView(Dictionary<int, ObjState> d)
     {
         public Dictionary<int, ObjState>.Enumerator GetEnumerator() => d.GetEnumerator();
+        /// <summary>A state read without taking a copy (the caller must only read it).</summary>
+        public bool TryGetValue(int key, out ObjState value) => d.TryGetValue(key, out value!);
     }
 
     ICollection<int> IDictionary<int, ObjState>.Keys => _d.Keys;

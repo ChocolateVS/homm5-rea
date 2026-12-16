@@ -172,6 +172,29 @@ public class ArmyPowerTests(Fixture f)
         Assert.Equal(417000 + 4170, g.StackPower(t.Garrison[0]!, null));
     }
 
+    /// <summary>
+    /// The battle's write-back (004dc920) takes casualties off the stack objects (004bad00) and removes dead stacks
+    /// (army vf 0x14 = 00cd0250): no 00cd04c0, the garrison keeps its base; a stack it adds (vf 0xc = 00cd6310) is a change.
+    /// </summary>
+    [StockFact]
+    public void A_battle_s_casualties_keep_the_garrisons_base_and_an_added_stack_renews_it()
+    {
+        var g = f.NewGame();
+        g.S.MoonWeek = MoonWeek.Nothing;
+        var t = g.S.Towns[0];
+        t.Built.Remove("TB_TAVERN");
+        t.GarrisonAtTavernChange = null;
+        t.Garrison = Army.Empty();
+        t.Garrison[0] = new Stack("CREATURE_PEASANT", 100) { Id = 900001 };
+        t.Garrison[1] = new Stack("CREATURE_PEASANT", 10) { Id = 900002 };
+        g.ScriptUpgradeBuilding(t, "TB_TAVERN");
+        Assert.False(g.GarrisonTavernMorale(t));
+        g.GarrisonBattleWriteBack(t, () => { t.Garrison[0]!.Count = 60; t.Garrison[1] = null; return 0; });
+        Assert.False(g.GarrisonTavernMorale(t));
+        g.GarrisonBattleWriteBack(t, () => { t.Garrison[2] = new Stack("CREATURE_PEASANT", 5) { Id = 900003 }; return 0; });
+        Assert.True(g.GarrisonTavernMorale(t));
+    }
+
     [StockFact]
     public void The_join_ratio_divides_the_sums_and_a_courtier_scales_it()
     {

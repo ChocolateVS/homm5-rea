@@ -106,8 +106,11 @@ public static class ProtocolInfo
     /// chopped), the think's own unit without its ATB bonus term, flee rule 1 (FUN_00c97040), the gate open while a unit stands in it.
     /// 51: Ghost Mode possession rolled per activation in combat (<c>BattleState.GhostPossess</c>, <c>Unit.Possessed</c>;
     /// 008a6c40 → 008a19e0), no longer doubled base stats for the whole battle.
-    /// 52: Ghost Mode battles against map monsters always carry the possess levels (empty with no possessor) and log each roll.</summary>
-    public const int Version = 52;
+    /// 52: Ghost Mode battles against map monsters always carry the possess levels (empty with no possessor) and log each roll.
+    /// 53: the flagged objects' nearest town by the new game's mode-7 flood (<c>AdvState.TownLinks</c>, 0041e600), read by
+    /// the AI's capture bonus (00a79700); the AI search floods take the danger map (00872620) as node tuples (00c09d90); a
+    /// battle's casualties keep a heroless garrison's stored morale base (004dc920).</summary>
+    public const int Version = 53;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

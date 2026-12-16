@@ -327,8 +327,8 @@ public sealed partial class Adventure
     /// A town tavern built after the garrison's last slot change is not seen until the next one (the exe keeps the old
     /// base until the next 00cd04c0, whose only callers are the garrison's slot set / add 00cd6270 / 00cd6310 = town army
     /// vtable slots 00e95808 / 00e95804): <see cref="GarrisonTavernMorale"/>.
-    /// GAP-detail: a slot change is taken as any change of a slot's stack id or count; whether the battle write-back
-    /// (004dc920) goes through the slot setters is not traced.
+    /// A slot change is taken as any change of a slot's stack id or count, except the battle write-back
+    /// (<see cref="GarrisonBattleWriteBack"/>).
     /// </summary>
     /// <summary>
     /// Whether a heroless garrison's stored morale base holds the tavern's +1 (00cd04c0 → 0045b7a0(army, town vf 0x34(4)
@@ -341,6 +341,22 @@ public sealed partial class Adventure
         bool now = t.Level("TB_TAVERN") > 0;
         if (t.GarrisonAtTavernChange is not { } sig || now == t.TavernBeforeChange) return now;
         return GarrisonSignature(t).AsSpan().SequenceEqual(sig) ? t.TavernBeforeChange : now;
+    }
+
+    /// <summary>
+    /// The battle's write-back to a town garrison with the stored morale base kept: the finish 004dc920 removes a dead
+    /// stack through army vf 0x14 (town army vtable 00e957f8 +0x14 = 00cd0250) and takes the casualties off the stack
+    /// object (004bad00), neither of which reaches 00cd04c0; only a stack the battle adds (tactics 004e1880 / the finish,
+    /// army vf 0xc = 00cd6310) is a slot change. So a garrison that still held the base from before a tavern change keeps
+    /// it unless a stack was added.
+    /// </summary>
+    public T GarrisonBattleWriteBack<T>(TownState t, Func<T> writeBack)
+    {
+        bool held = t.GarrisonAtTavernChange is { } sig && GarrisonSignature(t).AsSpan().SequenceEqual(sig);
+        var before = new HashSet<Stack>(t.Garrison.Where(x => x != null)!, ReferenceEqualityComparer.Instance);
+        var r = writeBack();
+        if (held && !t.Garrison.Any(x => x != null && !before.Contains(x))) t.GarrisonAtTavernChange = GarrisonSignature(t);
+        return r;
     }
 
     static int[] GarrisonSignature(TownState t)

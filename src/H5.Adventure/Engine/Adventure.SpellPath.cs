@@ -27,8 +27,11 @@ public readonly record struct DimensionDoorSettings(bool Enabled, int MoveCost, 
 /// <param name="Ship">w1 bit 0x1000000: a ship is built on a slipway on the way (set on that step, inherited by every later one).</param>
 /// <param name="State">The node's tuple (node +0x20) state: the guards on the way merged by 009d19a0 / 009d1700 (AI mode 1).</param>
 /// <param name="Value">The node's tuple value (node +0x28).</param>
+/// <param name="DangerState">The node's danger tuple (node +0x30, 00c09d90): −1 on a tile of the danger map (pf +0xc) above 0, else 0.</param>
+/// <param name="DangerValue">The danger tuple's value (node +0x38): −danger there, else 0.</param>
 public readonly record struct FloodNode(Tile Tile, int Cost, int Priority, bool CanStop, bool Action, bool Boat, bool Landing, int Casts,
-                                        bool Portal = false, bool Summon = false, bool Late = false, bool Ship = false, int State = 0, long Value = 0);
+                                        bool Portal = false, bool Summon = false, bool Late = false, bool Ship = false, int State = 0, long Value = 0,
+                                        int DangerState = 0, long DangerValue = 0);
 
 /// <summary>
 /// The AI destination flood's extras (pathfinder mode 1 from 0086c010): the destination evaluator (pf +0x94 = AI +0xc8,
@@ -36,7 +39,9 @@ public readonly record struct FloodNode(Tile Tile, int Cost, int Priority, bool 
 /// </summary>
 /// <param name="Guard">(state, value) of fighting a neutral stack, as the destination value gives it.</param>
 /// <param name="Slipways">Water tiles where the player can have a ship built now, with the shipyard / town object (00bcbd80).</param>
-public sealed record AiFloodSettings(Func<MapObject, (int State, long Value)> Guard, IReadOnlyDictionary<Tile, int> Slipways);
+/// <param name="Danger">The danger map (pf +0xc = AI +0xc4, 00c27740 filled by 00872620): its value per tile (vf 0), absent = 0; null = none.</param>
+public sealed record AiFloodSettings(Func<MapObject, (int State, long Value)> Guard, IReadOnlyDictionary<Tile, int> Slipways,
+                                     IReadOnlyDictionary<Tile, int>? Danger = null);
 
 /// <summary>Result of <see cref="Adventure.SpellFlood"/>: the best node of every reached tile and its parent tile.</summary>
 public sealed class SpellFloodResult
@@ -75,8 +80,8 @@ public sealed partial class Adventure
     {
         public Tile T, Origin;
         public bool Layer, CanStop, Action, Landing, Portal, Root, Boat, Summon, Ship, Air;
-        public int W2, W3, W4, Casts, State;
-        public long Value;
+        public int W2, W3, W4, Casts, State, DState;
+        public long Value, DValue;
         public Tile? Parent, G18;
     }
 
@@ -120,8 +125,13 @@ public sealed partial class Adventure
     /// are taken in insertion order; the town's tile (town vf 0xc4) is taken as its entrance (<see cref="EntranceOf"/>).
     /// AI mode 1 (<paramref name="ai"/> set, the destination search 0086c010): the shipyard edge (provider vf 0,
     /// 0x1000002, + 250) and the guards on the way (<see cref="GuardsOnTheWay"/>) with the node tuple (node +0x20)
-    /// deciding a tile's node before the priority; without it the main-grid replacement compares w3 only. The danger
-    /// values of pf +0xc (00c09d90) stay out of the tuple (the AI tests its danger tiles at the destination).
+    /// deciding a tile's node before the priority; without it the main-grid replacement compares w3 only.
+    /// The danger map (pf +0xc, <see cref="AiFloodSettings.Danger"/>; 00c09d90 0x00c09f3e..0x00c0a0f7): a node whose cost
+    /// (source w2 + step) is above the hero's movement points (pf +0x50; w1 0x800000) onto a tile of danger D &gt; 0 from
+    /// a source of danger ≤ 0 is refused (settings +0x60 is clear in mode 1); else its danger tuple (node +0x30) is
+    /// (−1, −D) when D &gt; 0, (0, 0) otherwise; a node over the movement from a source that is not merges the source's
+    /// danger tuple into its own tuple (node +0x20, 009d1250 on the caller's tuple); the replacement compares
+    /// merge(+0x20, +0x30) of both nodes.
     /// </summary>
     public SpellFloodResult SpellFlood(HeroState h, int limit, DimensionDoorSettings dd, AiFloodSettings? ai = null, Tile? from = null)
     {
@@ -168,23 +178,46 @@ public sealed partial class Adventure
 
 
         // Whether a node with these values would enter the main grid (checked before it is built).
-        bool Accepts(Tile t, int w2, int w3, int st, long v)
+        bool Accepts(Tile t, int w2, int w3, int st, long v, int ds = 0, long dv = 0)
         {
             if (limit > 0 && w2 > limit) return false;
             if (Main(t) is not { } old) return true;
             // 00c09d90 (AI mode 1): a better tuple wins whatever the priority (00c070c0 / 009d1210), an equal one needs a
-            // lower priority.
+            // lower priority; each side's tuple is merge(+0x20, +0x30).
             if (ai != null)
             {
-                if (TupleBetter(old.State, old.Value, st, v)) return false;
-                return TupleBetter(st, v, old.State, old.Value) || old.W3 > w3;
+                var (ns, nv) = MergeTuple(st, v, ds, dv);
+                var (os, ov) = MergeTuple(old.State, old.Value, old.DState, old.DValue);
+                if (TupleBetter(os, ov, ns, nv)) return false;
+                return TupleBetter(ns, nv, os, ov) || old.W3 > w3;
             }
             return old.W3 > w3;
         }
 
-        void Relax(FNode n)
+        // 00c09d90's danger part (pf +0xc): false = refused; else the node's danger tuple, and its own tuple takes the
+        // source's danger tuple when the node is the first over the hero's movement points.
+        bool Danger(FNode src, Tile t, int w2, ref int st, ref long v, out int ds, out long dv)
         {
-            if (!Accepts(n.T, n.W2, n.W3, n.State, n.Value)) return;
+            ds = 0; dv = 0;
+            if (ai?.Danger is not { } dm) return true;
+            int d = dm.GetValueOrDefault(t);
+            bool over = w2 > h.MovePoints;
+            if (d > 0)
+            {
+                if (over && dm.GetValueOrDefault(src.T) <= 0) return false;
+                ds = -1; dv = -d;
+            }
+            if (over && src.W2 <= h.MovePoints) (st, v) = MergeTuple(st, v, src.DState, src.DValue);
+            return true;
+        }
+
+        void Relax(FNode n, FNode? src = null)
+        {
+            if (src != null)
+            {
+                if (!Danger(src, n.T, n.W2, ref n.State, ref n.Value, out n.DState, out n.DValue)) return;
+            }
+            if (!Accepts(n.T, n.W2, n.W3, n.State, n.Value, n.DState, n.DValue)) return;
             PutMain(n);
             pq.Enqueue(n, (n.W3, seq++));
         }
@@ -205,7 +238,7 @@ public sealed partial class Adventure
             var portal = PortalStartTiles(h);
             foreach (var t in portal)
                 Relax(new FNode { T = t, Origin = t, W2 = h.MovePoints, W3 = dd.LandDayMove + 200 + (portal.Count - 1) * 500 + h.MovePoints,
-                                  W4 = dd.LandDayMove, Boat = start.Boat, CanStop = true, Portal = true, Root = true, Parent = h.Pos });
+                                  W4 = dd.LandDayMove, Boat = start.Boat, CanStop = true, Portal = true, Root = true, Parent = h.Pos }, start);
         }
 
         while (pq.TryDequeue(out var cur, out _))
@@ -215,7 +248,7 @@ public sealed partial class Adventure
                 if (!layer.TryGetValue(cur.T, out var lc) || lc != cur) continue;
                 if (cur.T != cur.Origin && DimensionDoorLandingOk(h, cur.T, cur.Boat) && Main(cur.Origin) is { } org)
                     Relax(new FNode { T = cur.T, Origin = cur.T, W2 = org.W2, W3 = cur.W3 + 500, W4 = cur.W4, Casts = cur.Casts, CanStop = true,
-                                      Landing = true, Portal = org.Portal, Boat = cur.Boat, Parent = cur.Origin, Ship = cur.Ship, State = cur.State, Value = cur.Value, G18 = cur.G18 });
+                                      Landing = true, Portal = org.Portal, Boat = cur.Boat, Parent = cur.Origin, Ship = cur.Ship, State = cur.State, Value = cur.Value, G18 = cur.G18 }, cur);
                 foreach (var (dx, dy) in FloodDirs)
                 {
                     var nx = cur.T.Offset(dx, dy);
@@ -267,7 +300,7 @@ public sealed partial class Adventure
                     int c = memo.Land.Cost(cur.T, nx, h.MovePoints - w2);
                     c = w4 < c ? landDay + w4 : w4;
                     Relax(new FNode { T = nx, Origin = nx, W2 = w2 + c, W3 = cur.W3 + c + 500, W4 = seaDay, Casts = cur.Casts, Portal = cur.Portal,
-                                      Boat = true, Summon = true, Parent = cur.T, Ship = cur.Ship, State = cur.State, Value = cur.Value, G18 = cur.G18 });
+                                      Boat = true, Summon = true, Parent = cur.T, Ship = cur.Ship, State = cur.State, Value = cur.Value, G18 = cur.G18 }, cur);
                     continue;
                 }
                 // 00c07f80 shipyard edge (provider vf 0 = 00bcbd80): onto a slipway where a ship can be built now, from a
@@ -279,7 +312,7 @@ public sealed partial class Adventure
                     int c = memo.Land.Cost(cur.T, nx, h.MovePoints - w2);
                     c = w4 < c ? landDay + w4 : w4;
                     Relax(new FNode { T = nx, Origin = nx, W2 = w2 + c, W3 = cur.W3 + c + ShipyardPenalty, W4 = seaDay, Casts = cur.Casts,
-                                      Portal = cur.Portal, Boat = true, Ship = true, Parent = cur.T, State = cur.State, Value = cur.Value, G18 = cur.G18 });
+                                      Portal = cur.Portal, Boat = true, Ship = true, Parent = cur.T, State = cur.State, Value = cur.Value, G18 = cur.G18 }, cur);
                     continue;
                 }
                 bool crossed = (levitates || flies) && !boat && water && BoatAt(nx) == null && memo.Cross(nx, false);
@@ -309,7 +342,11 @@ public sealed partial class Adventure
                 long nv = cur.Value;
                 var g18 = cur.G18;
                 if (ai != null && !GuardsOnTheWay(ai, memo, nx, ref ns, ref nv, ref g18)) continue;
-                if (!Accepts(nx, w2 + step, cur.W3 + step, ns, nv) && !(boat && !water)) continue;
+                if (!(boat && !water))
+                {
+                    int es = ns, eds; long ev = nv, edv;
+                    if (!Danger(cur, nx, w2 + step, ref es, ref ev, out eds, out edv) || !Accepts(nx, w2 + step, cur.W3 + step, es, ev, eds, edv)) continue;
+                }
                 // 00c07f80: from a ship only cell type 1 is a shore; another kind is blocked.
                 if (boat && !water && f.Kind.Length == f.Width * f.Height && f.Kind[nx.Y * f.Width + nx.X] != TileKind.Land)
                 {
@@ -337,7 +374,7 @@ public sealed partial class Adventure
                 }
                 Relax(new FNode { T = nx, Origin = nx, W2 = w2 + step, W3 = cur.W3 + step, W4 = n4, Casts = cur.Casts, Portal = cur.Portal,
                                   CanStop = canStop, Action = action, Boat = nBoat, Parent = cur.T, Ship = cur.Ship, State = ns, Value = nv, G18 = g18,
-                                  Air = crossed && !nBoat });
+                                  Air = crossed && !nBoat }, cur);
             }
         }
     }
@@ -350,7 +387,7 @@ public sealed partial class Adventure
         {
             var n = main(t)!;
             res.Nodes[t] = new FloodNode(t, n.W2, n.W3, n.CanStop, n.Action, n.Boat, n.Landing, n.Casts, n.Portal, n.Summon, n.W2 > movePoints,
-                                         n.Ship, n.State, n.Value);
+                                         n.Ship, n.State, n.Value, n.DState, n.DValue);
             if (n.Parent is { } p) res.Parent[t] = p;
         }
         return res;

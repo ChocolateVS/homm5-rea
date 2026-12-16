@@ -20,7 +20,7 @@ public class SpellAvailabilityTests(Fixture f)
         map.SpellIds.Clear();
         map.SpellIds.AddRange(spells);
         // The map's own shrines draw from the deck at set-up; leave it untouched for the tests.
-        map.Objects.RemoveAll(o => o.Kind == ObjectKind.Shrine);
+        foreach (var o in map.Objects) if (o.Kind == ObjectKind.Shrine) o.Kind = ObjectKind.Static;   // inert, the object indices kept
         return Engine.Adventure.NewGame(f.Db, map, GameSetup.AllPlayers(map, 0, 7)).Game;
     }
 

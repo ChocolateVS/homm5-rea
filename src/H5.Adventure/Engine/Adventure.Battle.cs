@@ -853,14 +853,14 @@ public sealed partial class Adventure
             }
             else if (pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } t && defHero == null)
             {
-                SaveArrangement(t.Placements, SetArmy(t.Garrison, c.DefenderSurvivors, c.DefenderOutcome), c.DefenderOutcome, town: true);
+                SaveArrangement(t.Placements, GarrisonBattleWriteBack(t, () => SetArmy(t.Garrison, c.DefenderSurvivors, c.DefenderOutcome)), c.DefenderOutcome, town: true);
             }
             if (pb.VirtualTown is { } keptTown)
             {
                 // The record town stays its owner's, with its garrison hero (who joined his owner when the town was built:
                 // VirtualHeroJoined). GAP: a record hero the database lacks (PendingBattle.VirtualHeroDef) or one his
                 // owner's full hero list did not take (004fea50) is dropped with the battle.
-                if (defHero == null) SaveArrangement(keptTown.Placements, SetArmy(keptTown.Garrison, c.DefenderSurvivors, c.DefenderOutcome), c.DefenderOutcome, town: true);
+                if (defHero == null) SaveArrangement(keptTown.Placements, GarrisonBattleWriteBack(keptTown, () => SetArmy(keptTown.Garrison, c.DefenderSurvivors, c.DefenderOutcome)), c.DefenderOutcome, town: true);
                 KeepVirtualTown(pb, keptTown);
                 if (keepVirtualHero && keptTown.Unplaced) KeepVirtualHero(defHero!, keptTown);
             }

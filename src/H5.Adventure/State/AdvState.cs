@@ -917,6 +917,13 @@ public sealed class AdvState
     /// when the map's ids are not traced (and in older saves); a hero without an entry keys on its own id.
     /// </summary>
     public Dictionary<string, int>? HeroWorldIds;
+    /// <summary>
+    /// The flagged objects' nearest town by the new game's mode-7 flood (0041e600; object +0x28 / +0x2c through vf 0x34 /
+    /// 0x38): map object index → [the town's map object index, the flood cost n]. Set once at a new game; null when no
+    /// object was reached (and in older saves: every link unset, as n &lt; 0). See <c>Adventure.ComputeTownLinks</c>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<int, int[]>? TownLinks;
     /// <summary>CWorld +0x100: the moon calendar (null only for states saved before it existed).</summary>
     public MoonCalendarState? Moon;
     /// <summary>CWorld +0x198: players that bought a week at a Tower of Astrologer this week.</summary>

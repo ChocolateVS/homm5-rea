@@ -18,7 +18,7 @@ public class ArtifactInstanceTests(Fixture f)
         var map = f.Loader.Load(MapCatalog.Find(f.Fs, f.Install, "A2M1")!);
         map.SpellIds.Clear();
         map.SpellIds.AddRange(spells);
-        map.Objects.RemoveAll(o => o.Kind == ObjectKind.Shrine);
+        foreach (var o in map.Objects) if (o.Kind == ObjectKind.Shrine) o.Kind = ObjectKind.Static;   // inert, the object indices kept
         return Engine.Adventure.NewGame(f.Db, map, GameSetup.AllPlayers(map, 0, 7)).Game;
     }
 

@@ -850,24 +850,39 @@ public sealed partial class OriginalAdventureAI
     }
 
     /// <summary>
-    /// Tiles in reach of a stronger enemy hero: its path-cost flood up to reach = move points ·
-    /// SearchDangerEnemyMobilityMultiplier + SearchDangerEnemyMobilityBonus (exe FUN_00872330). GAP-detail: which
-    /// heroes count as dangerous (here: army power above ours) is reconstructed.
+    /// The danger map (exe FUN_00872620 into AI +0xc4, an 00c27740 tile map read by the search flood as pf +0xc): with
+    /// t = max(0, 004ea5c0(our hero, 2) − 004ea5c0(our hero, 0)), every hero (vf 0xc0, 004e9280) of the players 1..8
+    /// playing (vf 0x6c = 1) and not allied to ours (00a85030) floods (00872330: path mode 2 with its own settings
+    /// 00ceb190(hero, 2), limit trunc(chop(chop(move points (vf 0xfc) · +0x220) + +0x224)) under a chop control word);
+    /// every node adds X − (its cost w2 &gt;&gt; 5) to its tile (vf 0 read, vf 4 write; 0x008725a7..0x008725d3), X = the
+    /// enemy's 004ea5c0(enemy, 0) — on a tile whose cell object (+0x10 = 2 / 3) is a town (vf 0x3c) of our player (vf 0xbc)
+    /// max(0, 004ea5c0(enemy, 1) − t). No power filter: every enemy hero counts. GAP-details: a cell object whose
+    /// vf 0x54 answers vf 0xc false is skipped (not identified; not skipped here); the flood is
+    /// <see cref="Engine.Adventure.ReachableCosts"/> (mode 2's guard stops as our guard rule); a hero standing in a
+    /// town (00872330's start from vf 0x54 → vf 0xc4) is skipped as garrisoned; heroes on another floor are skipped
+    /// (the map is per floor of the search).
     /// </summary>
-    static HashSet<Tile> DangerTiles(Engine.Adventure g, HeroState h, AdventureAiStats st, double myPower)
+    internal static Dictionary<Tile, int> DangerMap(Engine.Adventure g, HeroState h, AdventureAiStats st, AdventureDifficulty diff)
     {
         // Owners are map player numbers; the state's player list holds only the players in the game.
         var team = g.Player(h.Owner)?.Team;
-        var set = new HashSet<Tile>();
+        var map = new Dictionary<Tile, int>();
+        long t = Math.Max(0, AiArmyPower(g, st, diff, h.Army.Live(), h, 2) - AiArmyPower(g, st, diff, h.Army.Live(), h, 0));
         foreach (var x in g.S.Heroes)
         {
             if (!x.Alive || x.Owner < 0 || x.Owner == h.Owner || g.Player(x.Owner)?.Team == team || x.Pos.Floor != h.Pos.Floor || x.Garrisoned) continue;
-            if (g.ArmyPower(x.Army.Live(), x) <= myPower) continue;
+            int est0 = (int)AiArmyPower(g, st, diff, x.Army.Live(), x, 0);
+            long e1 = AiArmyPower(g, st, diff, x.Army.Live(), x, 1) - t;
+            int e = (int)(e1 < 0 ? 0 : e1);
             // 00872330: trunc(chop(chop(move points (vf 0xfc) · +0x220) + +0x224)) under an explicit chop control word.
             int reach = (int)X87.Add(X87.Mul(x.MaxMovePoints, (float)st.SearchDangerEnemyMobilityMultiplier), (float)st.SearchDangerEnemyMobilityBonus);
-            set.UnionWith(g.ReachableCosts(x, reach).Keys);
+            foreach (var (tile, cost) in g.ReachableCosts(x, reach))
+            {
+                bool ourTown = g.TownAt(tile) is { } tn && tn.Owner == h.Owner;
+                map[tile] = unchecked(map.GetValueOrDefault(tile) + ((ourTown ? e : est0) - (int)((uint)cost >> 5)));
+            }
         }
-        return set;
+        return map;
     }
 
     static ulong Mix(params ulong[] parts)

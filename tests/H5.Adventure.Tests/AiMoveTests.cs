@@ -88,6 +88,30 @@ public class AiMoveTests(Fixture f)
     }
 
     [Fact]
+    public void The_danger_map_gives_a_node_its_danger_tuple_and_refuses_a_step_into_it_beyond_today()
+    {
+        // 00c09d90 0x00c09f3e..0x00c0a0f7: (−1, −D) at node +0x30; a node over the movement points onto D > 0 from a
+        // source of danger ≤ 0 is refused.
+        var g = f.NewGame("A1L10");
+        var h = g.S.Heroes.First(x => x.Alive && !x.InBoat);
+        var plain = g.SpellFlood(h, 0, default, Ai((0, 0)));
+        var near = plain.Nodes.Values.First(n => n.Tile != h.Pos && !n.Boat && !n.Action && n.Cost <= h.MovePoints
+                                                 && Math.Abs(n.Tile.X - h.Pos.X) <= 1 && Math.Abs(n.Tile.Y - h.Pos.Y) <= 1).Tile;
+        var danger = new Dictionary<Tile, int> { [near] = 50 };
+        var flood = g.SpellFlood(h, 0, default, new AiFloodSettings(_ => (0, 0), new Dictionary<Tile, int>(), danger));
+        Assert.Equal((-1, -50L), (flood.Nodes[near].DangerState, flood.Nodes[near].DangerValue));
+        int mp = h.MovePoints;
+        try
+        {
+            h.MovePoints = 0;
+            var late = g.SpellFlood(h, 0, default, new AiFloodSettings(_ => (0, 0), new Dictionary<Tile, int>(), danger));
+            Assert.False(late.Nodes.ContainsKey(near));
+            Assert.True(late.Nodes.Count > 1);
+        }
+        finally { h.MovePoints = mp; }
+    }
+
+    [Fact]
     public void Guards_on_the_way_pass_a_good_fight_merge_a_bad_one_and_stop_at_a_refused_one()
     {
         var g = f.NewGame("A1L10");

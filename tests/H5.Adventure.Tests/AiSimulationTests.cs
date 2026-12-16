@@ -132,6 +132,24 @@ public class AiSimulationTests(Fixture f)
     }
 
     [Fact]
+    public void Capture_bonus_and_town_links_follow_the_exe()
+    {
+        // 0x00a799db..0x00a79a03: ftol(chop(chop(a·b / n) + 1.0) · value).
+        Assert.Equal(3142, OriginalAdventureAI.CaptureBonus(100, 15, 700, 1000));
+        Assert.Equal(-2000, OriginalAdventureAI.CaptureBonus(100, 15, 1500, -1000));
+        // 0041e600: every flagged object reached takes its nearest town; a town links itself at cost 0.
+        var g = f.NewGame("A2M1", 5);
+        Assert.NotNull(g.S.TownLinks);
+        foreach (var (obj, l) in g.S.TownLinks!)
+        {
+            Assert.True(H5.Adventure.Engine.Adventure.IsFlagged(g.Map.Objects[obj]));
+            Assert.Equal(H5.Adventure.Map.ObjectKind.Town, g.Map.Objects[l[0]].Kind);
+            Assert.InRange(l[1], 0, H5.Adventure.Engine.Adventure.TownLinkLimit);
+            if (g.Map.Objects[obj].Kind == H5.Adventure.Map.ObjectKind.Town) Assert.Equal((obj, 0), (l[0], l[1]));
+        }
+    }
+
+    [Fact]
     public void Plain_stack_value_is_power_times_hundred_times_count()
     {
         // FUN_004e9b90 with no hero, no week effect and no creature artifact: every adjustment is zero.

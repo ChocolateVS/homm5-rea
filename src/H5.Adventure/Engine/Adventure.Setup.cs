@@ -38,6 +38,7 @@ public sealed partial class Adventure
         g.ComputeWorldIds();
         g.ApplyStartBonuses(setup);
         g.SetupBoats();
+        g.ComputeTownLinks();
         g.SetupHeroPool();
         g.SetupRandomPrisoners();
         g.RefillTavernsWeekly();

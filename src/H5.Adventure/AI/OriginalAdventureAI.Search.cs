@@ -65,10 +65,10 @@ public sealed partial class OriginalAdventureAI
         // (see SpellFlood). The node tuples make a narrower flood differ from a cut of a wider one, so each attempt floods.
         _dd = DimensionDoorSettingsFor(g, h, st);
         var guardValues = new Dictionary<int, (int, long)>();
-        var ai = new AiFloodSettings(m => GuardValue(g, h, m, diff, st, guardValues), Slipways(g, h.Owner));
-        // 0086c570: no danger check either for a PB_HUNTER player while some playing player is PB_VICTIM (00866bd0;
-        // player vf 0x21c = the map player record's Behaviour +0x20).
-        var danger = diff.CheckHeroesDanger && !HunterWithVictim(g, h.Owner) ? DangerTiles(g, h, st, myPower) : new HashSet<Tile>();
+        // 0086c570: the danger map (AI +0xc4 → pf +0xc) only with CheckHeroesDanger, and not for a PB_HUNTER player while
+        // some playing player is PB_VICTIM (00866bd0; player vf 0x21c = the map player record's Behaviour +0x20).
+        var danger = diff.CheckHeroesDanger && !HunterWithVictim(g, h.Owner) ? DangerMap(g, h, st, diff) : null;
+        var ai = new AiFloodSettings(m => GuardValue(g, h, m, diff, st, guardValues), Slipways(g, h.Owner), danger);
         var cache = new Dictionary<int, (int, long)>();
         _before = null;
         foreach (int limit in limits)
@@ -77,7 +77,7 @@ public sealed partial class OriginalAdventureAI
             _spellFlood = g.SpellFlood(h, limit, _dd, ai);
             var costs = _spellFlood.Costs();
             var within = new Box<Destination?>();
-            foreach (var p in ChooseWithin(g, h, role, roles, diff, st, claimed, myPower, limit, costs, danger, cache, within)) yield return p;
+            foreach (var p in ChooseWithin(g, h, role, roles, diff, st, claimed, myPower, limit, costs, cache, within)) yield return p;
             var best = within.Value;
             if (best != null && _spellFlood.Route(best.Value.Tile) != null) { result.Value = best; yield break; }
         }
@@ -137,7 +137,7 @@ public sealed partial class OriginalAdventureAI
     /// milliseconds) it pauses (<see cref="AiPhase.Within"/>: the same phase call goes on in the next pump call).
     /// </summary>
     IEnumerable<AiPhase> ChooseWithin(Engine.Adventure g, HeroState h, HeroRole role, Dictionary<int, HeroRole> roles, AdventureDifficulty diff, AdventureAiStats st,
-                              HashSet<int> claimed, double myPower, int maxCost, Dictionary<Tile, int> costs, HashSet<Tile> danger,
+                              HashSet<int> claimed, double myPower, int maxCost, Dictionary<Tile, int> costs,
                               Dictionary<int, (int, long)> cache, Box<Destination?> result)
     {
         var rng = new Rng(Mix(g.S.Rng.S0, (ulong)g.S.Day, (ulong)h.Owner, (ulong)h.Id));
@@ -159,13 +159,8 @@ public sealed partial class OriginalAdventureAI
             }
             var d = new Candidate { O = o, Tile = tile, Cost = cost, State = sv.Item1, Value = sv.Item2 };
             // Priority 1 only adds SearchPositiveAttractorValue (00bc5740): the script reference's "the AI will not risk
-            // its heroes" has no test of its own in the exe; a refused fight keeps its negative state.
-            if (d.State == 0)
-            {
-                // Guards on the way are in the flood's node tuple (009d19a0 / 009d1700, merged below as 00a78940 does).
-                // Danger zones of stronger enemy heroes (FUN_00872330 reach flooded over their path costs).
-                if (danger.Contains(tile)) continue;
-            }
+            // its heroes" has no test of its own in the exe; a refused fight keeps its negative state. Guards on the way
+            // and the danger map are in the flood's node tuples (merged below as 00a78940 does).
             Protect(g, st, diff, h, roles, d, costs);
             dests.Add(d);
         }
@@ -186,16 +181,24 @@ public sealed partial class OriginalAdventureAI
             var o = g.Map.Objects.FirstOrDefault(x => x.Kind is ObjectKind.Monster or ObjectKind.Hero ? x.Pos == last : x.FirstActiveTile == last);
             if (o != null) chosen = new Candidate { O = o, Tile = last, Cost = c, State = prev.State, Value = bestValue };
         }
+        var dangerCleared = new HashSet<Tile>();
         foreach (var d in dests)
         {
             if (Positive(bestState, bestValue) && d.State == 0 && d.Value == 0) continue;   // "discarded neutral for positive previous"
             int s = MergeState(d.State, d.StratState);
             long v = d.Value + d.StratValue;
-            // 00a78940: the destination node's tuple (node +0x20, the guards merged on the way) joins the record.
-            if (_spellFlood != null && _spellFlood.Nodes.TryGetValue(d.Tile, out var fn) && (fn.State != 0 || fn.Value != 0))
+            // 00a78940: the destination node's tuples join the record: node +0x20 (the guards merged on the way), then
+            // node +0x30 (the danger tuple) whose state −1 becomes 0 when the merged state is 3 or the record answers a
+            // threat (+0x40); the values add.
+            if (_spellFlood != null && _spellFlood.Nodes.TryGetValue(d.Tile, out var fn))
             {
                 s = MergeState(s, fn.State);
                 v += fn.Value;
+                // The cleared state is written to the node (+0x30 = 0), so a later record on the tile sees 0 too.
+                if (fn.DangerState == -1 && (s == 3 || d.Threat != null)) dangerCleared.Add(d.Tile);
+                int ds = dangerCleared.Contains(d.Tile) ? 0 : fn.DangerState;
+                s = MergeState(s, ds);
+                v += fn.DangerValue;
             }
             v = hasLast && last == d.Tile
                 ? OldTargetValue(v, (float)st.SearchOldTargetMultiplier)
@@ -612,14 +615,19 @@ public sealed partial class OriginalAdventureAI
     /// The bonus (0x00a79965..0x00a79a03): a flagged object (interface COL offset 0xc8) not ours, linked to a town (vf 0x3c(world)
     /// = 00452200) at cost n = vf 0x38 (+0x2c) &gt; 0, with an income (vf 0x18) or virtual-base vf 0x40 ≠ 0; T = SearchAverageTerrainCost
     /// (+0x210). The link is the nearest town by a map-start flood (0041e600, 00c076d0 mode 7, limit 32000).
-    /// GAP-details: the capture bonus is not applied (the mode-7 flood that sets n is not decoded); the flood is
-    /// the engine's path cost from the destination with the searching hero's movement; beyond-limit costs do not occur
-    /// with our flood (it stops at the limit).
+    /// The bonus is applied to every destination in the loop before its flood (also a lone one), the link and n from
+    /// <see cref="Engine.Adventure.TownLink"/>. GAP-details: the flood is the engine's path cost from the destination
+    /// with the searching hero's movement; beyond-limit costs do not occur with our flood (it stops at the limit); an
+    /// object without income (dwelling, garrison, lighthouse, Den of Thieves, an unowned warren) needs the virtual-base
+    /// vf 0x40 ≠ 0, not traced — taken as 0 (no bonus); the income test is "has a yield" (the moon factors of vf 0x18's
+    /// arguments (1, 0, 0) not traced).
     /// </summary>
     /// <remarks>The damping (0x00a79a5d..0x00a79a9e), see <see cref="DampedValue"/>.</remarks>
     void StrategicPropagation(Engine.Adventure g, HeroState h, AdventureAiStats st, AdventureDifficulty diff, List<Candidate> dests)
     {
         int T = st.SearchAverageTerrainCost, maxCost = unchecked(T * st.SearchStrategicDistance);
+        foreach (var d in dests)
+            if (CaptureLink(g, h, d.O) is int n) d.Value = CaptureBonus(T, diff.StrategicCaptureDistance, n, d.Value);
         if (dests.Count < 2 || maxCost <= 0) return;
         var byTile = new Dictionary<Tile, List<Candidate>>();
         foreach (var d in dests) { if (!byTile.TryGetValue(d.Tile, out var l)) byTile[d.Tile] = l = new(); l.Add(d); }
@@ -647,6 +655,48 @@ public sealed partial class OriginalAdventureAI
 
 public sealed partial class OriginalAdventureAI
 {
+    /// <summary>
+    /// 0x00a79940..0x00a799d9: the n of a destination object that takes the capture bonus — a flagged object (vf 4) not
+    /// the searching player's (vf 4 → +8 vs player vf 0x2c), linked to a town (vf 0x3c(world)) at a cost n = vf 0x38 &gt; 0,
+    /// with an income (vf 0x18 → 009d0770 → not 009d04a0); else null.
+    /// </summary>
+    static int? CaptureLink(Engine.Adventure g, HeroState h, MapObject o)
+    {
+        if (o == null || o.Index < 0 || !Engine.Adventure.IsFlagged(o)) return null;
+        int owner;
+        TownState? town = null;
+        if (o.Kind == ObjectKind.Town)
+        {
+            town = g.S.Towns.Find(t => t.Object == o.Index);
+            if (town == null) return null;
+            owner = town.Owner;
+        }
+        else owner = g.S.Objects.ReadOnly.TryGetValue(o.Index, out var os0) ? os0.Owner : -1;
+        if (owner == h.Owner) return null;
+        if (g.TownLink(o.Index) is not { } link || link.Cost <= 0) return null;
+        bool income = o.Kind switch
+        {
+            ObjectKind.Town => town != null && Enumerable.Range(0, 7).Any(i => g.TownIncome(town)[i] > 0),
+            ObjectKind.Mine => Engine.Adventure.MineYield(o.Shared.Type).Kind >= 0,
+            ObjectKind.AbandonedMine => g.S.Objects.ReadOnly.TryGetValue(o.Index, out var am) && Engine.Adventure.AbandonedMineYield(am.ResourceKind).Kind >= 0,
+            ObjectKind.DwarvenWarren => g.S.Objects.ReadOnly.TryGetValue(o.Index, out var dw) && dw.ResourceKind is >= 1 and <= 5,
+            _ => false,
+        };
+        return income ? link.Cost : null;
+    }
+
+    /// <summary>
+    /// The capture bonus (0x00a799db..0x00a79a03): ftol(chop(chop(a · b / n) + 1.0) · value), a · b an int product
+    /// (IMUL), a = SearchAverageTerrainCost, b = StrategicCaptureDistance; FILD / FIDIV / FADD double / FILD qword / FMULP
+    /// at 24-bit precision, every step chopped; 00d11a60 truncates to 64 bits.
+    /// </summary>
+    public static long CaptureBonus(int a, int b, int n, long value)
+    {
+        float q = X87.Div(unchecked(a * b), n);
+        float q1 = X87.AddExact(q, 1.0);
+        return (long)X87.Mul(q1, value);
+    }
+
     /// <summary>
     /// The damping of <see cref="StrategicPropagation"/> beyond the limit (exe 0x00a79a5d..0x00a79a9e):
     /// ftol(chop(3.0 · T) / chop(chop(chop(3.0 · T) + u) − limit) · v), u = the cost as unsigned (FILD, + 2^32 when
