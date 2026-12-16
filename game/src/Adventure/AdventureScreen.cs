@@ -855,7 +855,7 @@ public partial class AdventureScreen : Control
 
     void DrawFakeCursor()
     {
-        if (FakeMouse is not { } p) return;
+        if (FakeMouse is not { } p) { if (_fakeCursor != null) _fakeCursor.Visible = false; return; }
         _fakeCursor ??= new TextureRect { Name = "FakeCursor", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 100 };
         if (_fakeCursor.GetParent() == null) AddChild(_fakeCursor);
         var (c, days, red) = AdvCursors.Current;
@@ -864,6 +864,7 @@ public partial class AdventureScreen : Control
             _fakeCursor.Texture = cur.Tex;
             _fakeCursor.Size = cur.Tex.GetSize();
             _fakeCursor.Position = p - cur.Hot;
+            _fakeCursor.Visible = true;
         }
     }
 

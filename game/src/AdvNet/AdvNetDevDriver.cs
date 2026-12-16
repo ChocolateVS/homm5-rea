@@ -213,6 +213,8 @@ public partial class AdvNetDevDriver : Node
     }
 
     int _ghostPhase;
+    Vector2? _guardAt;
+    double _lastEnter = -10;
 
     double _hostEndAt = -1;
 
@@ -225,17 +227,28 @@ public partial class AdvNetDevDriver : Node
     {
         var gc = GetTree().CurrentScene?.FindChild("GhostController", true, false) as GhostController;
         var game = LobbyService.Instance.Adventure;
-        if (gc != null && !gc.IsActive && game != null && game.Replica.IsMyTurn)
+        // A message box (the week's box at a turn start) is closed with Enter, so the banners behind it show.
+        if (gc?.GetParent() is Adventure.AdventureScreen { DevModal: true } && _t - _lastEnter > 1)
+        {
+            _lastEnter = _t;
+            Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = true });
+            Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = false });
+        }
+        if (_mode == "host" && gc != null && !gc.IsActive && game != null && game.Replica.IsMyTurn)
         {
             // The active player: end the turn once the other side has done its checks, then show the countdown.
-            if (_hostEndAt < 0 && _stepT > 45) { game.Send(new EndTurnCmd { Player = game.Replica.MyPlayer }); _hostEndAt = _stepT; }
+            if (_hostEndAt < 0 && _stepT > 55) { game.Send(new EndTurnCmd { Player = game.Replica.MyPlayer }); _hostEndAt = _stepT; }
             else if (_hostEndAt >= 0 && _stepT > _hostEndAt + 1.5) { Shot("ghost_countdown_active"); _hostEndAt = double.MaxValue; }
             return;
         }
         if (_hostEndAt == double.MaxValue) { if (_stepT > 60) Finish(); return; }
         if (gc == null || !gc.IsActive)
         {
-            if (_ghostPhase >= 7) { Shot("ghost_after_handover"); Finish(); }
+            if (_ghostPhase >= 7 && game != null && game.Replica.IsMyTurn)
+            {
+                if (_ghostPhase < 9) { _ghostPhase = 9; _stepT = 0; }
+                else if (_stepT > 3) { Shot("ghost_after_handover"); Finish(); }
+            }
             else if (_stepT > 70 && _ghostPhase == 0) { Log($"ghost mode not active for this client ({_mode})"); Finish(); }
             return;
         }
@@ -250,6 +263,7 @@ public partial class AdvNetDevDriver : Node
                 break;
             case 1 when _stepT > 6:
                 Log($"ghosts: {g?["ghosts"]?.ToJsonString()}");
+                gc.DevCenterOnGhost();
                 Shot("ghost_map");
                 gc.DevMove(-1, 0);
                 _ghostPhase = 2; _stepT = 0;
@@ -269,22 +283,35 @@ public partial class AdvNetDevDriver : Node
             case 4 when _stepT > 3:
                 Shot("ghost_info");
                 gc.DevToggleInfo();
-                screen?.JogDialButton();   // GhostGuard: aim SPELL_GHOST_GUARD
-                gc.DevCenterOnEnemyHero();
+                gc.DevCenterOnTarget();
+                // GhostGuard (message JogDialButton, IntParam 1) clicked through the real input path: aim SPELL_GHOST_GUARD.
+                _guardAt = screen?.Hud.Screen.Find("GhostGuard") is { Visible: true } gb ? GetViewport().GetFinalTransform() * gb.GetGlobalRect().GetCenter() : null;
+                if (_guardAt is { } w)
+                {
+                    Input.ParseInputEvent(new InputEventMouseMotion { Position = w, GlobalPosition = w });
+                    Input.ParseInputEvent(new InputEventMouseButton { Position = w, GlobalPosition = w, ButtonIndex = MouseButton.Left, Pressed = true, ButtonMask = MouseButtonMask.Left });
+                }
+                else Log("GhostGuard button not shown");
                 _ghostPhase = 5; _stepT = 0;
                 break;
-            case 5 when _stepT > 1.5 && Adventure.AdventureScreen.FakeMouse == null:
-                Adventure.AdventureScreen.FakeMouse = gc.DevEnemyHeroScreenPos();
+            case 5 when _guardAt is { } up && _stepT > 0.1:
+                Input.ParseInputEvent(new InputEventMouseButton { Position = up, GlobalPosition = up, ButtonIndex = MouseButton.Left, Pressed = false });
+                _guardAt = null;
+                break;
+            case 5 when _stepT > 1.5 && _stepT < 2.5 && Adventure.AdventureScreen.FakeMouse == null:
+                Adventure.AdventureScreen.FakeMouse = gc.DevTargetScreenPos();
+                if (Adventure.AdventureScreen.FakeMouse == null) Log("no ghost test target visible");
                 break;
             case 5 when _stepT > 2.5:
                 Log($"aiming {gc.Casting:X}");
                 Shot("ghost_guard_aim");
                 gc.CancelCast();
-                gc.DevFarTouchEnemyHero();
+                Adventure.AdventureScreen.FakeMouse = null;
+                Log($"far touch: {gc.DevFarTouch()}");
                 _ghostPhase = 6; _stepT = 0;
                 break;
-            case 6 when _stepT > 3:
-                Adventure.AdventureScreen.FakeMouse = null;
+            case 6 when _stepT > 1:
+                gc.DevCenterOnGhost();
                 Log($"after far touch: {g?["ghosts"]?.ToJsonString()} signs {g?["signs"]?.ToJsonString()}");
                 Shot("ghost_far_touch");
                 _ghostPhase = 7; _stepT = 0;

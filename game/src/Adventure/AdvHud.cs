@@ -86,6 +86,7 @@ public partial class AdvHud : Control
     {
         if (ghost == _ghostLook) return;
         _ghostLook = ghost;
+        ApplyButtonStates();
         foreach (var name in JogButtons)
             Screen.Find(name)?.SetState(ghost ? 1 : 0);
         Screen.SetVisible("JogDialButton", !ghost);
@@ -95,6 +96,27 @@ public partial class AdvHud : Control
             _spellbookTip ??= book.TooltipKey;
             book.SetTooltip(ghost ? UiGameRoot.RelatedTextAt("UI/AdventureScreen-heavy/Texts.(WindowRelatedTexts).xdb", "ghost_dispell_tooltip") ?? _spellbookTip : _spellbookTip);
         }
+    }
+
+    /// <summary>
+    /// 005921b0 (the screen's buttons, IWindow vf 0x3c enable; screen +0x6b0.. = OnJog-Menu, -MoveHero, -NextHero,
+    /// -Scenario, -Spellbook, -Underground, JogDialButton, GhostGuard, OnJog-DigGrail as bound by 0058feb0) by the
+    /// controller mode (vf 0x44): 0 — Menu, JogDialButton on, GhostGuard off, the spell book on with a selected hero
+    /// (00603860); 2 (ghost) — Menu, GhostGuard, the spell book on, JogDialButton and DigGrail off. Always: Scenario on,
+    /// Underground on when the map has both floors (SAdvMapDesc +0x54 HasUnderground and +0x55 HasSurface, as the
+    /// serializer 00a0b4b0 names them). Mode 1 (every jog button but Menu, Scenario and Underground off) is not mapped.
+    /// </summary>
+    void ApplyButtonStates()
+    {
+        void Enable(string name, bool on) { if (Screen.Find(name) is { } w && w.Enabled != on) w.Enabled = on; }
+        Enable("OnJog-Menu", true);
+        Enable("JogDialButton", !_ghostLook);
+        Enable("GhostGuard", _ghostLook);
+        Enable("OnJog-Spellbook", _ghostLook || _screen.SelectedHeroId >= 0 && _screen.Session.S.Hero(_screen.SelectedHeroId) is { Alive: true });
+        if (_ghostLook) Enable("OnJog-DigGrail", false);
+        Enable("OnJog-Scenario", true);
+        var map = _screen.Session.Map;
+        Enable("OnJog-Underground", map.HasUnderground && map.HasSurface);
     }
 
     void Toggle(string window)
@@ -172,6 +194,7 @@ public partial class AdvHud : Control
         // 0058ccb0: JogDialButton and GhostGuard both show the day of the week (world vf 0xa8 % 7; GhostGuard_Normal_i / _Pushed_i).
         Screen.Find("JogDialButton")?.SetState(s.DayOfWeek - 1);
         Screen.Find("GhostGuard")?.SetState(s.DayOfWeek - 1);
+        ApplyButtonStates();
         for (int i = 0; i < 7; i++)
             Screen.Find($"resource-bar/{ResourceNames[i]}")?.SetText($"<center>{me.Purse[i]}");
 

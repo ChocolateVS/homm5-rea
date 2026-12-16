@@ -173,8 +173,29 @@ public partial class GhostController : Node
     Character BuildGhost(string? classId)
     {
         var path = _data.Classes.Find(c => c.Id == classId)?.Character;
-        try { return CharacterBuilder.Build(string.IsNullOrEmpty(path) ? GenericCharacter : path, adventureMap: true); }
-        catch (Exception) { return CharacterBuilder.Build(GenericCharacter, adventureMap: true); }
+        Character view;
+        try { view = CharacterBuilder.Build(string.IsNullOrEmpty(path) ? GenericCharacter : path, adventureMap: true); }
+        catch (Exception) { view = CharacterBuilder.Build(GenericCharacter, adventureMap: true); }
+        DrawOverGroundLayers(view);
+        return view;
+    }
+
+    /// <summary>
+    /// The ghost's only material (Characters/Heroes/Ghost-lambert2: AM_TRANSPARENT, L_SELFILLUM) blends without writing
+    /// depth, so the ground's overlay layers (AM_OVERLAY, render priority 1: roads, decals, the summon circle) were drawn
+    /// over it and only its parts above bare terrain showed. Its blended surfaces go after those layers.
+    /// </summary>
+    static void DrawOverGroundLayers(Node n)
+    {
+        if (n is MeshInstance3D mi && mi.Mesh != null)
+            for (int i = 0; i < mi.Mesh.GetSurfaceCount(); i++)
+                if ((mi.GetSurfaceOverrideMaterial(i) ?? mi.Mesh.SurfaceGetMaterial(i)) is { } m && m.RenderPriority < 2)
+                {
+                    var copy = (Material)m.Duplicate();
+                    copy.RenderPriority = 2;
+                    mi.SetSurfaceOverrideMaterial(i, copy);
+                }
+        foreach (var c in n.GetChildren()) DrawOverGroundLayers(c);
     }
 
     public const int SpellDispel = 0xF2, SpellGuard = 0xF3;
@@ -294,16 +315,39 @@ public partial class GhostController : Node
 
     H5.Adventure.State.HeroState? EnemyHero() => _net.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Owner != Me && !h.Garrisoned);
 
-    /// <summary>Test hook: centres the camera on a visible enemy hero.</summary>
-    public void DevCenterOnEnemyHero() { if (EnemyHero() is { } h) _screen.World.Camera.CenterOn(h.Pos); }
-
-    /// <summary>Test hook: the screen position of a visible enemy hero's tile.</summary>
-    public Vector2? DevEnemyHeroScreenPos() => EnemyHero() is { } h ? _screen.World.Camera.UnprojectPosition(_screen.World.TileCenter(h.Pos)) : null;
-
-    /// <summary>Test hook: a plain click's touch on a visible enemy hero at any distance (walk + curse on arrival).</summary>
-    public void DevFarTouchEnemyHero()
+    /// <summary>
+    /// Test hook's target: a visible enemy hero, else the nearest explored non-static object 3+ cells from the selected ghost
+    /// (a monster or a mine / dwelling: possess / haunt), as (hero, id, tile).
+    /// </summary>
+    (bool Hero, int Id, Tile Pos)? DevTarget()
     {
-        if (Selected is { } g && EnemyHero() is { } h) _net.Ghost(AdvNetCommands.GhostTouch((int)g["ghost"]!, "touch", h.Id, hero: true));
+        if (EnemyHero() is { } h && _screen.World.IsExplored(h.Pos)) return (true, h.Id, h.Pos);
+        if (Selected is not { } g) return null;
+        var at = new Tile((int)g["x"]!, (int)g["y"]!, (int)g["floor"]!);
+        int Dist(Tile t) => Math.Max(Math.Abs(t.X - at.X), Math.Abs(t.Y - at.Y));
+        var objs = _screen.Session.Map.Objects;
+        var best = Enumerable.Range(0, objs.Count)
+            .Where(i => objs[i] is { } o && o.Pos.Floor == at.Floor && o.Kind is ObjectKind.Monster or ObjectKind.Mine or ObjectKind.Dwelling
+                && _screen.World.IsExplored(o.Pos) && Dist(o.Pos) >= 3)
+            .OrderBy(i => Dist(objs[i].Pos)).ThenBy(i => i).Select(i => (int?)i).FirstOrDefault();
+        return best is { } b ? (false, b, objs[b].Pos) : null;
+    }
+
+    /// <summary>Test hook: centres the camera on the test target.</summary>
+    public void DevCenterOnTarget() { if (DevTarget() is { } t) _screen.World.Camera.CenterOn(t.Pos); }
+
+    /// <summary>Test hook: centres the camera on the selected ghost.</summary>
+    public void DevCenterOnGhost() { if (Selected is { } g) _screen.World.Camera.CenterOn(new Tile((int)g["x"]!, (int)g["y"]!, (int)g["floor"]!)); }
+
+    /// <summary>Test hook: the screen position of the test target's tile.</summary>
+    public Vector2? DevTargetScreenPos() => DevTarget() is { } t ? _screen.World.Camera.UnprojectPosition(_screen.World.TileCenter(t.Pos)) : null;
+
+    /// <summary>Test hook: a plain click's touch on the test target at any distance (walk + touch on arrival).</summary>
+    public string DevFarTouch()
+    {
+        if (Selected is not { } g || DevTarget() is not { } t) return "no target";
+        _net.Ghost(AdvNetCommands.GhostTouch((int)g["ghost"]!, "touch", t.Id, t.Hero));
+        return $"{(t.Hero ? "hero" : "object")} {t.Id} at {t.Pos}";
     }
 
     /// <summary>Test hook: opens/closes the GhostInfo screen.</summary>
