@@ -128,8 +128,10 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
     commit in the pool worktree `G:/H5Reborn-wt/_full1` (bin/obj kept between runs: incremental build), one full run
     at a time, only with 7 GB of RAM free and a free heavy.sh slot (it takes one itself: do not wrap it).
   - Do not start a second run to "get ahead", and prefer a `--filter` run while iterating. Runs in the server's line
-    whose commit yours contains (or the other way round) are named when yours joins; none is skipped: a pass of a
-    later commit is not a pass of an earlier one.
+    whose commit yours contains (or the other way round) are named when yours joins. Full, unfiltered runs of an
+    exact commit are coalesced (32797333): only the newest waiting commit that contains the others runs, and on PASS
+    each covered run returns PASS "covered by <rev>" (exit 0); on FAIL the covered runs run themselves, at the front.
+    `--filter`, `--env`, `--no-cache` and real `--dirty` runs are never coalesced.
   - Measured 2026-12-15 (main 2b1c8486: stock 2061 passed, MMH 5.5 1987 passed on the server; 2100 / 1982 on the PC,
     whose installs are complete): before, 12 - 14 min a run, server only (per data set 63 s build + 250 s tests, 17 s
     upload). Now 7 - 8.5 min on the server (50 - 60 s build + 360 - 450 s tests for both sets, the more Ghidra works
