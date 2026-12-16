@@ -84,6 +84,28 @@ public class SiegeHandOffTests(Fixture f)
     }
 
     /// <summary>
+    /// A tavern built after the heroless garrison's last slot change: the adventure side keeps the stored base without it
+    /// (00cd04c0 runs only on a slot set / add), but the combat army's deploy step recomputes the base from the town as it
+    /// is (004dc0d0 at 004dc4a8: town param_1[6] vf 0x34(4) → 0045b7a0), so the battle counts the tavern once — not twice
+    /// (stored base + side) and not zero (stale base).
+    /// </summary>
+    [Fact]
+    public void GarrisonBattleAfterATavernBuildCountsTheTavernOnce()
+    {
+        var (g, town, _) = Assault(f);
+        g.S.MoonWeek = MoonWeek.Nothing;
+        town.Built.Remove("TB_TAVERN");
+        town.GarrisonAtTavernChange = null;
+        g.ScriptUpgradeBuilding(town, "TB_TAVERN");
+        Assert.False(g.GarrisonTavernMorale(town));
+        var state = g.CreatePendingBattle(5);
+        Assert.Equal((1, 1), (state.SideBonuses[1].Morale, state.SideBonuses[1].Tavern));
+        var battle = new Battle(g.Core, state);
+        var garrison = state.Units.First(u => u.Side == 1 && u.CreatureId == "CREATURE_PEASANT");
+        Assert.Equal(1, battle.MoraleOf(garrison));
+    }
+
+    /// <summary>
     /// Academy grail (00c55450 at 00c55547..00c55592): clamp(Academy_GrailDefenderKnowledgeBonus, 0, 1000) in the knowledge slot
     /// of the stat record given to the defending combat hero (vf 0x38), then the current mana rises by the maximum's increase.
     /// </summary>
