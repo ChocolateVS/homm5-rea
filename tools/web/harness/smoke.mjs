@@ -1,6 +1,6 @@
 // Headless smoke test of the web build: serves <dist>, opens it in a headless Chromium (never a visible window),
 // feeds it the local game install through the page's folder picker, and screenshots each scenario.
-//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,saves,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,online,online-e2e,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit,soak-map] [--soak s] [--server H5.Server.dll] [--timeout s]
+//   node smoke.mjs <dist> --install "<game folder>" [--out DIR] [--only menu,duel,adventure,endturn,saves,determinism,remember,persist,decoded,audio,lobby,lobby-wss,lobby-online,online,online-e2e,perf-menu,perf-map,perf-endturn,perf-combat,perf-combat-revisit,soak-map] [--soak s] [--soak-snapshot] [--server H5.Server.dll] [--timeout s]
 //                         [--map-arg --adventure=<map>] [--duel-arg --combat-vs-ai=1,2] [--det-arg --determinism-check=trace] [--gpu] [--coi] [--init extra-init-script.js]
 //                         [--record-shaders web/game/H5Reborn.web/wwwroot/h5shaders.json]
 // --pick-delay <s>: seconds between the page being ready and the folder being picked.
@@ -131,13 +131,89 @@ const PERF_SCENARIOS = {
     after: async (page, log, stamp) => {
       const secs = Number(opt('--soak', '300')), soak = [];
       const mb = (b) => (b ? Math.round(b / 1048576) : null);
+      // Chromium: the JS heap is also read after a forced collection (CDP), so garbage not yet collected is not counted
+      // as growth (`jsLiveMB`); --soak-snapshot also diffs two heap snapshots (after the first sample and at the end) by
+      // constructor and logs the 25 biggest growths (`soakHeapGrowth`).
+      const cdp = KIND === 'firefox' ? null : await page.context().newCDPSession(page);
+      const live = async () => { if (!cdp) return null; await cdp.send('HeapProfiler.collectGarbage'); return (await cdp.send('Runtime.getHeapUsage')).usedSize; };
+      const snapshot = async () => {
+        const chunks = [];
+        const on = (e) => chunks.push(e.chunk);
+        cdp.on('HeapProfiler.addHeapSnapshotChunk', on);
+        await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
+        cdp.off('HeapProfiler.addHeapSnapshotChunk', on);
+        const snap = JSON.parse(chunks.join('')), meta = snap.snapshot.meta, f = meta.node_fields.length;
+        const iType = meta.node_fields.indexOf('type'), iName = meta.node_fields.indexOf('name'), iSize = meta.node_fields.indexOf('self_size');
+        const types = meta.node_types[iType], by = new Map();
+        const label = (i) => `${types[snap.nodes[i + iType]]}:${String(snap.strings[snap.nodes[i + iName]]).slice(0, 60)}`;
+        for (let i = 0; i < snap.nodes.length; i += f) {
+          const key = label(i);
+          const v = by.get(key) || [0, 0]; v[0]++; v[1] += snap.nodes[i + iSize]; by.set(key, v);
+        }
+        // The retainer chains (5 levels) of the five biggest array buffers' backing stores (>= 4 MB).
+        const big = [];
+        for (let i = 0; i < snap.nodes.length; i += f) if (snap.nodes[i + iSize] >= 4 << 20) big.push(i);
+        big.sort((a, b) => snap.nodes[b + iSize] - snap.nodes[a + iSize]);
+        const ef = meta.edge_fields.length, eType = meta.edge_fields.indexOf('type'), eName = meta.edge_fields.indexOf('name_or_index'),
+          eTo = meta.edge_fields.indexOf('to_node'), iEdges = meta.node_fields.indexOf('edge_count'), etypes = meta.edge_types[eType];
+        const ret = new Map();   // to -> [[from, edge label]]
+        let want = new Set(big.slice(0, 5));
+        const chains = [];
+        for (let level = 0; level < 5 && want.size; level++) {
+          for (let i = 0, e = 0; i < snap.nodes.length; i += f) {
+            for (let k = 0; k < snap.nodes[i + iEdges]; k++, e += ef) {
+              const to = snap.edges[e + eTo];
+              if (!want.has(to) || etypes[snap.edges[e + eType]] === 'weak') continue;
+              const t = etypes[snap.edges[e + eType]], n = snap.edges[e + eName];
+              const name = t === 'element' || t === 'hidden' ? `[${n}]` : String(snap.strings[n]);
+              if (!ret.has(to)) ret.set(to, []);
+              if (ret.get(to).length < 3) ret.get(to).push([i, name]);
+            }
+          }
+          const next = new Set();
+          for (const t of want) for (const [from] of ret.get(t) || []) next.add(from);
+          want = next;
+        }
+        const walk = (n, depth, out) => { if (depth > 5) return; for (const [from, name] of (ret.get(n) || []).slice(0, 2)) { out.push(`${'  '.repeat(depth)}<- .${name} of ${label(from)}`); walk(from, depth + 1, out); } };
+        for (const b of big.slice(0, 5)) { const out = [`${label(b)} ${Math.round(snap.nodes[b + iSize] / 1048576)} MB`]; walk(b, 1, out); chains.push(out.join(' | ')); }
+        by.chains = chains;
+        // Emscripten's in-memory file system (MEMFS): its files by size (FSNode name -> contents -> buffer -> store).
+        const edgesOf = new Int32Array(snap.nodes.length / f + 1);
+        for (let i = 0, e = 0, n = 0; i < snap.nodes.length; i += f, n++) { edgesOf[n] = e; e += snap.nodes[i + iEdges] * ef; }
+        const prop = (i, want) => { for (let k = 0, e = edgesOf[i / f]; k < snap.nodes[i + iEdges]; k++, e += ef) {
+          const t = etypes[snap.edges[e + eType]]; if ((t === 'property' || t === 'internal') && snap.strings[snap.edges[e + eName]] === want) return snap.edges[e + eTo]; } return -1; };
+        const files = [];
+        for (let i = 0; i < snap.nodes.length; i += f) {
+          if (label(i) !== 'object:FSNode') continue;
+          const c = prop(i, 'contents'), b = c >= 0 ? prop(c, 'buffer') : -1, st = b >= 0 ? prop(b, 'backing_store') : -1;
+          if (st < 0) continue;
+          const nm = prop(i, 'name'), par = prop(i, 'parent'), pn = par >= 0 ? prop(par, 'name') : -1;
+          files.push([snap.nodes[st + iSize], `${pn >= 0 ? snap.strings[snap.nodes[pn + iName]] : '?'}/${nm >= 0 ? snap.strings[snap.nodes[nm + iName]] : '?'}`]);
+        }
+        files.sort((a, b) => b[0] - a[0]);
+        by.files = [`${files.length} files, ${Math.round(files.reduce((a, x) => a + x[0], 0) / 1048576)} MB`, ...files.slice(0, 12).map(([sz, n]) => `${n} ${(sz / 1048576).toFixed(1)} MB`)];
+        return by;
+      };
+      const snapOn = cdp && argv.includes('--soak-snapshot');
+      let first = null;
       for (let t = 0; t < secs; t += 30) {
         await page.waitForTimeout(Math.min(30, secs - t) * 1000);
         const m = await page.evaluate(() => ({ wasm: globalThis.h5WasmHeapBytes?.(), js: performance.memory?.usedJSHeapSize }));
-        soak.push({ s: Math.min(t + 30, secs), wasmMB: mb(m.wasm), jsMB: mb(m.js) });
-        log.push(`[${stamp()}] soak: ${soak.at(-1).s} s wasm ${soak.at(-1).wasmMB} MB js ${soak.at(-1).jsMB} MB`);
+        const jsLive = await live();
+        soak.push({ s: Math.min(t + 30, secs), wasmMB: mb(m.wasm), jsMB: mb(m.js), jsLiveMB: mb(jsLive) });
+        log.push(`[${stamp()}] soak: ${soak.at(-1).s} s wasm ${soak.at(-1).wasmMB} MB js ${soak.at(-1).jsMB} MB js live ${soak.at(-1).jsLiveMB} MB`);
+        if (snapOn && !first) first = await snapshot();
       }
-      return { soak, soakGrowthMB: soak.length > 1 && soak[0].wasmMB != null ? soak.at(-1).wasmMB - soak[0].wasmMB : null };
+      let soakHeapGrowth = null;
+      if (snapOn) {
+        const last = await snapshot();
+        soakHeapGrowth = [...last].map(([k, [n, sz]]) => { const [n0, s0] = first.get(k) || [0, 0]; return { k, count: n - n0, kb: Math.round((sz - s0) / 1024) }; })
+          .sort((a, b) => b.kb - a.kb).slice(0, 25);
+        for (const g of soakHeapGrowth) log.push(`[${stamp()}] soak heap growth: ${g.k} +${g.count} objects +${g.kb} KB`);
+        for (const c of last.chains) log.push(`[${stamp()}] soak big buffer: ${c}`);
+        log.push(`[${stamp()}] soak memfs at start: ${first.files[0]}; at end: ${last.files.join(', ')}`);
+      }
+      return { soak, soakGrowthMB: soak.length > 1 && soak[0].wasmMB != null ? soak.at(-1).wasmMB - soak[0].wasmMB : null, soakHeapGrowth };
     } },
 };
 Object.assign(SCENARIOS, PERF_SCENARIOS);
