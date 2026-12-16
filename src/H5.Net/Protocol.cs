@@ -66,8 +66,10 @@ public static class ProtocolInfo
     /// map's AvailableHeroes are read (shared references: the pool and the start heroes' order follow them); a reserve hero
     /// with an empty army draws the chain's generated army first (009aaed0 → 009a96d0).
     /// 33: a human side's war machine without its perk plays itself through the combat AI's think inside the battle
-    /// (unit vf 0xd8 = 00a75f10, 00af2c60 → 00bbcb40), as does a human defender's siege tower; war machines may defend (no posture); the AI's "Chose defend" is a wait.</summary>
-    public const int Version = 33;
+    /// (unit vf 0xd8 = 00a75f10, 00af2c60 → 00bbcb40), as does a human defender's siege tower; war machines may defend (no posture); the AI's "Chose defend" is a wait.
+    /// 34: a computer player answers a monster's join offer as the exe does (00cdf1b0): AnswerChoiceCmd Option 2 (refuse:
+    /// the monster is removed, CRefuseJoinMonsterCmd +0x34 = 1) and Option 10 + slot (join after emptying that slot).</summary>
+    public const int Version = 34;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
