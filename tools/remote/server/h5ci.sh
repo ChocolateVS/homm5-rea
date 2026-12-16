@@ -4,6 +4,9 @@
 #   h5ci.sh test RUN [--sets "stock mmh"] [--filter X] [--cpus N] [--mem MB] [--env K=V]... [--origin O] [--no-cache]
 #                                                     one container: one build, the tests on every data set (or the result cache)
 #   h5ci.sh web  RUN [--interp] [--deploy] [--cpus N] [--mem MB] [--sha S]     tools/web/build.sh -> RUN/dist
+#   h5ci.sh campaigns RUN [--sets "mmh stock"] [--only LIST] [--jobs N] [--cpus N] [--mem MB] [--extra ARGS]
+#                                                     the headless campaign sweep (in-campaigns.sh) -> RUN/camp: low
+#                                                     priority, outside the build slot (see cmd_campaigns)
 #   h5ci.sh deploy-site DIST                                                   site.new swap + restart of h5reborn-web
 #   h5ci.sh clean RUN                                                          containers + folder of a run
 #   h5ci.sh cancel RUN                                                         stops the waiting / running test of RUN, then clean
@@ -361,6 +364,49 @@ cmd_web() {
 # The coordinator's swap: the new build becomes $APP/site in one rename; nginx mounts the folder itself, so the
 # h5reborn-web container is restarted (the one existing container this tooling may touch). site/ci (the CI status
 # pages, ci-loop.sh) is carried over.
+# campaigns RUN: the headless campaign sweep of RUN's sources (tools/remote/campaign-sweep.sh). It must not hold up the
+# test line, so it takes no build slot and is the lowest priority on the host: CAMP_CPUS CPUs (default 3 = what a test
+# run's MAX_TEST_CPUS leaves of the 12), CPU weight 64 (a test container's is 256), nice 19, and a small memory cap
+# (CAMP_MB; it counts with what it uses now, so a test run's start_when_room still finds its 6000 MB + MIN_FREE_MB).
+# One sweep at a time (camp.lock); the watchdog removes it when the host runs low on memory (exit 75).
+CAMP_CPUS=3 CAMP_MB=3000
+cmd_campaigns() {
+  local run=$1; shift
+  local sets="mmh stock" only="" jobs="" cpus=$CAMP_CPUS mem=$CAMP_MB extra="" id rc mounts=() m s
+  while [ $# -gt 0 ]; do case "$1" in
+    --sets) sets=$2; shift 2 ;; --only) only=$2; shift 2 ;; --jobs) jobs=$2; shift 2 ;; --cpus) cpus=$2; shift 2 ;;
+    --mem) mem=$2; shift 2 ;; --extra) extra=$2; shift 2 ;;
+    *) echo "h5ci campaigns: unknown argument $1" >&2; return 2 ;; esac; done
+  [ "$cpus" -gt "$CAMP_CPUS" ] 2>/dev/null && cpus=$CAMP_CPUS
+  jobs=${jobs:-$cpus}
+  id=$(basename "$run"); echo $$ > "$run/pid"
+  local name="h5ci-camp-$id"
+  trap 'docker rm -f "$name" >/dev/null 2>&1; kill $(jobs -p) 2>/dev/null; cmd_clean "$run"; exit 130' INT TERM HUP
+  exec 8>"$BASE/camp.lock"
+  flock -n 8 || { echo "another campaign sweep runs on the server: waiting for it"; flock 8; }
+  extract "$run/src.tgz" "$run/work" || return 1
+  mkdir -p "$run/camp"
+  for s in $sets; do data_dir "$s" >/dev/null || { echo "unknown data set: $s" >&2; return 2; }
+    while IFS= read -r m; do mounts+=("$m"); done < <(data_mounts "$s"); done
+  start_camp() {
+    docker run -d --init --name "$name" --cpus "$cpus" --cpu-shares 64 --memory "${mem}m" --memory-swap "${mem}m" \
+      --user "$(id -u):$(id -g)" -v h5ci-nuget:/nuget -v "$run/work:/work" -v "$CTL:/ctl:ro" -v "$run/camp:/out" "${mounts[@]}" \
+      -e H5CI_SETS="$sets" -e H5CI_ONLY="$only" -e H5CI_JOBS="$jobs" -e H5CI_EXTRA="$extra" \
+      -w /work "$IMAGE" nice -n 19 bash /ctl/in-campaigns.sh >/dev/null && echo "container started ($cpus cpus, $jobs at a time, $mem MB)"
+  }
+  local wd; WATCHDOG_FLAG="$run/low-memory"; watchdog "$name" & wd=$!
+  if start_when_room "$mem" "${H5CI_WAIT_S:-3600}" start_camp; then
+    # In the background + wait: a hang-up (the caller gone) runs the trap at once, not after the hours-long sweep.
+    docker logs -f "$name" > >(tee "$run/console.log") 2>&1 & wait $!
+    rc=$(docker wait "$name" 2>/dev/null || echo 125)
+    [ "$(docker inspect -f '{{.State.OOMKilled}}' "$name" 2>/dev/null)" = true ] && echo "the container hit its memory cap ($mem MB) and was killed"
+    docker rm -f "$name" >/dev/null 2>&1
+  else rc=75; echo "could not start (memory: $(effective_avail_mb) MB available)"; fi
+  kill $wd 2>/dev/null; wait $wd 2>/dev/null
+  [ -e "$WATCHDOG_FLAG" ] && rc=75
+  return "$rc"
+}
+
 cmd_deploy_site() {
   local dist=$1
   [ -f "$dist/index.html" ] && [ -f "$dist/godot.wasm" ] && [ -f "$dist/godot.pck" ] || { echo "deploy-site: $dist is not a web build" >&2; return 1; }
@@ -384,7 +430,7 @@ cmd_deploy_site() {
 cmd_clean() {
   local run=$1 id; id=$(basename "$run")
   case "$run" in "$BASE"/runs/?*) ;; *) echo "clean: $run is not a run folder" >&2; return 2 ;; esac
-  docker ps -aq --filter "name=^h5ci-(test|web)-$id" | xargs -r docker rm -f >/dev/null 2>&1
+  docker ps -aq --filter "name=^h5ci-(test|web|camp)-$id" | xargs -r docker rm -f >/dev/null 2>&1
   rm -rf "$run"
 }
 
@@ -397,7 +443,7 @@ cmd_cancel() {
   if [ -n "$pid" ] && grep -qa h5ci.sh "/proc/$pid/cmdline" 2>/dev/null; then
     kill -TERM "$pid" 2>/dev/null
     # The shell acts on the signal once its foreground command ends: a sleep while waiting, `docker logs -f` while running.
-    docker ps -aq --filter "name=^h5ci-(test|web)-$(basename "$run")" | xargs -r docker rm -f >/dev/null 2>&1
+    docker ps -aq --filter "name=^h5ci-(test|web|camp)-$(basename "$run")" | xargs -r docker rm -f >/dev/null 2>&1
     for i in $(seq 30); do [ -d "/proc/$pid" ] || break; sleep 1; done
   fi
   [ -d "$run" ] && cmd_clean "$run"
@@ -416,7 +462,7 @@ cmd_queue() {
 # Run folders older than a day whose containers are gone (a caller that died before its clean).
 cmd_sweep() {
   local d; for d in $(find "$BASE/runs" -mindepth 1 -maxdepth 1 -type d -mmin +1440 2>/dev/null); do
-    docker ps -q --filter "name=^h5ci-(test|web)-$(basename "$d")" | grep -q . || rm -rf "$d"
+    docker ps -q --filter "name=^h5ci-(test|web|camp)-$(basename "$d")" | grep -q . || rm -rf "$d"
   done
   # Result cache entries unused for CACHE_DAYS days.
   find "$CACHE/pass" "$CACHE/code" -mindepth 1 -maxdepth 1 -mtime +"$CACHE_DAYS" -exec rm -rf {} + 2>/dev/null
@@ -426,7 +472,7 @@ cmd_sweep() {
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   cmd=${1:-}; shift || true
   case "$cmd" in
-    test) cmd_test "$@" ;; web) cmd_web "$@" ;; deploy-site) cmd_deploy_site "$@" ;; clean) cmd_clean "$@" ;; cancel) cmd_cancel "$@" ;; queue) cmd_queue ;; sweep) cmd_sweep ;;
+    test) cmd_test "$@" ;; web) cmd_web "$@" ;; campaigns) cmd_campaigns "$@" ;; deploy-site) cmd_deploy_site "$@" ;; clean) cmd_clean "$@" ;; cancel) cmd_cancel "$@" ;; queue) cmd_queue ;; sweep) cmd_sweep ;;
     *) sed -n '2,8p' "${BASH_SOURCE[0]}"; exit 2 ;;
   esac
 fi
