@@ -345,10 +345,20 @@ public sealed partial class Adventure
 
     public int ObeliskCount => Map.Objects.Count(o => o.Shared.Type == "BUILDING_OBELISK");
 
+    /// <summary>
+    /// 00b02740 (obelisk case, 00b051c2): visited by the player before (player vf 0xfc) → messagesFileRef[3] flies over the
+    /// hero (00ce14d0 → 009c90e0); else marked (vf 0x100), the world's puzzle (vf 0x108) counts the visit (vf 0xc =
+    /// 00a7f880, returning the pieces it opened) and a CObeliskLogEntry (ctor 0043c9e0: +0x14 that count, +0x18 the hero)
+    /// goes to the player's log, whose handler (005a8114) opens the puzzle map with those pieces fading
+    /// ("obelisk:&lt;opened&gt;"). TODO(exe): the paths with no puzzle object (00b053cb) or 004e9280 false (00b0535d) also fly a
+    /// message; when the world has no puzzle is not traced — ours always counts the visit.
+    /// </summary>
     void VisitObelisk(HeroState h, PlayerState p, MapObject o)
     {
+        if (p.VisitedObjects.Contains(o.Index)) { Emit(new ObjectVisited(h.Id, o.Index, "fly:3")); return; }
+        int before = PuzzlePiecesOpen(p);
         p.VisitedObjects.Add(o.Index);
-        Emit(new ObjectVisited(h.Id, o.Index, "BUILDING_OBELISK"));
+        Emit(new ObjectVisited(h.Id, o.Index, "obelisk:" + (PuzzlePiecesOpen(p) - before)));
     }
 
     // ------------------------------------------------------------------ Witch Hut

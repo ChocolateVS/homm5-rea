@@ -195,7 +195,10 @@ public sealed partial class Adventure
     /// <summary>
     /// CSwapWarMachinesCmd (vtable 00e0da24, execute 00430d10): heroes +0xc / +0x10 and a war machine slot 0..3; the two
     /// heroes' entries of that slot (hero vfunc 100) are exchanged — so a machine only one of them has changes hands.
-    /// The rest of the execute is the allied-player notification (TEAM_RECEIVE_CREATURES), not modelled.
+    /// The cmd's +0xc is the dragged-from hero, +0x10 the target (006c64b0 → ctor 006cc250). Then, when +0x10 had no machine
+    /// there (006cbbf0 on its old entry) and +0xc had one and their players (vf 0) differ, +0x10's player gets
+    /// TEAM_RECEIVE_CREATURES (_TT, kind 7, icon 004bcca0(machine, 2)) with creature = the machine's name, hero = +0x10's
+    /// name, meet_hero = +0xc's, player = +0xc's player — no amount value (unlike 00431ab0).
     /// </summary>
     string? DoSwapWarMachines(SwapWarMachinesCmd c)
     {
@@ -203,6 +206,8 @@ public sealed partial class Adventure
         var b = S.Hero(c.OtherHero);
         if (a == null || b == null || a == b || !a.Alive || !b.Alive || !ExchangeHero(a) || !ExchangeHero(b) || !OwnSide(a.Id) && !OwnSide(b.Id)) return "not your heroes";
         if (Math.Max(Math.Abs(a.Pos.X - b.Pos.X), Math.Abs(a.Pos.Y - b.Pos.Y)) > 1) return "heroes are not together";
+        bool aHad = c.Machine switch { "WAR_MACHINE_BALLISTA" => a.Ballista, "WAR_MACHINE_FIRST_AID_TENT" => a.FirstAidTent, "WAR_MACHINE_AMMO_CART" => a.AmmoCart, _ => false };
+        bool bHad = c.Machine switch { "WAR_MACHINE_BALLISTA" => b.Ballista, "WAR_MACHINE_FIRST_AID_TENT" => b.FirstAidTent, "WAR_MACHINE_AMMO_CART" => b.AmmoCart, _ => false };
         switch (c.Machine)
         {
             case "WAR_MACHINE_BALLISTA": (a.Ballista, b.Ballista) = (b.Ballista, a.Ballista); break;
@@ -212,6 +217,8 @@ public sealed partial class Adventure
         }
         Emit(new ArmyChanged(a.Id, -1));
         Emit(new ArmyChanged(b.Id, -1));
+        // 00430d10: the notice; Count 0 = no amount value.
+        if (aHad && !bHad && a.Owner != b.Owner) Emit(new TeamCreaturesReceived(b.Id, a.Id, c.Machine, 0));
         return null;
     }
 

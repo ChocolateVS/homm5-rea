@@ -12,8 +12,10 @@ namespace H5Reborn.Adventure;
 /// player's faction puzzle (UI/PuzzleMap/&lt;Faction&gt;.(PuzzleDesc).xdb); one share of the pieces is lifted per
 /// obelisk visited and the Tear of Asha mark sits in the middle. Esc / P or the close button return to the map.
 /// The pieces come off in the PuzzleDesc list order (0076d7b0: piece i is hidden when i &lt; the open count of the
-/// puzzle's vf 0 = 00a7f8c0 less its third argument, which with the +0x184 queue is taken to be the lift of the pieces
-/// just opened — not ported). TODO(exe): the exact zoom of the view.
+/// puzzle's vf 0 = 00a7f8c0 less its third argument). The third argument is the pieces the opening obelisk visit just
+/// opened (CObeliskLogEntry +0x14 = 00a7f880's delta → 0076d460 → cmd +0x18; 0 from the P key): those stay shown and are
+/// queued on +0x184, which 0076d650 fades (vf 0xfc(1 − min(1, t / 3000 ms)), t from its first tick) and then hides.
+/// TODO(exe): the exact zoom of the view.
 /// </summary>
 public sealed partial class PuzzleMapScreen : Control
 {
@@ -21,9 +23,10 @@ public sealed partial class PuzzleMapScreen : Control
 
     readonly AdventureScreen _adv;
 
-    public PuzzleMapScreen(AdventureScreen adv)
+    public PuzzleMapScreen(AdventureScreen adv, int justOpened = 0, System.Action? closed = null)
     {
         _adv = adv;
+        _closed = closed;
         // The land around the grail is shown without the fog of war (shader globals, see AdvWorld).
         adv.World.SuppressWarFog = true;
         Name = "PuzzleMap";
@@ -62,7 +65,7 @@ public sealed partial class PuzzleMapScreen : Control
         H5Reborn.Audio.AudioSystem.PlayNamedMusicOnce("HERO_FIND_GRAIL_MUSIC");
         int open = adv.Session.Game.PuzzlePiecesOpen(me);
         _graal = ui.Find("GraalWindow");
-        _pieces = AddPieces(this, me, open);
+        _pieces = AddPieces(this, me, open, justOpened, _lift);
         // BackgroundSimpleTexture draws unscaled from the window's top-left.
         if (ui.Find("FrameWindow") is { } frame && _frameTex != null)
             frame.AddChild(new TextureRect { Texture = _frameTex, StretchMode = TextureRect.StretchModeEnum.Keep, MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true });
@@ -82,6 +85,10 @@ public sealed partial class PuzzleMapScreen : Control
     static Texture2D? _frameTex, _closeTex;
     readonly SubViewportContainer _view;
     readonly Control _pieces;
+    System.Action? _closed;
+    /// <summary>The +0x184 queue: the pieces just opened, faded out over 3000 ms (00f3dd44) by 0076d650.</summary>
+    readonly System.Collections.Generic.List<Control> _lift = new();
+    double _liftMs = -1;
 
     /// <summary>
     /// Pieces are authored in 1024×768 screen pixels: the layer follows the stock layout through the Tear of
@@ -89,6 +96,13 @@ public sealed partial class PuzzleMapScreen : Control
     /// </summary>
     public override void _Process(double delta)
     {
+        if (_lift.Count > 0)
+        {
+            // 0076d650: the clock starts at the first tick; past 3000 ms every queued piece is hidden (vf 0x44(0)).
+            _liftMs = _liftMs < 0 ? 0 : _liftMs + delta * 1000;
+            if (_liftMs > 3000) { foreach (var c in _lift) c.Visible = false; _lift.Clear(); }
+            else foreach (var c in _lift) c.Modulate = new Color(1, 1, 1, 1f - System.Math.Min(1f, (float)_liftMs / 3000f));
+        }
         if (_graal == null || _graal.Size.X <= 0) return;
         // The UI is scaled by transform (UI scale), so the mark's global scale gives the layout factor.
         float k = _graal.GetGlobalTransform().Scale.X * _graal.Size.X / 64f;
@@ -99,7 +113,7 @@ public sealed partial class PuzzleMapScreen : Control
         _view.Size = new Vector2(1024, 768) * k;
     }
 
-    static Control AddPieces(Control host, PlayerState me, int open)
+    static Control AddPieces(Control host, PlayerState me, int open, int justOpened, System.Collections.Generic.List<Control> lift)
     {
         var desc = $"UI/PuzzleMap/{PuzzleFile(me.Race)}.(PuzzleDesc).xdb";
         var pieces = Game.Instance.Xdb.Load(desc).Root?.Element("pieces")?.Elements("Item").ToList() ?? new();
@@ -110,15 +124,18 @@ public sealed partial class PuzzleMapScreen : Control
         // The faction's frame and close button (PuzzleDesc Frame / CloseButton*), set at run time like the original.
         _frameTex = Tex("Frame");
         _closeTex = Tex("CloseButtonActive");
-        for (int i = open; i < pieces.Count; i++)
+        // 0076d7b0: piece i is hidden when i < open − justOpened; shown otherwise, and queued for the fade when i < open.
+        for (int i = System.Math.Max(0, open - justOpened); i < pieces.Count; i++)
         {
             var href = (string?)pieces[i].Element("Texture")?.Attribute("href");
             if (string.IsNullOrEmpty(href) || Game.Instance.LoadTexture(XdbRef.Parse(href, desc).Path) is not { } tex) continue;
-            layer.AddChild(new TextureRect
+            var piece = new TextureRect
             {
                 Texture = tex, MouseFilter = MouseFilterEnum.Ignore,
                 Position = new Vector2((int?)pieces[i].Element("x") ?? 0, (int?)pieces[i].Element("y") ?? 0),
-            });
+            };
+            layer.AddChild(piece);
+            if (i < open) lift.Add(piece);
         }
         return layer;
     }
@@ -128,6 +145,9 @@ public sealed partial class PuzzleMapScreen : Control
         _adv.World.SuppressWarFog = false;
         _adv.World.RefreshShroud();
         QueueFree();
+        var closed = _closed;
+        _closed = null;
+        closed?.Invoke();
     }
 
     public override void _UnhandledInput(InputEvent e)

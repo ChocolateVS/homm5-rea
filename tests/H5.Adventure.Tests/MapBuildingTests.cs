@@ -487,8 +487,13 @@ public class GrailTests(Fixture f)
         var obelisks = g.Map.Objects.Where(o => o.Shared.Type == "BUILDING_OBELISK").ToList();
         Assert.Equal(0, g.PuzzlePiecesOpen(p));
         Assert.NotEmpty(obelisks);
-        g.InteractWithObject(h, obelisks[0].Index);
+        h.Pos = obelisks[0].ActiveTiles.First();
+        var ev = g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Events.ToList();
         Assert.Equal(Engine.Adventure.PuzzlePiecesFor(1, obelisks.Count), g.PuzzlePiecesOpen(p));
+        // 00b02740: the log entry carries the pieces this visit opened (00a7f880's delta); a second visit flies message [3]
+        Assert.Contains(ev.OfType<ObjectVisited>(), e => e.What == "obelisk:" + g.PuzzlePiecesOpen(p));
+        ev = g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Events.ToList();
+        Assert.Contains(ev.OfType<ObjectVisited>(), e => e.What == "fly:3");
         foreach (var o in obelisks) g.InteractWithObject(h, o.Index);
         Assert.Equal(Engine.Adventure.PuzzlePieces, g.PuzzlePiecesOpen(p));
     }

@@ -1079,6 +1079,10 @@ public partial class AdventureScreen : Control
                 // RPGRoot RUNE_ALREADY) over him (009c90e0 type 1), no box.
                 FlyTextAt(World.TileCenter(knower.Pos), ShrineRune(sk3.Object) ? AdvTexts.Rpg("RUNE_ALREADY") : ObjectMessage(sk3.Object, 3));
                 break;
+            case ObjectVisited ob when ob.What.StartsWith("obelisk:") && int.TryParse(ob.What["obelisk:".Length..], out int opened) && HumanCaused(player) && !Autoplay:
+                // CObeliskLogEntry (005a5d90 → 005a8114): the puzzle map opens with the pieces this visit opened fading out.
+                if (GetNodeOrNull("PuzzleMap") == null) await Dialog(done => AddChild(new PuzzleMapScreen(this, opened, done)));
+                break;
             case ObjectVisited ov when HumanCaused(player) && !Autoplay && VisitMessage(ov) is { Length: > 0 } visitText:
                 await Dialog(done => Message("", visitText, null, done));
                 break;
@@ -1426,8 +1430,13 @@ public partial class AdventureScreen : Control
                 break;
             case TeamCreaturesReceived tcr when s.Hero(tcr.HeroId) is { } crh && crh.Owner == Session.Human.Index && s.Hero(tcr.FromHero) is { } cgh:
                 // 00431ab0: RPGRoot TEAM_RECEIVE_CREATURES (creature, amount, hero, meet_hero, player) with the creature's icon (004bcca0).
-                PostTeamAnnouncement("TEAM_RECEIVE_CREATURES", H5Reborn.Town.TownUi.CreatureIcon(tcr.Creature), ("creature", CreatureName(tcr.Creature)),
-                    ("amount", tcr.Count), ("hero", crh.Name), ("meet_hero", cgh.Name), ("player", TeamPlayerName(cgh.Owner)));
+                // 00430d10 (a war machine, Count 0) sets no amount value.
+                if (tcr.Count > 0)
+                    PostTeamAnnouncement("TEAM_RECEIVE_CREATURES", H5Reborn.Town.TownUi.CreatureIcon(tcr.Creature), ("creature", CreatureName(tcr.Creature)),
+                        ("amount", tcr.Count), ("hero", crh.Name), ("meet_hero", cgh.Name), ("player", TeamPlayerName(cgh.Owner)));
+                else
+                    PostTeamAnnouncement("TEAM_RECEIVE_CREATURES", H5Reborn.Town.TownUi.CreatureIcon(tcr.Creature), ("creature", CreatureName(tcr.Creature)),
+                        ("hero", crh.Name), ("meet_hero", cgh.Name), ("player", TeamPlayerName(cgh.Owner)));
                 break;
             case TeamResourceReceived tr when tr.Player == Session.Human.Index:
                 // 00430a40: RPGRoot TEAM_RECEIVE_RESOURCE (amount, resource, player = the sender), per resource sent.

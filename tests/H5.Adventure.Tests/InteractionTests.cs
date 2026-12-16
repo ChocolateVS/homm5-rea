@@ -472,5 +472,13 @@ public class InteractionTests(Fixture f)
         r = g.Apply(new SwapStacksCmd(h.Id, -1, slot, other.Id, -1, free) { Player = h.Owner });
         Assert.True(r.Ok);
         Assert.Equal(h.Id, r.Events.OfType<TeamCreaturesReceived>().Single().FromHero);
+        // 00430d10: a war machine dragged to an ally who has none is told, without an amount (Count 0); not the reverse
+        h.Ballista = true; other.Ballista = false;
+        r = g.Apply(new SwapWarMachinesCmd(h.Id, other.Id, "WAR_MACHINE_BALLISTA") { Player = h.Owner });
+        Assert.True(r.Ok);
+        Assert.Equal(new TeamCreaturesReceived(other.Id, h.Id, "WAR_MACHINE_BALLISTA", 0), r.Events.OfType<TeamCreaturesReceived>().Single());
+        r = g.Apply(new SwapWarMachinesCmd(h.Id, other.Id, "WAR_MACHINE_BALLISTA") { Player = h.Owner });
+        Assert.True(r.Ok && other.Ballista == false && h.Ballista);
+        Assert.Empty(r.Events.OfType<TeamCreaturesReceived>());
     }
 }
