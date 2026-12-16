@@ -529,7 +529,7 @@ public partial class CombatScreen : Control
         if (Session.Busy || Session.Ended) return;
         if (b.State.Phase == BattlePhase.Tactics)
         {
-            foreach (var side in Session.LocalSides)
+            foreach (var side in Session.TacticsSides)
                 if (!b.State.TacticsDone[side]) { Session.Submit(new EndTacticsCmd { Side = side }); return; }
             return;
         }
@@ -2214,7 +2214,7 @@ public partial class CombatScreen : Control
         if (phase == BattlePhase.Tactics)
         {
             var s = Session.Battle.State;
-            int side = Session.LocalSides.FirstOrDefault(sd => !s.TacticsDone[sd], Session.LocalSides.FirstOrDefault(0));
+            int side = Session.TacticsSides.FirstOrDefault(sd => !s.TacticsDone[sd], Session.LocalSides.FirstOrDefault(0));
             _camera.ShowTacticsView(side, instant);
             // "At this stage you cannot actually see the enemy army ... revealed when combat starts" (manual p.14).
             SetArmyVisibility(v => v.Side == side);
@@ -2242,7 +2242,7 @@ public partial class CombatScreen : Control
         var b = Session.Battle;
         if (Autoplay || CombatLauncher.AutoplayTurns > 0 || Session.Busy || Session.Ended) return null;
         if (b.State.Phase == BattlePhase.Tactics)
-            return Session.LocalSides.FirstOrDefault(sd => !b.State.TacticsDone[sd], -1) is var t && t >= 0 ? t : null;
+            return Session.TacticsSides.FirstOrDefault(sd => !b.State.TacticsDone[sd], -1) is var t && t >= 0 ? t : null;
         return b.SideToAct is int side && Session.LocalSides.Contains(side) ? side : null;
     }
 

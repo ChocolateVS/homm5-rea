@@ -63,7 +63,7 @@ public sealed class TripleDuelSessionFactory(GameDatabase db, Func<int, int, ulo
 }
 
 public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInstance A, HeroInstance B)>? heroes = null, bool triple = false,
-    Func<long>? clock = null) : IGameSession, ITickableSession
+    Func<long>? clock = null) : IGameSession, ITickableSession, IDeadlineSession
 {
     Battle _battle = null!;
     DynamicBattleTimer? _timer;
@@ -72,6 +72,10 @@ public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInst
     public Battle Battle => _battle;
     /// <summary>The dynamic battle's clock (null when the room's combat turn speed is off).</summary>
     public DynamicBattleTimer? Timer => _timer;
+
+    /// <summary>When the timed state's time runs out (the server ticks the session then).</summary>
+    public long? NextDeadlineMs =>
+        _timer is { FullMs: > 0 } t && t.Key.State != TimedState.None && _battle?.State.Phase != BattlePhase.Finished ? t.DeadlineMs : null;
 
     /// <summary>
     /// The room's combat turn speed (MPDMWait combatturnspeedscroll → the start's settings [5] → CCombat +0x13c; 0 off,

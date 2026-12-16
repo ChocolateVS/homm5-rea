@@ -108,7 +108,7 @@ public sealed partial class AdventureSessionFactory(AdvMapSource maps, NetSaveSt
 /// Update payload per side: {"events":[AdvEvent], "view":segment patch (ViewSegments), "battle":[…], "chat":[…], "ghosts":{…}, "turn":{…},
 /// "mapEdits":{…} (MapSyncSender)}.
 /// </summary>
-public sealed partial class AdventureNetSession : IGameSession, ITickableSession, IPersistentSession, IDisposable
+public sealed partial class AdventureNetSession : IGameSession, ITickableSession, IDeadlineSession, IPersistentSession, IDisposable
 {
     readonly AdvMapSource _src;
     readonly GhostData _ghostData;
@@ -181,6 +181,20 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     public AdvMap Map => _lm.Map;
     public NetBattle? ActiveBattle => _battles.Count > 0 ? _battles[0].Net : null;
     public IReadOnlyList<NetBattle> Battles => _battles.Select(b => b.Net).ToList();
+
+    /// <summary>The earliest moment a running battle's timed state runs out (dynamic battles; the server ticks then).</summary>
+    public long? NextDeadlineMs
+    {
+        get
+        {
+            if (_set.DynamicBattles <= 0) return null;
+            long? first = null;
+            foreach (var rb in _battles)
+                if (!rb.Net.Finished && rb.Net.Timer is { FullMs: > 0 } t && t.Key.State != TimedState.None && (first == null || t.DeadlineMs < first))
+                    first = t.DeadlineMs;
+            return first;
+        }
+    }
     /// <summary>The battle map player <paramref name="mapPlayer"/> takes part in (it "holds a combat"), if any.</summary>
     public NetBattle? BattleOf(int mapPlayer) => Running(mapPlayer)?.Net;
     /// <summary>What <paramref name="mapPlayer"/>'s client sees (its own pending battle and choice included).</summary>

@@ -102,6 +102,25 @@ public sealed class AdventureCombatSession : CombatSession
     public Func<int, bool>? OwnElements;
     public override bool SeesOwnElements(int side) => OwnElements?.Invoke(side) ?? false;
 
+    DynamicBattleTimer? _timer;
+
+    /// <summary>
+    /// The dynamic battle of a battle outside network games (00af4a3c: a world that is neither a network game nor a
+    /// hot-seat duel takes CCombat +0x13c from the game option combat_turn_speed, DAT_01024cc8, registered by 00af7750;
+    /// 0 = untimed): the session runs the combat's timed state itself on this machine's clock (as a hot-seat duel's
+    /// <see cref="LocalCombatSession.Timed"/>) and applies the expiry as a <see cref="TimeoutCmd"/>.
+    /// <paramref name="hotseat"/> = world vf 0x14 byte +1 (an adventure hot-seat game): the tactics state is the placing
+    /// side, side 1 first; otherwise side 1's, and its expiry ends every side's placement (00af1290 / 00af4ad0).
+    /// </summary>
+    public AdventureCombatSession Timed(int speed, bool hotseat)
+    {
+        _timer = speed > 0 ? new DynamicBattleTimer(speed, hotseat) : null;
+        _timer?.Refresh(_battle, NowMs);
+        return this;
+    }
+
+    public override DynamicBattleTimer? Timer => _timer;
+
     public override void Submit(BattleCommand cmd)
     {
         var r = Scripts != null ? Scripts.Apply(cmd) : _battle.Apply(cmd);
@@ -110,6 +129,7 @@ public sealed class AdventureCombatSession : CombatSession
         // Scripts react to the command's events (UnitMove/UnitDeath) and may issue commands of their own.
         _pending.Enqueue(Scripts != null ? r.Events.Concat(Scripts.TakeScriptEvents()).ToList() : r.Events);
         FlushScriptLog();
+        _timer?.Refresh(_battle, NowMs);
         CheckEnd();
     }
 
@@ -124,6 +144,8 @@ public sealed class AdventureCombatSession : CombatSession
     {
         if (!Ended) TickScripts();
         if (Ended || _pending.Count > 0) return;
+        // 00af4ad0: the timed state's expiry once its time is used up (applied between playbacks, as a command would be).
+        if (_timer?.Tick(_battle, NowMs) is { } timeout) { Submit(timeout); return; }
         var s = _battle.State;
         if (s.Phase == BattlePhase.Tactics)
         {

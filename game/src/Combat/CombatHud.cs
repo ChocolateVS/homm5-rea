@@ -817,7 +817,7 @@ public partial class CombatHud : Control
         get
         {
             var s = _screen.Session.Battle.State;
-            return _screen.Session.LocalSides.Where(sd => !s.TacticsDone[sd]).Cast<int?>().FirstOrDefault() ?? _screen.Session.ViewSide;
+            return _screen.Session.TacticsSides.Where(sd => !s.TacticsDone[sd]).Cast<int?>().FirstOrDefault() ?? _screen.Session.ViewSide;
         }
     }
 

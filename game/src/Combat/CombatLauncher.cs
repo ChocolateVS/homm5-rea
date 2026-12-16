@@ -256,7 +256,7 @@ public static class CombatLauncher
         CombatScreen.Open(session);
     }
 
-    /// <summary>`--turn-speed=N`: the combat turn speed of a `--combat-hotseat` duel (0 off .. 3 fast).</summary>
+    /// <summary>`--turn-speed=N`: the combat turn speed of a `--combat-hotseat` duel, and (above 0) of adventure battles instead of the option combat_turn_speed (0 off .. 3 fast).</summary>
     public static int TurnSpeed;
 
     /// <summary>`--combat-hotseat=A,B`: dev aid, a hot-seat duel of presets A and B at <see cref="TurnSpeed"/>.</summary>

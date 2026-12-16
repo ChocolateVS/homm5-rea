@@ -68,7 +68,7 @@ public sealed class LobbyServer : IAsyncDisposable
     readonly CancellationTokenSource _cts = new();
     readonly List<UdpHost> _udpHosts = new();
     TcpListener? _listener;
-    Task? _acceptLoop, _sweepLoop;
+    Task? _acceptLoop, _sweepLoop, _deadlineLoop;
     int _nextPlayerId = 1, _nextRoomId = 1;
 
     /// <summary>
@@ -125,7 +125,11 @@ public sealed class LobbyServer : IAsyncDisposable
     /// <summary>One sweep loop per server, whichever transports start it (and from whichever threads).</summary>
     void StartSweep()
     {
-        lock (_lock) _sweepLoop ??= Task.Run(() => SweepLoop(_cts.Token));
+        lock (_lock)
+        {
+            _sweepLoop ??= Task.Run(() => SweepLoop(_cts.Token));
+            _deadlineLoop ??= Task.Run(() => DeadlineLoop(_cts.Token));
+        }
     }
 
     async Task AcceptLoop(CancellationToken ct)
@@ -476,19 +480,44 @@ public sealed class LobbyServer : IAsyncDisposable
     {
         var now = Environment.TickCount64;
         foreach (var room in _rooms.Values.ToList())
+            if (room.Session is ITickableSession ts) TickRoom(room, ts, now);
+    }
+
+    /// <summary>
+    /// Ticks the sessions whose timer ran out (<see cref="IDeadlineSession"/>) between two regular ticks, so that a
+    /// dynamic battle's expiry lands within a few tens of milliseconds of its time instead of up to half a second late.
+    /// </summary>
+    async Task DeadlineLoop(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
         {
-            if (room.Session is not ITickableSession ts) continue;
-            SessionResult? r;
-            try { r = ts.Tick(now); }
-            catch (Exception e)
+            try { await Task.Delay(20, ct); } catch (OperationCanceledException) { break; }
+            try
             {
-                _log($"room {room.Id} tick failed: {e}");
-                if (++room.TickFaults >= MaxSessionFaults) StopFaulted(room);
-                continue;
+                lock (_lock)
+                {
+                    var now = Environment.TickCount64;
+                    foreach (var room in _rooms.Values.ToList())
+                        if (room.Session is ITickableSession ts and IDeadlineSession { NextDeadlineMs: long d } && d <= now)
+                            TickRoom(room, ts, now);
+                }
             }
-            room.TickFaults = 0;
-            if (r != null && r is not SessionResult.Rejected) Publish(room, r, -1, null, null);
+            catch (Exception e) { try { _log($"deadline tick failed: {e}"); } catch { } }
         }
+    }
+
+    void TickRoom(Room room, ITickableSession ts, long now)
+    {
+        SessionResult? r;
+        try { r = ts.Tick(now); }
+        catch (Exception e)
+        {
+            _log($"room {room.Id} tick failed: {e}");
+            if (++room.TickFaults >= MaxSessionFaults) StopFaulted(room);
+            return;
+        }
+        room.TickFaults = 0;
+        if (r != null && r is not SessionResult.Rejected) Publish(room, r, -1, null, null);
     }
 
     /// <summary>
@@ -653,7 +682,7 @@ public sealed class LobbyServer : IAsyncDisposable
     {
         _cts.Cancel();
         _listener?.Stop();
-        foreach (var t in new[] { _acceptLoop, _sweepLoop })
+        foreach (var t in new[] { _acceptLoop, _sweepLoop, _deadlineLoop })
             if (t != null) try { await t; } catch { }
         List<Connection> conns;
         lock (_lock) conns = _players.Values.Select(p => p.Conn).OfType<Connection>().ToList();

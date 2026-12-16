@@ -2210,6 +2210,11 @@ public partial class AdventureScreen : Control
         var combat = new AdventureCombatSession(state, seed, sides, Session.S.Difficulty, scripts, SideGold, H5.Adventure.Engine.QuickCombat.RuneMoneyValues(Session.Game),
             // The turn bar's icon backgrounds take the side's player colour (005638e0); a side without a player is neutral.
             side => Session.Game.BattleSideOwner(pb, side) is var o && o >= 0 ? Session.S.Players.FirstOrDefault(p => p.Index == o)?.Colour : "PCOLOR_NEUTRAL");
+        // 00af4a3c: outside network games (AdvNetBattleSession) and hot-seat duels the battle's turn speed is the option
+        // combat_turn_speed (an int console variable, 00af7750) — single player and adventure hot seat alike.
+        combat.Timed(CombatLauncher.TurnSpeed > 0 ? CombatLauncher.TurnSpeed   // dev: `--turn-speed=N` overrides the option
+            : (int)H5Reborn.Options.OptionsStore.GetFloat("combat_turn_speed"), Session.IsHotSeat);
+        if (combat.Timer is { } dyn) GD.Print($"[H5] dynamic battle: turn speed {dyn.Speed}, hot seat {dyn.Hotseat}, {dyn.Key.State} {dyn.FullMs} ms");
         combat.OwnElements = side => Session.Game.BattleSideOwner(pb, side) is var o && (o < 0
             || Session.Game.TownsOf(o).Any(t => t.Type == H5.Combat.Towns.Dungeon && t.Level("TB_SPECIAL_1") >= 1));
         // Keep the adventure screen alive while the combat screen owns the scene.

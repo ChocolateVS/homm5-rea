@@ -20,6 +20,12 @@ public abstract class CombatSession
     public abstract IReadOnlyCollection<int> LocalSides { get; }
     /// <summary>The side the camera/HUD belongs to (left-hand perspective is always side 0 in duels).</summary>
     public virtual int ViewSide => LocalSides.Count > 0 ? LocalSides.First() : 0;
+    /// <summary>
+    /// The local sides in the order they place their armies. With both sides on this machine (a hot-seat world) the
+    /// placing side is side 1 while it places, then side 0 — 00af1290, which picks the timed tactics state and the
+    /// tactics fade message (vf 0x150) of a hot-seat combat; one local side: that side.
+    /// </summary>
+    public IEnumerable<int> TacticsSides => LocalSides.Count > 1 ? LocalSides.OrderByDescending(x => x) : LocalSides;
     public abstract IReadOnlyList<int> Presets { get; }
     public abstract ulong Seed { get; }
     /// <summary>True while a submitted command awaits the authority's answer.</summary>

@@ -36,6 +36,17 @@ public interface ITickableSession
     SessionResult? Tick(long nowMs);
 }
 
+/// <summary>
+/// Optional, with <see cref="ITickableSession"/>: a session whose timer runs out at a known moment (a dynamic battle's
+/// timed state). The server ticks it again as soon as that moment has passed, instead of at its next regular tick
+/// (the exe runs the expiry on the first combat tick that finds the time used up, 00af4ad0).
+/// </summary>
+public interface IDeadlineSession
+{
+    /// <summary>The server clock (ms, Environment.TickCount64) at which a timer runs out; null = none pending.</summary>
+    long? NextDeadlineMs { get; }
+}
+
 /// <summary>Optional: validates host-chosen room settings (map, options) when a room is created or changed.</summary>
 public interface IRoomSettingsValidator
 {

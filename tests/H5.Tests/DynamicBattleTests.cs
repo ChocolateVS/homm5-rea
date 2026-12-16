@@ -111,5 +111,19 @@ public class DynamicBattleTests
         Assert.Null(s.Timer);
         Assert.Null(r.Timer);
         Assert.Null(s.Tick(now() + 10_000_000));
+        Assert.Null(s.NextDeadlineMs);
+    }
+
+    [Fact]
+    public void TheServerIsToldWhenTheTimedStateRunsOut()
+    {
+        var (s, _, now, set) = Start(2);
+        var t = Assert.IsType<DynamicBattleTimer>(s.Timer);
+        Assert.NotEqual(TimedState.None, t.Key.State);
+        Assert.Equal(now() + t.FullMs, s.NextDeadlineMs);
+        set(now() + t.FullMs);
+        Assert.NotNull(s.Tick(now()));
+        Assert.NotNull(s.NextDeadlineMs);
+        Assert.True(s.NextDeadlineMs > now());
     }
 }
