@@ -337,6 +337,23 @@ no target now, but the battle still comes (stock lost day 34, MMH55 day 49) — 
 when the script names it (walk there, `DigCmd`). The table above is the campaigns9 sweep (2026-12-16): MMH55 45 of 60 won (was 43: A1C2M3
 won day 18, C5M5 won day 43), stock 13 of 15, no regression; C1M5 (grail) and A2C3M3 not yet.
 
+campaigns10: A2C3M3 — Hangvul stood at (77,67) underground; Wulfstan's step to (77,66) began the battle: an enemy hero guards
+the eight cells around him (00c27d20; in a boat or a garrison only his own), so the driver's walks keep out of a must-survive
+hero's guard zone, not only his cell — stock won day 36 (was lost day 34). A1C1M4 — the driver shapes the army for a touch
+trigger that tests it (`garrison2`: every `GetHeroCreatures(hero, X) > N` cut to N, a `for v = 106,112` loop included, and
+every `GetPlayerResource(P, R) < N` raised): won day 21 (was stuck day 41). C3M3 / C5M3 — creature totals a script compares
+`>= N` (a variable written as a sum of GetHeroCreatures / GetObjectCreatures of a named hero or town) are gathered with
+AddObjectCreatures when that hero or town is the player's (C3M3: Berein's 20 Bone Dragons on day 1; Berein still never
+reaches `cyrus_teleport`). C1M5 — Isabell reaches the buried Grail at (53,106) on day 4 of a `--one` run (no carried army:
+lost day 4); the chained run not re-read. C6M5, traced further (still GAP): StartCombat builds a CCreateAmbushForHeroCmd
+(0x5c bytes; the arena through 005d4fe0 (flyby) and 005d61e0 (town combat) into its data at +0x14 / +0x38); its execute
+(vf 7 = 00426c00) needs the object at +0xc alive and calls the +0x10 object's vf 0x388(cmd+0x14, cmd+0x38). The fortified
+battle's buildings come from 00855d70 → 008556a0: none unless the site's vf 0x34(1) (fort level) is ≥ 1, then 00855080 over
+the site's vf 0xe0 record's walls (+0x44); which site object an ambush gives (its vf 0x34 / 0xe0) is not found (CAmbush
+vtables 00e92c0c / 00e92c2c / 00e92c50 are army containers). C5M1 names table (vf 0x38 of an unnamed AdvMapHero) and A1C2M4
+(MoveHeroRealTime's step rate: the walk command 005d50e0, vtable 00e0d730, is executed in the adventure screen's real time)
+not traced further.
+
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
 BlockGame); building events checked only the owner's objectives (AUDIT_ADVENTURE "Building objective event"). Client
