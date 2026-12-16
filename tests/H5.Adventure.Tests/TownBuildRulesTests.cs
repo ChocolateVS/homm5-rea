@@ -218,6 +218,51 @@ public class TownBuildRulesTests(Fixture f)
         Assert.All(g.TownIncome(t).R, v => Assert.Equal(0, v));
     }
 
+    [SkippableFact]
+    public void IncomeSourcesSplitAsTheExeRecord()
+    {
+        // 00cd43f0 / 00b4e100 fill the player's income record by source (the resource tooltip 00671fa0 reads it): hall gold
+        // 500 / 1000 / 2000 to the town halls and level 4's second 2000 to the capitol, the grail 5000, garrison taxpayers
+        // to peasants; heroes' Suzerain / Estates to abilities, sacks of gold to artifacts. Each part has its moon factor;
+        // the festival halving (paid purse only) is not in the record.
+        var (g, t) = Town();
+        var p = g.S.Players.First(x => x.Index == t.Owner);
+        foreach (var x in g.S.Towns.Where(x => x.Owner == p.Index && x != t)) x.Owner = -1;
+        foreach (var idx in ((IReadOnlyDictionary<int, ObjState>)g.S.Objects).Where(e => e.Value.Owner == p.Index).Select(e => e.Key).ToList()) g.S.Objects[idx].Owner = -1;
+        foreach (var h in g.S.Heroes.Where(h => h.Owner == p.Index)) h.Alive = false;
+        var hero = Require.Found(g.S.Heroes.FirstOrDefault(), "a hero");
+        hero.Owner = p.Index;
+        hero.Alive = true;
+        Array.Fill(t.Garrison, null);
+        t.Specialization = null;
+        t.Built["TB_MARKETPLACE"] = 0;
+        t.Built["TB_TOWN_HALL"] = 4;
+        t.Built["TB_GRAIL"] = 1;
+        t.Garrison[0] = new Stack("CREATURE_PEASANT", 30);
+        bool tax = f.Core.Creatures["CREATURE_PEASANT"].Has("ABILITY_TAXPAYER");
+        hero.Specialization = "HERO_SPEC_SUZERAIN";
+        hero.Artifacts.RemoveAll(a => a is "ENDLESS_SACK_OF_GOLD" or "ENDLESS_BAG_OF_GOLD");
+        hero.Artifacts.Add("ENDLESS_SACK_OF_GOLD");
+        Array.Fill(hero.Army, null);
+        g.S.MoonWeek = "WEEK_OF_NOTHING";
+        var src = g.ExpectedIncomeSources(p);
+        Assert.Equal(2000, src.TownHalls[Purse.Gold]);
+        Assert.Equal(2000, src.Capitol[Purse.Gold]);
+        Assert.Equal(5000, src.Grail[Purse.Gold]);
+        Assert.Equal(tax ? 30 : 0, src.Peasants[Purse.Gold]);
+        Assert.Equal(250 + (hero.HasPerk("HERO_SKILL_ESTATES") ? 250 * (hero.HasArtifact("ARTIFACT_CROWN_OF_LEADER") ? 2 : 1) : 0), src.Abilities[Purse.Gold]);
+        Assert.Equal(1000, src.Artifacts[Purse.Gold]);
+        for (int i = 0; i < 7; i++) Assert.Equal(g.ExpectedIncome(p)[i], src.Total[i]);
+        g.S.MoonWeek = "WEEK_OF_GOLD";
+        src = g.ExpectedIncomeSources(p);
+        Assert.Equal(4000, src.Capitol[Purse.Gold]);
+        Assert.Equal(2000, src.Artifacts[Purse.Gold]);
+        g.S.MoonWeek = "WEEK_OF_FESTIVALS";
+        src = g.ExpectedIncomeSources(p);
+        Assert.Equal(2000, src.TownHalls[Purse.Gold]);
+        Assert.True(src.Total[Purse.Gold] > g.ExpectedIncome(p)[Purse.Gold]);
+    }
+
     [Fact]
     public void MoonWeekIncomeFactorsFollowTheExeHelpers()
     {

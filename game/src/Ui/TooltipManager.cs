@@ -28,11 +28,16 @@ public partial class TooltipManager : CanvasLayer
     /// <summary>STooltipContext AppearDelay (+0x58) and MouseMaxOffsetToAppear (+0x54), set by <see cref="StockTooltip.EnsureInit"/>.</summary>
     public static int AppearDelayMs = 300, MouseMaxOffsetToAppear;
 
+    /// <summary>STooltipContext ToFullTooltipDelay (UI/Tooltips/Main: 2000), read by 006b7a90 (00b9af30 +0x5c) into the
+    /// tooltip creator's +0x34: past it the creator's level becomes 1 and its window is built again (006b79b0).</summary>
+    public static int ToFullDelayMs = 2000;
+
     Control? _tip;
     UiNode? _source;
     string _sourceKey = "";
     Vector2 _mouse = new(-1, -1);       // 00886170: (−1, −1) = no position yet
-    double _timerMs;
+    double _timerMs, _shownMs;
+    bool _shownFull;
     bool _moved, _blocked;
     Vector2I _placedSize;
     UiTooltipPlacement.Anchor _placedAnchor;
@@ -101,6 +106,7 @@ public partial class TooltipManager : CanvasLayer
             bool onSource = w == _source && IsInstanceValid(_source) && _source!.GetGlobalRect().HasPoint(_mouse);
             if (!onSource && _moved) { HideTip(); _moved = false; return; }
             if (w != _source || w.TooltipKey != _sourceKey) Show(w);
+            else if (!_shownFull && w.HasFullTooltip && (_shownMs += delta * 1000.0) > ToFullDelayMs) Show(w, full: true);
             else if (IsInstanceValid(_tip) && (TipSize(_tip!, Scale(w)) != _placedSize || AnchorOf(w) != _placedAnchor)) Place();
         }
         else if (!_blocked && _mouse.X >= 0)
@@ -139,10 +145,12 @@ public partial class TooltipManager : CanvasLayer
         return UiTooltipPlacement.Anchor.OfRect(r.Position.X / s, r.Position.Y / s, r.End.X / s, r.End.Y / s);
     }
 
-    void Show(UiNode w)
+    void Show(UiNode w, bool full = false)
     {
         HideTip();
-        var tip = w.BuildTooltip();
+        var tip = w.BuildTooltip(full);
+        _shownFull = full;
+        _shownMs = 0;
         _source = w;
         _sourceKey = w.TooltipKey;
         _tip = tip;

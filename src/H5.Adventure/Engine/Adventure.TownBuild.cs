@@ -115,27 +115,43 @@ public sealed partial class Adventure
     /// The building interface's extra income (vcall +0x88 = 00cce3c0, called at 00cd4521 with the gold purse only) adds
     /// the Trade Guild gold (+0x1d8); its extra resource is paid in DailyIncome (see Adventure.TradeGuild).
     /// </summary>
-    public Purse TownIncome(TownState t)
+    public Purse TownIncome(TownState t) => TownIncome(t, null);
+
+    /// <summary>
+    /// <see cref="TownIncome(TownState)"/>, recording each part in <paramref name="src"/> as 00cd43f0 does in the player's
+    /// income record (with the moon factor of <see cref="MoonFactor"/>; the returned purse stays before the moon week).
+    /// </summary>
+    public Purse TownIncome(TownState t, IncomeSources? src)
     {
         var inc = new Purse();
         int hall = t.Level("TB_TOWN_HALL");
         if (hall <= 0) return inc;
+        string week = S.MoonWeek ?? "";
+        void Rec(Purse? set, int res, int v) { if (set != null && v != 0) set[res] += MoonFactor(res, v, week); }
+        // 00cd442a (jump table 00cd4658): level 1 500, 2 1000, 3 2000 to the town halls; level 4 2000 more to the capitol.
         inc[Purse.Gold] += hall switch { 1 => 500, 2 => 1000, 3 => 2000, _ => 4000 };
+        Rec(src?.TownHalls, Purse.Gold, hall switch { 1 => 500, 2 => 1000, _ => 2000 });
+        Rec(src?.Capitol, Purse.Gold, hall >= 4 ? 2000 : 0);
         var spec = SpecializationBonus(t);
-        if (spec == "TOWN_BONUS_ELVEN_CAPITAL") inc[Purse.Gold] += 500;
-        else if (spec == "TOWN_BONUS_250_GOLD") inc[Purse.Gold] += 250;
+        if (spec == "TOWN_BONUS_ELVEN_CAPITAL") { inc[Purse.Gold] += 500; Rec(src?.TownBonuses, Purse.Gold, 500); }
+        else if (spec == "TOWN_BONUS_250_GOLD") { inc[Purse.Gold] += 250; Rec(src?.TownBonuses, Purse.Gold, 250); }
         if (t.Level("TB_MARKETPLACE") >= 2)
         {
-            inc.Add(SiloIncome(t.Type));
-            if (spec == "TOWN_BONUS_EXTRA_ORE") inc[Purse.Ore] += 1;
-            else if (spec == "TOWN_BONUS_EXTRA_WOOD") inc[Purse.Wood] += 1;
+            var silo = new Purse(SiloIncome(t.Type));
+            for (int i = 0; i < 7; i++) { inc[i] += silo[i]; Rec(src?.ResourceSilos, i, silo[i]); }
+            if (spec == "TOWN_BONUS_EXTRA_ORE") { inc[Purse.Ore] += 1; Rec(src?.ResourceSilos, Purse.Ore, 1); }
+            else if (spec == "TOWN_BONUS_EXTRA_WOOD") { inc[Purse.Wood] += 1; Rec(src?.ResourceSilos, Purse.Wood, 1); }
         }
         inc[Purse.Gold] += t.TradeGuildGold;
-        if (t.Level("TB_GRAIL") > 0) inc[Purse.Gold] += 5000;
+        Rec(src?.TradeGuilds, Purse.Gold, t.TradeGuildGold);
+        if (t.Level("TB_GRAIL") > 0) { inc[Purse.Gold] += 5000; Rec(src?.Grail, Purse.Gold, 5000); }
+        int tax = 0;
         foreach (var s in t.Garrison)
             if (s is { Count: > 0 } && Core.Creatures.TryGetValue(s.Creature, out var cd) && cd.Has("ABILITY_TAXPAYER"))
-                inc[Purse.Gold] += s.Count;
-        if (t.Type == Towns.Academy && t.Level("TB_SPECIAL_4") >= 1) inc[Purse.Gold] += 500;
+                tax += s.Count;
+        inc[Purse.Gold] += tax;
+        Rec(src?.Peasants, Purse.Gold, tax);
+        if (t.Type == Towns.Academy && t.Level("TB_SPECIAL_4") >= 1) { inc[Purse.Gold] += 500; Rec(src?.TreasureCaves, Purse.Gold, 500); }
         return inc;
     }
 }

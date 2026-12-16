@@ -236,6 +236,47 @@ public sealed partial class MissionBoxScreen : Control
 
     static string T(string file, string fallback = "") => TownUi.Text(Ko + file, fallback);
 
+    /// <summary>
+    /// The resource tooltip, CTooltipConvertFun&lt;NUI::SResourseTooltip&gt; 00671fa0 (registered by 00db22a0): template
+    /// SIMPLE_TEXT_TOOLTIP, whose "text" window reads UI/ResourceBar/tooltip.txt, with name = the resource's
+    /// ResourcesInfo name (009d0920 → 00ad5aa0) and strings = the lines below in UIGameRoot RelatedTexts
+    /// resource_tooltip (007c4b30). The creator's level (006b79b0: 1 after ToFullTooltipDelay) odd → first "stock"
+    /// (stock = purse, record +0x3e4, always), then 00671e80 per source — a line income_string (source = the key's text,
+    /// income = the value) only when the value is above 0 — the mines (00671a30: the key Wood / Ore / Mercury / Crystal /
+    /// Sulfur / Gem / Gold; mine sets +0x8c − abandoned − warrens), abandoned_mines, dwarven_warrens, grail, townhalls,
+    /// townbonuses, resourcesilos, capitol, peasants, tradeguilds, treasurecaves, artifacts, abilities; at every level
+    /// total_income (heroes + towns + mines, 00672621).
+    /// </summary>
+    static string ResourceTooltip(int r, int stock, H5.Adventure.Engine.IncomeSources src, bool full)
+    {
+        static string Rt(string key) => UiGameRoot.RelatedText("resource_tooltip", key) ?? "";
+        var sb = new System.Text.StringBuilder();
+        void Line(string key, int value)
+        {
+            if (value > 0) sb.Append(Rt("income_string").Replace("<value=source>", Rt(key)).Replace("<value=income>", value.ToString()));
+        }
+        if (full)
+        {
+            sb.Append(Rt("stock").Replace("<value=stock>", stock.ToString()));
+            Line(H5.Adventure.State.Purse.Names[r], src.Mines[r]);
+            Line("abandoned_mines", src.AbandonedMines[r]);
+            Line("dwarven_warrens", src.DwarvenWarrens[r]);
+            Line("grail", src.Grail[r]);
+            Line("townhalls", src.TownHalls[r]);
+            Line("townbonuses", src.TownBonuses[r]);
+            Line("resourcesilos", src.ResourceSilos[r]);
+            Line("capitol", src.Capitol[r]);
+            Line("peasants", src.Peasants[r]);
+            Line("tradeguilds", src.TradeGuilds[r]);
+            Line("treasurecaves", src.TreasureCaves[r]);
+            Line("artifacts", src.Artifacts[r]);
+            Line("abilities", src.Abilities[r]);
+        }
+        Line("total_income", src.Total[r]);
+        string fmt = UiResources.Instance.Text("UI/ResourceBar/tooltip.txt") ?? "<value=name><value=strings>";
+        return fmt.Replace("<value=name>", AdvTexts.ResourceInfoName(r)).Replace("<value=strings>", sb.ToString());
+    }
+
     void RefreshKingdom()
     {
         var game = _adv.Session.Game;
@@ -266,10 +307,17 @@ public sealed partial class MissionBoxScreen : Control
         }
         // Kingdom resources and their daily income.
         var income = game.ExpectedIncome(Me);
+        var sources = game.ExpectedIncomeSources(Me);
         for (int r = 0; r < 7; r++)
         {
-            _ui.Find($"KO_Resources/{ResKeys[r]}_count")?.SetValue("count", Me.Purse[r].ToString());
-            _ui.Find($"KO_Resources/{ResKeys[r]}_income")?.SetValue("count", income[r].ToString());
+            var countW = _ui.Find($"KO_Resources/{ResKeys[r]}_count");
+            var incomeW = _ui.Find($"KO_Resources/{ResKeys[r]}_income");
+            countW?.SetValue("count", Me.Purse[r].ToString());
+            incomeW?.SetValue("count", income[r].ToString());
+            // 005b308a..005b30d5: one NUI::SResourseTooltip (00671920) set on both windows (006b7c80 → vf 0x74).
+            string brief = ResourceTooltip(r, Me.Purse[r], sources, full: false), full = ResourceTooltip(r, Me.Purse[r], sources, full: true);
+            countW?.SetTooltip(brief, full);
+            incomeW?.SetTooltip(brief, full);
         }
         var week = _adv.Session.Db.MoonWeeks.FirstOrDefault(w => w.Id == s.MoonWeek)?.Name ?? "";
         var weekName = _ui.Find("KO_Resources/moon_week_name");

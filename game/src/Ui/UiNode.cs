@@ -94,7 +94,13 @@ public partial class UiNode : Control
     string? _tooltipMarkup;
 
     /// <summary>What the tooltip shows (its markup, else the plain text): a change rebuilds a shown tooltip.</summary>
-    internal string TooltipKey => _tooltipMarkup ?? TooltipText;
+    internal string TooltipKey => (_tooltipMarkup ?? TooltipText) + (_fullTooltipMarkup is { } f ? "\u0001" + f : "");
+
+    /// <summary>The full tooltip (a converter's level 1: NUI::CClickingTooltipCreator 006b79b0 raises its level +0x10 once
+    /// ToFullTooltipDelay has passed and the window is built again by 00ac0190 with it), or null for one level only.</summary>
+    string? _fullTooltipMarkup;
+
+    internal bool HasFullTooltip => _fullTooltipMarkup != null;
 
     /// <summary>Tooltips use the stock TextTooltip window and delay (StockTooltip), not Godot's plain panel.</summary>
     public override GodotObject? _MakeCustomTooltip(string forText)
@@ -109,11 +115,11 @@ public partial class UiNode : Control
     }
 
     /// <summary>The tooltip window of this UI window: its own (<see cref="TooltipFactory"/>) or the stock text tooltip.</summary>
-    public Control BuildTooltip()
+    public Control BuildTooltip(bool full = false)
     {
         StockTooltip.EnsureInit();
         if (TooltipFactory?.Invoke() is { } custom) return custom;
-        return StockTooltip.Build(_tooltipMarkup ?? TooltipText, Screen?.UiScale ?? 1f);
+        return StockTooltip.Build(full && _fullTooltipMarkup != null ? _fullTooltipMarkup : _tooltipMarkup ?? TooltipText, Screen?.UiScale ?? 1f);
     }
 
     /// <summary>A tooltip window of its own (e.g. the build screen's ToBuild gathering) instead of the stock text one;
@@ -123,8 +129,12 @@ public partial class UiNode : Control
     public void SetText(string? markup) { _textOverride = markup; InvalidateText(); if (ResizesOnText) Screen?.QueueRelayout(); }
 
     /// <summary>Replaces the tooltip markup (code-chosen tooltips such as the retreat button's refusal reasons).</summary>
-    public void SetTooltip(string? markup)
+    public void SetTooltip(string? markup) => SetTooltip(markup, null);
+
+    /// <summary>A tooltip with a short level (<paramref name="markup"/>) and a full one shown after ToFullTooltipDelay.</summary>
+    public void SetTooltip(string? markup, string? fullMarkup)
     {
+        _fullTooltipMarkup = markup == null ? null : fullMarkup?.Trim();
         _tooltipMarkup = markup?.Trim();
         TooltipText = markup == null ? "" : UiResources.StripMarkup(markup);
         if (markup != null && MouseFilter == MouseFilterEnum.Ignore) MouseFilter = MouseFilterEnum.Pass;

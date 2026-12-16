@@ -109,6 +109,15 @@ public sealed partial class Adventure
     /// <summary>The daily income the player can expect (Kingdom Overview): as paid, minus the Dwarven Warren's and the Horn of Plenty's random resource.</summary>
     public Purse ExpectedIncome(PlayerState p) => Income(p, display: true);
 
+    /// <summary>The expected income per source (<see cref="IncomeSources"/>, the resource tooltip's record), built by the
+    /// same pass as <see cref="ExpectedIncome"/>.</summary>
+    public IncomeSources ExpectedIncomeSources(PlayerState p)
+    {
+        var src = new IncomeSources();
+        Income(p, display: true, src);
+        return src;
+    }
+
     /// <summary>
     /// The new day's payment (world new day 009949d0): the income is rebuilt by 0098ef10 after the moon roll, then
     /// every player's purse (vf 0xd8) gains the stored income (vf 0xe8, CPlayer +0x58).
@@ -131,7 +140,7 @@ public sealed partial class Adventure
     /// → 009d0e00, integer division); negative parts are clamped to 0 (009d0770). The moon factors are applied
     /// per part inside each income function (<see cref="MoonFactor"/>).
     /// </summary>
-    Purse Income(PlayerState p, bool display)
+    Purse Income(PlayerState p, bool display, IncomeSources? src = null)
     {
         var inc = new Purse();
         string week = S.MoonWeek ?? "";
@@ -144,7 +153,8 @@ public sealed partial class Adventure
                 inc[i] += v;
             }
         }
-        foreach (var t in S.Towns.Where(t => t.Owner == p.Index)) AddObject(TownIncome(t));
+        void Rec(Purse? set, Purse part) { if (set != null) for (int i = 0; i < 7; i++) set[i] += MoonFactor(i, part[i], week); }
+        foreach (var t in S.Towns.Where(t => t.Owner == p.Index)) AddObject(TownIncome(t, src));
         // Read without copying (the AI values a player in its simulations, where the object states are copy-on-write);
         // the warren's draw below writes through the indexer.
         foreach (var (idx, os) in S.Objects.ReadOnly)
@@ -163,6 +173,7 @@ public sealed partial class Adventure
                     var part = new Purse();
                     part[kind] = amount;
                     AddObject(part);
+                    Rec(o.Kind == ObjectKind.Mine ? src?.Mines : src?.AbandonedMines, part);
                     break;
                 }
                 case ObjectKind.AbandonedMine:
@@ -174,6 +185,7 @@ public sealed partial class Adventure
                     var part = new Purse();
                     part[kind] = amount;
                     AddObject(part);
+                    Rec(o.Kind == ObjectKind.Mine ? src?.Mines : src?.AbandonedMines, part);
                     break;
                 }
                 case ObjectKind.DwarvenWarren:
@@ -190,13 +202,14 @@ public sealed partial class Adventure
                     ws.ResourceKind = ExeHashRandom.Range(ExeHashRandom.Hash(S.WorldSeed, S.Day - 1, WorldId(o.Index)), 1, 5);
                     part[ws.ResourceKind] = 1;
                     AddObject(part);
+                    Rec(src?.DwarvenWarrens, part);
                     break;
                 }
             }
         }
         foreach (var h in S.Heroes.Where(h => h.Alive && h.Owner == p.Index))
         {
-            var hi = HeroIncome(h, display);
+            var hi = HeroIncome(h, display, src);
             for (int i = 0; i < 7; i++) inc[i] += hi[i];
         }
         for (int i = 0; i < 7; i++) if (inc[i] < 0) inc[i] = 0;
@@ -233,15 +246,18 @@ public sealed partial class Adventure
     /// <summary>A hero's world id (hero +8, docs/rules/WORLD_IDS.md) when the new game traced it, else our hero id.</summary>
     public int HeroWorldId(HeroState h) => S.HeroWorldIds != null && S.HeroWorldIds.TryGetValue(h.DefId, out int id) ? id : h.Id;
 
-    public Purse HeroIncome(HeroState h, bool display = true)
+    public Purse HeroIncome(HeroState h, bool display = true, IncomeSources? src = null)
     {
         var inc = new Purse();
         string week = S.MoonWeek ?? "";
         int Gold(int v) => MoonFactor(Purse.Gold, v, week);
-        if (h.Specialization == "HERO_SPEC_SUZERAIN") inc[Purse.Gold] += Gold(250);
-        if (h.HasPerk("HERO_SKILL_ESTATES")) inc[Purse.Gold] += Gold(250) * (h.HasArtifact("ARTIFACT_CROWN_OF_LEADER") ? 2 : 1);
-        inc[Purse.Gold] += Gold(1000 * h.Artifacts.Count(a => a == "ENDLESS_SACK_OF_GOLD"))
-                         + Gold(250 * h.Artifacts.Count(a => a == "ENDLESS_BAG_OF_GOLD"));
+        // The record (third argument of 00b4e100): Suzerain +0x1c and Estates +0x38 (abilities), sacks / bags and the Horn
+        // of Plenty +0x54 (artifacts), taxpayers +0x70 (peasants).
+        void Rec(Purse? set, int res, int v) { inc[res] += v; if (set != null) set[res] += v; }
+        if (h.Specialization == "HERO_SPEC_SUZERAIN") Rec(src?.Abilities, Purse.Gold, Gold(250));
+        if (h.HasPerk("HERO_SKILL_ESTATES")) Rec(src?.Abilities, Purse.Gold, Gold(250) * (h.HasArtifact("ARTIFACT_CROWN_OF_LEADER") ? 2 : 1));
+        Rec(src?.Artifacts, Purse.Gold, Gold(1000 * h.Artifacts.Count(a => a == "ENDLESS_SACK_OF_GOLD"))
+                                      + Gold(250 * h.Artifacts.Count(a => a == "ENDLESS_BAG_OF_GOLD")));
         if (!display && h.HasArtifact("ARTIFACT_HORN_OF_PLENTY"))
         {
             var (lo, hi, res, step) = ((S.Day - 1) % 7) switch
@@ -260,13 +276,13 @@ public sealed partial class Adventure
             int seed = ExeHashRandom.Hash(S.WorldSeed, HeroWorldId(h), Db.MoonWeekIndex(S.MoonWeek), (S.Day - 1) % 7 + 1);
             int v = (ExeHashRandom.Range(seed, lo * 1000, hi * 1000) + 0x17e) / 1000;
             if (step > 1) v -= v % step;
-            inc[res] += v;
+            Rec(src?.Artifacts, res, v);
         }
         int tax = 0;
         foreach (var s in h.Army)
             if (s is { Count: > 0 } && Core.Creatures.TryGetValue(s.Creature, out var cd) && cd.Has("ABILITY_TAXPAYER"))
                 tax += s.Count * (h.Specialization == "HERO_SPEC_PEASANTS" ? 2 : 1);
-        inc[Purse.Gold] += Gold(tax);
+        Rec(src?.Peasants, Purse.Gold, Gold(tax));
         return inc;
     }
 

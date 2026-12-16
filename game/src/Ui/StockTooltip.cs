@@ -33,6 +33,7 @@ public static class StockTooltip
                 ProjectSettings.SetSetting("gui/timers/tooltip_delay_sec", ms / 1000.0);   // plain Godot controls
                 TooltipManager.AppearDelayMs = ms;
             }
+            if (root?.Element("ToFullTooltipDelay") is { } fd && H5.Core.Data.XmlHelpers.IntValue(fd) is var fms) TooltipManager.ToFullDelayMs = fms;
             if (root?.Element("MouseMaxOffsetToAppear") is { } mo && H5.Core.Data.XmlHelpers.IntValue(mo) is var off) TooltipManager.MouseMaxOffsetToAppear = off;
             if (H5.Core.Data.XmlHelpers.Int(root, "SingleLineWidth") is var w && w > 0) _width = w;
             var shared = Game.Instance.Xdb.Load(Shared).Root;
