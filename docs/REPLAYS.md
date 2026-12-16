@@ -136,6 +136,9 @@ step's state (the combat screen is rebuilt); speed = the clock's factor and the 
 Tests: `CombatReplayTests` (both data sets): a battle of the original AI recorded as the screen would, saved, loaded and
 played on 16 ms frames to the recorded end state and events; the BeginAction marks; a replay whose start the current rules
 would reject still plays to its end; seeking; version-1 files listed but not played.
+Game runs (seed-42 duel 0 vs 3, autoplay; `replay_save console test` from the console and ReplaySave → "First duel";
+played from the main menu list): the replay ended at the battle's own end hash on the replay clock, MMH 57b1c8f51277b289
+(127 steps, clock 354535), stock f3ac1e13cb72c233 (52 steps, clock 170637) (main 2ebbdff7).
 
 Gaps: the exe's file contents (serializer, thumbnail) are not ported, so the files are not interchangeable; the arena
 size row (what the combat passes to Start is not traced; hidden); the player names (the player object's name and the
