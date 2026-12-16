@@ -339,4 +339,30 @@ public class SiegeTests(GameDataFixture f)
         Assert.Equal(-1, footman.ArtifactEffects);
         Assert.Contains(r.Events, e => e is AtbChanged a && a.Actor == Actor.Hero(0) && Math.Abs(a.Atb - 0.875) < 1e-9);   // 1.125 − 0.25
     }
+
+    /// <summary>004bcb50 empties the stack's artifact: its stat part (here health and piercing) and its luck go with it.</summary>
+    [Fact]
+    public void ConsumeArtifactTakesTheArtifactsStatsAway()
+    {
+        var hero = f.Db.DuelPresets[0].Hero;
+        var art = new MicroArtifact { Effects = { new MicroArtifactEntry(MicroEffect.Health, 5), new MicroArtifactEntry(MicroEffect.Piercing, 6), new MicroArtifactEntry(MicroEffect.Luck, 1) } };
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = hero, Army = { new ArmySlot("CREATURE_FOOTMAN", 20) { MicroArtifact = art } } },
+            new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 10) } },
+            5, obstacles: Array.Empty<Cell>(), skipTactics: true);
+        s.Heroes[0].Perks.Add("HERO_SKILL_MELT_ARTIFACT");
+        s.Units.RemoveAll(u => u.IsWarMachine);
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        var footman = s.Units.First(u => u.CreatureId == "CREATURE_FOOTMAN");
+        int hp = footman.MaxHealthCache, attack = footman.BaseAttack;
+        s.Active = Actor.Hero(0);
+        var r = b.Apply(new UseAbilityCmd(Actor.Hero(0), "CONSUME_ARTIFACT", footman.Id) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(hp - 5, footman.MaxHealthCache);
+        Assert.Equal(attack - 6, footman.BaseAttack);
+        Assert.Null(footman.MicroArtifact);
+        Assert.Equal(0, MicroArtifacts.Bonus(footman, MicroEffect.Luck));
+        Assert.True(footman.TopHealth <= footman.MaxHealthCache);
+    }
 }

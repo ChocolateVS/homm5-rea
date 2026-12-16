@@ -637,12 +637,22 @@ public sealed partial class Battle
     /// RPGStats +0x684 (MeltArtifact_HealPerArtifactEffectPerHeroLevel, an int) · (n + 1), all integer; else 0. The artifact is
     /// then cleared (FUN_00c0a870 empty set → FUN_004bcb50) and the amount heals / resurrects the stack. The hero's ATB becomes
     /// chop(ATB (vf 0x184 +0x1c) − RPGStats +0x688 MeltArtifact_ATBUsage) (vf 0x18c), not 1 − usage. GAP-details: the
-    /// vf 0x1d4 / 0x1a8 / 0x1f4 step after the clear and the heal's own path (vf 0x130 / 0x1f8 / 0x280) are not compared.
+    /// targets of vf 0x1d4 / 0x1f4 and the heal's own path (vf 0x130 / 0x1f8 / 0x280) are not decompiled.
     /// </summary>
     void ConsumeArtifact(HeroState h, Unit t, ref double reset)
     {
         int n = Math.Max(0, t.ArtifactEffects);
         int heal = n > 0 ? h.Level * (int)Stats.Get("combat/HeroSkills/Wizard/MeltArtifact_HealPerArtifactEffectPerHeroLevel", 10) * (n + 1) : 0;
+        // The clear (004bcb50: the stack's artifact becomes the empty set) takes every artifact effect away, the army-getter
+        // part (hit points, attack, defence, speed, initiative) too: the base values are rebuilt without it. Then 00984f32..
+        // 00984f9e: when vf 0x1d4 exceeds the per-creature health vf 0x1a8 it calls vf 0x1f4 with the difference — read here
+        // as the top creature's health cut to the new maximum (the slots' targets not decompiled).
+        if (t.MicroArtifact != null)
+        {
+            int top = t.TopHealth;
+            MicroArtifacts.Reapply(Db, S, t, null);
+            t.TopHealth = Math.Min(top, t.MaxHealthCache);
+        }
         t.ArtifactEffects = -1;
         Emit(new AbilityTriggered(Actor.Hero(h.Side), "CONSUME_ARTIFACT", t.Id));
         if (heal > 0) Heal(t, heal, resurrect: true, "CONSUME_ARTIFACT");

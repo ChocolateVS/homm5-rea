@@ -92,8 +92,9 @@ public static class ProtocolInfo
     /// 43: the town's siege effects (side attack / defence / morale / luck, the Loom's luck) on the stacks made in the battle
     /// as on the deployed ones (00c565e0 → 00c561a0); the tavern's morale term kept apart (<c>SideBonus.Tavern</c>).
     /// 44: the puzzle's frozen visit count (<c>PlayerState.PuzzleVisits</c>, 00a7f880 not reached without a live Tear) and
-    /// no Town Portal from a town (008652f0 case 0x33, hero vf 0x1c).</summary>
-    public const int Version = 44;
+    /// no Town Portal from a town (008652f0 case 0x33, hero vf 0x1c).
+    /// 45: Consume Artifact takes the stack's whole artifact away (004bcb50): its stats, luck, morale and protection too.</summary>
+    public const int Version = 45;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
