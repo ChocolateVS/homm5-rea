@@ -98,8 +98,36 @@ public partial class TownScreen : Control
                 if (TownLauncher.OrbitBy is { } o) scene.Orbit(o.X, o.Y, 1);
             }).CallDeferred();
             PlayMusic(desc);
+            if (OS.GetCmdlineUserArgs().FirstOrDefault(x => x.StartsWith("--town-appear-dev=")) is { } ad) DevAppear(ad["--town-appear-dev=".Length..]);
         }
         Refresh();
+    }
+
+    /// <summary>Dev (screenshots): `--town-appear-dev=DIR` builds the first buildable building with a model after 4 s
+    /// and saves DIR/appear_{ms}.png just before it and 0.5 / 1.5 / 3 / 6 s after.</summary>
+    async void DevAppear(string dir)
+    {
+        var tree = GetTree();
+        async System.Threading.Tasks.Task Shot(string name)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            GetViewport().GetTexture().GetImage().SavePng($"{dir}/appear_{name}.png");
+            GD.Print($"[H5] --town-appear-dev: shot {name}");
+        }
+        await ToSignal(tree.CreateTimer(4.0), SceneTreeTimer.SignalName.Timeout);
+        var def = TownData.Defs(Session.Db, Town).FirstOrDefault(d => TownData.View(d).ModObjectName.Length > 0
+            && Town.Level(d.Type) < d.Level && TownData.Check(Session, Town, d) == BuildDenial.CanBuild);
+        if (def == null) { GD.Print("[H5] --town-appear-dev: nothing to build"); return; }
+        await Shot("before");
+        ulong t0 = Time.GetTicksMsec();
+        bool ok = Apply(new BuildCmd(Town.Object, def.Type));
+        GD.Print($"[H5] --town-appear-dev: built {def.Type} {def.Level} ({TownData.View(def).ModObjectName}) ok={ok}");
+        foreach (var at in new[] { 500, 1500, 3000, 6000 })
+        {
+            long wait = at - (long)(Time.GetTicksMsec() - t0);
+            if (wait > 0) await ToSignal(tree.CreateTimer(wait / 1000.0), SceneTreeTimer.SignalName.Timeout);
+            await Shot($"{at}ms");
+        }
     }
 
     void PlayMusic(string desc)
@@ -125,8 +153,11 @@ public partial class TownScreen : Control
             levels.TryAdd(v.ModObjectName, 0);
             if (Town.Level(def.Type) >= def.Level) levels[v.ModObjectName] = Math.Max(levels[v.ModObjectName], def.Level);
         }
-        foreach (var (name, level) in levels) _scene.ShowLevel(name, level);
+        // After the first sync a level rise is a build: the new model fades in (TownScene3D.AppearFade).
+        foreach (var (name, level) in levels) _scene.ShowLevel(name, level, appear: _sceneSynced == _scene);
+        _sceneSynced = _scene;
     }
+    TownScene3D? _sceneSynced;
 
     // ------------------------------------------------------------------ HUD
 

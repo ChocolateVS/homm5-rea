@@ -159,9 +159,58 @@ public partial class TownScene3D : Node3D
         if (b.Pick != null) b.Root.AddChild(b.Pick);
     }
 
-    public void ShowLevel(string modObjectName, int level)
+    public void ShowLevel(string modObjectName, int level, bool appear = false)
     {
-        if (Buildings.TryGetValue(modObjectName, out var b)) ShowLevel(b, level);
+        if (!Buildings.TryGetValue(modObjectName, out var b)) return;
+        int before = b.ShownLevel;
+        ShowLevel(b, level);
+        if (appear && b.ShownLevel > before && b.Current != null) Appear(b.Current);
+    }
+
+    // ------------------------------------------------------------------ build appear (fade-in)
+
+    /// <summary>
+    /// The newly built level's model fades in. Exe: after a build the town screen's ITownBuildingsVisualizer slot 1
+    /// (006167e0) gives every model whose level is below the town's the screen clock as its stamp (vf 0x18, object +0xbc)
+    /// and the new level (vf 0x10); the object's render step 00a86b20 turns a non-zero stamp into a fader descriptor
+    /// (0099a7b0: start = stamp, 5.0f) for the mesh's CRenderCmdMeshStatic (0087bcb0 → 008c8540): an
+    /// NGScene::CSimpleFader (vtable 00e52a3c, ctor 008c89c0) in mode 2 — value 0 → 1 with the time constant
+    /// max(0.001, −5 / ln 0.01) (008c858f: FYL2X of the double 0.01, FDIVR −1.0, FMUL 5.0); its step 008c87e0:
+    /// v = 1 − (1 − v)·2^(−1.4427·dt/τ), dt = clock ms · 1/1024 (00e12f00); 008c8700 ends it at v > 0.99 (00e52a74) with
+    /// v = 1. A model without a stamp gets NGScene::CConstantFader 1.0. The fader value is the mesh's visibility
+    /// (the class names; the shader use of the value is not traced — ours: GeometryInstance3D.Transparency = 1 − v).
+    /// </summary>
+    public static float AppearFade(double ms)
+    {
+        double tau = Math.Max(0.001, -5.0 / Math.Log(0.01));
+        double v = 1 - Math.Pow(2, -1.4426950408889634 * Math.Max(0, ms / 1024.0) / tau);
+        return v > 0.99 ? 1f : (float)v;
+    }
+
+    readonly List<(Node3D Node, ulong Start)> _appearing = new();
+
+    void Appear(Node3D node)
+    {
+        _appearing.Add((node, Time.GetTicksMsec()));
+        SetFade(node, 0f);
+    }
+
+    static void SetFade(Node node, float v)
+    {
+        if (node is GeometryInstance3D g) g.Transparency = 1f - v;
+        foreach (var c in node.GetChildren()) SetFade(c, v);
+    }
+
+    void UpdateAppearing()
+    {
+        for (int i = _appearing.Count - 1; i >= 0; i--)
+        {
+            var (node, start) = _appearing[i];
+            if (!IsInstanceValid(node)) { _appearing.RemoveAt(i); continue; }
+            float v = AppearFade(Time.GetTicksMsec() - start);
+            SetFade(node, v);
+            if (v >= 1f) _appearing.RemoveAt(i);
+        }
     }
 
     Node3D? BuildModel(string modelPath, string? animSet, string name)
@@ -568,6 +617,7 @@ public partial class TownScene3D : Node3D
 
     public override void _Process(double delta)
     {
+        if (_appearing.Count > 0) UpdateAppearing();
         if (Camera == null) return;
         if (_flyRig != null && !_hand) { UpdateFlyby(); return; }
         if (_hand) UpdateHand(Math.Min((float)delta, 0.1f));
