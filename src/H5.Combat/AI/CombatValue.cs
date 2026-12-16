@@ -601,7 +601,8 @@ public sealed class CombatValue
 /// FUN_004b1c90 collects the labels bordering the region, the seed's own label excepted); in each region every stack
 /// of size s gets [v, u] = 1 for every collected v. Last, two stacks next to each other get 1 (FUN_004b18f0 → FUN_00b3d3f0).
 /// GAP-details: the unit vf 0xc4 cell flag (siege, army vf 0xac), the type-6 object rule of FUN_00b3d3f0 and whether
-/// war machines are in the object list FUN_00af4450 (ours: they are matrix stacks only).
+/// war machines are in the object list FUN_00af4450 (ours: they block like objects; they are not matrix stacks: the stacks are
+/// FUN_00af55e0's, army vf 0x6c of both sides = creature interfaces only, traced 2026-12-17; was: war machines were stacks).
 /// </summary>
 public sealed class Contact
 {
@@ -621,7 +622,9 @@ public sealed class Contact
     public static Contact Build(Battle b, int side)
     {
         var s = b.State;
-        var c = new Contact(s.Living.Where(u => !u.IsObject).ToList());
+        // The matrix stacks are both armies' creature interfaces (004b2200 → FUN_00af55e0: army vf 0x6c of each side), so no
+        // war machine, tower, hero or town building; the war machines' cells block like objects (GAP: their place in 00af4450).
+        var c = new Contact(s.Living.Where(u => u.Kind == UnitKind.Creature).ToList());
         int n = c.Count, w = s.Width, h = s.Height;
         // Buffers shared by both sizes and all regions (cleared before reuse); the region is a list with membership flags.
         var idx = new short[w, h];
@@ -652,7 +655,7 @@ public sealed class Contact
                 for (int dy = 0; dy < u.Size; dy++) Mark(u.Pos.X + dx, u.Pos.Y + dy, label, expand);
             }
             foreach (var o in s.Obstacles) Mark(o.X, o.Y, -1, size);
-            foreach (var o in s.Units) if (o.Alive && o.IsObject) MarkFootprint(o, -1, size);
+            foreach (var o in s.Units) if (o.Alive && o.Kind != UnitKind.Creature) MarkFootprint(o, -1, size);
             for (int i = 0; i < n; i++)
             {
                 var u = c.Units[i];

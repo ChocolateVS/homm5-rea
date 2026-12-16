@@ -48,7 +48,7 @@ public static class DeterminismSuite
             {
                 ["duel-1v2-s5-original"] = "cf24559eb934cbd7",
                 ["duel-0v3-s42-original"] = "939bb4d9e429deae",
-                ["duel-9v12-s99-original"] = "e8f5ca08c846e626",
+                ["duel-9v12-s99-original"] = "f0d2788099cd68d9",
                 ["duel-4v7-s3-original"] = "bf2227e1783edd82",
                 ["duel-1v2-s5-greedy"] = "7f58e88b00656fdf",
                 ["duel-5v6-s11-greedy"] = "459fa7da7b2b7802",

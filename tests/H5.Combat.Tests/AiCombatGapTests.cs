@@ -103,6 +103,17 @@ public class AiCombatGapTests(GameDataFixture f)
         Assert.Contains(computer.LastCandidates, c => c.IsSpell && c.Value != null);
     }
     [Fact]
+    public void TheContactMatrixHoldsOnlyCreatures()   // 004b2200 → FUN_00af55e0: army vf 0x6c of both sides
+    {
+        var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
+        var s = b.State;
+        s.Units[1].Kind = UnitKind.WarMachine;   // the enemy's only unit becomes a war machine
+        var m = Contact.Build(b, 0);
+        Assert.Equal(1, m.Count);
+        Assert.Equal(-1, m.IndexOf(s.Units[1]));
+        Assert.Equal(1.0, CombatValue.ContactFactor(b, s.Units[0], m));   // fewer than two stacks in the matrix
+    }
+    [Fact]
     public void ContactMatrixFloodsAroundObstacles()   // FUN_004b23b0 (004b1b50 / 004b1ff0 / 004b1e20 / 004b18f0)
     {
         var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
