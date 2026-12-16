@@ -17,7 +17,7 @@ namespace H5.Adventure.Engine;
 //   Vessel of Shalassa (SPELL_SUMMON_BOAT, 4 mana): case 0x31 (see Adventure.Boats.cs for the exe evidence).
 // A spell whose movement test fails is refused by the can-cast check, as here.
 
-public sealed record CastAdventureSpellCmd(int HeroId, string Spell, Tile? Target = null, int TownObject = -1, List<int>? Stacks = null) : AdvCommand;
+public sealed record CastAdventureSpellCmd(int HeroId, string Spell, Tile? Target = null) : AdvCommand;
 
 public sealed record AdventureSpellCast(int HeroId, string Spell, Tile From, Tile To) : AdvEvent;
 
@@ -116,14 +116,6 @@ public sealed partial class Adventure
     public bool CanDimensionDoorTo(HeroState h, Tile t) =>
         t.Floor == h.Pos.Floor && DistSq(h.Pos, t) <= DimensionDoorRadiusSq && DimensionDoorLandingOk(h, t, h.InBoat);
 
-    /// <summary>The nearest town of the hero's owner (straight-line distance, other floors last), or null. Only the
-    /// legacy one-step Summon Creatures replay path uses it; the exe's pick is <see cref="PortalTown"/>.</summary>
-    public TownState? NearestOwnTown(HeroState h, Func<TownState, bool>? filter = null) =>
-        S.Towns.Where(t => t.Owner == h.Owner && (filter?.Invoke(t) ?? true))
-            .OrderBy(t => (t.Pos.Floor == h.Pos.Floor ? 0 : 1_000_000) + FlatMoveCost(h.Pos, t.Pos))
-            .ThenBy(t => t.Object)
-            .FirstOrDefault();
-
     /// <summary>
     /// Town Portal's town (cast 00427280 → 008656e0 case 0x33 → 00865170 → FUN_00ccf6e0): over the owner's town list
     /// (player vf 0xc4, <see cref="TownsOf"/>: map and unplaced towns, in the order they joined him), the town whose
@@ -207,7 +199,7 @@ public sealed partial class Adventure
                 RevealAround(h);
                 return null;
             }
-            case SpellSummonCreatures when c.Stacks == null:
+            case SpellSummonCreatures:
             {
                 // Can-cast 008652f0 case 0xea: the movement left at least the summon's move cost (00864830) and a town
                 // (00ccf6e0, the Town Portal pick). The cast 008656e0 takes the spell's mana (hero vf 0x160) and posts
@@ -218,40 +210,6 @@ public sealed partial class Adventure
                 h.Mana -= mana;
                 Emit(new AdventureSpellCast(h.Id, c.Spell, h.Pos, h.Pos));
                 Emit(new SummonCreaturesScreen(h.Id, town.Object));
-                return null;
-            }
-            case SpellSummonCreatures:
-            {
-                // A save or replay from before the summon screen (TownObject / Stacks): the old one-step summon, kept
-                // only so old replays still run; its nearest-town pick and 3/4 movement are not the exe's (GAP, see
-                // docs/rules/audit/manual_sweep.md). New casts take the case above.
-                var town = c.TownObject >= 0 ? S.Town(c.TownObject) : NearestOwnTown(h, t => t.Garrison.StackCount() > 0);
-                if (town == null || town.Owner != h.Owner) return "no friendly town with a garrison";
-                var slots = (c.Stacks ?? Enumerable.Range(0, State.Army.Slots).ToList()).Distinct()
-                    .Where(i => i >= 0 && i < State.Army.Slots && town.Garrison[i] is { Count: > 0 }).ToList();
-                if (slots.Count == 0) return "nothing to summon";
-                int creatures = slots.Sum(i => town.Garrison[i]!.Count);
-                int move = h.MaxMovePoints * 3 / 4;
-                if (h.Mana < mana + creatures) return "not enough mana";
-                if (h.MovePoints < move) return "not enough movement points";
-                // All chosen stacks must fit before anything changes.
-                var trial = h.Army.Select(s => s == null ? null : new Stack(s.Creature, s.Count)).ToArray();
-                foreach (var i in slots)
-                    if (!trial.TryAdd(town.Garrison[i]!.Creature, town.Garrison[i]!.Count)) return "not enough army slots";
-                foreach (var i in slots)
-                {
-                    // CSummonCreaturesCmd 0042afb0 runs a CTransferCreaturesCmd (0042ae70) from the town's army to the
-                    // hero's: a whole stack goes over as the object it is (army vf 0xc; a stack of that creature
-                    // already there takes the creatures and stays).
-                    var moved = town.Garrison[i]!;
-                    town.Garrison[i] = null;
-                    h.Army.AddStack(moved);
-                }
-                h.Mana -= mana + creatures;
-                h.MovePoints -= move;
-                Emit(new AdventureSpellCast(h.Id, c.Spell, h.Pos, h.Pos));
-                Emit(new ArmyChanged(h.Id, -1));
-                Emit(new ArmyChanged(-1, town.Object));
                 return null;
             }
             case SpellAbilityDarkRitual:

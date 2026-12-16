@@ -97,8 +97,9 @@ public static class ProtocolInfo
     /// 46: a map objective's Award is given once on completion (00c5fc90; saved objective flag <c>AwardGiven</c>).
     /// 47: War Machine Factory charges the record's gold only (00cd3f50), a Cartographer without Cost asks 0 (004b9330),
     /// BUILDING_NAGA_TEMPLE is a creature bank (BankNagaTemple, 009cc570), the siege tower / moat factor is the chopped
-    /// FDIV of 00cd21c0 with no minimum town level.</summary>
-    public const int Version = 47;
+    /// FDIV of 00cd21c0 with no minimum town level.
+    /// 48: CastAdventureSpellCmd has no TownObject / Stacks: the legacy one-step Summon Creatures is gone (the screen only).</summary>
+    public const int Version = 48;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

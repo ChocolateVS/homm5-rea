@@ -218,50 +218,6 @@ public class AdventureSpellTests(Fixture f)
         Assert.False(g.Apply(new SummonCreaturesCmd(h.Id, town.Object, 0, dst, 1, false) { Player = g.Current.Index }).Ok);
     }
 
-    [Fact]
-    public void SummonCreaturesTakesChosenGarrisonStacksForOneManaEach()
-    {
-        var (g, h) = Setup(f, Engine.Adventure.SpellSummonCreatures);
-        var town = g.S.Towns.First(t => t.Owner == h.Owner);
-        Array.Fill(town.Garrison, null);
-        var creature = h.Army.Live().First().Creature;
-        town.Garrison[2] = new Stack(creature, 7);
-        int before = h.Army.Live().Where(s => s.Creature == creature).Sum(s => s.Count);
-        int move = h.MovePoints;
-        var r = g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellSummonCreatures, TownObject: town.Object, Stacks: new() { 2 }) { Player = g.Current.Index });
-        Assert.True(r.Ok, r.Error);
-        Assert.Null(town.Garrison[2]);
-        Assert.Equal(before + 7, h.Army.Live().Where(s => s.Creature == creature).Sum(s => s.Count));
-        Assert.Equal(100 - 7, h.Mana);
-        Assert.Equal(move - h.MaxMovePoints * 3 / 4, h.MovePoints);
-    }
-
-    [Fact]
-    public void SummonCreaturesMovesTheStackObjects()
-    {
-        var (g, h) = Setup(f, Engine.Adventure.SpellSummonCreatures);
-        var town = g.S.Towns.First(t => t.Owner == h.Owner);
-        Array.Fill(town.Garrison, null);
-        var own = h.Army.Live().First();
-        var other = g.Db.Core.Creatures.Keys.OrderBy(k => k, StringComparer.Ordinal).First(k => h.Army.Live().All(s => s.Creature != k));
-        for (int i = 2; i < h.Army.Length; i++) if (!ReferenceEquals(h.Army[i], own)) h.Army[i] = null;
-        var same = town.Garrison[1] = new Stack(own.Creature, 3);
-        var moved = town.Garrison[4] = new Stack(other, 5);
-        g.NumberNewStacks();
-        int ownId = own.Id, movedId = moved.Id, ownCount = own.Count;
-        Assert.NotEqual(0, movedId);
-        var r = g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellSummonCreatures, TownObject: town.Object, Stacks: new() { 1, 4 }) { Player = g.Current.Index });
-        Assert.True(r.Ok, r.Error);
-        // CTransferCreaturesCmd 0042ae70: a whole stack is given to the hero's army as the object it is (vf 0xc); a stack
-        // of that creature already there takes the creatures and stays (004bcad0).
-        Assert.Contains(moved, h.Army);
-        Assert.Equal(movedId, moved.Id);
-        Assert.DoesNotContain(same, h.Army);
-        Assert.Equal(ownCount + 3, own.Count);
-        Assert.Equal(ownId, own.Id);
-        Assert.All(town.Garrison, s => Assert.Null(s));
-    }
-
     /// <summary>
     /// HERO_SKILL_DARK_RITUAL puts SPELL_ABILITY_DARK_RITUAL in the book (00b54770 case 0x47); the cast (008656e0 case
     /// 0x43) needs the whole day's movement and less than full mana, fills the mana (+ 2 · level for
