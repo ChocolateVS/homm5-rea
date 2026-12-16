@@ -393,7 +393,8 @@ public sealed partial class Battle
         // 0045b7b0 with a hero, 0045b7a0 without → 0045b4d0). A stack made in the battle (008abad0 / 00c550f0) takes the
         // combat hero's vf 0x1b8 (00bbffc0): the hero's morale (vf 0xc, no tavern) with the week applied for the HERO's
         // race (vf 0x254 → 0045a0e0 → 00bcdd00); without a hero its base stays 0. The getter below applies the week again.
-        int m = u.Summoned ? (h.Present ? MoonWeek.MoraleLuck(h.Morale, h.Town, S.Week) : 0)
+        // The town's siege effects (SPELL_TOWN_*, Side) reach a made stack too: 00c56750 / 00c56820 → 00c565e0 → 00c561a0.
+        int m = u.Summoned ? (h.Present ? MoonWeek.MoraleLuck(h.Morale, h.Town, S.Week) : 0) + Side(u).Morale - Side(u).Tavern
             : (h.Present ? h.Morale : 0) + Side(u).Morale + ArmyMoraleTerms(u, h);
         // Week of the month on the base morale (exe 004ba9d0 → 00bcdd00); Balance also drops the effects (00a6acd0).
         m = MoonWeek.MoraleLuck(m, u.Town, S.Week);
@@ -446,9 +447,10 @@ public sealed partial class Battle
         // A stack made in the battle takes the combat hero's vf 0x1b4 (00bbff00) as its luck base: the hero's luck (vf 8)
         // minus clamp(Inferno_InfernalLoomEnemyLuckPenalty, −5, 5) (RPGStats +0x134) when the hero has
         // SPELL_TOWN_INFERNAL_LOOM (vf 0x28(0x99)), then the week for the HERO's race (vf 0x254 → 0045a0e0 → 00bcdcf0);
-        // no other side bonus, and no hero leaves 0 (as the morale twin 00bbffc0).
-        int b = u.Summoned ? (h.Present ? MoonWeek.MoraleLuck(h.Luck - Math.Clamp(Side(u).InfernalLoom, -5, 5), h.Town, S.Week) : 0)
-            : (h.Present ? h.Luck : 0) + Side(u).Luck;
+        // no hero leaves 0 (as the morale twin 00bbffc0). The town's siege effects (Side) are on the made stack as well
+        // (00c565e0 → 00c561a0 → 00c54880 / 00c54a80), so an assaulting summon carries the Loom twice: base and effect 0x99.
+        int b = (u.Summoned ? (h.Present ? MoonWeek.MoraleLuck(h.Luck - Math.Clamp(Side(u).InfernalLoom, -5, 5), h.Town, S.Week) : 0)
+            : (h.Present ? h.Luck : 0)) + Side(u).Luck;
         // Week of the month on the base luck (exe 004ba970 → 00bcdcf0); Balance also drops the effects (00a6abf0).
         int l = MoonWeek.MoraleLuck(b, u.Town, S.Week);
         l += MicroArtifacts.Bonus(u, MicroEffect.Luck);   // exe 004ba970: MAE_LUCK after the week adjustment

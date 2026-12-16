@@ -83,6 +83,27 @@ public class SiegeHandOffTests(Fixture f)
         Assert.Equal(1, battle.MoraleOf(garrison));
     }
 
+    /// <summary>
+    /// Academy grail (00c55450 at 00c55547..00c55592): clamp(Academy_GrailDefenderKnowledgeBonus, 0, 1000) in the knowledge slot
+    /// of the stat record given to the defending combat hero (vf 0x38), then the current mana rises by the maximum's increase.
+    /// </summary>
+    [Fact]
+    public void AcademyGrailRaisesTheDefendersKnowledgeAndCurrentMana()
+    {
+        var (g, town, _) = Assault(f);
+        town.Type = "TOWN_ACADEMY";
+        town.Built["TB_GRAIL"] = 1;
+        int k = Math.Clamp((int)g.Core.Stats.Get("adventure/TownBuildingBonuses/Academy_GrailDefenderKnowledgeBonus", 10), 0, 1000);
+        Assert.Equal(k, g.TownBonuses(town).Defenders.HeroKnowledge);
+        var def = g.S.Heroes.First(h => h.Alive && h.Owner == town.Owner);
+        def.Mana = 3;
+        g.S.Battle!.DefenderHero = def.Id;
+        int raise = g.MaxMana(def, k) - g.MaxMana(def);
+        Assert.True(raise > 0);
+        var state = g.CreatePendingBattle(5);
+        Assert.Equal(3 + raise, state.Heroes[1].Mana);
+    }
+
     [StockFact]
     public void FactionBuildingsAndSpecialisationsMapToSides()
     {

@@ -503,10 +503,13 @@ public sealed partial class Adventure
     /// 00b58dc0): HeroManaPerKnowledge (clamped to [1, 1000] by 00b4c8f0) per point of the effective knowledge
     /// (<see cref="HeroKnowledge"/>, worn artifacts included), ×1.5 with Intelligence.
     /// </summary>
-    public int MaxMana(HeroState h)
+    public int MaxMana(HeroState h) => MaxMana(h, 0);
+
+    /// <summary><see cref="MaxMana(HeroState)"/> with <paramref name="extraKnowledge"/> more knowledge (a battle's stat record).</summary>
+    public int MaxMana(HeroState h, int extraKnowledge)
     {
         int per = Math.Clamp(Db.Stats.Root.Element("adventure").Int("HeroManaPerKnowledge", 10), 1, 1000);
-        double m = HeroKnowledge(h) * per;
+        double m = (HeroKnowledge(h) + extraKnowledge) * per;
         if (h.HasPerk("HERO_SKILL_INTELLIGENCE"))
             m *= Db.Stats.Root.Element("adventure")!.Element("HeroSkills").Dbl("Intelligence_ManaPointsBonus", 1.5);
         return (int)m;

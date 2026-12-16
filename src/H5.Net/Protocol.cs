@@ -88,8 +88,10 @@ public static class ProtocolInfo
     /// (TownState.GarrisonAtTavernChange / TavernBeforeChange, 00cd04c0); map monsters' stacks take the race-mix base (004ef890).
     /// 42: Ghost Mode controls: the ghost view carries <c>countdownMs</c> (the 5 s end-of-turn countdown), <c>phase</c> /
     /// <c>phases</c> (0098e690) and every target's <c>enemyEnchanters</c> / <c>enemyGuards</c>; a touch / dispel / guard walks
-    /// the ghost from any distance; unspent energy goes into the default skill at the handover.</summary>
-    public const int Version = 42;
+    /// the ghost from any distance; unspent energy goes into the default skill at the handover.
+    /// 43: the town's siege effects (side attack / defence / morale / luck, the Loom's luck) on the stacks made in the battle
+    /// as on the deployed ones (00c565e0 → 00c561a0); the tavern's morale term kept apart (<c>SideBonus.Tavern</c>).</summary>
+    public const int Version = 43;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

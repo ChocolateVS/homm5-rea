@@ -21,6 +21,8 @@ public sealed partial class Adventure
         public bool BlazingAnvil;
         /// <summary>The Infernal Loom penalty included in <see cref="Luck"/> (SideBonus.InfernalLoom).</summary>
         public int InfernalLoom;
+        /// <summary>The tavern's +1 included in <see cref="Morale"/> (SideBonus.Tavern).</summary>
+        public int Tavern;
     }
 
     /// <summary>
@@ -102,7 +104,7 @@ public sealed partial class Adventure
 
         // Tavern: the deploy step's morale base (0045b7b0: + 1 with a tavern in the hero's town; 0045b7a0 without a hero:
         // the town's tavern level), so the stacks set up at the start only (AUDIT_COMBAT "Morale base").
-        if (t.Level("TB_TAVERN") > 0) d.Morale += 1;
+        if (t.Level("TB_TAVERN") > 0) { d.Morale += 1; d.Tavern += 1; }
         switch (t.Type)
         {
             // Town ability 0xd (Preserve TB_SPECIAL_2 level 2, table 00f7c998): 00c549d4 → SPELL_TOWN_SPARKLING_FOUNTAIN 0x97
@@ -125,7 +127,11 @@ public sealed partial class Adventure
                 // spell power adds clamp(RPGStats +0x138 / +0x150, 0, 1000) (00bc0129..00bc0154, 00bc0166..00bc018b).
                 case Towns.Inferno: d.HeroSpellPower += Clamp1000("Inferno_GrailDefenderSpellpowerBonus", 10); break;
                 case Towns.Dungeon: d.HeroSpellPower += Clamp1000("Dungeon_GrailDefenderSpellpowerBonus", 10); break;
-                case Towns.Academy: d.HeroKnowledge += (int)V("Academy_GrailDefenderKnowledgeBonus", 10); break;
+                // Academy (5): no effect id; 00c55547..00c55592 fills a six-int stat record with clamp(RPGStats +0x148
+                // Academy_GrailDefenderKnowledgeBonus, 0, 1000) in its knowledge slot (record +0xc) and hands it to the
+                // combat hero's stats object (vf 0x74 = 00bc2b20) vf 0x38(record, 0); if that raised the maximum mana
+                // (vf 0x238 before / after, 00c5571c..), the current mana goes up by the difference (vf 0x22c(vf 0x234 + d)).
+                case Towns.Academy: d.HeroKnowledge += Clamp1000("Academy_GrailDefenderKnowledgeBonus", 10); break;
                 case Towns.Fortress:
                     // Blazing Anvil 0x121: on each defending unit (00c54a26): defence + RPGStats +0x180 unclamped (00989790)
                     // and runes cast on it are free (00419ad0); on the defending hero (00c555eb): its defence (vf 0x19c =
@@ -192,6 +198,6 @@ public sealed partial class Adventure
 
     static void AddSide(SideBonus s, TownCombatBonus b)
     {
-        s.Attack += b.Attack; s.Defence += b.Defence; s.Morale += b.Morale; s.Luck += b.Luck; s.InfernalLoom += b.InfernalLoom; s.BlazingAnvil |= b.BlazingAnvil;
+        s.Attack += b.Attack; s.Defence += b.Defence; s.Morale += b.Morale; s.Luck += b.Luck; s.InfernalLoom += b.InfernalLoom; s.Tavern += b.Tavern; s.BlazingAnvil |= b.BlazingAnvil;
     }
 }

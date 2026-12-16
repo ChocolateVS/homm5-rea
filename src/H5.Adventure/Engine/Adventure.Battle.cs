@@ -371,7 +371,13 @@ public sealed partial class Adventure
         if (town != null)
         {
             (defBonus, attBonus) = TownBonuses(town);
-            if (defenderSetup.Hero is { } dh) { dh.SpellPower += defBonus.HeroSpellPower; dh.Knowledge += defBonus.HeroKnowledge; dh.Defence += defBonus.HeroDefence; }
+            if (defenderSetup.Hero is { } dh)
+            {
+                dh.SpellPower += defBonus.HeroSpellPower; dh.Knowledge += defBonus.HeroKnowledge; dh.Defence += defBonus.HeroDefence;
+                // 00c55450 (Academy grail): the current mana rises by what the knowledge added to the maximum.
+                if (defBonus.HeroKnowledge != 0 && defHero != null && dh.Mana >= 0)
+                    dh.Mana += Math.Max(0, MaxMana(defHero, defBonus.HeroKnowledge) - MaxMana(defHero));
+            }
         }
         // The saved tactics arrangement of each army's owner (army owner vf 0x1c: the hero's, else the town's), for an
         // army whose player is a person (004db990: the player's vf 0x18c "computer" is false). The Sphinx's copy has no player.

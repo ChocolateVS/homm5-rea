@@ -101,7 +101,11 @@ public class ArmyMoraleExeTests(GameDataFixture f)
         fire.Summoned = true;
         s.Heroes[0].Morale = 3;
         s.SideBonuses[0].Morale = 1;                               // a tavern: only in the deployed stacks' base (0045b7b0)
+        s.SideBonuses[0].Tavern = 1;
         Assert.Equal(3, b.MoraleOf(fire));
+        s.SideBonuses[0].Morale = 2;                               // + SPELL_TOWN_PLUS_MORALE (0x90): 00c565e0 → 00c561a0 → 00c54880
+        Assert.Equal(4, b.MoraleOf(fire));
+        s.SideBonuses[0].Morale = 1;
         s.Week = MoonWeek.Sorrow;                                  // Haven hero: group 1 −2; the elemental has no group
         Assert.Equal(1, b.MoraleOf(fire));
         s.Week = MoonWeek.Hope;                                    // +1 for the hero, +1 again in the getter
@@ -112,10 +116,10 @@ public class ArmyMoraleExeTests(GameDataFixture f)
     }
 
     [Fact]
-    public void SummonedStacksTakeTheHerosLuckLessTheInfernalLoomOnly()
+    public void SummonedStacksTakeTheHerosLuckLessTheInfernalLoomAndTheSiegeEffects()
     {
         // 00bbff00 (combat hero vf 0x1b4): hero luck (vf 8) − clamp(Inferno_InfernalLoomEnemyLuckPenalty, −5, 5) when the hero
-        // has SPELL_TOWN_INFERNAL_LOOM, then the week; no other side bonus (a deployed stack keeps the whole side luck).
+        // has SPELL_TOWN_INFERNAL_LOOM, then the week; the siege effects come on top (00c565e0 → 00c561a0 → 00c54a80: 0x99 again, the specialisation).
         var (b, s) = Setup(true, Foot, Fire);
         var foot = s.Units.First(u => u.Side == 0 && u.CreatureId == Foot);
         var fire = s.Units.First(u => u.Side == 0 && u.CreatureId == Fire);
@@ -124,12 +128,12 @@ public class ArmyMoraleExeTests(GameDataFixture f)
         s.SideBonuses[0].Luck = -2 + 1;                            // the loom's −2 and +1 of a specialisation
         s.SideBonuses[0].InfernalLoom = 2;
         Assert.Equal(2, b.LuckOf(foot));
-        Assert.Equal(1, b.LuckOf(fire));
-        s.SideBonuses[0].InfernalLoom = 9;                         // the penalty is clamped to 5
-        Assert.Equal(-2, b.LuckOf(fire));
+        Assert.Equal(0, b.LuckOf(fire));                           // 3 − 2 (vf 0x1b4) − 2 + 1 (effects)
+        s.SideBonuses[0].InfernalLoom = 9;                         // the base's penalty is clamped to 5
+        Assert.Equal(-3, b.LuckOf(fire));
         var imp = s.Units.First(u => u.Side == 1);
-        imp.Summoned = true;                                       // no hero: base 0
+        imp.Summoned = true;                                       // no hero: base 0, then the effects
         s.SideBonuses[1].Luck = 1;
-        Assert.Equal(0, b.LuckOf(imp));
+        Assert.Equal(1, b.LuckOf(imp));
     }
 }

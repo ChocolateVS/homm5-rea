@@ -429,6 +429,12 @@ public sealed class SideBonus
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool BlazingAnvil;
+    /// <summary>
+    /// The town tavern's +1 included in <see cref="Morale"/>: a deploy-time morale base term (0045b7b0 / 0045b7a0), so a
+    /// stack made in the battle (base from combat hero vf 0x1b8) lacks it while it gets the siege effects. Not written when 0.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Tavern;
 }
 
 /// <summary>Adventure facts behind the combat AI's flee decision (exe FUN_00c972d0), see <see cref="BattleState.AiRetreat"/>.</summary>
