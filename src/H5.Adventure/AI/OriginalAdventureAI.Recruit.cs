@@ -17,11 +17,24 @@ public sealed partial class OriginalAdventureAI
     /// or, without a hero, the army value of the target, M = the resource value of the purse (0 when money is ignored);
     /// the best Δ &gt; 0 (strict, the lower offer on ties) is bought for real; repeat until nothing gains.
     /// Each trial and the real purchase first trade at the market for the whole stock (<see cref="BuyOffer"/>).
-    /// GAP-detail: the stack offload / final arrangement (FUN_00cdcfd0, FUN_00cddfd0) are not ported.
+    /// Before the rounds (0x00cde874) the stack offload FUN_00cdcfd0(world, hero, second army) on the buyer's army
+    /// (<see cref="Offload"/>; only the town stay 009c4710 passes a second army, <paramref name="second"/>: the other
+    /// callers 004e6d30, 00427f00 and 00428b40 push 0); after them (0x00cdead3) the buyer's arrangement FUN_00cddfd0
+    /// (<see cref="Arrange"/>), bought or not.
     /// </summary>
-    public void Purchase(Engine.Adventure g, AdventureAiStats st, int buyer, HeroState? hero, bool ignoreMoney)
+    public void Purchase(Engine.Adventure g, AdventureAiStats st, int buyer, HeroState? hero, bool ignoreMoney, ArmySide? second = null)
     {
         int me = g.Current.Index;
+        ArmySide? side = null;
+        if (hero != null) side = new ArmySide(hero, null);
+        else if (g.S.Town(buyer) is { } bt) side = ArmySide.Of(bt);
+        if (side is { } s0 && second is { } sec) Offload(g, st, s0, sec, real: true);
+        PurchaseRounds(g, st, buyer, hero, ignoreMoney, me);
+        if (side is { } s1 && (s1.Hero?.Alive ?? true)) Arrange(g, s1, real: true);
+    }
+
+    void PurchaseRounds(Engine.Adventure g, AdventureAiStats st, int buyer, HeroState? hero, bool ignoreMoney, int me)
+    {
         for (int round = 0; round < 16; round++)
         {
             long v0 = PurchaseValue(g, st, buyer, hero);

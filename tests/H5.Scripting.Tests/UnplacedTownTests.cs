@@ -55,6 +55,23 @@ public class UnplacedTownTests
         return town;
     }
 
+    /// <summary>
+    /// The computer player's "player in danger" test (00866c30) counts the player's town list (vf 0xc4), so the
+    /// unplaced town is one of its n towns: with every map town of the player endangered, k = n − 1 no longer decides it.
+    /// </summary>
+    [SkippableFact]
+    public void TheAiDangerTestCountsAnUnplacedTown()
+    {
+        var w = Start();
+        var g = w.G;
+        int me = g.HeroByName("Godric")!.Owner;
+        Siege(w, win: true);
+        int mapTowns = g.S.Towns.Count(t => t.Owner == me), heroes = g.S.Heroes.Count(h => h.Alive && h.Owner == me);
+        Assert.Equal(mapTowns + 1, g.TownsOf(me).Count());
+        Assert.Equal(heroes <= mapTowns + 1, H5.Adventure.AI.OriginalAdventureAI.PlayerInDanger(g, me, mapTowns));
+        Assert.True(H5.Adventure.AI.OriginalAdventureAI.PlayerInDanger(g, me, mapTowns + 1));
+    }
+
     [SkippableFact]
     public void ACapturedRecordTownStaysInItsNewOwnersTownListOnNoFloor()
     {

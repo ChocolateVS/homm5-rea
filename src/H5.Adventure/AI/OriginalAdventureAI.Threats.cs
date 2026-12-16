@@ -185,7 +185,7 @@ public sealed partial class OriginalAdventureAI
     static ISet<int> ThreatenedTownsOf(ThreatTable t) => t.T.Keys.ToHashSet();
 
     int EndangeredTowns(Engine.Adventure g, AdventureDifficulty diff, int me) =>
-        g.S.Towns.Count(t => t.Owner == me && Threats(me).T.TryGetValue(t.Object, out var e) && (float)diff.ThreatsTownInDangerThreshold < e.Total);
+        g.TownsOf(me).Count(t => Threats(me).T.TryGetValue(t.Object, out var e) && (float)diff.ThreatsTownInDangerThreshold < e.Total);
 
     /// <summary>
     /// "Town in danger" for hiring (exe FUN_008672d0): only a town with a garrison hero; true when one of the enemy heroes

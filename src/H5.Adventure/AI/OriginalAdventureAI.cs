@@ -108,7 +108,7 @@ public sealed partial class OriginalAdventureAI
 
         foreach (var p in ResolvePendingSteps(g, c.Seed)) yield return p;
         RearrangeLootedArtifacts(g, st, me);
-        c.Towns = g.S.Towns.Where(t => t.Owner == me).ToList();
+        c.Towns = g.TownsOf(me).ToList();
         // Phase 0 (FUN_0086d750): the AI money values (00868bb0, before the puzzle map and threats), then the threat table.
         SetMoneyValues(g, st, me);
         yield return AiPhase.Within;
@@ -163,7 +163,7 @@ public sealed partial class OriginalAdventureAI
     /// </summary>
     public void ArrangeTownHeroes(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, int me)
     {
-        foreach (var t in g.S.Towns.Where(t => t.Owner == me).ToList())
+        foreach (var t in g.TownsOf(me).ToList())
         {
             if (t.Owner != me || t.AiGarrisonBlocked) continue;
             var (gh, vh) = TownHeroes(g, t);
@@ -359,8 +359,12 @@ public sealed partial class OriginalAdventureAI
         // 009c4130 for the hero, then (0x009c4a3b..0x009c4a60) for the garrison hero the exchange met.
         UpgradeInTown(g, st, h, t);
         if (exchanged && gh is { Alive: true } && gh.Id != h.Id) UpgradeInTown(g, st, gh, t);
-        // 0x009c4a60..0x009c4aa9: the purchase only in an own town.
-        if (own) Purchase(g, st, t.Object, h, false);
+        // 0x009c4a60..0x009c4aa9: the purchase only in an own town; its second army (the offload's, 0x009c4a8c) is the
+        // garrison side of 0x009c4835..0x009c486d — the garrison hero's army or the garrison — unless the town is blocked,
+        // the garrison hero has role mode 2 or the buyer is the garrison hero (0x009c4a72).
+        ArmySide? second = null;
+        if (exchanged && gh?.Id != h.Id) second = gh is { Alive: true } ? new ArmySide(gh, null) : ArmySide.Of(t);
+        if (own) Purchase(g, st, t.Object, h, false, second);
         BuyWarMachines(g, st, h, t, flag);
         if (own) BuyTalismanLevel(g, h, t);
         // 009c3130: the town's artifact merchant (town vf 0x10c, alive) → FUN_00bc45a0(world, hero, market, town).
@@ -494,11 +498,12 @@ public sealed partial class OriginalAdventureAI
     /// 004f58e0 (its vf 0x18(0) owner test only refuses a foreign one), so with one there the swap is sent as the
     /// visitor going into the garrison (was: GarrisonHeroCmd out, refused by our engine every day: "a hero is already
     /// visiting").
-    /// GAP-details: our town order is the map's town list; 004f4200's test is taken as our garrison-room check.
+    /// The towns are the player's list (vf 0xc4, <see cref="Engine.Adventure.TownsOf"/>: map order, joined towns after, unplaced
+    /// towns included). GAP-detail: 004f4200's test is taken as our garrison-room check.
     /// </summary>
     public static HeroState? HeroOutOfGarrison(Engine.Adventure g, int me, HashSet<int> done)
     {
-        foreach (var t in g.S.Towns.Where(t => t.Owner == me))
+        foreach (var t in g.TownsOf(me))
         {
             var h = g.S.Heroes.FirstOrDefault(x => x.Alive && x.Owner == me && x.Garrisoned && x.InTown == t.Object);
             if (h == null || !h.AiEnabled || done.Contains(h.Id) || h.MovePoints <= 0 || h.Army.StackCount() == 0) continue;
@@ -839,7 +844,7 @@ public sealed partial class OriginalAdventureAI
     /// </summary>
     public static bool PlayerInDanger(Engine.Adventure g, int me, int endangered = 0)
     {
-        int towns = g.S.Towns.Count(t => t.Owner == me);
+        int towns = g.TownsOf(me).Count();
         if (towns < 1 || endangered > towns - 1) return true;
         return g.S.Heroes.Count(x => x.Alive && x.Owner == me) <= endangered + 1;
     }

@@ -31,6 +31,27 @@ public class AiMainTownTests(Fixture f)
         }
     }
 
+    /// <summary>
+    /// The map player's own MainTown is not the main town: it only stops the draw, and 00c9fa80 then gives the player the
+    /// first town of its list (vf 0xc4 → vf 8 = 004fd770); a player without towns has none.
+    /// </summary>
+    [Fact]
+    public void Without_a_draw_the_main_town_is_the_first_town_of_the_list()
+    {
+        var map = f.Loader.Load(MapCatalog.Find(f.Fs, f.Install, "A2M1")!);
+        var g = Engine.Adventure.NewGame(f.Db, map, GameSetup.AllPlayers(map, 0, 7)).Game;
+        int checkedPlayers = 0;
+        foreach (var p in g.S.Players)
+        {
+            if (map.Players[p.Index].MainTownUid is not { } uid || !map.Objects.Any(o => o.Uid == uid)) continue;
+            checkedPlayers++;
+            var first = g.TownsOf(p.Index).FirstOrDefault();
+            Assert.Equal(first?.Object ?? -2, p.DrawnStartTown);
+            Assert.Same(first, OriginalAdventureAI.MainTown(g, p.Index));
+        }
+        Assert.True(checkedPlayers > 0);
+    }
+
     [Fact]
     public void Old_saves_without_the_field_have_no_drawn_start_town()
     {

@@ -34,6 +34,7 @@ public sealed partial class Adventure
         g.ResolveRandomObjects();
         g.SetupObjects();
         g.SetupHeroes();
+        g.SetMainTowns();
         g.ComputeWorldIds();
         g.ApplyStartBonuses(setup);
         g.SetupBoats();
@@ -169,6 +170,22 @@ public sealed partial class Adventure
                 && (o.PlacedTownType ?? o.TownType) is var t && (t == p.Race || t == RandomTownType)).ToList();
             if (cand.Count > 0) p.DrawnStartTown = _drawnStartTowns[p.Index] = cand[(int)(TrackerDraw() % (uint)cand.Count)].Index;
         }
+    }
+
+    /// <summary>
+    /// The player's main town (CPlayer +0x1f0, read through its interface vf 4 = 00b5ace0; written only by vf 8 =
+    /// 004fd770, which keeps a live main town and refuses a town of another owner; the save chunk 0x2a of 00501940):
+    /// the drawn start town as the map start places it (0041d360 at 0x0041d6b3..0x0041d6db: the town record equals the
+    /// player's entry of 00c9f7b0's vector → world vf 0x68(town owner vf 0xbc) → vf 8); then 00c9fa80
+    /// (0x00c9ff30..0x00c9ff6c) gives every player still without one the first town of its list (vf 0xc4). The map
+    /// player's own MainTown only stops the draw (00c9f7b0 skips a player with a live one). No other vf 8 caller found
+    /// (CALL [reg+8] after world vf 0x68). Kept in <see cref="PlayerState.DrawnStartTown"/>; −2 = none.
+    /// </summary>
+    void SetMainTowns()
+    {
+        foreach (var p in S.Players)
+            if (p.DrawnStartTown < 0 || S.Town(p.DrawnStartTown)?.Owner != p.Index)
+                p.DrawnStartTown = TownsOf(p.Index).FirstOrDefault()?.Object ?? -2;
     }
 
     /// <summary>

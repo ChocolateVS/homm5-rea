@@ -26,7 +26,7 @@ public sealed partial class Adventure
     /// result = count (stack +0x20) · v (64-bit __allmul).
     /// GAP-details: the ×140 / 100 shooter step (creature +0x4c &gt; 0 and hero vf 0x324 = CHero +0x264 &gt; 0) is not
     /// applied — the only writers of +0x264 found are the constructors (00b58950 / 00b58dc0, zero); the stack's own
-    /// morale / luck bases (army stack +0x28 / +0x24) are taken as 0 apart from the tavern +1 of the morale base (0045b7b0);
+    /// luck base (army stack +0x24) is taken as 0; the morale base (+0x28) is <see cref="StackMoraleBase"/>;
     /// hero vf 0x54 (+0x17c) is the town the hero stands in, visitor or garrison hero (0086d750 tests both town slots
     /// against it; the new-day handler 00b50470 refills the mana when it has a mage guild).
     /// </summary>
@@ -141,7 +141,7 @@ public sealed partial class Adventure
     }
 
     // Per-unit values without a hero and without a creature artifact depend only on the creature and the week.
-    readonly Dictionary<string, long> _bareStackPower = new();
+    readonly Dictionary<(string, int), long> _bareStackPower = new();
     string? _bareStackPowerWeek;
     AI.AdventureAiStats? _bareStackPowerStats;
 
@@ -149,6 +149,7 @@ public sealed partial class Adventure
     {
         var g = ctx.G;
         if (!g.Core.Creatures.TryGetValue(s.Creature, out var c)) return 1;
+        int mb = g.StackMoraleBase(s, c, ctx.Hero);
         if (ctx.Hero == null && MicroArtifact.IsEmpty(s.Artifact))
         {
             if (g._bareStackPowerWeek != g.S.MoonWeek || !SameCoefs(g._bareStackPowerStats, ctx.St))
@@ -157,27 +158,27 @@ public sealed partial class Adventure
                 g._bareStackPowerWeek = g.S.MoonWeek;
                 g._bareStackPowerStats = ctx.St;
             }
-            if (!g._bareStackPower.TryGetValue(s.Creature, out long unit))
-                g._bareStackPower[s.Creature] = unit = UnitPower(ctx, new Stack(s.Creature, 1), c);
+            if (!g._bareStackPower.TryGetValue((s.Creature, mb), out long unit))
+                g._bareStackPower[(s.Creature, mb)] = unit = UnitPower(ctx, new Stack(s.Creature, 1), c, mb);
             return (long)s.Count * unit;
         }
         if (ctx.Hero is { } h && MicroArtifact.IsEmpty(s.Artifact))
         {
             long fp = HeroFingerprint(g, h, ctx.St);
-            if (!g._heroStackPower.TryGetValue((h, s.Creature), out var e) || e.Fp != fp)
-                g._heroStackPower[(h, s.Creature)] = e = (fp, UnitPower(ctx, new Stack(s.Creature, 1), c));
+            if (!g._heroStackPower.TryGetValue((h, s.Creature, mb), out var e) || e.Fp != fp)
+                g._heroStackPower[(h, s.Creature, mb)] = e = (fp, UnitPower(ctx, new Stack(s.Creature, 1), c, mb));
             return (long)s.Count * e.Unit;
         }
-        return (long)s.Count * UnitPower(ctx, s, c);
+        return (long)s.Count * UnitPower(ctx, s, c, mb);
     }
 
     // Per-unit values with a hero (no creature artifact), valid while every hero input of the getters is unchanged.
-    readonly Dictionary<(HeroState, string), (long Fp, long Unit)> _heroStackPower = new(new HeroKeyComparer());
+    readonly Dictionary<(HeroState, string, int), (long Fp, long Unit)> _heroStackPower = new(new HeroKeyComparer());
 
-    sealed class HeroKeyComparer : IEqualityComparer<(HeroState, string)>
+    sealed class HeroKeyComparer : IEqualityComparer<(HeroState, string, int)>
     {
-        public bool Equals((HeroState, string) a, (HeroState, string) b) => ReferenceEquals(a.Item1, b.Item1) && a.Item2 == b.Item2;
-        public int GetHashCode((HeroState, string) k) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(k.Item1), k.Item2);
+        public bool Equals((HeroState, string, int) a, (HeroState, string, int) b) => ReferenceEquals(a.Item1, b.Item1) && a.Item2 == b.Item2 && a.Item3 == b.Item3;
+        public int GetHashCode((HeroState, string, int) k) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(k.Item1), k.Item2, k.Item3);
     }
 
     /// <summary>Everything of the hero the getter context reads (ToInstance → MakeHero → AddCreature) and the tavern test.</summary>
@@ -207,7 +208,7 @@ public sealed partial class Adventure
         && a.CreatureBadMoraleCoef == b.CreatureBadMoraleCoef);
 
     /// <summary>004e9b90 before the final × count.</summary>
-    static long UnitPower(PowerContext ctx, Stack s, CreatureDef c)
+    static long UnitPower(PowerContext ctx, Stack s, CreatureDef c, int moraleBase)
     {
         var g = ctx.G;
         var st = ctx.St;
@@ -228,8 +229,8 @@ public sealed partial class Adventure
         v = Ftol(X87.AddExact(v, X87.Mul(M(MicroEffect.ArmorCrushing), (float)st.CreatureMaeDefenceCrush)));
         v = Ftol(X87.AddExact(v, X87.Mul(M(MicroEffect.MagicProtection), (float)st.CreatureMaeSpellReduce)));
         v = Ftol(X87.AddExact(v, X87.Mul(M(MicroEffect.Speed), (float)st.CreatureMaeMovement)));
-        // 004e9dcb: −1 morale when the hero's vf 0x54 object (its town) has a tavern (vf 0x34(4)); the stack's base morale
-        // (+0x28, set by 0045b7b0 → 0045b4d0) holds the same tavern's +1, so the two cancel.
+        // 004e9dcb: −1 morale when the hero's vf 0x54 object (its town) has a tavern (vf 0x34(4)); for the hero's own army
+        // the stack's base morale (+0x28, set by 0045b7b0 → 0045b4d0, <see cref="StackMoraleBase"/>) holds the same +1.
         bool inTavernTown = hero != null && hero.InTown != -1 && g.S.Town(hero.InTown) is { } ht && ht.Level("TB_TAVERN") > 0;
         int tavern = inTavernTown ? -1 : 0;
         // 004e9e1d: luck 004bb3c0 × good (+0x26c) / bad (+0x270), + 1.0, × v.
@@ -237,7 +238,7 @@ public sealed partial class Adventure
         float fl = X87.Add(X87.Mul(luck, (float)(luck >= 0 ? st.CreatureGoodLuckCoef : st.CreatureBadLuckCoef)), 1f);
         v = Ftol(X87.Mul(v, fl));
         // 004e9e73: morale 004bb3f0 (+ the tavern −1) × good (+0x274) / bad (+0x278).
-        int morale = StackMorale(c, s.Artifact, hero, week, inTavernTown ? 1 : 0) + tavern;
+        int morale = StackMorale(c, s.Artifact, hero, week, moraleBase) + tavern;
         float mp = X87.Mul(morale, (float)(morale >= 0 ? st.CreatureGoodMoraleCoef : st.CreatureBadMoraleCoef));
         // 004e9e98: initiative 004bc190 (hero) FISUB record +0x5c, FSTP float, × +0x268, + 1.0.
         float di = X87.Chop((double)(float)w.BaseInitiative - c.Initiative);
@@ -269,6 +270,21 @@ public sealed partial class Adventure
     {
         if (slot < 0 || slot >= army.Length || army[slot] is not { } s || !Core.Creatures.TryGetValue(s.Creature, out var c)) return (0, 0);
         string week = S.MoonWeek;
+        int m = ArmyMoraleBase(army, c, hero, town);
+        int luck = MoonWeek.MoraleLuck(hero != null ? HeroLuckStat(hero) : 0, c.Town, week) + (s.Artifact?.Bonus(MicroEffect.Luck) ?? 0);
+        return (StackMoraleRaw(c, s.Artifact, hero, week, m), luck);
+    }
+
+    /// <summary>
+    /// The morale base (army stack +0x28) of a stack of creature <paramref name="c"/> in <paramref name="army"/>:
+    /// 0045b7b0 → 0045b4d0(army, hero race vf 0x254, hero morale vf 0xc + 1 when the hero's town vf 0x54 has a tavern
+    /// vf 0x34(4)) for a hero's army; a town garrison without a hero 00cd04c0 → 0045b7a0: race 2 (TOWN_NO_TYPE), base 1
+    /// with a tavern else 0. Per stack: the creature's race equal to the hero's (not for race 2) → +1; else both in a
+    /// group of 0045a0e0 and the groups differ → −2. n = distinct creature races of the army (0045b390): n = 1 and more
+    /// than one occupied slot → +1; n ≥ 3 → −1. Any stack of the other group in the army (the stack's own group not 0) → −1.
+    /// </summary>
+    int ArmyMoraleBase(Stack?[] army, CreatureDef c, HeroState? hero, TownState? town)
+    {
         string heroRace = hero?.Town ?? Towns.Neutral;
         int m;
         if (hero != null)
@@ -291,8 +307,31 @@ public sealed partial class Adventure
         if (races.Count == 1) { if (occupied > 1) m += 1; }
         else if (races.Count >= 3) m -= 1;
         if (otherGroup) m -= 1;
-        int luck = MoonWeek.MoraleLuck(hero != null ? HeroLuckStat(hero) : 0, c.Town, week) + (s.Artifact?.Bonus(MicroEffect.Luck) ?? 0);
-        return (StackMoraleRaw(c, s.Artifact, hero, week, m), luck);
+        return m;
+    }
+
+    /// <summary>
+    /// The stored morale base (+0x28) of a stack the value 004e9b90 reads through 004bb3f0: the base its army set when a
+    /// slot last changed — a hero's army on every slot set (00b57270 → 0045b7b0), on entering / leaving a town (00b4feb0,
+    /// +0x17c) and on a morale change (00b52e90 / 00b52f60 / 00b53a50 / 00b53dd0 / 00b4be60 / 00b51540); a town garrison on
+    /// its slot set / add (00cd6270 / 00cd6310 → 00cd04c0; a garrison hero's army takes his form). Taken here from the
+    /// army the stack is in now (the hero's army looked up first: <paramref name="hint"/>).
+    /// GAP-details: a town tavern built after the garrison's last slot change is seen at once (the exe keeps the old base
+    /// until the next 00cd04c0); map-object armies (the vf 0x10 slot set 00b08560 family → 0045b7a0(army, 0)) and
+    /// stacks in no army take 0.
+    /// </summary>
+    int StackMoraleBase(Stack s, CreatureDef c, HeroState? hint)
+    {
+        if (hint != null && Array.IndexOf(hint.Army, s) >= 0) return ArmyMoraleBase(hint.Army, c, hint, null);
+        foreach (var h in S.Heroes)
+            if (h != hint && Array.IndexOf(h.Army, s) >= 0) return ArmyMoraleBase(h.Army, c, h, null);
+        foreach (var t in S.Towns)
+            if (Array.IndexOf(t.Garrison, s) >= 0)
+                return GarrisonHeroOf(t) is { } gh ? ArmyMoraleBase(t.Garrison, c, gh, null) : ArmyMoraleBase(t.Garrison, c, null, t);
+        if (S.UnplacedTowns != null)
+            foreach (var t in S.UnplacedTowns)
+                if (Array.IndexOf(t.Garrison, s) >= 0) return ArmyMoraleBase(t.Garrison, c, null, t);
+        return 0;
     }
 
     /// <summary>
@@ -312,8 +351,7 @@ public sealed partial class Adventure
     /// +0x28) + the artifact's morale; ABILITY_MECHANICAL → max(0, m) with a hero having HERO_SKILL_ARTIFICIAL_GLORY
     /// (vf 0x174(0x80)), else 0; ABILITY_BRAVERY → at least 1; clamped −5..5.
     /// The base of a hero's army (0045b7b0 → 0045b4d0): the hero's morale (vf 0xc), + 1 when the hero's town (vf 0x54)
-    /// has a tavern (vf 0x34(4) &gt; 0), then the army's mixed-race / undead adjustments. Only the tavern +1 is given
-    /// (<paramref name="baseMorale"/>); GAP-detail: the hero's morale and 0045b4d0's adjustments are taken as 0.
+    /// has a tavern (vf 0x34(4) &gt; 0), then the army's mixed-race adjustments (<see cref="StackMoraleBase"/>).
     /// </summary>
     static int StackMorale(CreatureDef c, MicroArtifact? art, HeroState? hero, string week, int baseMorale = 0) =>
         Math.Clamp(StackMoraleRaw(c, art, hero, week, baseMorale), -5, 5);

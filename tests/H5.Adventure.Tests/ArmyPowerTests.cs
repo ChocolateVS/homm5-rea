@@ -85,15 +85,48 @@ public class ArmyPowerTests(Fixture f)
         h.Perks.Add("HERO_SKILL_TOUGHNESS");   // 004bc470: +2 hit points → ftol(4100 + chop(2 · 0.1f)) = 4100
         h.Perks.Add("HERO_SKILL_FRENZY");      // 004bbfb0 / 004bc020: +1 min and max → ftol(4100 + 2 · 0.5f) = 4101
         Assert.Equal(410100, g.StackPower(new Stack("CREATURE_PEASANT", 100), h));
-        // The hero's own morale / luck do not count (004ba9d0 / 004ba970 read the stack and the week only).
+        // A stack in no army: 004ba9d0 / 004ba970 read the stack's bases (+0x28 / +0x24, 0 from the constructor) and the
+        // week only, so the hero's morale does not count.
         h.Perks.Clear();
         h.NextBattleMorale = 3;
+        h.ScriptMorale = 2;
         Assert.Equal(410000, g.StackPower(new Stack("CREATURE_PEASANT", 100), h));
-        // 004e9dcb: the hero's town (vf 0x54) has a tavern (vf 0x34(4)) → morale −1, but the army's morale base (+0x28,
-        // 0045b7b0) has + 1 for the same tavern: they cancel (−1 alone would give ftol(4100 · chop(1 − chop(0.0833f))) = 3758).
+        // 004e9dcb: the hero's town (vf 0x54) has a tavern (vf 0x34(4)) → morale −1; alone (base 0):
+        // ftol(4100 · chop(1 − chop(0.0833f))) = 3758.
         var t = g.S.Towns.First();
         t.Built["TB_TAVERN"] = 1;
         h.InTown = t.Object;
+        Assert.Equal(375800, g.StackPower(new Stack("CREATURE_PEASANT", 100), h));
+        // In the hero's army the base (0045b7b0 → 0045b4d0) is the hero's morale vf 0xc (2) + 1 for the same tavern:
+        // 3, − 1 → 2 → ftol(4100 · chop(1 + chop(2 · 0.0173f))) = 4241.
+        h.Army = Army.Empty();
+        h.Army[0] = new Stack("CREATURE_PEASANT", 100);
+        Assert.Equal(424100, g.StackPower(h.Army[0]!, h));
+        // With the hero's morale 0 the tavern's +1 and −1 cancel.
+        h.ScriptMorale = 0;
+        Assert.Equal(410000, g.StackPower(h.Army[0]!, h));
+    }
+
+    /// <summary>
+    /// 0045b4d0's army terms in the value: a second race in the hero's army (n = 2) gives no term, a third (n ≥ 3) −1;
+    /// a creature of the other group (0045a0e0) −2 against the hero's race and −1 for the army; one race in more than
+    /// one slot +1.
+    /// </summary>
+    [StockFact]
+    public void The_army_morale_base_enters_the_stack_value()
+    {
+        var g = f.NewGame();
+        g.S.MoonWeek = MoonWeek.Nothing;
+        var h = Hero();
+        h.Army = Army.Empty();
+        h.Army[0] = new Stack("CREATURE_PEASANT", 100);
+        h.Army[1] = new Stack("CREATURE_PEASANT", 1);
+        // n = 1 race in two occupied slots: +1 → ftol(4100 · chop(1 + 0.0173f)) = 4170.
+        Assert.Equal(417000, g.StackPower(h.Army[0]!, h));
+        // A Necropolis (other group) stack: n = 2 (no term), the peasants see the other group −1 → ftol(4100 · chop(1 − 0.0833f)) = 3758.
+        h.Army[2] = new Stack("CREATURE_SKELETON", 1);
+        Assert.Equal(375800, g.StackPower(h.Army[0]!, h));
+        // A stack in no army keeps base 0.
         Assert.Equal(410000, g.StackPower(new Stack("CREATURE_PEASANT", 100), h));
     }
 

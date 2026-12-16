@@ -114,13 +114,15 @@ public sealed partial class OriginalAdventureAI
     }
 
     /// <summary>
-    /// The player's main town (player vf 4 = +0x1d4, compared with the town pointers in FUN_009c5c60).
-    /// UNVERIFIED: taken as the map's MainTown of the player — which, for a map player without one, the new game's
-    /// start-town draw 00c9f7b0 fills in (it stores its pick in the map player record's MainTown reference):
-    /// <see cref="PlayerState.DrawnStartTown"/>.
+    /// The player's main town (player vf 4 → CPlayer +0x1f0, compared with the town pointers of the player's list in
+    /// FUN_009c5c60, so a lost main town counts again only once it is back): <see cref="PlayerState.DrawnStartTown"/> as
+    /// the new game set it (the drawn start town, else the first town of the player's list). A save from before it
+    /// was kept (−1) takes the map's MainTown, else the drawn town, as before.
     /// </summary>
     public static TownState? MainTown(Engine.Adventure g, int player)
     {
+        if (g.Player(player) is { DrawnStartTown: not -1 } pl)
+            return pl.DrawnStartTown >= 0 && g.S.Town(pl.DrawnStartTown) is { } m && m.Owner == player ? m : null;
         var mp = g.Map.Players.FirstOrDefault(m => m.Index == player);
         if (mp?.MainTownUid is { } uid && g.Map.Objects.Any(o => o.Kind == global::H5.Adventure.Map.ObjectKind.Town && o.Uid == uid))
             return g.S.Towns.FirstOrDefault(t => t.Owner == player && g.Map.Objects[t.Object].Uid == uid);
@@ -252,7 +254,7 @@ public sealed partial class OriginalAdventureAI
     /// The simulated purchase always buys for the visiting hero; the town's other army (the garrison hero's
     /// (town vf 0x18(1)) or the garrison's (vf 0x2c)) is passed to 00cde4c0 only as the offload target, and is dropped
     /// when the town blocks AI garrisons (vf 0x114, <c>AiGarrisonBlocked</c>) or that hero is computer-owned
-    /// (004e9280) with script role mode 2 (vf 0x2d4) — the offload is not ported (row "Recruiting").
+    /// (004e9280) with script role mode 2 (vf 0x2d4) (0x009c4509..0x009c452a; row "Recruiting").
     /// </summary>
     void BuildDwellingForHero(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
     {
@@ -270,7 +272,11 @@ public sealed partial class OriginalAdventureAI
             if (!MarketTrade(sim, me, NextLevelCost(sim, stn, key))) continue;
             if (!sim.Apply(new BuildCmd(t.Object, key) { Player = me }).Ok) continue;
             UpgradeInTown(sim, st, sh, stn);
-            Purchase(sim, st, t.Object, sh, false);
+            var sgh = TownHeroes(sim, stn).Garrison;
+            ArmySide? second = null;
+            if (!stn.AiGarrisonBlocked && sgh is not { AiRoleMode: 2 } && sgh?.Id != sh.Id)
+                second = sgh is { Alive: true } ? new ArmySide(sgh, null) : ArmySide.Of(stn);
+            Purchase(sim, st, t.Object, sh, false, second);
             double d = X87.AddExact(ResourceValue(sim, me, sim.Player(me)!.Purse) + HeroEstimate(sim, st, sh), -v0);   // 009c4563: chopped
             if (bestD < d) { bestD = d; best = key; }
         }

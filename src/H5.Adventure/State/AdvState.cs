@@ -99,8 +99,8 @@ public sealed class PlayerState
     public bool Human;
     public bool Alive = true;
     public Purse Purse = new();
-    /// <summary>The start town 00c9f7b0 drew for this player when the map sets no MainTown (it writes the pick into the map
-    /// player record's MainTown); −1 none or not drawn (also saves from before it was kept).</summary>
+    /// <summary>The player's main town set at the new game (CPlayer +0x1f0, <c>Adventure.SetMainTowns</c>): the start town
+    /// 00c9f7b0 drew, else the first town of the player's list; −2 none; −1 a save from before it was kept.</summary>
     public int DrawnStartTown = -1;
     /// <summary>Explored tiles per floor (bit per tile, row-major).</summary>
     public List<bool[]> Explored = new();
