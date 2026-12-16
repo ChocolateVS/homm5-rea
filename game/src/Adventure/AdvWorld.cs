@@ -245,7 +245,7 @@ public partial class AdvWorld : Node3D
         var from = p + new Vector3(0, MaxStepUp, 0);
         for (int i = 0; i < 4; i++)
         {
-            var q = PhysicsRayQueryParameters3D.Create(from, p - new Vector3(0, 0.05f, 0), WalkableMask);
+            using var q = PhysicsRayQueryParameters3D.Create(from, p - new Vector3(0, 0.05f, 0), WalkableMask);
             q.HitBackFaces = false;
             var hit = space.IntersectRay(q);
             if (hit.Count == 0) break;
@@ -1591,9 +1591,10 @@ public partial class AdvWorld : Node3D
         _fogBits = ExploredBits(Floor);
         _fogGridA = WarFogGrid.Build(_fogBits, Map.TilesX, Map.TilesY, out _fogW, out _fogH);
         _fogGridB = _fogGridA;
-        var img = Image.CreateFromData(_fogW, _fogH, false, Image.Format.R8, _fogGridA);
+        using var img = Image.CreateFromData(_fogW, _fogH, false, Image.Format.R8, _fogGridA);
         if (_fogA == null || _fogA.GetWidth() != _fogW || _fogA.GetHeight() != _fogH)
         {
+            _fogA?.Dispose(); _fogB?.Dispose();
             _fogA = ImageTexture.CreateFromImage(img);
             _fogB = ImageTexture.CreateFromImage(img);
         }
@@ -1645,8 +1646,8 @@ public partial class AdvWorld : Node3D
                 var bits = ExploredBits(Floor);
                 _fogBits = bits;
                 var grid = WarFogGrid.Build(bits, Map.TilesX, Map.TilesY, out _, out _);
-                _fogB!.Update(Image.CreateFromData(_fogW, _fogH, false, Image.Format.R8, _fogGridA!));
-                _fogA!.Update(Image.CreateFromData(_fogW, _fogH, false, Image.Format.R8, grid));
+                using (var prev = Image.CreateFromData(_fogW, _fogH, false, Image.Format.R8, _fogGridA!)) _fogB!.Update(prev);
+                using (var next = Image.CreateFromData(_fogW, _fogH, false, Image.Format.R8, grid)) _fogA!.Update(next);
                 _fogGridB = _fogGridA;
                 _fogGridA = grid;
                 _fogT = 0;

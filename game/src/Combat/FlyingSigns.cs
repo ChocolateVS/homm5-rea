@@ -198,7 +198,7 @@ public partial class FlyingSigns : Control
                     else al[i] = Math.Max(al[i], c.A * m);
                 }
             }
-        var img = Image.CreateEmpty(w, h, false, Image.Format.Rgba8);
+        using var img = Image.CreateEmpty(w, h, false, Image.Format.Rgba8);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
@@ -208,10 +208,23 @@ public partial class FlyingSigns : Control
         return (ImageTexture.CreateFromImage(img), origin);
     }
 
+    public override void _ExitTree()
+    {
+        foreach (var s in _signs) s.Glow?.Dispose();
+        _signs.Clear();
+    }
+
     public override void _Process(double delta)
     {
         double now = Now;
-        _signs.RemoveAll(s => now > s.Start + s.Duration);
+        // A finished sign's outline texture is freed here, on the main thread: left to the .NET finalizer, its RID was
+        // freed off the render thread ("free_rid can only be called from the render thread").
+        _signs.RemoveAll(s =>
+        {
+            if (now <= s.Start + s.Duration) return false;
+            s.Glow?.Dispose();
+            return true;
+        });
         TextureFilter = Settings.VideoSettings.UiScale == 1f ? TextureFilterEnum.Nearest : TextureFilterEnum.Linear;
         _glowLayer.QueueRedraw();
         _textLayer.QueueRedraw();

@@ -440,10 +440,15 @@ public partial class AdvHud : Control
                     .SelectMany(o => o.BlockedTiles).Select(t => (t.X, t.Y)))
                 : Image.CreateEmpty(map.TilesX, map.TilesY, false, Image.Format.Rgba8);
             if (img.GetWidth() >= b + iw && img.GetHeight() >= b + ih)
+            {
+                var whole = img;
                 img = img.GetRegion(new Rect2I(b, b, iw, ih));
+                whole.Dispose();
+            }
             img.FlipY();   // row (size − 1 − y), 00c1c520
+            _minimapBase?.Dispose();
             _minimapBase = img;
-            _minimap.Texture = ImageTexture.CreateFromImage(img);
+            SetImage(_minimap, ref _minimapTex, img, keepImage: true);
         }
         var me = session.Human;
         var bits = !AdvWorld.RevealAll && f < me.Explored.Count ? me.Explored[f] : null;
@@ -458,10 +463,28 @@ public partial class AdvHud : Control
                     bool explored = tx < map.TilesX && ty < map.TilesY && bits[ty * map.TilesX + tx];
                     if (!explored) fog[((ih - 1 - y) * iw + x) * 4 + 3] = 0xff;
                 }
-            _minimapFog.Texture = ImageTexture.CreateFromImage(Image.CreateFromData(iw, ih, false, Image.Format.Rgba8, fog));
+            SetImage(_minimapFog, ref _minimapFogTex, Image.CreateFromData(iw, ih, false, Image.Format.Rgba8, fog));
         }
         if (_minimapIcons != null)
-            _minimapIcons.Texture = ImageTexture.CreateFromImage(MinimapIconLayer(f, b, iw, ih));
+            SetImage(_minimapIcons, ref _minimapIconsTex, MinimapIconLayer(f, b, iw, ih));
+    }
+
+    // The minimap's three textures, rewritten in place on every update (ImageTexture.Update) instead of a new texture per
+    // update: the dropped ones were only freed by the .NET finalizer thread, which frees their RIDs off the render thread
+    // ("free_rid can only be called from the render thread", networked games' exit crash).
+    ImageTexture? _minimapTex, _minimapFogTex, _minimapIconsTex;
+
+    static void SetImage(TextureRect rect, ref ImageTexture? tex, Image img, bool keepImage = false)
+    {
+        if (tex != null && tex.GetWidth() == img.GetWidth() && tex.GetHeight() == img.GetHeight() && tex.GetFormat() == img.GetFormat())
+            tex.Update(img);
+        else
+        {
+            var old = tex;
+            rect.Texture = tex = ImageTexture.CreateFromImage(img);
+            old?.Dispose();
+        }
+        if (!keepImage) img.Dispose();
     }
 
     const int IconLayerSize = 172;

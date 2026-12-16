@@ -174,7 +174,7 @@ public partial class LobbyService : Node
             new H5.Duel.TripleDuelSessionFactory(Game.Instance.Db,
                 (a, b, seed) => H5.Adventure.Engine.Adventure.DuelHeroes(H5Reborn.Adventure.AdventureSession.SharedDb, a, b, seed)),
             new H5.AdvNet.AdventureSessionFactory(AdvNet.AdvNetGame.Maps) { SaveSink = () => AdvNet.AdvNetScreens.HostSaveSink },
-        }, s => GD.Print($"[server] {s}"));
+        }, s => { if (!_exited) GD.Print($"[server] {s}"); });
         var hostPort = _host.Port;
         await ConnectChannelAsync($"127.0.0.1:{hostPort}",
             async ct => await TcpFrameChannel.ConnectAsync("127.0.0.1", hostPort, TimeSpan.FromSeconds(5), ct));
@@ -603,10 +603,36 @@ public partial class LobbyService : Node
 
     public override void _ExitTree()
     {
-        _ = DisconnectAsync();
-        StopLanBrowsing();
+        // Close every connection, the hosted server and the LAN / UDP sockets NOW, while the engine still exists: a
+        // fire-and-forget disconnect finished on thread-pool threads after the engine's teardown, and the hosted server's
+        // last log lines (GD.Print from its threads) then called into a freed engine (the c0000005 at the exit of every
+        // networked game). Run on the thread pool and waited for, so no continuation needs this (blocked) main thread;
+        // the client raises its events only from Poll, so nothing calls back into the scene meanwhile.
+        MessageReceived = null; StatusChanged = null; Disconnected = null; ErrorRaised = null;
+        var lan = _lan;
+        _lan = null;
+        if (OperatingSystem.IsBrowser())
+        {
+            // One thread, nothing to block on (and the page's teardown takes the sockets with it).
+            _ = DisconnectAsync();
+            if (lan != null) _ = lan.DisposeAsync().AsTask();
+        }
+        else try
+        {
+            if (!System.Threading.Tasks.Task.Run(async () =>
+                {
+                    await DisconnectAsync();
+                    if (lan != null) await lan.DisposeAsync();
+                }).Wait(TimeSpan.FromSeconds(5)))
+                GD.PushWarning("[net] the connections did not close within 5 s of the exit");
+        }
+        catch (Exception e) { GD.Print($"[net] closing at exit: {e.GetBaseException().Message}"); }
         _master?.Dispose();
+        _exited = true;
     }
+
+    /// <summary>Set once the node has left the tree at exit: the hosted server's log stops calling into the engine.</summary>
+    static volatile bool _exited;
 }
 
 /// <summary>

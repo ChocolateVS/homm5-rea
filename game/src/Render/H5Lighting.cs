@@ -63,11 +63,14 @@ public static class H5Lighting
         Add("h5_fog_params", RenderingServer.GlobalShaderParameterType.Vec4, new Vector4(1000, 2000, -10000, -10001));
         Add("h5_fog_color", RenderingServer.GlobalShaderParameterType.Vec3, Vector3.Zero);
         Add("h5_fog_enabled", RenderingServer.GlobalShaderParameterType.Float, 0f);
-        var white = ImageTexture.CreateFromImage(Image.CreateFromData(1, 1, false, Image.Format.R8, new byte[] { 255 }));
-        Add("h5_warfog_a", RenderingServer.GlobalShaderParameterType.Sampler2D, white);
-        Add("h5_warfog_b", RenderingServer.GlobalShaderParameterType.Sampler2D, white);
+        // Kept in statics: a global shader parameter holds no reference, and a texture only the .NET finalizer frees has
+        // its RID freed off the render thread.
+        using (var one = Image.CreateFromData(1, 1, false, Image.Format.R8, new byte[] { 255 })) _white = ImageTexture.CreateFromImage(one);
+        Add("h5_warfog_a", RenderingServer.GlobalShaderParameterType.Sampler2D, _white);
+        Add("h5_warfog_b", RenderingServer.GlobalShaderParameterType.Sampler2D, _white);
         Add("h5_warfog", RenderingServer.GlobalShaderParameterType.Vec4, Vector4.Zero);
-        Add("h5_point_lights", RenderingServer.GlobalShaderParameterType.Sampler2D, PointLightTexture(Array.Empty<PointLight>(), Vector3.One));
+        _pointLights = PointLightTexture(Array.Empty<PointLight>(), Vector3.One);
+        Add("h5_point_lights", RenderingServer.GlobalShaderParameterType.Sampler2D, _pointLights);
         Add("h5_point_light_count", RenderingServer.GlobalShaderParameterType.Float, 0f);
     }
 
@@ -100,11 +103,14 @@ public static class H5Lighting
         var mod = light?.Element("DymanicLightsModifications") is { } m
             ? new Vector3(F(m.Element("x"), 1), F(m.Element("y"), 1), F(m.Element("z"), 1)) : Vector3.One;
         if (lights.Count > MaxPointLights) GD.PushWarning($"H5Lighting: {lights.Count} point lights, only the first {MaxPointLights} are drawn");
+        var old = _pointLights;
         _pointLights = PointLightTexture(lights, mod);
         RenderingServer.GlobalShaderParameterSet("h5_point_lights", _pointLights);
+        old?.Dispose();   // on this (main) thread, not the finalizer's
         RenderingServer.GlobalShaderParameterSet("h5_point_light_count", (float)Math.Min(lights.Count, MaxPointLights));
     }
 
+    static ImageTexture? _white;
     static ImageTexture? _pointLights;   // kept alive: the global parameter holds no reference of its own
 
     /// <summary>Width × 2 float texels (width: a power of two from 64 that holds the lights): row 0 = position and
@@ -123,7 +129,8 @@ public static class H5Lighting
         }
         var bytes = new byte[data.Length * 4];
         Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length);
-        return ImageTexture.CreateFromImage(Image.CreateFromData(width, 2, false, Image.Format.Rgbaf, bytes));
+        using var img = Image.CreateFromData(width, 2, false, Image.Format.Rgbaf, bytes);
+        return ImageTexture.CreateFromImage(img);
     }
 
     public readonly record struct Fog(bool Enabled, Vector3 Color, float MinDist, float MaxDist, float MinZ, float MaxZ);

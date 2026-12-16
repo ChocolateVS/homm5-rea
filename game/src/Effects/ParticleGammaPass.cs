@@ -215,10 +215,11 @@ internal partial class ParticleGammaEffect : CompositorEffect
     void Convert(Rid color, Rid target, Rect2I rect, bool toGamma)
     {
         var rd = _rd!;
-        var t = Uniform(RenderingDevice.UniformType.Image, target);
+        using var t = Uniform(RenderingDevice.UniformType.Image, target);
         t.Binding = 1;
-        var set = UniformSetCacheRD.GetCache(_convShader, 0, new Godot.Collections.Array<RDUniform>
-            { Uniform(RenderingDevice.UniformType.Image, color), t });
+        using var c = Uniform(RenderingDevice.UniformType.Image, color);
+        var uniforms = new Godot.Collections.Array<RDUniform> { c, t };
+        var set = UniformSetCacheRD.GetCache(_convShader, 0, uniforms);
         var push = MemoryMarshalBytes(new[] { rect.Position.X, rect.Position.Y, rect.Size.X, rect.Size.Y, toGamma ? 1 : 0, 0, 0, 0 });
         long list = rd.ComputeListBegin();
         rd.ComputeListBindComputePipeline(list, _convPipeline);
@@ -240,14 +241,23 @@ internal partial class ParticleGammaEffect : CompositorEffect
         if (effectCallbackType != (int)EffectCallbackTypeEnum.PostTransparent) return;
         var batches = ParticleGammaPass.Take(_scenario);
         if (batches.Length == 0 || !Init()) return;
-        if (renderData.GetRenderSceneBuffers() is not RenderSceneBuffersRD buffers || renderData.GetRenderSceneData() is not { } scene) return;
+        // The viewport's scene buffers are a RefCounted: a C# wrapper left to the garbage collector kept them alive after the
+        // viewport had replaced them (a resize / setting change, the main menu's buffers), and the finalizer thread then
+        // freed their ~56 textures: "free_rid can only be called from the render thread" — RIDs left in the
+        // RenderingDevice, and the networked games' exit crash (c0000005). Disposed here, on the render thread, at once.
+        using var sceneBuffers = renderData.GetRenderSceneBuffers();
+        if (sceneBuffers is not RenderSceneBuffersRD buffers || renderData.GetRenderSceneData() is not { } scene) return;
         if (buffers.GetViewCount() != 1) return;
         var rd = _rd!;
         var size = buffers.GetInternalSize();
         Rid color = buffers.GetColorLayer(0), depth = buffers.GetDepthLayer(0);
-        if (rd.TextureGetFormat(color).Format != RenderingDevice.DataFormat.R16G16B16A16Sfloat)
+        // The RD* descriptor wrappers made here every frame are disposed at once: left to the .NET finalizer they piled up
+        // by the thousand between collections.
+        RenderingDevice.DataFormat colorFormat;
+        using (var f = rd.TextureGetFormat(color)) colorFormat = f.Format;
+        if (colorFormat != RenderingDevice.DataFormat.R16G16B16A16Sfloat)
         {
-            if (!_warned) GD.PushWarning($"[H5] particle pass: colour buffer {rd.TextureGetFormat(color).Format}, particles not drawn");
+            if (!_warned) GD.PushWarning($"[H5] particle pass: colour buffer {colorFormat}, particles not drawn");
             _warned = true;
             return;
         }
@@ -278,12 +288,14 @@ internal partial class ParticleGammaEffect : CompositorEffect
         if (_targetSize != size || !_target.IsValid)
         {
             if (_target.IsValid) rd.FreeRid(_target);
-            _target = rd.TextureCreate(new RDTextureFormat
+            using var format = new RDTextureFormat
             {
                 Format = RenderingDevice.DataFormat.R8G8B8A8Unorm, Width = (uint)size.X, Height = (uint)size.Y,
                 UsageBits = RenderingDevice.TextureUsageBits.StorageBit | RenderingDevice.TextureUsageBits.ColorAttachmentBit
                     | RenderingDevice.TextureUsageBits.SamplingBit,
-            }, new RDTextureView());
+            };
+            using var view = new RDTextureView();
+            _target = rd.TextureCreate(format, view);
             _targetSize = size;
             _fb = rd.FramebufferCreate(new Godot.Collections.Array<Rid> { _target });
         }
@@ -301,8 +313,9 @@ internal partial class ParticleGammaEffect : CompositorEffect
         push[25] = YScale;
         var pushBytes = MemoryMarshalBytes(push);
 
-        var depthSet = UniformSetCacheRD.GetCache(_drawShader, 1, new Godot.Collections.Array<RDUniform>
-            { Uniform(RenderingDevice.UniformType.SamplerWithTexture, _depthSampler, depth) });
+        using var depthUniform = Uniform(RenderingDevice.UniformType.SamplerWithTexture, _depthSampler, depth);
+        var depthUniforms = new Godot.Collections.Array<RDUniform> { depthUniform };
+        var depthSet = UniformSetCacheRD.GetCache(_drawShader, 1, depthUniforms);
 
         // Only the screen rectangle the quads cover is converted (their projected corners; the whole screen when one is
         // behind the camera).
@@ -320,11 +333,12 @@ internal partial class ParticleGammaEffect : CompositorEffect
             var tex = RenderingServer.TextureGetRdTexture(b.Atlas, false);
             if (tex.IsValid)
             {
-                var va = rd.VertexArrayCreate((uint)b.Count, _vertexFormat, new Godot.Collections.Array<Rid> { _posBuf, _uvBuf, _colBuf },
-                    new long[] { at * 12L, at * 8L, at * 4L });
+                var buffers3 = new Godot.Collections.Array<Rid> { _posBuf, _uvBuf, _colBuf };
+                var va = rd.VertexArrayCreate((uint)b.Count, _vertexFormat, buffers3, new long[] { at * 12L, at * 8L, at * 4L });
                 arrays.Add(va);
-                var set = UniformSetCacheRD.GetCache(_drawShader, 0, new Godot.Collections.Array<RDUniform>
-                    { Uniform(RenderingDevice.UniformType.SamplerWithTexture, _sampler, tex) });
+                using var texUniform = Uniform(RenderingDevice.UniformType.SamplerWithTexture, _sampler, tex);
+                var texUniforms = new Godot.Collections.Array<RDUniform> { texUniform };
+                var set = UniformSetCacheRD.GetCache(_drawShader, 0, texUniforms);
                 rd.DrawListBindUniformSet(list, set, 0);
                 rd.DrawListBindVertexArray(list, va);
                 rd.DrawListDraw(list, false, 1);
