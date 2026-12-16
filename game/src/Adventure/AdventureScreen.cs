@@ -1706,7 +1706,8 @@ public partial class AdventureScreen : Control
                 // The end check 009954e0 gives every player whose status (vf 0x6c) became 3 a CVictoryDialogLogEntry with
                 // won = 0 in its own log (00a7d1d0 → 00a7d0e0 by the player's vf 0x9c): case 0xd shows the loser the
                 // mission results with the _LOOSE texts, as a lost game. The other players still playing (status 1)
-                // get an announcement of kind 5 (00c20bb0 → 00a7d560) when the loser's vf 0x78 (+0x60c) is clear:
+                // get an announcement of kind 5 (00c20bb0 → 00a7d560) when the loser's vf 0x78 (CPlayer +0x628, set only by the silent
+                // defeat vf 0x7c(1) of CDefeatPlayerCmd 0042f460, which the rules never use) is clear:
                 // icon RPGRoot DEFEAT_OTHER_PLAYERS_MESSAGE_ICON, tooltip DEFEAT_OTHER_PLAYERS_MESSAGE_TOOLTIP, and
                 // 00667fd0 sets kind 5's text to WinLooseMessages player_defeated with PlayerName (004fdb60(loser, 1)).
                 if (pe.Player == Session.Human.Index) { if (!IsCampaignMission) await MissionEnd(false, "eliminated (objective failed / no town or hero)"); }
