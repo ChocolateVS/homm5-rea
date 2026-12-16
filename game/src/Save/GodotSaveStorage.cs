@@ -41,6 +41,10 @@ public sealed class GodotSaveStorage(string dir) : ISaveStorage
         // one step is tried first; where the platform refuses an existing target, the old save is removed and the
         // rename done again. Another writer or a reader may hold the save for a moment: that is waited out (not in
         // the browser, which has one thread and so nobody else to wait for).
+        // The browser: Emscripten's rename over an existing file leaves the replaced file's node (and its whole contents)
+        // in the file system's name table for good — every current.replay written at an end of turn stayed in the page's
+        // memory (300 MB in 5 min of autoplay). Remove the old file first there (one thread: nothing reads in between).
+        if (OperatingSystem.IsBrowser() && d.FileExists(fileName)) d.Remove(fileName);
         var err = Error.Failed;
         for (int attempt = 0, tries = OperatingSystem.IsBrowser() ? 1 : 200; attempt < tries; attempt++)
         {

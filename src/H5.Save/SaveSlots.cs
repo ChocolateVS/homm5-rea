@@ -53,6 +53,9 @@ public sealed class DirectorySaveStorage(string directory) : ISaveStorage
         try
         {
             File.WriteAllBytes(tmp, data);
+            // The browser (Emscripten): a rename over an existing file keeps the replaced file's node and contents in
+            // memory for good; remove it first there (one thread).
+            if (OperatingSystem.IsBrowser() && File.Exists(path)) File.Delete(path);
             // Windows refuses the rename while another writer's rename or a reader holds the target: that passes at once.
             for (int attempt = 0; ; attempt++)
             {
