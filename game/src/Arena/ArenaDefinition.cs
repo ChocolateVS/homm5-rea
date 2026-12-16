@@ -55,8 +55,7 @@ public sealed class ArenaDefinition
     /// </summary>
     public (Godot.Vector2 Attacker, Godot.Vector2 Defender)? MeleeAttackPoints;
 
-    static float F(XElement? e, float def = 0) =>
-        e == null || string.IsNullOrWhiteSpace(e.Value) ? def : float.Parse(e.Value, CultureInfo.InvariantCulture);
+    static float F(XElement? e, float def = 0) => H5.Core.Data.XmlHelpers.FloatValue(e, def);
 
     static System.Numerics.Vector3 V(XElement? e, System.Numerics.Vector3 def) =>
         e == null ? def : new(F(e.Element("x")), F(e.Element("y")), F(e.Element("z")));

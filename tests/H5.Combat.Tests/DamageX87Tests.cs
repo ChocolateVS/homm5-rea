@@ -43,14 +43,16 @@ public class DamageX87Tests(GameDataFixture f)
         Assert.Equal(11, b2.ComputeDamage(b2.State.Units[0], b2.State.Units[1], new Battle.Hit { FixedRoll = 1 }, false));
     }
 
-    /// <summary>2500 peasants, attack 0 under defence 5: 2500 · 0.79999995 = 1999.9999, + 1e-4f → 1999 (double: 2000).</summary>
+    /// <summary>2500 peasants, attack 0 under defence 5, every step chopped. With the data's "0.05" read as the exe reads
+    /// it (0x00a487b0: 0.049999997f) the chopped chain gives 2000; with the nearest float 0.05f it gave
+    /// 2500 · 0.79999995 = 1999.9999 → 1999.</summary>
     [StockFact]
     public void DefenceDamageTruncatesTheChoppedProduct()
     {
         var b = f.Duel("CREATURE_PEASANT", 2500, "CREATURE_PEASANT", 100);
         var a = b.State.Units[0]; var t = b.State.Units[1];
         a.BaseAttack = 0; t.BaseDefence = 5;
-        Assert.Equal(1999, b.ComputeDamage(a, t, new Battle.Hit { FixedRoll = 1 }, false));
+        Assert.Equal(2000, b.ComputeDamage(a, t, new Battle.Hit { FixedRoll = 1 }, false));
     }
 
     /// <summary>00a59809..00a59827: Forgetfulness keeps FISTP-chop((1 − 0.5) · 3) = 1 creature (Math.Round gave 2).</summary>

@@ -291,7 +291,7 @@ public partial class SpellBook3D : Control
         string H(string n) => XdbRef.Parse((string?)r.Element(n)?.Attribute("href"), path).Path;
         int[] L(string n) => r.Element(n)?.Elements("Item").Select(i => int.Parse(i.Value, CultureInfo.InvariantCulture)).ToArray() ?? Array.Empty<int>();
         int I(string n) => int.TryParse(r.Element(n)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : -1;
-        float F(XElement? e) => e == null ? 0 : float.Parse(e.Value, CultureInfo.InvariantCulture);
+        float F(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
         Color C(string n) => new(F(r.Element(n)?.Element("x")), F(r.Element(n)?.Element("y")), F(r.Element(n)?.Element("z")));
         var icon = r.Element("SpellIcon");
         return new Desc(H("Model"), H("AnimSet"), H("Light"), L("PartSpellsFirstPage"), L("PartSpellsSecondPage"), L("PartSpellSchools"),

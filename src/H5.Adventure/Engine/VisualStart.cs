@@ -53,7 +53,7 @@ public static class VisualStart
             if (string.IsNullOrEmpty(uid) || !xdb.FileSystem.TryReadAllBytes("bin/animations/" + uid, out var bytes)) return NotLoaded;
             if (Gr2File.Read(bytes).Root.List("Animations").OfType<GrObject>().FirstOrDefault() is not { } a) return NotLoaded;
             float duration = a.Float("Duration");
-            float speed = anim.Element("SpeedFactor") is { } sf && float.TryParse(sf.Value.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 1f;
+            float speed = H5.Core.Data.XmlHelpers.FloatValue(anim.Element("SpeedFactor"), 1f);
             // granny2 50016820: Speed > 0 → LocalDuration / Speed × LoopCount (1), single precision (the exe's FPU mode).
             if (!(speed > 0f)) return 10000;   // the other branches (not traced) give no small length: treated as the cap
             float seconds = duration / speed;

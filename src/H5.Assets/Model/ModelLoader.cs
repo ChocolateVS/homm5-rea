@@ -174,6 +174,5 @@ public sealed class ModelLoader(XdbLoader xdb)
     static Vector3 ReadVec3(XElement? e) => e == null ? default
         : new Vector3(ParseFloat((string?)e.Element("x")), ParseFloat((string?)e.Element("y")), ParseFloat((string?)e.Element("z")));
 
-    static float ParseFloat(string? s) =>
-        float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : 0f;
+    static float ParseFloat(string? s) => H5.Core.Data.XmlHelpers.ParseFloat(s);
 }

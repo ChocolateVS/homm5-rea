@@ -232,7 +232,7 @@ public static class DialogSceneLoader
     }
 
     static float F(XElement? e, float d) =>
-        e != null && float.TryParse(e.Value, NumberStyles.Float, Inv, out var v) ? v : d;
+        H5.Core.Data.XmlHelpers.FloatValue(e, d);
 
     static System.Numerics.Vector3 V3(XElement? e) =>
         new(F(e?.Element("x"), 0), F(e?.Element("y"), 0), F(e?.Element("z"), 0));

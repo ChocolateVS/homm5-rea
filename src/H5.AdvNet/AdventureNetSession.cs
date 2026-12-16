@@ -874,7 +874,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             try
             {
                 var root = new H5.Core.Xdb.XdbLoader(_src.Fs).Load(def.SourcePath).Root;
-                if (double.TryParse((string?)root?.Element("TimeToCommand"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0) t = v;
+                if (H5.Core.Data.XmlHelpers.FloatValue(root?.Element("TimeToCommand")) is var v && v > 0) t = v;
             }
             catch (Exception) { }
             _creatureTime[def.Id] = t;

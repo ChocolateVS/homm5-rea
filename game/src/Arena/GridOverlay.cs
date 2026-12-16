@@ -156,8 +156,7 @@ public partial class GridOverlay : Node3D
         };
         if (field == null) return null;
         _desc ??= Game.Instance.Fs.Exists(SelectionDescPath) ? Game.Instance.Xdb.Load(SelectionDescPath).Root : null;
-        float fade = Math.Clamp(float.TryParse((string?)_desc?.Element(fadeField!), System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var f) ? f : 1f, 0f, 1f);
+        float fade = Math.Clamp(H5.Core.Data.XmlHelpers.FloatValue(_desc?.Element(fadeField!), 1f), 0f, 1f);
         if (_materials.TryGetValue((field, fade), out var m)) return m;
         Material? result = null;
         var href = (string?)_desc?.Element(field)?.Attribute("href");

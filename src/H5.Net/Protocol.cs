@@ -43,8 +43,10 @@ public static class ProtocolInfo
     /// ground and water kind are read at the battle object's tile, deep water (tile byte +0x1c, 00c0ec20) gives kind 2.
     /// 22: the event <c>team_creatures</c> (TEAM_RECEIVE_CREATURES, 00431ab0).
     /// 23: a side's auto combat is battle state (AutoCombatCmd): its war machines and towers then take the combat AI's turn
-    /// (0053f400); the AI's shot records skip war machines and copies in a short combat (008d3950, think +0x1b7).</summary>
-    public const int Version = 23;
+    /// (0053f400); the AI's shot records skip war machines and copies in a short combat (008d3950, think +0x1b7).
+    /// 24: game data floats are read through the engine's own text conversion (0x00a487b0, every digit step chopped:
+    /// "0.3" is 0.29999998, "0.75" is 0.74999994), so rules coefficients move by an ulp or two.</summary>
+    public const int Version = 24;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

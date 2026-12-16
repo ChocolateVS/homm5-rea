@@ -2284,8 +2284,7 @@ public partial class CombatScreen : Control
     {
         const string desc = "UI/CombatArena-Heavy/SelectionDesc.(CombatSelectionDesc).xdb";
         var e = Game.Instance.Fs.Exists(desc) ? Game.Instance.Xdb.Load(desc).Root?.Element("SelectedCreature") : null;
-        float F(string n) => float.TryParse((string?)e?.Element(n), System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0f;
+        float F(string n) => H5.Core.Data.XmlHelpers.FloatValue(e?.Element(n));
         return new Color(F("x"), F("y"), F("z"));
     }
 

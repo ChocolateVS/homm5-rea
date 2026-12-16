@@ -234,7 +234,7 @@ public class MovementTests(Fixture f)
         h.Level = 5;
         var s = g.MoveCostSettingsFor(h);
         Assert.Equal(13, s.NativeGround);
-        Assert.Equal(DataFixture.Pick(9, 25), s.PenaltyReducePercent);   // MMH 5.5: 0.05
+        Assert.Equal(DataFixture.Pick(9, 24), s.PenaltyReducePercent);   // MMH 5.5: "0.05" reads 0.049999997f: chop(5 · f · 100) = 24
         h.Level = 60;
         Assert.Equal(100, g.MoveCostSettingsFor(h).PenaltyReducePercent);
         h.Artifacts.Add("WAYFARER_BOOTS");

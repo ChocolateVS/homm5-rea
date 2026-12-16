@@ -178,8 +178,7 @@ public sealed class CinematicCameras
             _repeatMax[((string?)e.Element("EventType") ?? "").Trim()] = (int)F(e.Element("MaxCount"));
     }
 
-    static float F(XElement? e) =>
-        e != null && float.TryParse(e.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) ? f : 0f;
+    static float F(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
 
     static T ParseEnum<T>(XElement? e, string prefix) where T : struct, Enum
     {

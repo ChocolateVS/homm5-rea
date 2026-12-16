@@ -245,7 +245,7 @@ public sealed class RmgDatabase
 
     static (float, float, float) Rgb(XElement? e)
     {
-        float F(string n) => float.TryParse(e?.Element(n)?.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0f;
+        float F(string n) => H5.Core.Data.XmlHelpers.Flt(e, n);
         return (F("x"), F("y"), F("z"));
     }
 

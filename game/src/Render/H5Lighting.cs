@@ -260,6 +260,5 @@ public static class H5Lighting
     static XElement? DefaultResolve(string path) =>
         Game.Instance.Fs.Exists(path) ? Game.Instance.Xdb.Load(path).Root : null;
 
-    static float F(XElement? e, float def) =>
-        e != null && float.TryParse(e.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : def;
+    static float F(XElement? e, float def) => H5.Core.Data.XmlHelpers.FloatValue(e, def);
 }

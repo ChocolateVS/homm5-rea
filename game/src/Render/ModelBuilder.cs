@@ -167,7 +167,7 @@ public static class ModelBuilder
             foreach (var item in xdb.Load(model.SourcePath).Root?.Element("Materials")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
             {
                 var mat = xdb.Resolve(item, model.SourcePath);
-                float.TryParse((string?)mat?.Element("FloatParam"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var param);
+                float param = H5.Core.Data.XmlHelpers.FloatValue(mat?.Element("FloatParam"));
                 list.Add(((string?)mat?.Element("Effect"), param, (string?)mat?.Element("AddPlaced") == "true"));
             }
         }

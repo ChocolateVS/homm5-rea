@@ -38,7 +38,7 @@ public partial class TurnTimerView : Control
         var root = Game.Instance.Xdb.Load(Consts).Root;
         foreach (var it in root?.Element("TurnTimeLimitMsgs")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
         {
-            int time = (int)Math.Round(double.Parse((string?)it.Element("Time") ?? "0", System.Globalization.CultureInfo.InvariantCulture));
+            int time = (int)Math.Round(H5.Core.Data.XmlHelpers.FloatValue(it.Element("Time")));
             var msgHref = (string?)it.Element("MsgFileRef")?.Attribute("href");
             string? text = string.IsNullOrEmpty(msgHref) ? null : UiResources.Instance.Text(XdbRef.Parse(msgHref, Consts).Path);
             int fin = 0, stable = 0, fout = 0;

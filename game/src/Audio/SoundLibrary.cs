@@ -50,8 +50,7 @@ public static class SoundLibrary
             if (fs.TryReadAllBytes(dir + uid, out var b)) { bytes = b; speech = dir == "bin/SoundsLoc/"; break; }
         if (bytes == null) return null;
 
-        float F(string tag, float d) => x.Element(tag) is { } e && !string.IsNullOrWhiteSpace(e.Value)
-            ? float.Parse(e.Value, CultureInfo.InvariantCulture) : d;
+        float F(string tag, float d) => H5.Core.Data.XmlHelpers.FloatValue(x.Element(tag), d);
         var def = new SoundDef
         {
             Loop = x.Element("Loop")?.Value == "true",

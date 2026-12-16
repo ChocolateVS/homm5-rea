@@ -72,8 +72,7 @@ public sealed class OptionsData
         var go = xdb.Load(ConstsPath).Root?.Element("GameOptions");
         if (go == null) return data;
         string Text(XElement? refEl) => xdb.ReadText((string?)refEl?.Attribute("href"), ConstsPath)?.Trim() ?? "";
-        static float F(XElement? e) =>
-            float.TryParse(e?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+        static float F(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
 
         foreach (var c in go.Element("Categories")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {

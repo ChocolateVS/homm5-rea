@@ -72,8 +72,7 @@ public partial class UiScrollBar : UiNode
         SetProcess(true);
     }
 
-    static float ReadFloat(System.Xml.Linq.XElement? e, float fallback) =>
-        e != null && float.TryParse(e.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) ? f : fallback;
+    static float ReadFloat(System.Xml.Linq.XElement? e, float fallback) => H5.Core.Data.XmlHelpers.FloatValue(e, fallback);
 
     UiNode? Lower, Greater, Slider, Lever;
 

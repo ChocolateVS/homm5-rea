@@ -38,8 +38,9 @@ public class TownSpecialTests(Fixture f)
         var q = g.TrainingQuote(t, h, 0);
         Assert.Equal(TrainStatus.Ok, q.Status);
         Assert.Equal("CREATURE_ARCHER", q.Target);
-        // Archer 50 gold · BaseCostMultiplier 3 (stock); MMH55 70 gold · 2.2.
-        int cost = DataFixture.Pick(5 * 3 * 50, 770);
+        // Archer 50 gold · BaseCostMultiplier 3 (stock); MMH55 70 gold · "2.2", which the exe reads as 2.1999998f
+        // (0x00a487b0): 5 · 70 · 2.1999998 = 769.99994 → 769.
+        int cost = DataFixture.Pick(5 * 3 * 50, 769);
         Assert.Equal(cost, q.Cost.Gold);
         var r = g.Apply(new TrainCreatureCmd(t.Object, h.Id, 0) { Player = g.Current.Index });
         Assert.True(r.Ok, r.Error);
@@ -61,7 +62,7 @@ public class TownSpecialTests(Fixture f)
         h.Skills.Add(new SkillEntry("HERO_SKILL_TRAINING", Mastery.Advanced));
         h.Perks.Add("HERO_SKILL_EXPERT_TRAINER");
         Assert.Equal(DataFixture.Pick(50, 0), g.TrainingDiscount(h));
-        Assert.Equal(DataFixture.Pick(375, 770), g.TrainingQuote(t, h, 0).Cost.Gold);
+        Assert.Equal(DataFixture.Pick(375, 769), g.TrainingQuote(t, h, 0).Cost.Gold);
         // Suzerain at level 10: Base 1 + (9 / 3)·1 = 4 more (MMH55 LevelDivisor 2: 1 + 9 / 2 = 5).
         h.Specialization = "HERO_SPEC_SUZERAIN";
         h.Level = 10;

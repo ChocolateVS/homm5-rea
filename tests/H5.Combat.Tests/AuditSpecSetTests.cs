@@ -181,9 +181,11 @@ public class AuditSpecSetTests(GameDataFixture f)
     public void PoisonerAndSacredHammerChancesAreClampedWholePercents()
     {
         var (_, b) = Setup();
-        Assert.Equal((int)(100 * Math.Clamp(0.1 + 7 * 0.02, 0, 1)), b.PoisonerChance(7));
+        // The data's "0.1" / "0.02" / "0.2" / "0.03" as the exe reads them (0x00a487b0): 0.1 + 7 · 0.019999999 is just below 0.24.
+        static double P(string t) => H5.Core.Numerics.X87.ParseFloat(t);
+        Assert.Equal((int)(100 * Math.Clamp(P("0.1") + 7 * P("0.02"), 0, 1)), b.PoisonerChance(7));
         Assert.Equal(100, b.PoisonerChance(200));
-        Assert.Equal((int)(100 * Math.Clamp(0.2 + 7 * 0.03, 0, 1)), b.SacredHammerChance(7));
+        Assert.Equal((int)(100 * Math.Clamp(P("0.2") + 7 * P("0.03"), 0, 1)), b.SacredHammerChance(7));
         Assert.Equal(100, b.SacredHammerChance(200));
     }
 

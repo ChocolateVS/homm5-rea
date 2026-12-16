@@ -162,7 +162,7 @@ public sealed class ArenaTerrainSampler
         try
         {
             static float F(XElement? e) =>
-                e == null || string.IsNullOrWhiteSpace(e.Value) ? 0f : float.Parse(e.Value, CultureInfo.InvariantCulture);
+                XmlHelpers.FloatValue(e);
             var mapRef = XdbRef.Parse((string?)scene.Element("Scenery")?.Attribute("href"), sceneFile);
             if (mapRef.IsEmpty || !x.FileSystem.Exists(mapRef.Path)) return null;
             var map = x.Load(mapRef.Path).Root;

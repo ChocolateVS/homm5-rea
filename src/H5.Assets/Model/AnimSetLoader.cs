@@ -225,6 +225,5 @@ public sealed class AnimSetLoader
         return string.IsNullOrEmpty(h) ? null : h;
     }
 
-    static float ParseFloat(XElement? e) =>
-        e != null && float.TryParse(e.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) ? f : 0f;
+    static float ParseFloat(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
 }

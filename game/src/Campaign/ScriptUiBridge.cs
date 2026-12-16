@@ -381,8 +381,7 @@ public partial class AdvMapDialogPlayer : Control
     {
         var files = _screen.Session.Files;
         var item = files.LoadXml(files.MapXdbPath).Root?.Element("dialogs")?.Elements("Item").ElementAtOrDefault(_dialog.Index);
-        float Pct(string name) => float.TryParse((string?)item?.Element(name), System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var v) ? Math.Max(0, v) / 100f : 1f;
+        float Pct(string name) => item?.Element(name) is { } e ? Math.Max(0, H5.Core.Data.XmlHelpers.FloatValue(e)) / 100f : 1f;
         AudioSystem.MusicScale = Pct("BackgroundMusicVolume");
         AudioSystem.AmbientScale = Pct("BackgroundAmbientVolume");
         _speechScale = Pct("SpeechVolume");

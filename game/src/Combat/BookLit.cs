@@ -68,7 +68,7 @@ void fragment() {
         Vector3 V(string n, Vector3 def) => l?.Element(n) is { } e
             ? new Vector3(F(e.Element("x")), F(e.Element("y")), F(e.Element("z")))
             : def;
-        float F(XElement? e) => e != null && float.TryParse(e.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0f;
+        float F(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
         float P(string n, float def) => l?.Element(n) is { } e ? F(e) : def;
         return new Light(V("LightColor", new Vector3(0.35f, 0.35f, 0.35f)), V("AmbientColor", new Vector3(0.2f, 0.2f, 0.2f)),
             V("ShadeColor", Vector3.Zero), H5Lighting.SunDirection(P("Pitch", 45), P("Yaw", 45)), H5Lighting.ScaleFor(l));

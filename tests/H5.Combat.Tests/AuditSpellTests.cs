@@ -302,9 +302,10 @@ public class AuditSpellTests(GameDataFixture f)
         var s = Setup(new[] { ("CREATURE_FOOTMAN", 10) }, new[] { ("CREATURE_PEASANT", 10) });
         var b = new Battle(f.Db, s);
         var t = s.Units.Single(x => x.Side == 1 && x.CreatureId == "CREATURE_PEASANT");
-        Assert.Equal(33, b.SetAfireDamage(t, 100));
+        // "0.33" reads as 0.32999995f (0x00a487b0 chops each digit step): trunc(100 · 0.32999995) = 32.
+        Assert.Equal(32, b.SetAfireDamage(t, 100));
         b.AddEffect(t, new Effect { Id = Fx.MarkOfFire, Remaining = 2 });
-        Assert.Equal(16, b.SetAfireDamage(t, 100));     // 100 / 2 = 50 → trunc(50 · 0.33f) = 16
+        Assert.Equal(16, b.SetAfireDamage(t, 100));     // 100 / 2 = 50 → trunc(50 · 0.32999995f) = 16
     }
 
     // exe FUN_0097d7b0 case 0x20: Teleport Assault adds 0.5 ATB clamped to 1.25 (not 1), and does nothing for a disabled

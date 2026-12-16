@@ -38,7 +38,7 @@ public readonly record struct CameraPos(float Rod, float Pitch, float Yaw, float
     {
         if (pos == null) return Default;
         static float F(XElement? e, float d) =>
-            e != null && float.TryParse(e.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : d;
+            H5.Core.Data.XmlHelpers.FloatValue(e, d);
         var a = pos.Element("Anchor");
         return new CameraPos(F(pos.Element("Rod"), 30), F(pos.Element("Pitch"), 0), F(pos.Element("Yaw"), 0),
             F(pos.Element("Roll"), 0), F(pos.Element("FOV"), 35), F(pos.Element("ClipDistanceMin"), 1),

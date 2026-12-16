@@ -485,7 +485,7 @@ public static class LightReader
         var fs = Game.Instance.Fs;
         if (!fs.Exists(path)) return null;
         var e = Game.Instance.Xdb.Load(path).Root!;
-        static float F(XElement? x, float d) => x == null || string.IsNullOrWhiteSpace(x.Value) ? d : float.Parse(x.Value, CultureInfo.InvariantCulture);
+        static float F(XElement? x, float d) => H5.Core.Data.XmlHelpers.FloatValue(x, d);
         static SN.Vector3 V(XElement? x, SN.Vector3 d) => x == null ? d : new(F(x.Element("x"), 0), F(x.Element("y"), 0), F(x.Element("z"), 0));
         string? H(XElement? x)
         {
@@ -532,7 +532,7 @@ public static class MusicPlayer
         stream.Loop = loop;
         var p = new AudioStreamPlayer { Stream = stream, VolumeDb = Mathf.LinearToDb(Math.Max(0.001f, volume)), Bus = Options.AudioBuses.For(Options.AudioBuses.Music) };
         parent.AddChild(p);
-        float fadeIn = float.TryParse((string?)root.Element("FadeIn"), NumberStyles.Float, CultureInfo.InvariantCulture, out var fi) ? fi / 1000f : 0;
+        float fadeIn = H5.Core.Data.XmlHelpers.FloatValue(root.Element("FadeIn")) / 1000f;
         if (fadeIn > 0)
         {
             var target = p.VolumeDb;

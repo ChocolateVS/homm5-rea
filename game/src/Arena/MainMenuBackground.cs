@@ -165,7 +165,7 @@ public partial class MainMenuBackground : Node3D
             if (xdb.Resolve(lightRef, DescPath) is { } light) AddLighting(light);
 
             var cam = desc.Element("initialCamPos");
-            float G(string a, float d) => cam?.Element(a) is { } e ? float.Parse(e.Value, CultureInfo.InvariantCulture) : d;
+            float G(string a, float d) => H5.Core.Data.XmlHelpers.FloatValue(cam?.Element(a), d);
             _fovDeg = G("FOV", 54.4322f);
             Camera = new Camera3D { Name = "Camera", Near = G("ClipDistanceMin", 0.5f), Far = G("ClipDistanceMax", 10000f) };
             AddChild(Camera);
@@ -270,7 +270,7 @@ public partial class MainMenuBackground : Node3D
     {
         // Original-renderer lighting and fog for H5Lit materials (the menu scene owns the screen).
         H5Lighting.Apply(light, DescPath, owner: this);
-        float F(XElement? e, float d = 0) => e == null ? d : float.Parse(e.Value, CultureInfo.InvariantCulture);
+        float F(XElement? e, float d = 0) => H5.Core.Data.XmlHelpers.FloatValue(e, d);
         Color C(string tag, float scale = 1)
         {
             var e = light.Element(tag);

@@ -46,7 +46,7 @@ public sealed class MusicData(XdbLoader xdb)
 
     static string? Href(XElement? e) => e?.Attribute("href")?.Value is { Length: > 0 } h ? h : null;
     static int Int(XElement? e) => int.TryParse(e?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
-    static float Float(XElement? e) => float.TryParse(e?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0f;
+    static float Float(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
 
     string? Resolve(string? href, string current)
     {

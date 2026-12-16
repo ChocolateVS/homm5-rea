@@ -302,8 +302,8 @@ public partial class ArenaScene : Node3D
         if (Game.Instance.Fs.Exists(CombatCameraPath))
         {
             var c = Game.Instance.Xdb.Load(CombatCameraPath).Root!;
-            cam.Near = float.Parse(c.Element("ClipDistanceMin")!.Value, CultureInfo.InvariantCulture);
-            cam.Far = float.Parse(c.Element("ClipDistanceMax")!.Value, CultureInfo.InvariantCulture);
+            cam.Near = H5.Core.Data.XmlHelpers.FloatValue(c.Element("ClipDistanceMin")!);
+            cam.Far = H5.Core.Data.XmlHelpers.FloatValue(c.Element("ClipDistanceMax")!);
         }
         PlaceCamera(cam, DefaultPitchDeg, DefaultYawDeg, DefaultDistanceForField, DefaultTarget);
         return cam;
@@ -414,8 +414,7 @@ public static class CreatureModels
         Vector3? mount = null;
         if (VisualFor(creatureId) is { } visual && Game.Instance.Xdb.Load(visual).Root?.Element("MountPoint") is { } e)
         {
-            static float F(System.Xml.Linq.XElement? x) =>
-                float.TryParse(x?.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 0f;
+            static float F(System.Xml.Linq.XElement? x) => H5.Core.Data.XmlHelpers.FloatValue(x);
             mount = new Vector3(F(e.Element("x")), F(e.Element("y")), F(e.Element("z")));
         }
         return _mountPoints[creatureId] = mount;

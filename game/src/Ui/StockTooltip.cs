@@ -36,7 +36,7 @@ public static class StockTooltip
             if (int.TryParse((string?)root?.Element("SingleLineWidth"), out var w) && w > 0) _width = w;
             var shared = Game.Instance.Xdb.Load(Shared).Root;
             static Vector2 V(System.Xml.Linq.XElement? e, Vector2 d) =>
-                e != null && float.TryParse((string?)e.Element("x"), out var x) && float.TryParse((string?)e.Element("y"), out var y) ? new Vector2(x, y) : d;
+                e?.Element("x") is { } x && e.Element("y") is { } y ? new Vector2(H5.Core.Data.XmlHelpers.FloatValue(x), H5.Core.Data.XmlHelpers.FloatValue(y)) : d;
             _lower = V(shared?.Element("LowerBorder"), _lower);
             _higher = V(shared?.Element("HigherBorder"), _higher);
         }

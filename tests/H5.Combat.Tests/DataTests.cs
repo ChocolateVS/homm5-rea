@@ -81,9 +81,10 @@ public class DataTests(GameDataFixture f)
     [StockFact]
     public void CombatConstantsFromDefaultStats()
     {
-        Assert.Equal(0.05, f.Db.Stats.Get("combat/DamageIncrease"));
+        // The exe's text conversion (0x00a487b0) chops every digit step: "0.05" is 0.049999997f, "0.3" 0.29999998f.
+        Assert.Equal(0.049999997f, (float)f.Db.Stats.Get("combat/DamageIncrease"));
         Assert.Equal(10, f.Db.Stats.Get("HeroInitiative"));
-        Assert.Equal(0.3, f.Db.Stats.Get("combat/Creatures/DefenceBonusOnDefend"));
+        Assert.Equal(0.29999998f, (float)f.Db.Stats.Get("combat/Creatures/DefenceBonusOnDefend"));
         Assert.Equal(8, f.Db.Stats.Array("combat/HeroSkills/Melee/HeroDamageLevel1").Length);
     }
 }

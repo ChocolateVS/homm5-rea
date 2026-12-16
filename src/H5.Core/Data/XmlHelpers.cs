@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Xml.Linq;
+using H5.Core.Numerics;
 
 namespace H5.Core.Data;
 
@@ -12,8 +13,22 @@ public static class XmlHelpers
     public static int Int(this XElement? e, string name, int def = 0) =>
         int.TryParse(e?.Element(name)?.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : def;
 
-    public static double Dbl(this XElement? e, string name, double def = 0) =>
-        double.TryParse(e?.Element(name)?.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : def;
+    /// <summary>A float field read as the exe reads it (<see cref="X87.ParseFloat(string?)"/>), widened to double.</summary>
+    public static double Dbl(this XElement? e, string name, double def = 0) => e?.Element(name) is { HasElements: false } x ? X87.ParseFloat(x.Value) : def;
+
+    /// <summary>
+    /// A float field of game data as the exe's XML reader takes it (0x009e2a50 → 0x00a487b0, <see cref="X87.ParseFloat(string?)"/>):
+    /// the element's text through the engine's chopped conversion; <paramref name="def"/> only when the element is absent
+    /// (or is a container, which the reader does not take as a number). An empty element is 0 like in the exe.
+    /// Every float of game data (xdb / xml) goes through here or <see cref="ParseFloat(string?, float)"/>: XmlFloatScanTests.
+    /// </summary>
+    public static float Flt(this XElement? e, string name, float def = 0) => FloatValue(e?.Element(name), def);
+
+    /// <inheritdoc cref="Flt"/>
+    public static float FloatValue(XElement? e, float def = 0) => e == null || e.HasElements ? def : X87.ParseFloat(e.Value);
+
+    /// <summary>A float text of game data (an Item, an attribute) through <see cref="X87.ParseFloat(string?)"/>; <paramref name="def"/> when null.</summary>
+    public static float ParseFloat(string? s, float def = 0) => s == null ? def : X87.ParseFloat(s);
 
     public static bool Bool(this XElement? e, string name, bool def = false) => BoolValue(e?.Element(name), def);
 
@@ -39,8 +54,8 @@ public static class XmlHelpers
     public static List<string> StrItems(this XElement? e, string name) =>
         e.Items(name).Select(i => i.Value.Trim()).Where(s => s.Length > 0).ToList();
 
-    public static double ParseDouble(string? s, double def = 0) =>
-        double.TryParse(s?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : def;
+    /// <summary><see cref="ParseFloat(string?, float)"/> widened to double (<paramref name="def"/> when null).</summary>
+    public static double ParseDouble(string? s, double def = 0) => s == null ? def : X87.ParseFloat(s);
 }
 
 public enum Mastery { None = 0, Basic = 1, Advanced = 2, Expert = 3, Ultimate = 4 }

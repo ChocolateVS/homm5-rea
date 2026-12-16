@@ -534,7 +534,7 @@ public sealed class RpgStats
     {
         var values = Cached.Values;
         if (values.TryGetValue((path, def), out var v)) return v;
-        v = XmlHelpers.ParseDouble(Node(path)?.Value, def);
+        v = Node(path) is { HasElements: false } n ? H5.Core.Numerics.X87.ParseFloat(n.Value) : def;
         values[(path, def)] = v;
         return v;
     }

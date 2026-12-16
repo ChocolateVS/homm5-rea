@@ -294,7 +294,7 @@ public partial class TownScene3D : Node3D
     /// </summary>
     static List<H5Lighting.PointLight> ScenePointLights(XElement desc)
     {
-        float F(XElement? e) => e == null ? 0 : float.Parse(e.Value, CultureInfo.InvariantCulture);
+        float F(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
         var list = new List<H5Lighting.PointLight>();
         foreach (var l in desc.Element("lights")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {
@@ -313,7 +313,7 @@ public partial class TownScene3D : Node3D
     {
         // Original-renderer lighting and fog for H5Lit materials (the town scene owns the screen).
         Render.H5Lighting.Apply(light, DescPath, owner: this);
-        float F(XElement? e, float d = 0) => e == null ? d : float.Parse(e.Value, CultureInfo.InvariantCulture);
+        float F(XElement? e, float d = 0) => H5.Core.Data.XmlHelpers.FloatValue(e, d);
         Color C(string tag, float scale = 1)
         {
             var e = light.Element(tag);
@@ -391,7 +391,7 @@ public partial class TownScene3D : Node3D
                 l = Game.Instance.Xdb.Load(path).Root?.Descendants("limits").FirstOrDefault();
                 if (l == null) return null;
             }
-            float F(string n) => l.Element(n) is { } e && float.TryParse(e.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            float F(string n) => H5.Core.Data.XmlHelpers.FloatValue(l.Element(n));
             return new CamLimits(F("MinRod"), F("MaxRod"), F("MinZ"), F("MaxZ"), F("MinPitch"), F("MaxPitch"));
         }
         var set = new List<CamLimits>();
@@ -424,8 +424,8 @@ public partial class TownScene3D : Node3D
     public void SetCamera(XElement? cam)
     {
         float F(string a, string b, float d = 0) =>
-            cam?.Element(a)?.Element(b) is { } e ? float.Parse(e.Value, CultureInfo.InvariantCulture) : d;
-        float G(string a, float d) => cam?.Element(a) is { } e ? float.Parse(e.Value, CultureInfo.InvariantCulture) : d;
+            H5.Core.Data.XmlHelpers.FloatValue(cam?.Element(a)?.Element(b), d);
+        float G(string a, float d) => H5.Core.Data.XmlHelpers.FloatValue(cam?.Element(a), d);
         var eye = new System.Numerics.Vector3(F("Pos", "x"), F("Pos", "y"), F("Pos", "z"));
         var p = new Pose { Rod = G("Rod", 50), Pitch = Mathf.DegToRad(F("Rot", "x")), Yaw = Mathf.DegToRad(F("Rot", "y")) };
         p.Anchor = eye + MeshDir(p.Pitch, p.Yaw) * p.Rod;

@@ -161,8 +161,7 @@ public static class SeaSurface
         try
         {
             var x = Game.Instance.Xdb.Load("/_(Material)/dev/ReflectiveWater.xdb").Root;
-            if (x?.Element("DielMirror") is { } e && float.TryParse(e.Value, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out float f)) return f;
+            if (x?.Element("DielMirror") is { } e) return H5.Core.Data.XmlHelpers.FloatValue(e);
         }
         catch (Exception) { }
         return DielMirrorFallback;

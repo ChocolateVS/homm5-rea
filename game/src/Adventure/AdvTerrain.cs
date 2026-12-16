@@ -37,7 +37,7 @@ public static class AdvTerrain
             }
             var material = Href("Material") ?? "";
             var mc = root.Element("MinimapColor");
-            float F(string n) => float.TryParse((string?)mc?.Element(n), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) ? f : 0.3f;
+            float F(string n) => H5.Core.Data.XmlHelpers.FloatValue(mc?.Element(n), 0.3f);
             info = new TileInfo(Href("Texture"), material.Contains("Water", StringComparison.OrdinalIgnoreCase),
                 new Color(F("x"), F("y"), F("z")), (string?)root.Element("Type") ?? "");
         }

@@ -297,3 +297,22 @@ Question: do the armies face each other along the 12-cell axis (engine) or acros
   loaded as `GameDatabase.ArenaTable` (`BattleSetup.PickArena(db, rng, terrain)`).
 
 Tests: `tests/H5.Combat.Tests/DeploymentAxisTests.cs`.
+
+## Data text conversion (resolved, `X87.ParseFloat` / `X87.ParseInt`)
+* Every float field of xdb / xml game data is read by the XML chunk reader's float field 0x009e2a50 (vtable 0x00e666b4;
+  element text, attribute, or `Item`), which calls 0x00a487b0 with the text and its length; the console and the
+  attribute-variant readers (0x00a45370, 0x00c2f7a0) reach it through 0x00a48b40. No double reader exists in the chunk
+  reader; ints go through 0x00a48100 (0x009e27d0), bools through 0x009e2110.
+* 0x00a487b0 under the game's control word (24-bit, chop): optional '-' (no '+', no whitespace skipping); integer digits
+  v = (v·10 + c) − 48 (FIADD of the character code); after '.', per digit p = p·0.1f (0x3dcccccd), v = v + d·p (a 4-digit
+  unrolled loop with the same operations); 'e' / 'E' followed by at least one character: optional '-' / '+', exponent
+  n = FISTP-chop((n·10 + c) − 48) in float arithmetic, v = 0x00497b50(10.0f, ±n) · v; the sign is an FIMUL ±1 at the end.
+  Anything else ends the number (" 1" and "+1" are 0, "-" is −0). An empty element is 0 (0x009e2a50 writes it).
+* 0x00497b50(x, n): r = 1; per bit of |n| r = r·b if set, b = b·b while bits remain; n < 0 gives 1 / r — so "1e-1" is
+  1 / 10 chopped (0.099999994), not 0.1f.
+* 0x00a48100: "0x" + hex digits (lower-case 'x' only, either case digits, no sign) when at least two characters, else
+  optional '-' and decimal digits in wrapping int arithmetic; the first other character ends it. Ours: `X87.ParseInt`
+  (not yet routed: XmlHelpers.Int still uses int.TryParse, which differs only for hex, '+', whitespace and "1.5"-style
+  texts; not yet measured over the data: GAP).
+* Ours: `XmlHelpers.Flt` / `FloatValue` / `ParseFloat` / `Dbl` / `ParseDouble` and `GameDatabase.Get` all go through
+  `X87.ParseFloat`; tests/H5.Tests/XmlFloatScanTests.cs forbids raw float parsing outside the non-data files it lists.

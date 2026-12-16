@@ -146,7 +146,7 @@ public sealed class EffectLoader(XdbLoader xdb)
     public XdbLoader Xdb => xdb;
 
     static float Fl(XElement? e, float def = 0f) =>
-        e != null && float.TryParse(e.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : def;
+        H5.Core.Data.XmlHelpers.FloatValue(e, def);
     static int In(XElement? e, int def = 0) =>
         e != null && int.TryParse(e.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : def;
     static bool Bo(XElement? e) => string.Equals(e?.Value, "true", StringComparison.OrdinalIgnoreCase);
