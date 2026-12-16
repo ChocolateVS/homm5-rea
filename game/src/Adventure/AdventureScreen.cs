@@ -1869,26 +1869,32 @@ public partial class AdventureScreen : Control
             }
         }
 
-        // 005b08e0: a route marker is dropped once the hero's arrival at its cell is less than 200 ms away. The cells'
-        // distances along the walk are taken from the straight legs, scaled to the rounded curve's length.
+        // 005b08e0: a route marker is dropped once the hero's arrival at its cell is less than 200 ms away (008e5080 →
+        // 008e4510). The arrival times come from the move start 008dffd0 → 008de5a0(list, now − 200, points, n): entry i =
+        // 008b8680("move", route points 0..i) = round(3D polyline length / speed) ms, speed = the move clip's (BasicSkelAnim)
+        // MovementSpeed · SpeedFactor · 0.001 (008b85e0, 00e155ac; 0.003 per ms when MovementSpeed ≤ 0) times the hero
+        // animation's speed +0x40 (= the adventure_speed option, 008dffd0 → 004b66a0). The times run from the walk start.
         bool own = human && m.HeroId == SelectedHeroId;
-        var reach = new List<(Tile Tile, float S)>();
+        var reach = new List<(Tile Tile, float Ms)>();
         if (own)
         {
-            float acc = 0, straight = 0;
-            for (int i = 1; i < pts.Count; i++) straight += pts[i].DistanceTo(pts[i - 1]);
-            int k = 0;
+            float msPerUnit = 1f / ((hero.GroundSpeeds.TryGetValue("move", out var mv) && mv > 0 ? mv : 3f) * 0.001f * mult);
+            var at = hero.Position;
+            float len = 0;
             foreach (var t in m.Path)
             {
-                var c = new Vector2(t.X + 0.5f, t.Y + 0.5f);
-                while (k + 1 < pts.Count && c.DistanceSquaredTo(pts[k]) >= 1e-4f) { k++; acc += pts[k].DistanceTo(pts[k - 1]); }
-                reach.Add((t, straight > 0 ? acc / straight * total : 0));
+                var c = World.StandPoint(t);
+                len += c.DistanceTo(at);
+                at = c;
+                reach.Add((t, Mathf.Round(len * msPerUnit) - 200));
             }
         }
         int passed = 0;
-        void Pass(float at, float tilesPerSec)
+        ulong walkStart = Time.GetTicksMsec();
+        void Pass()
         {
-            while (passed < reach.Count && reach[passed].S - at < tilesPerSec * 0.2f) World.PassPath(reach[passed++].Tile);
+            float now = Time.GetTicksMsec() - walkStart;
+            while (passed < reach.Count && reach[passed].Ms <= now) World.PassPath(reach[passed++].Tile);
         }
 
         float s = 0;
@@ -1899,7 +1905,7 @@ public partial class AdventureScreen : Control
             float dt = (float)GetProcessDeltaTime();
             // The route is in tiles, the clip's ground speed in world units (AdvWorld.Unit per tile).
             s = Math.Min(total, s + speed * dt / AdvWorld.Unit);
-            if (own) Pass(s, speed / AdvWorld.Unit);
+            if (own) Pass();
             var p = curve.SampleBaked(s, true);
             // Floor of the leg being walked (a subterranean gate changes floor at a path tile).
             int leg = Math.Clamp((int)(s / total * (pts.Count - 1)) + 1, 1, pts.Count - 1);
