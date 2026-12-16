@@ -294,7 +294,7 @@ public partial class TownScene3D : Node3D
     /// </summary>
     static List<H5Lighting.PointLight> ScenePointLights(XElement desc)
     {
-        float F(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
+        float F(XElement? e) => e == null ? 0 : float.Parse(e.Value, CultureInfo.InvariantCulture);
         var list = new List<H5Lighting.PointLight>();
         foreach (var l in desc.Element("lights")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {
@@ -313,7 +313,7 @@ public partial class TownScene3D : Node3D
     {
         // Original-renderer lighting and fog for H5Lit materials (the town scene owns the screen).
         Render.H5Lighting.Apply(light, DescPath, owner: this);
-        float F(XElement? e, float d = 0) => H5.Core.Data.XmlHelpers.FloatValue(e, d);
+        float F(XElement? e, float d = 0) => e == null ? d : float.Parse(e.Value, CultureInfo.InvariantCulture);
         Color C(string tag, float scale = 1)
         {
             var e = light.Element(tag);
@@ -391,7 +391,7 @@ public partial class TownScene3D : Node3D
                 l = Game.Instance.Xdb.Load(path).Root?.Descendants("limits").FirstOrDefault();
                 if (l == null) return null;
             }
-            float F(string n) => H5.Core.Data.XmlHelpers.FloatValue(l.Element(n));
+            float F(string n) => l.Element(n) is { } e && float.TryParse(e.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
             return new CamLimits(F("MinRod"), F("MaxRod"), F("MinZ"), F("MaxZ"), F("MinPitch"), F("MaxPitch"));
         }
         var set = new List<CamLimits>();
@@ -424,8 +424,8 @@ public partial class TownScene3D : Node3D
     public void SetCamera(XElement? cam)
     {
         float F(string a, string b, float d = 0) =>
-            H5.Core.Data.XmlHelpers.FloatValue(cam?.Element(a)?.Element(b), d);
-        float G(string a, float d) => H5.Core.Data.XmlHelpers.FloatValue(cam?.Element(a), d);
+            cam?.Element(a)?.Element(b) is { } e ? float.Parse(e.Value, CultureInfo.InvariantCulture) : d;
+        float G(string a, float d) => cam?.Element(a) is { } e ? float.Parse(e.Value, CultureInfo.InvariantCulture) : d;
         var eye = new System.Numerics.Vector3(F("Pos", "x"), F("Pos", "y"), F("Pos", "z"));
         var p = new Pose { Rod = G("Rod", 50), Pitch = Mathf.DegToRad(F("Rot", "x")), Yaw = Mathf.DegToRad(F("Rot", "y")) };
         p.Anchor = eye + MeshDir(p.Pitch, p.Yaw) * p.Rod;
@@ -456,7 +456,35 @@ public partial class TownScene3D : Node3D
     /// <summary>The exe's projection (00cf7c30): FOV horizontal up to 4:3 (see FrontEnd.ExeProjection).</summary>
     void ApplyProjection()
     {
-        if (IsInsideTree()) FrontEnd.ExeProjection.Apply(Camera, _fovDeg, GetViewport().GetVisibleRect().Size);
+        if (!IsInsideTree()) return;
+        var size = GetViewport().GetVisibleRect().Size;
+        if (HeroScreenFov) HeroScreenProjection(Camera, _fovDeg, size);
+        else FrontEnd.ExeProjection.Apply(Camera, _fovDeg, size);
+    }
+
+    /// <summary>The hero screen's stand (006c72e0): the record's FOV is first widened by 00cf64f0 → 00cf6490 for the screen's H/W.</summary>
+    public bool HeroScreenFov;
+
+    /// <summary>
+    /// 006c72e0 passes the camera record's FOV through 00cf6490(H/W, fov) before the camera's own projection (00cf7c30,
+    /// horizontal FOV up to H/W 0.75): H/W &lt; 0.75 gives 2·atan(tan(fov/2)·0.75/(H/W)), else 2·atan(tan(fov/2)·(H/W)·4/3).
+    /// Composed with 00cf7c30 that is a vertical FOV of 2·atan(0.75·tan(fov/2)) on wide screens and a horizontal FOV of
+    /// fov on taller ones: the stand keeps the 4:3 framing at every width.
+    /// </summary>
+    internal static void HeroScreenProjection(Camera3D cam, float fovDeg, Vector2 size)
+    {
+        float hw = size.X > 0 ? size.Y / size.X : 0.75f;
+        float half = Mathf.DegToRad(fovDeg) * 0.5f;
+        if (hw < 0.75f)
+        {
+            cam.KeepAspect = Camera3D.KeepAspectEnum.Height;
+            cam.Fov = Mathf.RadToDeg(2f * Mathf.Atan(0.75f * Mathf.Tan(half)));
+        }
+        else
+        {
+            cam.KeepAspect = Camera3D.KeepAspectEnum.Width;
+            cam.Fov = fovDeg;
+        }
     }
 
     /// <summary>

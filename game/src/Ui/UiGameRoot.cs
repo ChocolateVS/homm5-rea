@@ -39,6 +39,27 @@ public static class UiGameRoot
         }
     }
 
+    /// <summary>
+    /// The hero screen's class camera (007c5100): CDBID_CAMERA_HEROSCREEN, replaced by the camera of a heroesCameras item
+    /// listing HERO_CLASS_NONE (scan goes on), and the first item listing <paramref name="heroClass"/> wins at once.
+    /// </summary>
+    public static string? HeroScreenCamera(string heroClass)
+    {
+        var cam = Resolve("Camera", "CDBID_CAMERA_HEROSCREEN");
+        var items = Game.Instance.Xdb.Load(Path).Root?.Element("heroesCameras")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>();
+        foreach (var item in items)
+        {
+            var href = (string?)item.Element("Camera")?.Attribute("href");
+            string? path = string.IsNullOrEmpty(href) ? null : XdbRef.Parse(href, Path).Path;
+            foreach (var c in item.Element("heroClasses")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
+            {
+                if (c.Value == "HERO_CLASS_NONE") cam = path;
+                else if (c.Value == heroClass) return path;
+            }
+        }
+        return cam;
+    }
+
     static string? Resolve(string kind, string id) =>
         Items.TryGetValue((kind, id), out var href) && href.Length > 0 ? XdbRef.Parse(href, Path).Path : null;
 

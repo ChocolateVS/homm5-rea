@@ -218,10 +218,24 @@ public partial class HeroScreen : Control
         AddChild(vpc);
         var scene = new TownScene3D(stand);
         vp.AddChild(scene);
+        scene.HeroScreenFov = true;
         Callable.From(() =>
         {
-            if (!Game.Instance.Heroes.TryGetValue(_hero.DefId, out var def) || !Game.Instance.Fs.Exists(def.SourcePath)) return;
-            var root = Game.Instance.Xdb.Load(def.SourcePath).Root!;
+            Game.Instance.Heroes.TryGetValue(_hero.DefId, out var def);
+            var root = def != null && Game.Instance.Fs.Exists(def.SourcePath) ? Game.Instance.Xdb.Load(def.SourcePath).Root : null;
+            // 006c72e0: the camera record is the hero's HeroIndividualCamera (shared +0x154, reader 00a0c3b0), else the
+            // class camera of UIGameRoot (007c5100 over the hero's class, vf 0x258). 007ce030 reads only Pos (+0x4c), Rot
+            // x / y (+0x58), Rod (+0x64) and FOV (+0x68) — the same pose as the arena's initialCamPos (Pos = eye, anchor =
+            // eye + Rod · forward); near 1 / far 1000 are 006c72e0's constants. The anchor's turn about Z by 00e0be18 is 0.0.
+            var camHref = (string?)root?.Element("HeroIndividualCamera")?.Attribute("href");
+            var camPath = !string.IsNullOrEmpty(camHref) ? XdbRef.Parse(camHref, def!.SourcePath).Path : UiGameRoot.HeroScreenCamera(_hero.Class);
+            if (camPath != null && Game.Instance.Fs.Exists(camPath) && Game.Instance.Xdb.Load(camPath).Root is { } cam)
+            {
+                scene.SetCamera(cam);
+                scene.Camera.Near = 1;
+                scene.Camera.Far = 1000;
+            }
+            if (root == null) return;
             var href = (string?)root.Element("HeroCharacterAdventure")?.Attribute("href");
             if (string.IsNullOrEmpty(href)) return;
             try
