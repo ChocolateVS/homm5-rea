@@ -74,11 +74,15 @@ public static class CampaignMenu
                 Child(block, "CampaignDescView")?.SetText("<menu_small>" + c.Comment);
             }
             UpdateSetup(menu, profile);
-            // No visual-state pass at creation: CWindowMSButton keeps the data's State (+0x114) without running its
-            // VisualOnEnterState (constructor 00b94cf0, group registration 00b91cc0 / 00b91450, msg_window_deactivate
-            // 00b923e0 only reset the sub-state); only SetState 00b933b0 and the press handlers 00b924d0 / 00b929f0 run
-            // it. MMH55's three tab lists (Campaign_H5 / _H5A1 / _H5A2) therefore all keep Visible = true until a tab
-            // is clicked.
+            // GAP (inferred, AUDIT_CAMPAIGN "MMH55 tabs at open"): no exe path that runs a visual state at creation
+            // was found (CWindowMSButton constructor 00b94cf0; group lookup = CWindowScreen vf 0x68 004885f0 creates
+            // the group with no selection (+0x24 = 0); member insert 00b91cc0 / 00b91450; group select 00b910d0 /
+            // 00b91250 is reached only from the press path 00b92e00 and the tab control 00d0a4d0). Taken literally that
+            // leaves MMH55's three Visible lists (Campaign_H5 / _H5A1 / _H5A2) drawn over each other, which the data
+            // cannot intend; so each button's current state's VisualOnEnterState is applied (all lists hidden) and the
+            // first tab of each radio group is selected as if clicked (its list shown).
+            ApplyVisualStates(panel);
+            SelectFirstTabs(panel);
             // 0069a920 (submenu shown): with the message flag set, a message box with the UIGameRoot related texts
             // SELECT_CAMPAIGN — the standard set's submenu (mode +0x4c = 0) T_NEW_CAMPAIGN_HEADER / _TEXT, the
             // user-campaign one (mode 1) T_CAMPAIGN_COMPLETE_HEADER / _TEXT — then the flag is cleared.
@@ -229,6 +233,38 @@ public static class CampaignMenu
                 Options.OptionsStore.Save();
             };
         }
+    }
+
+    /// <summary>
+    /// MMH55's MenuPanel groups the campaigns under tab buttons (Btn_Campaign_H5/H5A1/H5A2, one radio group) whose
+    /// visual states show or hide their list (VisualOnEnterState → UI_SHOW_WINDOW). GAP (inferred): the current
+    /// state's commands are applied when the panel opens (the exe's initial visual-state pass, if any, is not traced).
+    /// </summary>
+    static void ApplyVisualStates(Node root)
+    {
+        foreach (var c in root.GetChildren())
+        {
+            if (c is UiNode n && n.Window.ButtonStates.Count > n.State && n.Window.ButtonStates[n.State].OnVisualEnter.Count > 0) n.SetState(n.State);
+            ApplyVisualStates(c);
+        }
+    }
+
+    /// <summary>
+    /// GAP (inferred): a radio group (ButtonGroupID != 0) of buttons with visual-state commands and no member in
+    /// state 1 gets its first member (data order) put in state 1, as a click would (00b92e00 / 00b910d0), so one
+    /// tab's list shows at open. Stock data has no such group.
+    /// </summary>
+    static void SelectFirstTabs(Node root)
+    {
+        var groups = new Dictionary<int, List<UiNode>>();
+        // Data order (the parent's Children list): the scene keeps children back-to-front, which is not it (UiLayout).
+        var order = (root as UiNode)?.Window.Children;
+        foreach (var n in root.GetChildren().OfType<UiNode>().OrderBy(n => order?.IndexOf(n.Window) ?? 0))
+            if (n.Window.ButtonGroupId != 0 && n.Window.ButtonStates.Count > 1 && n.Window.ButtonStates[1].OnVisualEnter.Count > 0)
+                (groups.TryGetValue(n.Window.ButtonGroupId, out var l) ? l : groups[n.Window.ButtonGroupId] = new()).Add(n);
+        foreach (var g in groups.Values)
+            if (!g.Any(b => b.State == 1)) g[0].SetState(1);
+        foreach (var c in root.GetChildren()) SelectFirstTabs(c);
     }
 
     static UiNode? Child(Node parent, string name)
