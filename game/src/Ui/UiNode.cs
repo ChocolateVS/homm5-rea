@@ -279,6 +279,9 @@ public partial class UiNode : Control
         }
     }
 
+    /// <summary>The window's own text string from its layout (before any <see cref="SetText"/>), e.g. a caption view's "&lt;h1&gt;".</summary>
+    public string OwnText => Window.Text?.Raw ?? "";
+
     /// <summary>The caption / text without markup (dev UI scripts read the screen with it).</summary>
     public string PlainText => UiResources.StripMarkup(CurrentMarkup(null));
 

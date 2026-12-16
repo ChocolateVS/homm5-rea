@@ -25,9 +25,14 @@ public sealed partial class SacrificeAltarScreen : MapBuildingScreen
         {
             int slot = i;
             if (Ui.Find($"Creature2_{i + 1:00}/SacrificeBtn") is { } b) b.Clicked += _ => Sacrifice(slot);
+            // 007b6d30: the slot's icon gets a clicking tooltip (vf 0x74 ← 006b7c80) of a copy of the stack (004bd5d0,
+            // with the hero's player, hero vf 0xb0).
+            if (Ui.Find($"Creature2_{i + 1:00}/Icon") is { } icon)
+                AdvDialogs.HoldTooltip(icon, () => Hero.Army[slot] is { Count: > 0 } st ? H5Reborn.Combat.CreatureTooltip.BuildStack(st.Creature, st.Count) : null);
         }
-        Ui.Find("DialogCaptionView")?.SetText(UiGameRoot.RelatedTextAt(Texts, "T_SACRIFICE_ALTAR_CAPTION") ?? "");
-        Ui.Find("DialogDescView")?.SetText(UiGameRoot.RelatedTextAt(Texts, "T_SACRIFICE_ALTAR_DESCRIPTION") ?? "");
+        // 007b6bd0: each view gets its own text (vf 0xc0) joined (0054dfa0) with the related text: "<h1>" / "<body>" first.
+        foreach (var (view, id) in new[] { ("DialogCaptionView", "T_SACRIFICE_ALTAR_CAPTION"), ("DialogDescView", "T_SACRIFICE_ALTAR_DESCRIPTION") })
+            if (Ui.Find(view) is { } v) v.SetText(v.OwnText + (UiGameRoot.RelatedTextAt(Texts, id) ?? ""));
     }
 
     public override void Refresh()
@@ -49,8 +54,8 @@ public sealed partial class SacrificeAltarScreen : MapBuildingScreen
             b.Visible = s is { Count: > 0 };
             if (s is not { Count: > 0 }) continue;
             b.Enabled = true;
-            // TODO(exe): the creature_exp value of the tooltip (FUN_00a48a50 argument) is not traced; the base
-            // experience (before the hero's modifiers) is shown.
+            // TODO(exe): creature_exp is the tooltip item's +0x10 (007b6960: [item + 0x10] → 00a48a50); the item's
+            // producer is not traced; the base experience (before the hero's modifiers) is shown.
             string name = Game.Instance.Db.Creatures.TryGetValue(s.Creature, out var cd) ? cd.Name : s.Creature;
             b.SetTooltip((UiGameRoot.RelatedTextAt(Texts, "BUTTON_TOOLTIP") ?? "")
                 .Replace("<value=creature_exp>", game.AltarCreatureExperience(hero, s.Creature, s.Count).ToString())
