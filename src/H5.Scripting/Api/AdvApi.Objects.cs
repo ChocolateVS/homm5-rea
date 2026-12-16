@@ -352,8 +352,16 @@ public sealed partial class AdventureScripting
                 o.Mood = MoodName(mood);
                 o.Courage = CourageName(courage);
                 World.MonsterMoods[o.Index] = o.Mood + "|" + o.Courage;
+                // 004eef60 with −1 writes every player's entry: earlier per-player values are gone.
+                o.Attitude = null;
+                foreach (var k in World.Settings.Keys.Where(k => k.StartsWith($"monster_attitude:{o.Index}:", StringComparison.Ordinal)).ToList())
+                    World.Settings.Remove(k);
             }
-            else World.Settings[$"monster_attitude:{o.Index}:{player}"] = MoodName(mood) + "|" + CourageName(courage);
+            else
+            {
+                World.Settings[$"monster_attitude:{o.Index}:{player}"] = MoodName(mood) + "|" + CourageName(courage);
+                (o.Attitude ??= new())[player] = (MoodName(mood), CourageName(courage));
+            }
         });
         // 0x005cf8c0: CGenerateMonstersCmd (0x0042b260): group count in [min, max] from the world
         // generator, each group on a random existing floor (rng & 1).

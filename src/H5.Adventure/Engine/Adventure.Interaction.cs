@@ -226,14 +226,28 @@ public sealed partial class Adventure
     {
         var steps = path.Where(t => t != hero.Pos).ToList();
         int today = steps.Count, guard = int.MaxValue, mp = hero.MovePoints;
+        // The cost list of the plot (hero vf 0x3c = 00b4f930): each step's price is added to every entry since the last
+        // cell where a move may end, and such a cell's entry is complemented (node flag 0x200; for movement types 2 / 4
+        // not in a ship also 00ce9fa0). 008dab10 charges a run of non-negative entries once, at its first step, with
+        // the whole run's price up to and including the next stop (or the route's end): a levitating / flying crossing
+        // is shown gray from its first cell when the points do not cover all of it. A walker's route has no run.
+        bool lifted = Lifted(hero);
+        var cost = new int[steps.Count];
         var from = hero.Pos;
-        for (int i = 0; i < steps.Count; i++)
+        for (int i = 0, left = mp; i < steps.Count; i++)
         {
-            int cost = StepCost(hero, from, steps[i], mp);
-            if (today == steps.Count && cost > mp) today = i;
-            if (today == steps.Count) mp -= cost;
+            cost[i] = StepCost(hero, from, steps[i], left);
+            left -= cost[i];
             if (guard == int.MaxValue && GuardAt(steps[i], hero) != null) guard = i;
             from = steps[i];
+        }
+        for (int i = 0; i < steps.Count && today == steps.Count; )
+        {
+            int j = i, run = cost[i];
+            while (lifted && j < steps.Count - 1 && !MayEndMoveAt(steps[j])) run += cost[++j];
+            if (run > mp) today = i;
+            mp -= run;
+            i = j + 1;
         }
         return steps.Select((_, i) => i >= today ? RouteMarker.Gray : i >= guard ? RouteMarker.Contested : RouteMarker.Available).ToList();
     }

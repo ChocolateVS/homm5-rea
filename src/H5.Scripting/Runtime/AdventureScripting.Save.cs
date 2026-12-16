@@ -65,6 +65,10 @@ public sealed partial class AdventureScripting
         foreach (var (index, mc) in World.MonsterMoods)
             if (index < Map.Objects.Count && mc.Split('|') is [var mood, var courage]) { Map.Objects[index].Mood = mood; Map.Objects[index].Courage = courage; }
         foreach (var (key, v) in World.Settings)
+            if (key.Split(':') is ["monster_attitude", var oi, var pi] && int.TryParse(oi, out int ai) && int.TryParse(pi, out int ap)
+                && ai < Map.Objects.Count && v.Split('|') is [var am, var ac])
+                (Map.Objects[ai].Attitude ??= new())[ap] = (am, ac);
+        foreach (var (key, v) in World.Settings)
             if (key.StartsWith("dwelling_replaced:", StringComparison.Ordinal) && int.TryParse(key["dwelling_replaced:".Length..], out var di)
                 && di < Map.Objects.Count && v.Split('|')[0] is { } dp && dp.Contains('/'))
                 ApplyDwellingShared(Map.Objects[di], dp, reset: false);

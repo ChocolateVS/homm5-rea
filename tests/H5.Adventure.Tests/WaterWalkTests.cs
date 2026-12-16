@@ -115,6 +115,26 @@ public class WaterWalkTests(Fixture f)
     }
 
     [Fact]
+    public void ACrossingIsShownGrayFromItsFirstWaterCellWhenThePointsDoNotCoverIt()
+    {
+        var (g, h, shore, water, far) = Strait();
+        h.Artifacts.Add("BOOTS_OF_LEVITATION");
+        var path = g.FindPath(h, far)!;
+        int first = path.FindIndex(t => g.IsWaterTile(t)) - 1; // marker index (the hero's tile is left out)
+        // 00b4f930 / 008dab10: the water cells (no 0x200 / 00ce9fa0) and the landing form one run, charged at its first
+        // cell with the whole run's price.
+        int paid = 0;
+        for (int i = 1; i <= first + 1; i++) paid += g.StepCost(h, path[i - 1], path[i]);
+        // The points cover the first water step (our old per-step charge showed it Available), not the whole crossing.
+        h.MovePoints = paid;
+        var k = g.RouteMarkers(h, path);
+        Assert.All(k.Take(first), m => Assert.NotEqual(RouteMarker.Gray, m));
+        Assert.All(k.Skip(first), m => Assert.Equal(RouteMarker.Gray, m));
+        h.MovePoints = 100000;
+        Assert.DoesNotContain(RouteMarker.Gray, g.RouteMarkers(h, path));
+    }
+
+    [Fact]
     public void ALevitatingHeroPaysTheFlatStepAndHasTheBaseDayMovement()
     {
         var (g, h, shore, water, far) = Strait();

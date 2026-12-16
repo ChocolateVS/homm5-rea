@@ -203,6 +203,12 @@ public sealed class MapObject
     public int RacesRandomGroupId;
     public int Amount, Amount2;
     public string Mood = "", Courage = "";
+    /// <summary>
+    /// The script's per-player attitude (SetMonsterCourageAndMood 005c9240 with a player 0..8 → command 005d5ec0, apply
+    /// 00429fb0 → monster vf 0x20 = 004eef60: courage into the per-player array +0x5c, mood into +0x68, read back for the
+    /// hero's player by vf 0xc = 004ee9a0 / vf 8 = 004ee970), keyed by the script's player id; −1 sets every player.
+    /// </summary>
+    public Dictionary<int, (string Mood, string Courage)>? Attitude;
     public bool DoesNotGrow, CustomAmount;
     /// <summary>AdvMapMonster DoesNotDependOnDifficulty (+0xdd): no CountCoefs scaling when the monster enters the world (004ef500).</summary>
     public bool DoesNotDependOnDifficulty;

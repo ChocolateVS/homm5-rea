@@ -60,13 +60,14 @@ public sealed partial class Adventure
         if (offer.Mode == 1) { StartBattle(h, -1, mon.Index, mon.Pos, guards, siege: false); return; }
 
         int diplomacy = DiplomacyLevel(h);
-        float moodCoef = MoodCoef(MoodIndex(mon.Mood), diplomacy);
+        string mood = MonsterAttitude(mon, h.Owner).Mood;
+        float moodCoef = MoodCoef(MoodIndex(mood), diplomacy);
         float threshold = X87.Mul(X87.Mul(S.Rng.Range(40, 100), 0.1f), moodCoef);   // 008e1ced: FILD · 0.1f (00e12f10) · M
         float ratio = StrengthRatio(h, guards);
         // 008e1e2d: R < T (or unordered) → not the flee case; 008e1e56: T − 3.0f / M (00e13280) > R (or unordered) → fight.
         bool fleeCase = ratio >= threshold;
         if (!fleeCase && !(X87.Sub(threshold, X87.Div(3f, moodCoef)) <= ratio)) { StartBattle(h, -1, mon.Index, mon.Pos, guards, siege: false); return; }
-        int chance = ChanceToJoin(h, guards, mon.Mood, diplomacy);
+        int chance = ChanceToJoin(h, guards, mood, diplomacy);
         if (S.Rng.Range(1, 100) <= chance)
         {
             int mul = diplomacy > 0 ? Math.Max(0, 3 - diplomacy) : 3;
@@ -204,9 +205,13 @@ public sealed partial class Adventure
     /// vfunc 0x174 &gt; 0) turns each creature into its undead counterpart (004bbe50). Fits (result +4, passed to the join
     /// box) = the army takes every stack: a creature the army does not hold uses up one empty slot.
     /// </summary>
+    /// <summary>The monster's mood and courage for a player (0-based index; the exe's arrays take the script's id, index + 1).</summary>
+    public static (string Mood, string Courage) MonsterAttitude(MapObject mon, int player) =>
+        mon.Attitude != null && mon.Attitude.TryGetValue(player + 1, out var a) ? a : (mon.Mood, mon.Courage);
+
     public (int Mode, List<Stack> Stacks, bool Fits) JoinOffer(HeroState h, MapObject mon)
     {
-        int mode = mon.Courage switch { "MONSTER_COURAGE_ALWAYS_JOIN" => 0, "MONSTER_COURAGE_ALWAYS_FIGHT" => 1, _ => 2 };
+        int mode = MonsterAttitude(mon, h.Owner).Courage switch { "MONSTER_COURAGE_ALWAYS_JOIN" => 0, "MONSTER_COURAGE_ALWAYS_FIGHT" => 1, _ => 2 };
         var stacks = S.Obj(mon.Index).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList();
         bool allUndead = stacks.All(s => Core.Creatures.TryGetValue(s.Creature, out var c) && c.Town == "TOWN_NECROMANCY");
         if (h.Specialization == "HERO_SPEC_HEIR_OF_UNDEAD" && allUndead)
