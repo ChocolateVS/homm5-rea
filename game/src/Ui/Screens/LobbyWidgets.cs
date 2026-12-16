@@ -172,7 +172,7 @@ public partial class ListRowsView : Control
     static (UiDrawable?, UiWindow)? IconOf(UiWindow? w)
     {
         if (w == null) return null;
-        int state = (int?)w.RawInstance?.Element("State") ?? 0;
+        int state = w.RawInstance?.Element("State") is { } se ? H5.Core.Numerics.X87.ParseInt(se.Value) : 0;
         var st = state >= 0 && state < w.ButtonStates.Count ? w.ButtonStates[state] : w.ButtonStates.FirstOrDefault();
         return (st != null && st.Visuals.TryGetValue("Normal", out var v) ? v.Background ?? v.Foreground : null, w);
     }
