@@ -164,7 +164,7 @@ public sealed partial class AdventureScripting
         return false;
     }
 
-    H5.Adventure.Map.Tile? NamedObjectPos(string name) => Game.HeroByName(name)?.Pos ?? Game.ObjectByName(name)?.Pos;
+    H5.Adventure.Map.Tile? NamedObjectPos(string name) => Game.HeroByName(name)?.Pos ?? Game.ObjectByName(name)?.Pos ?? Game.CaravanByName(name)?.Pos;
 
     /// <summary>Script player state 1 (in the game and alive), as GetPlayerState reports it.</summary>
     bool PlayerActive(int scriptPlayer)

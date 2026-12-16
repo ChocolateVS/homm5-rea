@@ -124,6 +124,18 @@ public class BattleCombatScriptTests
     }
 
     /// <summary>
+    /// MMH C1M5: the prison's prisoner is an href to an AdvMapHero record in a file of its own
+    /// (<c>&lt;PrisonedHero href="Isabell.xdb#xpointer(/AdvMapHero)"/&gt;</c>); the prison holds Isabell.
+    /// </summary>
+    [SkippableFact]
+    public void APrisonerInAFileOfItsOwnIsHeld()
+    {
+        Require.Mmh55("the HoMM V campaigns");
+        var (g, _, _) = Start("Maps/Scenario/C1M5/C1M5.xdb");
+        Assert.Contains(g.Map.Objects, o => o.Kind == ObjectKind.Prison && o.Hero?.Shared?.Id == "Isabell");
+    }
+
+    /// <summary>
     /// MMH A1C2M1: prim2 waits for GetHeroCreatures("Wulfstan", CREATURE_STOUT_DEFENDER) &gt;= 300; the driver builds the
     /// dwelling, walks Wulfstan into the town and hires them, and the mission is won.
     /// </summary>

@@ -74,8 +74,10 @@ public static class ProtocolInfo
     /// 36: dynamic battles: the host's clock runs the combat's timed states and sends their expiry as the battle command
     /// <c>timeout</c> (<c>TimeoutCmd</c>); a duel room's combat turn speed is the setting <c>turn_speed</c>.
     /// 37: Ghost Mode as the exe: ghosts belong to players, not heroes (ghost commands and views carry <c>ghost</c> ids),
-    /// touches take a mode (touch / dispel / guard) and the views carry the targets' lists and the flying signs.</summary>
-    public const int Version = 37;
+    /// touches take a mode (touch / dispel / guard) and the views carry the targets' lists and the flying signs.
+    /// 38: <c>HeroRemoved</c> names the hero who beat him (<c>KillerId</c>: 004fe5b0 / 004fe770 → 004fe000 → sink vf 0xc,
+    /// PLAYER_REMOVE_HERO's winner).</summary>
+    public const int Version = 38;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

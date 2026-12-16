@@ -128,6 +128,14 @@ public sealed partial class Adventure
     public MapObject? ObjectByName(string name) =>
         string.IsNullOrEmpty(name) ? null : Map.Objects.Find(o => o.Name == name && !(S.Objects.TryGetValue(o.Index, out var os) && os.Removed));
 
+    /// <summary>
+    /// A script caravan by name: CCreateCustomCaravanCmd (00429250) puts the caravan in the world's names table
+    /// (00ce5b30), so the map's name lookup (vf 0x14: IsObjectExists, GetObjectPosition, AddObjectCreatures 005ccec0 ...)
+    /// finds it like any named object. The first of two same-named caravans (the name is not checked for uniqueness).
+    /// </summary>
+    public CaravanState? CaravanByName(string name) =>
+        string.IsNullOrEmpty(name) ? null : S.Caravans.Find(c => c.Name == name);
+
     public IEnumerable<MapObject> ObjectsAtTile(Tile t) => ObjectsAt(t);
     public HeroState? HeroAtTile(Tile t) => HeroAt(t);
     public bool ArePlayersAllied(int a, int b) => Allied(a, b);

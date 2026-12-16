@@ -16,7 +16,7 @@ public sealed partial class AdventureScripting
         Reg("IsObjectExists", c =>
         {
             var name = ObjectNameArg(c, 0);
-            c.ReturnBool(Game.HeroByName(name) != null || Game.ObjectByName(name) != null);
+            c.ReturnBool(ObjectExists(name));
         });
         // 0x005caf40: returns x, y, floor of the packed position.
         Reg("GetObjectPosition", c =>
@@ -24,6 +24,7 @@ public sealed partial class AdventureScripting
             var name = ObjectNameArg(c, 0);
             var o = ObjOrNull(c, 0, out var h);
             if (h != null) { c.Return(h.Pos.X, h.Pos.Y, h.Pos.Floor); return; }
+            if (o == null && Game.CaravanByName(name) is { } cv) { c.Return(cv.Pos.X, cv.Pos.Y, cv.Pos.Floor); return; }
             // The buried Grail is a world object named OBJECT_GRAIL = 'grail' (advmap-startup.lua)
             // until it is dug up.
             if (o == null && name == "grail" && S.Grail is { } g && !S.GrailFound) { c.Return(g.X, g.Y, g.Floor); return; }
@@ -162,6 +163,7 @@ public sealed partial class AdventureScripting
             if (n < 1) throw c.Error("Quantity cannot be negative");
             var o = ObjOrNull(c, 0, out var h);
             if (h != null) { if (!h.Army.TryAdd(cr, n)) Log.Add($"AddObjectCreatures: {h.DefId} has no free slot"); return; }
+            if (o == null && Game.CaravanByName(name) is { } cv) { if (!cv.Army.TryAdd(cr, n)) Log.Add($"AddObjectCreatures: caravan {name} is full"); return; }
             if (!HasArmy(o!)) throw c.Error($"Object \"{name}\" has no army");
             if (S.Town(o!.Index) is { } town) { if (!town.Garrison.TryAdd(cr, n)) Log.Add($"AddObjectCreatures: {o.Name} garrison is full"); return; }
             var guards = S.Obj(o.Index).Guards;
@@ -179,6 +181,7 @@ public sealed partial class AdventureScripting
             if (n < 1) throw c.Error("Quantity cannot be negative");
             var o = ObjOrNull(c, 0, out var h);
             if (h != null) { RemoveCreatures(h.Army, cr, n, keepLast: true); return; }
+            if (o == null && Game.CaravanByName(name) is { } cv) { RemoveCreatures(cv.Army, cr, n, keepLast: false); return; }
             if (!HasArmy(o!)) throw c.Error($"Object \"{name}\" has no army");
             if (S.Town(o!.Index) is { } town) { RemoveCreatures(town.Garrison, cr, n, keepLast: false); return; }
             var guards = S.Obj(o.Index).Guards;
@@ -635,6 +638,7 @@ public sealed partial class AdventureScripting
     {
         var o = ObjOrNull(c, 0, out var h);
         if (h != null) return h.Army.Live();
+        if (o == null && Game.CaravanByName(c.Str(0)) is { } cv) return cv.Army.Live();
         if (o == null || (noArmy != null && !HasArmy(o))) throw c.Error(string.Format(noArmy ?? "Object \"{0}\" has no army", c.Str(0)));
         if (S.Town(o.Index) is { } t) return t.Garrison.Live();
         return S.Obj(o.Index).Guards.Where(g => g.Count > 0);
@@ -649,7 +653,7 @@ public sealed partial class AdventureScripting
         return name.Length > 0 ? name : throw c.Error("Object name is not specified");
     }
 
-    bool ObjectExists(string name) => Game.HeroByName(name) != null || Game.ObjectByName(name) != null;
+    bool ObjectExists(string name) => Game.HeroByName(name) != null || Game.ObjectByName(name) != null || Game.CaravanByName(name) != null;
 
     /// <summary>IAdventureMap vf 0x24 lookup with the wrappers' two messages.</summary>
     MapRegion RegionArg(HostContext c, int i)

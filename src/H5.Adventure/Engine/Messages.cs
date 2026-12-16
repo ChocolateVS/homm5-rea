@@ -313,7 +313,8 @@ public sealed record ChoiceOffered(string Kind, int HeroId, int Object, int Gold
 public sealed record BuildingBuilt(int TownObject, string Building, int Level) : AdvEvent;
 public sealed record CreaturesRecruited(int TownObject, string Creature, int Count) : AdvEvent;
 public sealed record HeroHired(int HeroId, string DefId, int TownObject) : AdvEvent;
-public sealed record HeroRemoved(int HeroId, string Reason) : AdvEvent;
+/// <summary>A hero left the game; <paramref name="KillerId"/> is the hero who beat him in battle (004fe5b0's killer), else -1.</summary>
+public sealed record HeroRemoved(int HeroId, string Reason, int KillerId = -1) : AdvEvent;
 public sealed record ArmyChanged(int HeroId, int TownObject) : AdvEvent;
 public sealed record TilesRevealed(int Player, int Floor, int Count) : AdvEvent;
 public sealed record PlayerEliminated(int Player) : AdvEvent;

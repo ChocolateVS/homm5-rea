@@ -32,6 +32,32 @@ public class HeroNamesTableTests
         return (g, h);
     }
 
+    /// <summary>
+    /// A script caravan is a named object (CCreateCustomCaravanCmd 00429250 → the names table, 00ce5b30): MMH A1C2M3's
+    /// CreateCaravan("caravan", ...) is then filled by AddObjectCreatures (005ccec0) and watched with IsObjectExists /
+    /// GetObjectPosition.
+    /// </summary>
+    [Fact]
+    public void AScriptCaravanIsANamedObject()
+    {
+        var (g, h) = Start("A2C1M5");
+        var me = g.S.Heroes.First(x => x.Alive && g.Player(x.Owner) is { Human: true });
+        int errors = h.Errors.Count;
+        foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1) })
+        {
+            h.L.DoString($"CreateCaravan('cv', {me.Owner + 1}, {me.Pos.Floor}, {me.Pos.X + dx}, {me.Pos.Y + dy}, {me.Pos.Floor}, {me.Pos.X}, {me.Pos.Y})", "test");
+            if (g.CaravanByName("cv") != null) break;
+        }
+        var cv = g.CaravanByName("cv");
+        Assert.NotNull(cv);
+        h.L.DoString("AddObjectCreatures('cv', CREATURE_PEASANT, 7); seen = IsObjectExists('cv'); x, y = GetObjectPosition('cv'); n = GetObjectCreatures('cv', CREATURE_PEASANT)", "test");
+        Assert.Equal(errors, h.Errors.Count);
+        Assert.True(h.L.GetGlobal("seen").IsTruthy);
+        Assert.Equal(cv!.Pos.X, (int)h.L.GetGlobal("x").N);
+        Assert.Equal(7, (int)h.L.GetGlobal("n").N);
+        Assert.Equal(7, cv.Army.Live().Sum(s => s.Count));
+    }
+
     [Fact]
     public void APrisonsHeroExistsByNameBeforeHeIsFreed()
     {

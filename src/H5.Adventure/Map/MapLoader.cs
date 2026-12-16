@@ -555,7 +555,14 @@ public sealed class MapLoader
                 // AdvMapPrison (reader 00a09a70): the prisoner is the inline AdvMapHero under PrisonedHero (every campaign
                 // prison: C6M3's Godric, A1C2M3's Ottar, A2C1M5's RedHeavenHero03); it was read only from an Editable
                 // directly under the prison, which no shipped map has, so those prisons were empty.
-                if (o.Kind == ObjectKind.Prison && !o.RandomHero && e.Element("PrisonedHero")?.Element("AdvMapHero") is { } ph && ph.Element("Shared") != null)
+                // PrisonedHero is a pointer field like GarrisonHero: inline, or an href to an AdvMapHero record in a file of
+                // its own (MMH55 C1M5: <PrisonedHero href="Isabell.xdb#xpointer(/AdvMapHero)"/>).
+                var phe = e.Element("PrisonedHero")?.Element("AdvMapHero");
+                if (phe == null && o.Kind == ObjectKind.Prison && e.Href("PrisonedHero") is { Length: > 0 } phHref && !phHref.StartsWith('#')
+                    && files.Resolve(phHref) is { Length: > 0 } phPath && files.Exists(phPath)
+                    && files.LoadXml(phPath).Root is { Name.LocalName: "AdvMapHero" } phRoot)
+                    phe = phRoot;
+                if (o.Kind == ObjectKind.Prison && !o.RandomHero && phe is { } ph && ph.Element("Shared") != null)
                 {
                     o.OverrideMask = ph.Int("OverrideMask");
                     o.Hero = LoadHero(ph, files, heroes);

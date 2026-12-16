@@ -264,8 +264,8 @@ Raelag — the exe would break the same way). A1C1M5 / A1C3M4 blocked, as read a
 | A1C1M5 | Stuck d5 blocked by scripts | — |
 | A1C2M1 | Won d3 | — |
 | A1C2M2 | Won d12 | — |
-| A1C2M3 | Stuck d31 action limit | — |
-| A1C2M4 | Stuck d30 action limit | — |
+| A1C2M3 | Won d18 | — |
+| A1C2M4 | Stuck d32 action limit | — |
 | A1C2M5 | Won d2 | — |
 | A1C3M1 | Won d4 | — |
 | A1C3M2 | Won d1 | — |
@@ -285,13 +285,13 @@ Raelag — the exe would break the same way). A1C1M5 / A1C3M4 blocked, as read a
 | A2C2M5 | Won d9 | Won d5 |
 | A2C3M1 | Won d11 | Won d8 |
 | A2C3M2 | Stuck d31 action limit | Stuck d17 action limit |
-| A2C3M3 | Lost d13 failed pri3 | Lost d17 failed pri3 |
+| A2C3M3 | Lost d49 failed pri3 | Lost d34 failed pri3 |
 | A2C3M4 | Won d6 | Won d10 |
 | C1M1 | Won d5 | — |
 | C1M2 | Won d5 | — |
 | C1M3 | Won d18 | — |
 | C1M4 | Won d19 | — |
-| C1M5 | Stuck d40 action limit | — |
+| C1M5 | Stuck d34 action limit | — |
 | C2M1 | Won d8 | — |
 | C2M2 | Won d5 | — |
 | C2M3 | Won d4 | — |
@@ -307,16 +307,35 @@ Raelag — the exe would break the same way). A1C1M5 / A1C3M4 blocked, as read a
 | C4M3 | Won d12 | — |
 | C4M4 | Won d4 | — |
 | C4M5 | Won d20 | — |
-| C5M1 | Stuck d151 day limit | — |
+| C5M1 | Stuck d28 action limit | — |
 | C5M2 | Won d29 | — |
 | C5M3 | Stuck d46 action limit | — |
 | C5M4 | Won d9 | — |
-| C5M5 | Stuck d50 action limit | — |
+| C5M5 | Won d43 | — |
 | C6M1 | Won d5 | — |
 | C6M2 | Stuck d61 action limit | — |
 | C6M3 | Won d17 | — |
 | C6M4 | Stuck d48 action limit | — |
 | C6M5 | Lost d2 failed prim4 | — |
+
+campaigns9 (engine first, from the action-limit list above): C1M5 — `PrisonedHero` is a pointer field like GarrisonHero:
+an href to an AdvMapHero record in a file of its own (Isabell.xdb) is read, so the prison holds Isabell (test
+`APrisonerInAFileOfItsOwnIsHeld`). C5M5 — the death path 004fe5b0(hero, killer) → 004fe000 tells the owner's script sink
+(vf 0xc) the hero and the killer; the flight path 004fe770 passes its winner the same way: `HeroRemoved.KillerId` (protocol
+38) carries him to PLAYER_REMOVE_HERO's second argument (was: always nil). A1C2M3 — CCreateCustomCaravanCmd's caravan is a
+named object for IsObjectExists / GetObjectPosition / Add/Remove/GetObjectCreatures / GetObjectCreaturesTypes and the
+presentation natives' name lookup (`Adventure.CaravanByName`, test `AScriptCaravanIsANamedObject`); the driver attacks
+hostile caravans. The names table (00c00080 → 00c00910) keeps the FIRST object registered under a name (insert if absent,
+hash `h * 5 + c`) and registers nothing for an empty name (object vf 0x38). GAP (C5M1): which CHero interface the table
+receives and what its vf 0x38 returns for an AdvMapHero without a Name (the shared's id, or nothing) is not traced, nor the
+order of the map heroes' and the reserve heroes' registration. GAP (A1C2M4): MoveHeroRealTime (005cf310) finds the path
+(005c08e0(hero, path, cell, 7, 1)) and posts three commands to the world's queue (005d50e0: the walk, 0x28 bytes;
+005d5180; 005d51c0) and returns at once — the walk then runs in the adventure screen's real time; its step rate (the
+animation's) is not traced, ours walks at once. A2C3M3 — the day-34 battle with Hangvul is the driver's (Wulfstan attacks,
+on his walk after R:Checker_place_for_town, the next target R:Ai_block_zone): a town held by a hero who must survive is
+no target now, but the battle still comes (stock lost day 34, MMH55 day 49) — where Hangvul stands on that walk is not read. Driver: the buried Grail is a target
+when the script names it (walk there, `DigCmd`). The table above is the campaigns9 sweep (2026-12-16): MMH55 45 of 60 won (was 43: A1C2M3
+won day 18, C5M5 won day 43), stock 13 of 15, no regression; C1M5 (grail) and A2C3M3 not yet.
 
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md

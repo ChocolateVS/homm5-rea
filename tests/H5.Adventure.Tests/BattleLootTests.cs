@@ -184,7 +184,7 @@ public class BattleLootTests(Fixture f)
         var r = Win(g, att, def, 0);
         Assert.True(r.Ok, r.Error);
         Assert.False(def.Alive);
-        Assert.Contains(r.Events, e => e is HeroRemoved { Reason: "defeated" } hr && hr.HeroId == def.Id);
+        Assert.Contains(r.Events, e => e is HeroRemoved { Reason: "defeated" } hr && hr.HeroId == def.Id && hr.KillerId == att.Id);   // 004fe000 → PLAYER_REMOVE_HERO(hero, winner)
         Assert.Single(def.Army.Live());
         Assert.Equal(1, def.Retreat);
         Assert.False(def.TavernHold);

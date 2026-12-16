@@ -515,7 +515,7 @@ public sealed partial class Adventure
             }
             p.Tavern[slot] = h.DefId;
         }
-        Emit(new HeroRemoved(h.Id, reason ?? (surrender ? "surrendered" : "fled")));
+        Emit(new HeroRemoved(h.Id, reason ?? (surrender ? "surrendered" : "fled"), winner?.Id ?? -1));   // 004fe770 → 004fe000(hero, winner)
         ObjEventHeroLost(h.Owner);
     }
 
@@ -530,7 +530,7 @@ public sealed partial class Adventure
     {
         LogHeroBeaten(h, killer, toTavern: false);
         if (S.TavernReturnAfterDeath.Contains(h.DefId)) RetreatHero(h, surrender: false, new List<ArmySlot>(), killer, log: false, reason: "defeated");
-        else HeroDeath(h, "defeated");
+        else HeroDeath(h, "defeated", killer);
     }
 
     /// <summary>Whether the hero is in his owner's reserve list (player vf 0x168 = 004fc900; map ReserveHeroes, UnreserveHero removes).</summary>

@@ -560,7 +560,7 @@ public sealed partial class AdventureScripting : IAdventureScriptHooks
                         var h = S.Heroes.Find(x => x.Id == hr.HeroId);
                         if (h == null) break;
                         LuaValue killer = LuaValue.Nil;
-                        if (hr.Reason.StartsWith("defeated_by:") && int.TryParse(hr.Reason["defeated_by:".Length..], out var kid) && S.Heroes.Find(x => x.Id == kid) is { } k)
+                        if (hr.KillerId >= 0 && S.Heroes.Find(x => x.Id == hr.KillerId) is { } k)
                             killer = k.DefId;
                         Fire(TriggerTypes.PlayerRemoveHero, (h.Owner + 1).ToString(), null, h.DefId, killer);
                         if (Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Hero && o.Hero?.Shared?.Id == h.DefId) is { } ho)

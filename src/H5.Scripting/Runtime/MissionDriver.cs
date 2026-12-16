@@ -187,6 +187,8 @@ public sealed class MissionDriver
     sealed record RegionTarget(string Key, MapRegion Region) : Target(Key);
     sealed record ObjectTarget(string Key, int Object) : Target(Key);
     sealed record HeroTarget(string Key, string Hero) : Target(Key);
+    sealed record CaravanTarget(string Key, int Caravan) : Target(Key);
+    sealed record GrailTarget(string Key, Tile At) : Target(Key);
 
     List<string>? _literals;
 
@@ -234,6 +236,12 @@ public sealed class MissionDriver
         // nothing else moves on (A1C1M5's Sarge: killed early, the scene that walks him errors and never unblocks the game).
         foreach (var h in G.S.Heroes.Where(h => h.Alive && h.Owner >= 0 && h.Owner != Me && !G.ArePlayersAllied(h.Owner, Me) && !MustSurvive(h.DefId) && !(Scripted(h) && stuck < 2)))
             list.Add(new HeroTarget("H:" + h.DefId, h.DefId));
+        // Hostile caravans with an army (A1C2M3's script caravan, prim3 "intercept the caravan").
+        foreach (var c in G.S.Caravans.Where(c => c.Owner != Me && (c.Owner < 0 || !G.ArePlayersAllied(c.Owner, Me)) && c.Army.Live().Any()))
+            list.Add(new CaravanTarget("C:" + c.Id, c.Id));
+        // The buried Grail, when the script asks about it (C1M5 prim3, C4M2, A2C3M2): the driver knows where it lies and digs.
+        if (G.S.Grail is { } grail && !G.S.GrailFound && Regex.IsMatch(_src, "GRAIL|GRAAL|[Gg]rail|[Gg]raal"))
+            list.Add(new GrailTarget("G:grail", grail));
         // Names in the script.
         foreach (var s in Literals()) if (ByName(s) is { } t && !(t is RegionTarget rt && Losing(rt.Region))) list.Add(t);
         if (stuck >= 2)
@@ -464,6 +472,9 @@ public sealed class MissionDriver
                 if (G.S.Objects.TryGetValue(o.Index, out var os) && os.Removed) return false;
                 var goal = o.Kind == ObjectKind.Monster ? o.Pos : o.ActiveTiles.FirstOrDefault(o.Pos);
                 if (G.S.Town(o.Index) != null) goal = o.ActiveTiles.FirstOrDefault(o.Pos);
+                // A town held by a hero who must survive is no target either (A2C3M3: Hangvul in his town on day 34).
+                if (G.S.Town(o.Index) is { } tw && tw.Owner != Me && G.S.Heroes.Any(x => x.Alive && x.InTown == o.Index && MustSurvive(x.DefId)))
+                    return false;
                 return WalkTo(h, goal, null);
             }
             case HeroTarget ht:
@@ -472,6 +483,17 @@ public sealed class MissionDriver
                 if (other.InTown >= 0) return WalkTo(h, G.Map.Objects[other.InTown].ActiveTiles.FirstOrDefault(other.Pos), null);
                 return WalkTo(h, other.Pos, null);
             }
+            case GrailTarget gt:
+            {
+                if (h.Pos != gt.At) return WalkTo(h, gt.At, null);
+                if (!G.CanDig(h)) return false;
+                var r = H.Apply(new DigCmd(h.Id) { Player = Me });
+                Note($"dig by {h.DefId} at ({gt.At.X},{gt.At.Y}): {(r.Ok ? "ok" : r.Error)}");
+                if (r.Ok) Settle(10);
+                return r.Ok;
+            }
+            case CaravanTarget ct:
+                return G.Caravan(ct.Caravan) is { } cv && cv.Army.Live().Any() && WalkTo(h, cv.Pos, null);
         }
         return false;
     }
@@ -503,6 +525,17 @@ public sealed class MissionDriver
             var types = G.Db.Buildings.TryGetValue(town.Type, out var defs) ? defs.Select(d => d.Type).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList() : new();
             foreach (var t in types)
                 if (H.Apply(new BuildCmd(town.Object, t) { Player = Me }).Ok) { Note($"built {t} in {name ?? "a town"}"); break; }
+        }
+        // A MANUAL objective the script completes on a building level (C6M2 obj2:
+        // GetTownBuildingLevel("town3", TOWN_BUILDING_MAGIC_GUILD) == 5): the building is built up in that town once owned.
+        foreach (Match m in Regex.Matches(_src, @"GetTownBuildingLevel\s*\(\s*[""'](\w+)[""']\s*,\s*(TOWN_BUILDING_\w+)\s*\)\s*(?:==|>=)\s*(\d+)"))
+        {
+            if (G.ObjectByName(m.Groups[1].Value) is not { } to || G.S.Town(to.Index) is not { } town || town.Owner != Me || town.BuiltToday) continue;
+            string b = m.Groups[2].Value;
+            if (town.Level(b) >= int.Parse(m.Groups[3].Value)) continue;
+            H.Apply(new AddPlayerMoneyCmd(new[] { 500, 500, 500, 500, 500, 500, 200000 }) { Player = Me });
+            var r = H.Apply(new BuildCmd(town.Object, b) { Player = Me });
+            Note($"build {b} in {m.Groups[1].Value} for the script: {(r.Ok ? "ok" : r.Error)}");
         }
     }
 

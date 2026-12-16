@@ -592,7 +592,7 @@ public sealed partial class Adventure
     /// to the pool as the SAME object (vf 0x24(hero, 1, 1) = 00ce7df0): level, experience, skills, spells and the
     /// artifacts left on him come back with a rehire (<see cref="HireHero"/>) or a tavern draw (<see cref="PlaceTavernHero"/>).
     /// </summary>
-    void HeroDeath(HeroState h, string reason)
+    void HeroDeath(HeroState h, string reason, HeroState? killer = null)
     {
         if (BagRemove(h, GrailArtifact) || h.Artifacts.Remove(GrailArtifact)) ObjEventGrailLost(h);
         NoticeLeavingHero(h);   // 0x004fe718
@@ -602,7 +602,7 @@ public sealed partial class Adventure
         h.Garrisoned = false;
         // Retreat marks the object kept for a rehire (fled, surrendered, dismissed or dead).
         h.Retreat = 1;
-        RemoveHero(h, reason, toPool: !InReserve(h));
+        RemoveHero(h, reason, toPool: !InReserve(h), killer);
     }
 
     /// <summary>
@@ -647,7 +647,7 @@ public sealed partial class Adventure
     /// A hero leaves the game (a death goes through <see cref="HeroDeath"/> first). A death (004fe5b0) returns him to the pool (pool vf 0x24(hero, 1, 1)) only when he is
     /// not in his player's reserve list (<paramref name="toPool"/>).
     /// </summary>
-    void RemoveHero(HeroState h, string reason, bool toPool = true)
+    void RemoveHero(HeroState h, string reason, bool toPool = true, HeroState? killer = null)
     {
         // A hero's death (004fe5b0, player vf 0x148; flight 004fe770 and surrender 004fe890 do not): a Grail still carried
         // (hero vf 0x78(0x35) → 00ca6c40) is taken off (vf 0x90) and checker slot 18 checks the player's BUILD_GRAAL with
@@ -656,7 +656,8 @@ public sealed partial class Adventure
             ObjEventGrailLost(h);
         h.Alive = false;
         if (toPool && h.DefId.Length > 0 && !S.HeroPool.Contains(h.DefId)) S.HeroPool.Add(h.DefId);
-        Emit(new HeroRemoved(h.Id, reason));
+        // 004fe000 tells the owner's script sink (vf 0xc, PLAYER_REMOVE_HERO) the hero and the killer.
+        Emit(new HeroRemoved(h.Id, reason, killer?.Id ?? -1));
         ObjEventHeroLost(h.Owner);   // checker slot 3
     }
 
