@@ -77,16 +77,18 @@ public partial class MainMenuScreen : UiScreen
     }
 
     /// <summary>
-    /// The 3.1 data's MultiPlayer panel has Hot-Seat, Local Network, a free row, the hidden Load Game and Back; the exe
-    /// still handles the ubi.com entry's message `ubi_com` (00699740 → 00699350). The Online button is a copy of the
-    /// Local Network button (same textures and font) in the free row (y + 36, the panel's button pitch) that sends
-    /// `ubi_com`; its caption and tooltip are ours.
+    /// The stock MultiPlayer panel (data.pak UI/MainMenu2/MultiPlayer/MenuPanel) has Hot-Seat, Local Network, UbiComBtn
+    /// (visible, its reaction sends `ubi_com`), the hidden Load Game and Back, so the data's own button leads to Online
+    /// there and nothing is added (uiL: our copy was drawn over it). MMH55's panel drops UbiComBtn and leaves that row free;
+    /// the exe still handles `ubi_com` (00699740 → 00699350), so there the Online button is a copy of the Local Network
+    /// button (same textures and font) in the free row (y + 36, the panel's button pitch) that sends `ubi_com`; its
+    /// caption and tooltip are ours.
     /// </summary>
     void AddOnlineButton()
     {
         var lan = Find("MultiPlayer/MenuPanel/LANBtn");
         var panel = Find("MultiPlayer/MenuPanel");
-        if (lan == null || panel == null || Find("MultiPlayer/MenuPanel/OnlineBtn") != null) return;
+        if (lan == null || panel == null || Find("MultiPlayer/MenuPanel/OnlineBtn") != null || Find("MultiPlayer/MenuPanel/UbiComBtn") != null) return;
         var template = H5Reborn.Ui.UiWindowCopy.Deep(lan.Window);
         template.TooltipPath = null;
         template.ButtonStates = lan.Window.ButtonStates.Select(st => new H5.Core.Ui.UiButtonState
