@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Godot;
 using H5.Net;
 using H5Reborn.Ui.Net;
@@ -89,6 +90,7 @@ public abstract partial class MpdmDialog : UiScreen
 public partial class CreateGameDialog : MpdmDialog
 {
     readonly UiNode? _online, _triple;
+    readonly CustomPresetsPanel? _custom;
 
     readonly bool? _fixedTriple;
 
@@ -108,6 +110,13 @@ public partial class CreateGameDialog : MpdmDialog
             _triple.Visible = triple == null;
             _triple.SetState(lobby.Settings.TripleHeroes ? 0 : 1);
         }
+        // 0072f3d0: the custom-presets price panel (0072e280, enabled by 0072dc20(1); the button starts off, state 1).
+        // Not in the triple-duel view (only the hero-info view builds it), so hidden for a fixed triple room.
+        if (triple != true && Find("CustomPresetsPanel") is { } panel)
+        {
+            panel.Visible = true;
+            _custom = new CustomPresetsPanel(this, "CustomPresetsPanel");
+        }
         _online = Find("realtime");
         if (_online != null && lobby.IsHosting && lobby.OnlineCode == null && !string.IsNullOrWhiteSpace(lobby.Settings.MasterUrl))
         {
@@ -126,7 +135,10 @@ public partial class CreateGameDialog : MpdmDialog
         bool triple = _fixedTriple ?? _triple is { Visible: true, State: 0 };
         if (_fixedTriple == null) lobby.SetTripleHeroes(triple);
         var mode = triple ? "triple" : "duel";
-        lobby.Send(new CreateRoom(NameEdit?.Value ?? "", mode, 2, string.IsNullOrEmpty(password) ? null : password, null));
+        // 0072fe5f: the range read at OK (0072ddf0) goes with the game's options.
+        JsonObject? settings = null;
+        if (!triple && _custom is { Range: var range } && range != (0, 0)) CustomPresetsPanel.Store(settings = new JsonObject(), range);
+        lobby.Send(new CreateRoom(NameEdit?.Value ?? "", mode, 2, string.IsNullOrEmpty(password) ? null : password, settings));
         Close();
         if (_online is { Visible: true, State: 0 })
         {

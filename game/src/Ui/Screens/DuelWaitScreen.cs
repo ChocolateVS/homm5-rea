@@ -32,12 +32,13 @@ public partial class DuelWaitScreen : UiScreen
     readonly TextureRect _arenaPic = Combat.HotseatDuelScreen.Picture(), _townPic = Combat.HotseatDuelScreen.Picture();
     readonly List<Combat.HotseatDuelScreen.ArenaEntry> _arenas = Combat.HotseatDuelScreen.LoadArenas();
     readonly UiComboBox? _arenaCombo;
+    readonly CustomPresetsPanel _custom;
     int _arena = -1;
     bool _autoStartPending = DevArgs.AutoStart;
 
     public DuelWaitScreen() : base("UI/MPDMWait.(WindowScreen).xdb")
     {
-        foreach (var n in new[] { "tripleView_host", "tripleView_client", "time_pressing", "time_pressing_text", "ComboBoxPanel", "dndicon" })
+        foreach (var n in new[] { "tripleView_host", "tripleView_client", "time_pressing", "time_pressing_text", "dndicon" })
             SetVisible(n, false);
         if (Find("combatturnspeed_text")?.GetParent() is Control speed) speed.Visible = false;
         if (Find("locked") is { } locked) locked.Enabled = false;
@@ -61,6 +62,9 @@ public partial class DuelWaitScreen : UiScreen
             combo.SetItems(_arenas.Select(a => a.Name), 0);
             combo.SelectionChanged += PickArena;
         }
+        // 007447f0 → 0072e280: the custom-presets price panel (ComboBoxPanel), the host's to change (0072dc20).
+        _custom = new CustomPresetsPanel(this, "ComboBoxPanel");
+        _custom.Changed += PickPrice;
         if (Find("chatinput") is UiEditLine chat)
             chat.Submitted += text =>
             {
@@ -171,12 +175,26 @@ public partial class DuelWaitScreen : UiScreen
         ShowArena(index);
     }
 
+    /// <summary>The host's custom-presets range (00744090: on → the selected entry, else (0, 0)) to the room settings.</summary>
+    void PickPrice()
+    {
+        var room = LobbyService.Instance.Room;
+        if (room == null) return;
+        if (!IsHost) { _custom.Show(CustomPresetsPanel.RangeOf(room.Settings)); return; }
+        if (CustomPresetsPanel.RangeOf(room.Settings) == _custom.Range) return;
+        var settings = room.Settings?.DeepClone() as JsonObject ?? new JsonObject();
+        CustomPresetsPanel.Store(settings, _custom.Range);
+        LobbyService.Instance.Send(new SetRoomSettings(settings));
+    }
+
     void UpdateRoom()
     {
         var room = LobbyService.Instance.Room;
         if (room == null) return;
         ShowArena(ArenaIndexOf(room));
         if (_arenaCombo != null) _arenaCombo.Enabled = IsHost;
+        _custom.Enabled = IsHost && !room.InProgress;
+        _custom.Show(CustomPresetsPanel.RangeOf(room.Settings));
         // The host's first arena (Random_Arena) is resolved as soon as the room is set up.
         if (IsHost && room.Settings?["arena"] == null && _arenas.Count > 0 && !room.InProgress) PickArena(0);
         Find("game_name")?.SetValue("name", ChatLogView.Escape(room.Name));
