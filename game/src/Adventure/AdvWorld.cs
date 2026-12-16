@@ -1576,6 +1576,10 @@ public partial class AdvWorld : Node3D
     /// </summary>
     public Func<int, bool[]?>? FogLayer { get; set; }
 
+    /// <summary>The fog grid the screen shows for floor <paramref name="f"/> (row-major, the map's width): the ghost layer in
+    /// ghost mode (none seen yet = all unexplored), else the player's explored tiles.</summary>
+    public bool[] FogBits(int f) => ExploredBits(f);
+
     bool[]? Layer(int f)
     {
         if (FogLayer != null) return FogLayer(f);

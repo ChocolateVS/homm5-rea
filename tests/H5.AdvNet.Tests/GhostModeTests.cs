@@ -290,4 +290,44 @@ public class GhostModeTests
         Assert.Equal(g.G.FogOf(me, gh.Pos.Floor), layer);
         Assert.True(layer[start.Y * f.Width + start.X]);
     }
+
+    [Fact]
+    public void WhatOnlyTheGhostSawIsSentWhileThePlayerIsAGhost() // 004fbf80: state 2 shows the ghost layer +0xc8
+    {
+        var g = new Game();
+        int me = g.Waiting.MyPlayer, enemy = g.Active.MyPlayer;
+        var gh = g.GhostOf(me);
+        var map = g.Engine.Map;
+        var hero = g.Engine.S.Heroes.First(h => h.Alive && h.Owner == enemy);
+        gh.Pos = new Tile(hero.Pos.X > 5 ? hero.Pos.X - 4 : hero.Pos.X + 4, hero.Pos.Y, hero.Pos.Floor);
+        Assert.True(g.H.Send(g.Waiting.MySide, AdvNetCommands.GhostTouch(gh.Id, "touch", hero.Id, hero: true)));
+        var mine = g.Engine.S.Players.Find(p => p.Index == me)!;
+        var f = map.Floor(hero.Pos.Floor)!;
+        var layer = g.G.FogOf(me, hero.Pos.Floor)!;
+        var only = Enumerable.Range(0, layer.Length).Where(i => layer[i]).Select(i => new Tile(i % f.Width, i / f.Width, hero.Pos.Floor))
+            .FirstOrDefault(t => !ViewFilter.Sees(map, mine, t), new Tile(-1, -1));
+        Assert.True(only.X >= 0, "the ghost saw a tile its owner had not explored");
+        Assert.True(ViewFilter.WithGhostLayer(me, fl => g.G.FogOf(me, fl), () => ViewFilter.Sees(map, mine, only)));
+        Assert.False(ViewFilter.WithGhostLayer(me, null, () => ViewFilter.Sees(map, mine, only)));
+        // The enemy hero the ghost stands by is in the waiting player's view.
+        Assert.Contains(g.Waiting.View.Heroes, h => h.Id == hero.Id);
+    }
+
+    [Fact]
+    public void GhostModeStateGoesIntoTheNetworkSave() // CGhost serializer 00ca3190; factories 00ca34d0 / 00bc9280
+    {
+        var g = new Game();
+        var gh = g.GhostOf(g.Waiting.MyPlayer);
+        gh.Levels[GhostSkills.Speed] = 3;
+        gh.Attacking = true;
+        var snap = g.G.Snapshot(5000);
+        var text = snap.ToJsonString();
+        g.G.Ghosts.Clear();
+        g.G.Restore(snap, 9000);
+        Assert.Equal(text, g.G.Snapshot(9000).ToJsonString());   // the turn times are kept relative to the clock
+        var back = g.GhostOf(g.Waiting.MyPlayer);
+        Assert.Equal(3, back.Level(GhostSkills.Speed));
+        Assert.True(back.Attacking);
+        Assert.Equal(gh.Pos, back.Pos);
+    }
 }

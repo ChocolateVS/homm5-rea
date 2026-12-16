@@ -210,7 +210,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         var (battle, choice) = (_g.S.Battle, _g.S.Choice);
         if (Running(mapPlayer) is { } rb) _g.S.Battle = rb.Pending;
         if (_choices.TryGetValue(mapPlayer, out var c)) _g.S.Choice = c;
-        try { return f(); }
+        try { return ViewFilter.WithGhostLayer(mapPlayer, _ghosts != null && InGhostMode(mapPlayer) ? fl => _ghosts.FogOf(mapPlayer, fl) : null, f); }
         finally { (_g.S.Battle, _g.S.Choice) = (battle, choice); }
     }
 
@@ -338,7 +338,11 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             _simul = new SimultaneousTurns(_g, IsHuman, _set.Pest ? new PestSimultaneousPolicy() : new OriginalSimultaneousPolicy());
             if (loaded?.Simul is { } snap) _simul.Restore(snap);
         }
-        if (_set.GhostMode) _ghosts = new GhostMode(_ghostData, _g);
+        if (_set.GhostMode)
+        {
+            _ghosts = new GhostMode(_ghostData, _g);
+            if (loaded?.Ghosts is { } saved) _ghosts.Restore(saved, _clock());
+        }
         if (_set.DevStartAdjacent && loaded == null) PlaceSecondHumanNextToFirst();
         _gameId = loaded?.GameId ?? Guid.NewGuid().ToString("N")[..16];
         _startHumans = new HashSet<int>(_humanPlayers);

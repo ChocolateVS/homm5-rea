@@ -43,6 +43,12 @@ public partial class GhostController : Node
     }
 
     int Me => _net.Replica.MyPlayer;
+    bool _minimapGhost;
+    int _minimapRev = -1;
+
+    /// <summary>The ghost movable's vf 0x48 = 00bc78d0 → its vf 0x44 = 00bc7bd0 (no route test, unlike a hero's 008dad60): not
+    /// attacking (IGhost vf 0x48, +0x25) and energy left (IGhost vf 0x14 = 00ca12d0, +0xc, which vf 0x50 spends).</summary>
+    static bool CanMove(JsonObject g) => !((bool?)g["attacking"] ?? false) && ((int?)g["energy"] ?? 0) > 0;
     JsonObject? Ghosts => _net.Replica.Ghosts;
     bool Active => Ghosts is { } g && (int?)g["activeFor"] is { } a && a >= 0 && a != Me && MyGhosts().Any();
 
@@ -54,13 +60,23 @@ public partial class GhostController : Node
     {
         if (!ReferenceEquals(_shown, Ghosts)) { _shown = Ghosts; Sync(); }
         _screen.Hud.SetGhostLook(Active);
-        // 00608040: another own ghost than the selected one whose map object's vf 0x48 holds. GAP: the ghost's vf 0x48
-        // (CAdvMapGhost's vf 0x44 / 0xf4 / 0x110 behind 008dad60) not traced: ours, any other own ghost.
-        _screen.Hud.GhostNextHero ??= () => Selected is { } sel && MyGhosts().Any(g => (int)g["ghost"]! != (int)sel["ghost"]!);
+        // 00608040: another own ghost than the selected one whose map object's vf 0x48 holds.
+        _screen.Hud.GhostNextHero ??= () => Selected is { } sel && MyGhosts().Any(g => (int)g["ghost"]! != (int)sel["ghost"]! && CanMove(g));
+        // 0058d9f0 in state 2: the selected ghost's route (+0x544) and vf 0x48. Ours: a ghost walks at the click, it keeps no
+        // route, so MoveHero stays off (GAP: the ghost's route display).
+        _screen.Hud.GhostMoveHero ??= () => false;
         // 004fbf80: in ghost mode (state 2) the screen's fog is the ghost layer (+0xc8), else the explored tiles (+0xbc).
         bool ghostFog = (bool?)Ghosts?["inGhostMode"] ?? false;
         if (ghostFog != (_screen.World.FogLayer != null))
             _screen.World.FogLayer = ghostFog ? f => _net.Replica.GhostFog is { } l && f < l.Count ? l[f] : null : null;
+        // The minimap's explored layer is repainted when the shown fog map changes (005acbb0, its version +0x2c).
+        int fogRev = (int?)Ghosts?["fogRev"] ?? 0;
+        if (ghostFog != _minimapGhost || ghostFog && fogRev != _minimapRev)
+        {
+            _minimapGhost = ghostFog;
+            _minimapRev = fogRev;
+            _screen.Hud.UpdateMinimap();
+        }
         if (!Active) _cast = 0;
         UpdateBanner();
     }

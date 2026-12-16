@@ -41,9 +41,28 @@ public static class ViewFilter
 
     static bool Explored(PlayerState p, Tile t)
     {
-        if (t.Floor < 0 || t.Floor >= p.Explored.Count) return false;
-        var e = p.Explored[t.Floor];
-        return e.Length > 0 && t.Y >= 0 && t.X >= 0 && t.Y * WidthOf(e.Length, p, t.Floor) + t.X < e.Length && e[t.Y * WidthOf(e.Length, p, t.Floor) + t.X];
+        if (t.Floor < 0 || t.Y < 0 || t.X < 0) return false;
+        if (t.Floor < p.Explored.Count)
+        {
+            var e = p.Explored[t.Floor];
+            if (e.Length > 0 && t.Y * WidthOf(e.Length, p, t.Floor) + t.X < e.Length && e[t.Y * WidthOf(e.Length, p, t.Floor) + t.X]) return true;
+        }
+        return _ghost is { } g && g.Player == p.Index && t.Floor < _widths!.Length && g.Layer(t.Floor) is { } gl
+            && t.Y * _widths[t.Floor] + t.X < gl.Length && gl[t.Y * _widths[t.Floor] + t.X];
+    }
+
+    // 004fbf80: a player in ghost mode (state 2) is shown its ghost fog layer (player +0xc8) instead of its explored tiles, so
+    // what stands on a tile only its ghosts have seen is shown to it then: the host sends it (and only while it is a ghost).
+    [ThreadStatic] static (int Player, Func<int, bool[]?> Layer)? _ghost;
+
+    /// <summary>Runs <paramref name="f"/> with <paramref name="player"/>'s ghost layer (floor → row-major bits) counted as
+    /// explored; a null <paramref name="layer"/> = the explored tiles only.</summary>
+    public static T WithGhostLayer<T>(int player, Func<int, bool[]?>? layer, Func<T> f)
+    {
+        var old = _ghost;
+        _ghost = layer == null ? null : (player, layer);
+        try { return f(); }
+        finally { _ghost = old; }
     }
 
     // Explored bitmaps are row-major per floor; the width comes from the map (set by Bind).

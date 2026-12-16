@@ -38,6 +38,8 @@ public sealed class NetSave
     public ulong BattleSeq { get; set; }
     public List<NetSaveSlot> Humans { get; set; } = new();
     public JsonObject? Simul { get; set; }
+    /// <summary>The Ghost Mode state (<see cref="GhostMode.Snapshot"/>; the exe saves its ghosts with the world).</summary>
+    public JsonObject? Ghosts { get; set; }
 
     static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     internal static JsonSerializerOptions JsonOptions => Json;
@@ -248,6 +250,7 @@ public sealed partial class AdventureNetSession
         Humans = humans.OrderBy(x => x)
             .Select(mp => new NetSaveSlot { MapPlayer = mp, Name = Array.IndexOf(_sideMapPlayer, mp) is var s and >= 0 ? _sideName[s] : "" }).ToList(),
         Simul = _simul?.Snapshot(),
+        Ghosts = _ghosts?.Snapshot(_clock()),
         GameId = _gameId,
         UserMap = _lm.UserMapBytes != null && (_set.Map ?? "").StartsWith("user:", StringComparison.OrdinalIgnoreCase) ? _lm.UserMapBytes : null,
     };

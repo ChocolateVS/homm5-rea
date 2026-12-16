@@ -119,8 +119,9 @@ public static class ProtocolInfo
     /// 59: the Ghost Mode view carries the player's ghost fog layer (player +0xc8: "fogRev", "fog") and "inGhostMode".
     /// 60: a player's elimination (004fef30) lets his towns go first, sends each hero through the beaten-hero path
     /// (009968b0: his ship off the map, the owner's hero death 004fe5b0 / the flight path for the return set) and removes his caravans.
-    /// 61: the combat AI's gating cells follow the think's spread strategy (+0x1bb = settings +0xa7, 00a2fd40): enemy units only.</summary>
-    public const int Version = 61;
+    /// 61: the combat AI's gating cells follow the think's spread strategy (+0x1bb = settings +0xa7, 00a2fd40): enemy units only.
+    /// 62: a player in ghost mode is sent what stands on tiles only its ghosts saw (004fbf80); network saves keep Ghost Mode.</summary>
+    public const int Version = 62;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

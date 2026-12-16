@@ -80,6 +80,35 @@ public partial class AdvHud : Control
     {
         if (!_ghostLook && _waitingLook == _screen.Session.IsHumanTurn) ApplyButtonStates();
         UpdateNextHero();
+        UpdateMoveHero();
+    }
+
+    /// <summary>Ghost Mode's part of 0058d9f0 (set by the ghost controller): whether the selected ghost has a route of one
+    /// node or more (+0x544) and its movable vf 0x48 holds (+0x550); null outside Ghost Mode.</summary>
+    public Func<bool>? GhostMoveHero { get; set; }
+
+    /// <summary>
+    /// 0058d9f0 (from the screen's update 00593eb0): IWindow vf 0x44 is Show (00a50040: the window's +0x70, read back by vf 0x48
+    /// = 00a4ec70 with its parents), so OnJog-MoveHero (+0x6b4) and OnJog-DigGrail (+0x6d0) share one spot: DigGrail is shown and
+    /// MoveHero hidden while 0058d970(1) holds — the selected hero (00603860) whose movable vf 0xc (008e42a0: +0xe4, the route
+    /// ends at an object, cleared with the route by 008dc270) is false, no route shown (+0x544 clear), the player in state 0
+    /// (00603550) and a puzzle map (world vf 0x108); then DigGrail is enabled by the dig check's byte 0 (world vf 0x110 =
+    /// 0098ec30, <c>Adventure.CanDig</c>). Otherwise MoveHero is enabled when the player is in state 0 or 2, the selected movable
+    /// (006038c0: hero, or ghost in state 2) has a route (005b0c10 fills the screen's route +0x528: +0x544 = nodes &gt; 0) and its
+    /// vf 0x48 holds (+0x550; <see cref="CanMove"/>, the ghost's 00bc78d0 → 00bc7bd0).
+    /// </summary>
+    void UpdateMoveHero()
+    {
+        var session = _screen.Session;
+        var hero = _screen.SelectedHeroId >= 0 ? session.S.Hero(_screen.SelectedHeroId) : null;
+        bool route = hero?.WalkPath is { Count: > 1 } wp && wp[0] == hero.Pos;
+        bool dig = !_ghostLook && !_waitingLook && hero is { Alive: true } && !route && session.S.Grail != null;
+        Screen.SetVisible("OnJog-MoveHero", !dig);
+        Screen.SetVisible("OnJog-DigGrail", dig);
+        void Enable(string name, bool on) { if (Screen.Find(name) is { } w && w.Enabled != on) w.Enabled = on; }
+        if (dig) Enable("OnJog-DigGrail", session.Game.CanDig(hero!));
+        else Enable("OnJog-MoveHero", _ghostLook ? GhostMoveHero?.Invoke() ?? false
+            : !_waitingLook && hero is { Alive: true } && route && CanMove(session.Game, hero));
     }
 
     /// <summary>Ghost Mode's part of 00608040: whether another of the local player's ghosts can be selected (set by the
@@ -148,8 +177,8 @@ public partial class AdvHud : Control
     /// serializer 00a0b4b0 names them). Mode 1 — the player vf 0x44 state 1 that GiveTurnToNextPlayers 00998060 gives every
     /// player but the next one outside Ghost Mode (00998520: a finished simultaneous-turn player), i.e. the local human
     /// while another player (an AI, a remote human) moves — Menu on; JogDialButton, GhostGuard, Spellbook, NextHero,
-    /// MoveHero and DigGrail off. NextHero has its own rule in every mode (00594990, <see cref="UpdateNextHero"/>); MoveHero's
-    /// (0058d9f0) is not ported: it is re-enabled when mode 1 ends.
+    /// MoveHero and DigGrail off. NextHero and MoveHero / DigGrail have their own rules in every mode (00594990,
+    /// <see cref="UpdateNextHero"/>; 0058d9f0, <see cref="UpdateMoveHero"/>).
     /// </summary>
     void ApplyButtonStates()
     {
@@ -160,7 +189,6 @@ public partial class AdvHud : Control
         Enable("JogDialButton", !_ghostLook && !waiting);
         Enable("GhostGuard", _ghostLook);
         Enable("OnJog-Spellbook", !waiting && (_ghostLook || _screen.SelectedHeroId >= 0 && _screen.Session.S.Hero(_screen.SelectedHeroId) is { Alive: true }));
-        Enable("OnJog-MoveHero", !waiting);
         if (_ghostLook || waiting) Enable("OnJog-DigGrail", false);
         Enable("OnJog-Scenario", true);
         var map = _screen.Session.Map;
@@ -483,8 +511,8 @@ public partial class AdvHud : Control
             _minimapBase = img;
             SetImage(_minimap, ref _minimapTex, img, keepImage: true);
         }
-        var me = session.Human;
-        var bits = !AdvWorld.RevealAll && f < me.Explored.Count ? me.Explored[f] : null;
+        // world vf 0x19c of the floor = 004fbf80: the ghost layer (+0xc8) while the player is a ghost (state 2), else +0xbc.
+        var bits = AdvWorld.RevealAll ? null : _screen.World.FogBits(f);
         if (_minimapFog != null)
         {
             var fog = new byte[iw * ih * 4];

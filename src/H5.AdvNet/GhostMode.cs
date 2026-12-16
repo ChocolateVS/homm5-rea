@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using H5.Adventure.Engine;
@@ -434,6 +435,7 @@ public sealed class GhostMode
     /// </summary>
     public void BeginTurn(int active, IReadOnlySet<int> humanPlayers, long nowMs)
     {
+        if (_restored) { _restored = false; return; }   // a loaded game resumes inside the saved turn: no handover
         bool first = !_started;
         if (first) { _started = true; StartGhosts(humanPlayers); }
         // 0098d680 (00998060 with Ghost Mode on, before the states change): every ghost of a player in state 2 (a human
@@ -808,6 +810,51 @@ public sealed class GhostMode
             .OrderByDescending(x => x.Sum).ThenBy(x => x.Player).First();
         if (best.Sum <= 0) return [];
         return mine.Where(x => x.Owner == best.Player).Select(x => x.Level(GhostSkills.Possess)).ToArray();
+    }
+
+    // ---------------------------------------------------------------- saves
+    // The exe saves its ghosts with the world: CGhost (factory 00ca34d0, type id 0x0c2743c0) and CAdvMapGhost (00bc9280,
+    // 0x0c273c80) are registered with the object factory 00c1ae00 by the static initializers 00de2130 / 00dd9560, and CGhost's
+    // serializer (vtable 00e92ad4 slot 3 = 00ca3190) writes tags 1..10 (its owner, its skills list 00ca3270 at tag 6, the
+    // energy and the flags). Ours: the ghosts, the enchanted targets' lists and the turn times go into the network save; the
+    // flying signs are not kept. The ghost fog layer (player +0xc8) is not saved (the player serializer not traced).
+    sealed class SaveDto
+    {
+        public List<Ghost> Ghosts { get; set; } = new();
+        public List<GhostTarget> Targets { get; set; } = new();
+        public int ActiveFor { get; set; } = -1;
+        public long TurnElapsedMs { get; set; }
+        public long PrevTurnMs { get; set; }
+        public int NextId { get; set; } = 1;
+        public int SignSeq { get; set; }
+        public bool Started { get; set; }
+    }
+
+    static readonly System.Text.Json.JsonSerializerOptions SaveJson = new() { IncludeFields = true };
+    bool _restored;
+
+    /// <summary>The Ghost Mode state for a network save at session time <paramref name="nowMs"/>.</summary>
+    public JsonObject Snapshot(long nowMs) => System.Text.Json.JsonSerializer.SerializeToNode(new SaveDto
+    {
+        Ghosts = Ghosts, Targets = Targets, ActiveFor = ActiveFor, NextId = _nextId, SignSeq = _signSeq, Started = _started,
+        TurnElapsedMs = _started ? nowMs - _turnStartMs : 0, PrevTurnMs = _started ? _turnStartMs - _prevTurnStartMs : 0,
+    }, SaveJson)!.AsObject();
+
+    /// <summary>Restores <see cref="Snapshot"/> at session time <paramref name="nowMs"/>; the next <see cref="BeginTurn"/> (the
+    /// loaded game's own turn) is not a handover.</summary>
+    public void Restore(JsonObject o, long nowMs)
+    {
+        var d = o.Deserialize<SaveDto>(SaveJson) ?? throw new InvalidOperationException("bad ghost mode save");
+        Ghosts.Clear(); Ghosts.AddRange(d.Ghosts);
+        Targets.Clear(); Targets.AddRange(d.Targets);
+        Signs.Clear();
+        ActiveFor = d.ActiveFor;
+        _nextId = d.NextId;
+        _signSeq = d.SignSeq;
+        _started = d.Started;
+        _turnStartMs = nowMs - d.TurnElapsedMs;
+        _prevTurnStartMs = _turnStartMs - d.PrevTurnMs;
+        _restored = d.Started;
     }
 
     /// <summary>What a player sees of ghost mode: its own ghosts fully; other ghosts on explored tiles; its signs.</summary>
