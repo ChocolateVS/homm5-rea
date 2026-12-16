@@ -66,7 +66,9 @@ public sealed partial class OriginalAdventureAI
         _dd = DimensionDoorSettingsFor(g, h, st);
         var guardValues = new Dictionary<int, (int, long)>();
         var ai = new AiFloodSettings(m => GuardValue(g, h, m, diff, st, guardValues), Slipways(g, h.Owner));
-        var danger = diff.CheckHeroesDanger ? DangerTiles(g, h, st, myPower) : new HashSet<Tile>();
+        // 0086c570: no danger check either for a PB_HUNTER player while some playing player is PB_VICTIM (00866bd0;
+        // player vf 0x21c = the map player record's Behaviour +0x20).
+        var danger = diff.CheckHeroesDanger && !HunterWithVictim(g, h.Owner) ? DangerTiles(g, h, st, myPower) : new HashSet<Tile>();
         var cache = new Dictionary<int, (int, long)>();
         _before = null;
         foreach (int limit in limits)
@@ -494,6 +496,17 @@ public sealed partial class OriginalAdventureAI
         int s = after.State;
         if (sim.S.Hero(h.Id) == null && s >= -1) s = -1;
         return (s, after.Value - before.Value);
+    }
+
+    /// <summary>
+    /// 0x0086c5xx → FUN_00866bd0: the player's Behaviour (player vf 0x21c = 00500e50, +0x640 of its interface, set by vf
+    /// 0x218 from the map player record +0x20 in 00c9fa80) is 4 (PB_HUNTER) and some player still playing (vf 0x6c = 1)
+    /// has 5 (PB_VICTIM).
+    /// </summary>
+    public static bool HunterWithVictim(Engine.Adventure g, int me)
+    {
+        string Beh(int i) => i >= 0 && i < g.Map.Players.Count ? g.Map.Players[i].Behaviour : "";
+        return Beh(me) == "PB_HUNTER" && g.S.Players.Any(p => p.Alive && Beh(p.Index) == "PB_VICTIM");
     }
 
     /// <summary>Attractor priority for the hero (own entry first, then its player's; FUN_00b4d5c0 / player vf 0x1e8).</summary>

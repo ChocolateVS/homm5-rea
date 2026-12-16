@@ -108,6 +108,30 @@ public class AiPart7AttractorTests(Fixture f)
         Assert.Equal(before.Value + st.SearchPositiveAttractorValue, after.Value);
     }
 
+    [SkippableFact]
+    public void A_hunter_skips_the_danger_check_while_a_victim_plays()
+    {
+        // 00866bd0: Behaviour PB_HUNTER (4) for the player and PB_VICTIM (5) for a playing player.
+        var g = f.NewGame();
+        var ps = g.S.Players.Where(p => p.Alive).Take(2).ToList();
+        Require.That(ps.Count == 2, "two playing players");
+        var saved = ps.Select(p => g.Map.Players[p.Index].Behaviour).ToList();
+        try
+        {
+            g.Map.Players[ps[0].Index].Behaviour = "PB_HUNTER";
+            g.Map.Players[ps[1].Index].Behaviour = "PB_RANDOM";
+            Assert.False(OriginalAdventureAI.HunterWithVictim(g, ps[0].Index));
+            g.Map.Players[ps[1].Index].Behaviour = "PB_VICTIM";
+            Assert.True(OriginalAdventureAI.HunterWithVictim(g, ps[0].Index));
+            Assert.False(OriginalAdventureAI.HunterWithVictim(g, ps[1].Index));
+        }
+        finally
+        {
+            g.Map.Players[ps[0].Index].Behaviour = saved[0];
+            g.Map.Players[ps[1].Index].Behaviour = saved[1];
+        }
+    }
+
     [Fact]
     public void A_refused_fight_with_a_priority_2_attractor_is_state_3_with_value_0()
     {
