@@ -85,8 +85,9 @@ public partial class CombatHud
 
     /// <summary>The system menu in mode 3 (0075a9c0(3, 0), relabelled by 00758cb0): Save Replay (007580f0 → the Save
     /// Combat dialog), Load Replay (00758360 → the replay list), Return to Replay (00759370), Main Menu (00758460) and
-    /// Quit (00758280) with their usual questions. GAP: which other buttons mode 3 hides is not traced (Restart,
-    /// Surrender and Options are hidden here).</summary>
+    /// Quit (00758280) with their usual questions. The builder 00759d90 in mode 3: Save on when the IO helper can save
+    /// (007f6a80: a container of kind 0 or 2), Load on (007f6ac0: a container), Options shown but off, Restart hidden and
+    /// Surrender (the same place) shown but off; the xdb places stay (no relayout).</summary>
     void ShowReplayMenu()
     {
         var menu = new UiScreen("UI/EscMenu.(WindowScreen).xdb") { MouseFilter = MouseFilterEnum.Stop };
@@ -101,7 +102,11 @@ public partial class CombatHud
         Label("ReturnToGameBtn", "T_RETURN_TO_REPLAY", "TT_RETURN_TO_REPLAY");
         Label("MainMenuBtn", "", "TT_FROM_REPLAY_TO_MAINMANU");
         Label("QuitToWindowsBtn", "", "TT_QUIT_FROM_REPLAY");
-        foreach (var hidden in new[] { "RestartMissionBtn", "Surrender", "OptionsBtn" }) menu.SetVisible(hidden, false);
+        menu.SetVisible("RestartMissionBtn", false);
+        menu.SetVisible("Surrender", true);
+        menu.SetVisible("OptionsBtn", true);
+        if (menu.Find("Surrender") is { } surrender) surrender.Enabled = false;
+        if (menu.Find("OptionsBtn") is { } options) options.Enabled = false;
         if (menu.Find("SaveBtn") is { } save) save.Enabled = true;
         if (menu.Find("LoadBtn") is { } load) load.Enabled = true;
         const string exitTexts = "UI/ExitGameQuestion/Texts.(WindowRelatedTexts).xdb";

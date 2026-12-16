@@ -148,7 +148,7 @@ public partial class SaveLoadScreen : UiScreen
                 Players = _game.Session.S.Players.Count, Difficulty = _game.Session.S.Difficulty,
             };
         }
-        if (_mode == Mode.LoadCampaign)
+        if (_mode is Mode.LoadCampaign or Mode.LoadCombatReplay)
         {
             // 007f7bb0 → 007f6750: mapname hidden; shortname shown with nametype = UIGameRoot saveload_short_name_types
             // "campaign_name_type" (007fc350) and namevalue = the entry's name (empty without one).
@@ -156,7 +156,8 @@ public partial class SaveLoadScreen : UiScreen
             if (Find("shortname") is { } sn)
             {
                 sn.Visible = true;
-                sn.SetValue("nametype", UiGameRoot.RelatedText("saveload_short_name_types", "campaign_name_type") ?? "");
+                // The replay list (007f7540 → 007f6750): nametype "combat_name_type", namevalue the short name.
+                sn.SetValue("nametype", UiGameRoot.RelatedText("saveload_short_name_types", _mode == Mode.LoadCombatReplay ? "combat_name_type" : "campaign_name_type") ?? "");
                 sn.SetValue("namevalue", h?.Name ?? "");
             }
         }
@@ -194,7 +195,8 @@ public partial class SaveLoadScreen : UiScreen
         if (_definitionItem != null) { RemoveInstance(_definitionItem); _definitionItem = null; }
         if (h == null) return;
         bool campaign = h.Kind == SaveKind.Campaign && (h.MissionsCount > 0 || _mode == Mode.LoadCampaign);
-        var item = CreateRootWindow(campaign ? "ID_SAVELOAD_CAMPAIGN_DEFINITION_ITEM" : "ID_SAVELOAD_DEFINITION_ITEM", box.Window);
+        bool replay = _mode == Mode.LoadCombatReplay;
+        var item = CreateRootWindow(replay ? "ID_COMBAT_DEFINITION_ITEM" : campaign ? "ID_SAVELOAD_CAMPAIGN_DEFINITION_ITEM" : "ID_SAVELOAD_DEFINITION_ITEM", box.Window);
         if (item == null) return;
         _definitionItem = item;
         UiNode? Part(string row, string child) =>
@@ -205,7 +207,17 @@ public partial class SaveLoadScreen : UiScreen
             if (item.Window.Children.FirstOrDefault(c => c.Name == row) is { } r && NodeOf(r) is { } n) n.Visible = r.Visible = shown;
             if (shown) Part(row, "value")?.SetValue(key, value);
         }
-        if (campaign)
+        if (replay)
+        {
+            // 007f7540 (ID_COMBAT_DEFINITION_ITEM): arenatype = the arena name, arenasize = arena_size_%d (007f8340, the
+            // index is Start's arena-size argument; GAP: what the combat passes there is not traced: the row is hidden),
+            // combatdescr = the description (ml_force_split_words).
+            Row("arenatype", "arenatype", h.MapName);
+            Row("arenasize", "arenasize", "", false);
+            if (Part("combatdescr", "value") is { } cd) cd.ForceSplitWords = true;
+            Row("combatdescr", "combatdescription", h.MapDescription);
+        }
+        else if (campaign)
         {
             Row("count", "missionscount", h.MissionsCount.ToString());
             // 007f7bb0 sets ml_force_split_words (and the unread ml_force_split_digits_sequence) to 1 around this text.
@@ -215,9 +227,8 @@ public partial class SaveLoadScreen : UiScreen
         else
         {
             Row("count", "playerscount", h.Players.ToString(), h.Players >= 0);
-            bool replay = _mode == Mode.LoadCombatReplay;   // GAP: the replay list's own info rows (arena type / size) are not ported
-            Row("gametype", "gametype", (UiGameRoot.RelatedText("game_type", h.Kind == SaveKind.Campaign ? "campain_game_type" : $"game_type_{GameType(h.Kind)}") ?? "").Trim(), !replay);
-            Row("mapsize", "mapsize", (UiGameRoot.RelatedText("map_sizes", $"size{Math.Max(0, h.MapSize)}") ?? "").Trim(), !replay);
+            Row("gametype", "gametype", (UiGameRoot.RelatedText("game_type", h.Kind == SaveKind.Campaign ? "campain_game_type" : $"game_type_{GameType(h.Kind)}") ?? "").Trim());
+            Row("mapsize", "mapsize", (UiGameRoot.RelatedText("map_sizes", $"size{Math.Max(0, h.MapSize)}") ?? "").Trim());
             Row("difficulty", "difficulty", CustomGameScreen.DifficultyName(h.Difficulty), h.Difficulty >= 0);
             Row("mapdescr", "mapdescription", h.MapDescription);
         }

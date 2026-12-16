@@ -469,11 +469,16 @@ public partial class CombatScreen : Control
         if (!_playing) UpdateStirs();
         if (_ghost != null || _deploySelected != null) UpdateDeployGhost();
 
+        // The replay clock runs on real time (007ab040); the engine time scale is the replay speed.
+        if (Session is ReplayCombatSession replay) replay.Frame(Engine.TimeScale > 0 ? delta / Engine.TimeScale : 0);
         if (!_playing)
         {
             if (_queue.Count > 0) { _ = RunPlayback(); return; }
+            // The batch shown last is over: the replay saver's EndAction (00c56fc0).
+            CombatReplays.Idle(Session);
             if (Session.TryDequeue(out var batch))
             {
+                CombatReplays.Shown(Session, batch);
                 foreach (var e in batch) _queue.Enqueue(e);
                 _ = RunPlayback();
                 return;
@@ -482,6 +487,7 @@ public partial class CombatScreen : Control
             Session.Tick();
             if (Session.TryDequeue(out batch))
             {
+                CombatReplays.Shown(Session, batch);
                 foreach (var e in batch) _queue.Enqueue(e);
                 _ = RunPlayback();
                 return;

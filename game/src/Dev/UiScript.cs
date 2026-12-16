@@ -17,6 +17,7 @@ namespace H5Reborn.Dev;
 /// <item>`click REGEX [T]`: clicks the first reachable button whose "node path=data name caption" matches.</item>
 /// <item>`autocombat [T]`: on a network battle, ends the tactics phase (Enter) and turns auto combat on (A).</item>
 /// <item>`combatend [T]`: the battle on the combat screen is over.</item>
+/// <item>`console LINE`: runs LINE as typed into the console (e.g. `replay_save name`).</item>
 /// <item>`chase [T]`: adventure: each of my turns walks my hero at the nearest enemy hero and ends the turn, until a battle opens.</item>
 /// <item>`passdays DAY [T]`: adventure: ends each of my turns until the day is DAY.</item>
 /// <item>`clickin ROWTEXT||KEYREGEX [T]`: the button matching KEYREGEX in the row showing ROWTEXT.</item>
@@ -119,6 +120,7 @@ public partial class UiScript : Node
         {
             case "sleep": await Wait(double.Parse(rest, System.Globalization.CultureInfo.InvariantCulture)); return "";
             case "say": Say(rest); return "";
+            case "console": H5.Scripting.Runtime.GameConsole.Run(rest); return "";
             case "dump":
                 Say($"screen: {ScreenName()}");
                 Say($"visible: {string.Join(" | ", VisibleTexts().Select(t => t.Text).Where(t => t.Length > 0).Distinct().Take(80))}");

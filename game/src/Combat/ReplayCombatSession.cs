@@ -4,10 +4,10 @@ using H5.Combat;
 namespace H5Reborn.Combat;
 
 /// <summary>
-/// The combat replay screen's battle (CReplayBattlePlayer, 007a9e60): the recorded commands applied in turn while
-/// playing, nobody's input. The exe plays its event log on a clock in steps (the action marks, BeginAction 00c57420);
-/// here a step is one recorded command, whose events the screen animates as in the battle. Opened playing from the
-/// start (007b06b0: Play, vf 0x24); at the last step it stops and stays (007a85d0), no results screen.
+/// The combat replay screen's battle (CReplayBattlePlayer, 007a9e60): the recorded event stream played on the replay
+/// clock, nobody's input, no rules. Each frame moves the clock (<see cref="Frame"/>, 007ab040); when the screen is idle
+/// and the clock has reached the next step's mark, the step's state is shown and its events are played. Opened playing
+/// from the start (007b06b0: Play, vf 0x24); after the last mark it stops and stays (007a85d0), no results screen.
 /// </summary>
 public sealed class ReplayCombatSession : CombatSession
 {
@@ -16,10 +16,10 @@ public sealed class ReplayCombatSession : CombatSession
     readonly Queue<IReadOnlyList<BattleEvent>> _pending = new();
 
     /// <summary>Paused (+0x80); play_pause (007ada10) toggles it.</summary>
-    public bool Paused { get; set; }
+    public bool Paused { get => Player.Paused; set => Player.Paused = value; }
     /// <summary>Playback speed (+0x84): speed_up / speed_down ×2 / ×0.5 within [0.125, 8] (007ace10 / 007ace40, 007a82a0).</summary>
-    public double Speed { get; private set; } = 1;
-    /// <summary>Asks the screen to be rebuilt at the player's position (a rewind, or a whole-state step).</summary>
+    public double Speed => Player.Speed;
+    /// <summary>Asks the screen to be rebuilt at the player's position (a rewind, or a step that changes the state without events).</summary>
     public event Action? Rebuild;
 
     public ReplayCombatSession(CombatReplayPlayer player, string fileName, int position = 0)
@@ -27,6 +27,7 @@ public sealed class ReplayCombatSession : CombatSession
         Player = player;
         FileName = fileName;
         if (position != player.Position) player.Seek(position);
+        player.Paused = false;
         Opening = player.Position == 0 ? player.OpeningEvents() : Array.Empty<BattleEvent>();
     }
 
@@ -37,7 +38,8 @@ public sealed class ReplayCombatSession : CombatSession
     public override ulong Seed => Player.Replay.Seed;
     public override bool Busy => false;
     public override bool IsDuelMode => Player.Replay.DuelMode;
-    public bool AtEnd => Player.AtEnd || Player.Divergence != null;
+    public bool AtEnd => Player.AtEnd;
+    bool _finishedLogged;
 
     public override void Submit(BattleCommand cmd) { }
 
@@ -48,45 +50,36 @@ public sealed class ReplayCombatSession : CombatSession
         return true;
     }
 
-    public override void Tick()
+    /// <summary>A frame of <paramref name="realSeconds"/> (unscaled) moves the replay clock (007ab040).</summary>
+    public void Frame(double realSeconds)
     {
-        if (Paused || _pending.Count > 0 || AtEnd) return;
-        StepForward();
+        Player.Advance(realSeconds * 1000);
+        if (Player.AtEnd && !_finishedLogged)
+        {
+            _finishedLogged = true;
+            GD.Print($"[H5] combat replay finished: hash {Battle.State.ComputeHash()} clock {Player.Clock}");
+        }
     }
 
-    void StepForward()
+    /// <summary>The screen is idle: the next step when its mark is reached.</summary>
+    public override void Tick()
     {
-        if (Player.Next() is not { } step)
-        {
-            if (Player.Divergence != null) GD.PushWarning($"[H5] combat replay diverges: {Player.Divergence}");
-            return;
-        }
-        // A replay recorded by another build of the rules can differ: the playback stops at that step (the step's
-        // events are still shown), as the whole-game replay does.
-        if (Player.Divergence != null) GD.PushWarning($"[H5] combat replay diverges: {Player.Divergence}");
-        if (step.Replaced) Rebuild?.Invoke();
-        else _pending.Enqueue(step.Events);
-        if (Player.AtEnd) GD.Print($"[H5] combat replay finished: hash {Battle.State.ComputeHash()}");
+        if (_pending.Count > 0 || !Player.Due) return;
+        var step = Player.Replay.Steps[Player.Position];
+        var events = Player.Next()!;
+        if (events.Count == 0 && step.State != null) Rebuild?.Invoke();
+        else _pending.Enqueue(events);
     }
 
     /// <summary>
-    /// RewindBackward / RewindForward (007acc20 / 007acbf0, applied by 007ad8c0): a press steps one step back or
-    /// forward (at most ATBBar_MaxScrollStep = 3 a frame), the pause state kept. Back rebuilds the state (007a8550).
+    /// RewindBackward / RewindForward (007acc20 / 007acbf0, applied by 007ad8c0): a press goes one step back or forward
+    /// (at most ATBBar_MaxScrollStep = 3 a frame), the pause state kept; the screen shows that step's state.
     /// </summary>
     public void Step(int delta)
     {
         if (delta == 0) return;
-        if (delta > 0)
-        {
-            for (int i = 0; i < delta && !AtEnd; i++) StepForwardSilently();
-            Rebuild?.Invoke();
-            return;
-        }
-        Player.Seek(Player.Position + delta);
-        Rebuild?.Invoke();
+        SeekTo(Player.Position + delta);
     }
-
-    void StepForwardSilently() => Player.Next();
 
     /// <summary>step_to_start / step_to_end (007acde0 / 007ad810).</summary>
     public void SeekTo(int position)
@@ -99,12 +92,13 @@ public sealed class ReplayCombatSession : CombatSession
     public void ClearForRebuild()
     {
         _pending.Clear();
+        _finishedLogged = false;
         Opening = Player.Position == 0 ? Player.OpeningEvents() : Array.Empty<BattleEvent>();
     }
 
-    public void SetSpeed(double factor) => Speed = Math.Clamp(Speed * factor, 0.125, 8);
+    public void SetSpeed(double factor) => Player.SetSpeed((float)(Player.Speed * factor));
 
-    /// <summary>The exe's rewind buttons' states (007adab0): forward and play off at the last step, back on past the first.</summary>
+    /// <summary>The exe's rewind buttons' states (007adab0): forward and play off at the end, back on past the first step.</summary>
     public bool CanStepBack => Player.Position > 0;
-    public bool CanStepForward => !AtEnd;
+    public bool CanStepForward => Player.Position < Player.Count;
 }

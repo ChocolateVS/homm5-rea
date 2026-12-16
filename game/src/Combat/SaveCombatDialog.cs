@@ -29,9 +29,9 @@ public static class SaveCombatDialog
         Callable.From(Center).CallDeferred();
         var name = FindEdit(dlg, "file_name");
         var description = FindEdit(dlg, "description");
-        // GAP: the dialog init's default name is not traced; the list name "<player1> vs <player2>" is offered.
+        // 007b1d10: file_name is not set (the xdb's text is empty); description is the container's (GetDescription
+        // 00c56f30, saver +0x98: empty, then the last one entered, SetDescription 00c59510 on OK).
         var source = replay ?? CombatReplays.Current?.Replay;
-        if (name != null && source != null) name.Value = replay?.Name is { Length: > 0 } n ? n : CombatReplays.ShortName(source);
         if (description != null && source != null) description.Value = source.Description;
         void Close() => dim.QueueFree();
         void Ok()
