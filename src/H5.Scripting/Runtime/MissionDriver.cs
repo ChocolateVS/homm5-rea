@@ -113,7 +113,7 @@ public sealed class MissionDriver
         if (G.S.Battle != null)
         {
             int def = G.S.Battle.DefenderObject;
-            string who = Verbose ? $"{G.S.Hero(G.S.Battle.AttackerHero)?.DefId} vs {G.BattleDefenderHero(G.S.Battle)?.DefId}" : "";
+            string who = Verbose ? $"{G.S.Hero(G.S.Battle.AttackerHero)?.DefId} vs {G.BattleDefenderHero(G.S.Battle)?.DefId}{(G.BattleDefenderHero(G.S.Battle) is { } dh ? $"@({dh.Pos.X},{dh.Pos.Y}){(dh.InTown >= 0 ? $" in {G.Map.Objects[dh.InTown].Name}" : "")}" : "")} at ({G.S.Battle.Where.X},{G.S.Battle.Where.Y})" : "";
             if (Verbose && G.S.Choice is { } open)
                 Note($"battle of {G.S.Hero(G.S.Battle.AttackerHero)?.DefId} at {G.S.Battle.Where} while the {open.Kind} choice of {G.S.Hero(open.Hero)?.DefId} is open");
             ResolveBattleCmd cmd = null!;
@@ -302,6 +302,7 @@ public sealed class MissionDriver
             if (h.Pos != s)
             {
                 H.L.DoString($"SetObjectPosition('{h.DefId}', {s.X}, {s.Y}, {s.Floor})", "driver");
+                if (Verbose && G.S.Battle != null) Note($"the teleport of {h.DefId} to ({s.X},{s.Y},{s.Floor}) starts a battle");
                 Teleports++;
                 Settle(5);
                 if (Over || !h.Alive) return true;
@@ -408,8 +409,11 @@ public sealed class MissionDriver
         // A way through a losing region is no way: entering a trigger region stops the walk there (StopMovementAt).
         if (G.FindPath(h, goal) is { Count: > 1 } path)
         {
-            // Nor one that walks into a hero who must survive (a battle with him there).
-            if (path.Skip(1).Any(t => InLosingRegion(t) || G.S.Heroes.Any(x => x.Alive && x.Owner != Me && x.Pos == t && MustSurvive(x.DefId)))) return null;
+            // Nor one that walks into a hero who must survive or next to him: an enemy hero guards the eight cells around
+            // him (00c27d20; in a boat or a garrison only his own) — stock A2C3M3, Wulfstan's step to (77,66) beside
+            // Hangvul at (77,67) on day 34 began the battle that failed pri3.
+            if (path.Skip(1).Any(t => InLosingRegion(t) || G.S.Heroes.Any(x => x.Alive && x.Owner != Me && !G.ArePlayersAllied(x.Owner, Me) && x.Pos.Floor == t.Floor
+                && Math.Max(Math.Abs(x.Pos.X - t.X), Math.Abs(x.Pos.Y - t.Y)) <= (x.InBoat || x.InGarrison != null ? 0 : 1) && MustSurvive(x.DefId)))) return null;
             if (path.Count <= StepCells + 1 || stops >= 400) return goal;
             // A levitating / flying hero's move ends only where a move may end (00ce9fa0): the stop goes on past the crossing.
             int at = StepCells;
@@ -440,7 +444,9 @@ public sealed class MissionDriver
             Refresh(h);
             var from = h.Pos;
             if (NextStop(h, goal, stops) is not { } dest) break;
+            if (dest == goal) ShapeForTouch(h, goal);
             var r = H.Apply(new MoveHeroCmd(h.Id, dest) { Player = Me });
+            if (Verbose && G.S.Battle != null) Note($"the walk of {h.DefId} ({from.X},{from.Y},{from.Floor}) -> ({dest.X},{dest.Y},{dest.Floor}) towards ({goal.X},{goal.Y},{goal.Floor}) starts a battle");
             if (dest == goal) { _actions++; leg++; } else stops++;
             Settle(dest == goal ? 25 : 2);
             if (!r.Ok) break;
@@ -448,6 +454,95 @@ public sealed class MissionDriver
             if (!h.Alive || h.Pos == from) break;
         }
         return any;
+    }
+
+    /// <summary>
+    /// A player's choice the driver makes for a touch trigger that tests the toucher's army and the player's stock (MMH
+    /// A1C1M4's `garrison2`: no red Haven creatures — a `for v = 106,112` loop —, none of the unupgraded ones, at most 100
+    /// Militiamen …, and 15 crystals, sulfur, 15 000 gold …): before the step onto the object, every creature the handler
+    /// compares as `GetHeroCreatures(hero, X) &gt; N` is cut to N (a stack cut to 0 goes while another one stays), and every
+    /// `GetPlayerResource(P, R) &lt; N` is raised to N. The army is made good again (<see cref="Refresh"/>) on the next walk.
+    /// </summary>
+    void ShapeForTouch(HeroState h, Tile goal)
+    {
+        foreach (var o in G.Map.Objects.Where(o => o.Name.Length > 0 && o.ActiveTiles.Contains(goal)))
+        {
+            string? fn = H.World.Triggers.GetValueOrDefault($"{TriggerTypes.ObjectTouch}|{o.Name}");
+            if (string.IsNullOrEmpty(fn)) continue;
+            var m = Regex.Match(_src, @"function\s+" + Regex.Escape(fn) + @"\s*\((.*?)(?=\n\s*function\s|\z)", RegexOptions.Singleline);
+            if (!m.Success) continue;
+            string body = m.Groups[1].Value;
+            var loops = Regex.Matches(body, @"\bfor\s+(\w+)\s*=\s*(\d+)\s*,\s*(\d+)\s+do").ToDictionary(x => x.Groups[1].Value, x => (int.Parse(x.Groups[2].Value), int.Parse(x.Groups[3].Value)));
+            var caps = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (Match c in Regex.Matches(body, @"GetHeroCreatures\s*\([^,()]+,\s*(\w+)\s*\)\s*>\s*(\d+)"))
+            {
+                int n = int.Parse(c.Groups[2].Value);
+                var ids = new List<int>();
+                string a = c.Groups[1].Value;
+                if (int.TryParse(a, out int lit)) ids.Add(lit);
+                else if (loops.TryGetValue(a, out var range)) for (int i = range.Item1; i <= range.Item2; i++) ids.Add(i);
+                else if (H.L.GetGlobal(a).TryToNumber(out double d)) ids.Add((int)d);
+                foreach (int id in ids)
+                    if (H.Ids.Creatures.Name(id) is { } cr) caps[cr] = caps.TryGetValue(cr, out int old) ? Math.Min(old, n) : n;
+            }
+            foreach (var s in h.Army.Live().ToList())
+                if (caps.TryGetValue(s.Creature, out int cap) && s.Count > cap)
+                {
+                    if (cap > 0 || h.Army.StackCount() > 1) { s.Count = cap; Note($"army for {fn}: {s.Creature} cut to {cap}"); }
+                }
+            foreach (Match r in Regex.Matches(body, @"GetPlayerResource\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*<\s*(\d+)"))
+                H.L.DoString($"if GetPlayerResource({r.Groups[1].Value}, {r.Groups[2].Value}) < {r.Groups[3].Value} then SetPlayerResource({r.Groups[1].Value}, {r.Groups[2].Value}, {r.Groups[3].Value}) end", "driver");
+        }
+    }
+
+    Dictionary<string, List<(string Name, string Creature)>>? _creatureVars;
+    List<(string[] Vars, int Need)>? _creatureTests;
+
+    /// <summary>
+    /// Creature totals a script waits for, gathered as a player would (recruited, moved into the garrison): a variable
+    /// written as a sum of `GetHeroCreatures` / `GetObjectCreatures(name, CREATURE_X)` (MMH C3M3 `BoneDragons +
+    /// ShadowDragons + HorrorDragons &gt;= 20` for Berein; C5M3 `townd &gt;= 50 and townu &gt;= 30 and towndr &gt;= 10`, Siris's
+    /// garrison) and compared `&gt;= N`: when the sum's first named hero or town is the player's and the variables' current
+    /// values fall short, it gets the first creature of the sum up to N (AddObjectCreatures).
+    /// </summary>
+    void GatherForObjectives()
+    {
+        if (_creatureVars == null)
+        {
+            _creatureVars = new(StringComparer.Ordinal);
+            _creatureTests = new();
+            foreach (Match a in Regex.Matches(_src, @"(?<![\w.])(\w+)\s*=\s*((?:\w+\s*\+\s*)?Get(?:Hero|Object)Creatures\s*\([^\n]*)"))
+            {
+                var terms = Regex.Matches(a.Groups[2].Value, @"Get(?:Hero|Object)Creatures\s*\(\s*['""]([^'""]+)['""]\s*,\s*(CREATURE_\w+)\s*\)");
+                if (terms.Count == 0) continue;
+                if (!_creatureVars.TryGetValue(a.Groups[1].Value, out var list)) _creatureVars[a.Groups[1].Value] = list = new();
+                foreach (Match t in terms) if (!list.Contains((t.Groups[1].Value, t.Groups[2].Value))) list.Add((t.Groups[1].Value, t.Groups[2].Value));
+            }
+            foreach (Match c in Regex.Matches(_src, @"(?<![\w.])(\w+(?:\s*\+\s*\w+)*)\s*>=\s*(\d+)"))
+            {
+                var vars = Regex.Split(c.Groups[1].Value, @"\s*\+\s*");
+                if (vars.All(_creatureVars.ContainsKey)) _creatureTests.Add((vars, int.Parse(c.Groups[2].Value)));
+            }
+        }
+        foreach (var (vars, need) in _creatureTests!)
+        {
+            var (name, creature) = _creatureVars[vars[0]][0];
+            bool mine = G.HeroByName(name) is { } hero ? hero.Owner == Me && hero.Alive
+                : G.Map.Objects.Find(o => o.Name == name) is { } o && G.S.Town(o.Index) is { } tw && tw.Owner == Me;
+            if (!mine) continue;
+            int have = vars.SelectMany(v => _creatureVars[v]).Where(x => x.Name == name).Distinct().Sum(x => Count(x.Name, x.Creature));
+            if (have >= need) continue;
+            int cur = Count(name, creature);
+            H.L.DoString($"pcall(AddObjectCreatures, '{name}', {creature}, {need - have})", "driver");
+            Settle(2);
+            Note($"gather for the script: {name} {creature} {cur} -> {Count(name, creature)} (needs {need})");
+        }
+
+        int Count(string name, string creature)
+        {
+            H.L.DoString($"__driver_count = GetObjectCreatures('{name}', {creature})", "driver");
+            return H.L.GetGlobal("__driver_count").TryToNumber(out double d) ? (int)d : 0;
+        }
     }
 
     bool Act(Target t, HeroState h)
@@ -646,6 +741,7 @@ public sealed class MissionDriver
             _teleport = stuck >= 3;
             BuildForObjectives();
             HireForObjectives();
+            GatherForObjectives();
             string before = Signature();
             seen.Add(before);
             bool progress = false;
