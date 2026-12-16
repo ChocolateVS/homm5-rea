@@ -262,6 +262,14 @@ partial class ParticleInstanceNode
         _submittedTo = default;
     }
 
+    // This instance's own mesh and material go with it, on the main thread (left to the .NET finalizer otherwise).
+    public override void _Notification(int what)
+    {
+        if (what != NotificationPredelete) return;
+        _material.Dispose();
+        _mesh.Dispose();
+    }
+
     /// <summary>The sorted quads as the pass's vertex arrays (the same corners, UVs and colours as the mesh path).</summary>
     ParticleGammaPass.Batch BuildBatch()
     {
@@ -294,6 +302,31 @@ partial class ParticleInstanceNode
 /// <summary>An animated mesh effect (weapon trails, glows) with its BasicSkelAnim.</summary>
 internal partial class ModelInstanceNode : Node3D, EffectPlayer.IEffectInstance
 {
+    // Everything an effect model builds is its own (meshes, skin, materials, clip; the shaders and textures are shared
+    // and stay): the C# wrappers are released when the node is deleted, so those go with it on the main thread instead
+    // of on the .NET finalizer thread whenever the GC gets to them.
+    public override void _Notification(int what)
+    {
+        if (what != NotificationPredelete) return;
+        static void Release(Node n)
+        {
+            if (n is MeshInstance3D mi)
+            {
+                for (int i = 0; i < mi.GetSurfaceOverrideMaterialCount(); i++) mi.GetSurfaceOverrideMaterial(i)?.Dispose();
+                if (mi.Mesh is { } mesh)
+                {
+                    for (int i = 0; i < mesh.GetSurfaceCount(); i++) mesh.SurfaceGetMaterial(i)?.Dispose();
+                    mesh.Dispose();
+                }
+                mi.Skin?.Dispose();
+            }
+            foreach (var c in n.GetChildren(true)) Release(c);
+        }
+        Release(this);
+        if (_player != null && _player.HasAnimationLibrary("")) _player.GetAnimationLibrary("").Dispose();
+        _anim?.Dispose();
+    }
+
     ModelInstanceDef _def = null!;
     AnimationPlayer? _player;
     Animation? _anim;
@@ -399,7 +432,9 @@ internal partial class ModelInstanceNode : Node3D, EffectPlayer.IEffectInstance
         for (int s = 0; s < _opacity.SurfaceCount && s < mesh.GetSurfaceOverrideMaterialCount(); s++)
         {
             var m = mesh.GetSurfaceOverrideMaterial(s) ?? mesh.Mesh.SurfaceGetMaterial(s);
-            if (m != null) mesh.SetSurfaceOverrideMaterial(s, (Material)m.Duplicate());
+            if (m == null) continue;
+            mesh.SetSurfaceOverrideMaterial(s, (Material)m.Duplicate());
+            m.Dispose();   // the replaced override (or this wrapper of the mesh's own material): released here, not by the GC
         }
         ApplyOpacity(0f);
     }

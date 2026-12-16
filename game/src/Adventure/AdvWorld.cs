@@ -819,11 +819,14 @@ public partial class AdvWorld : Node3D
                 using (H5Reborn.Dev.LoadTrace.Time("mesh build")) mesh = ModelBuilder.BuildMesh(model, skinned: false);
                 ArrayMesh? crag = null;
                 for (int i = mesh.GetSurfaceCount() - 1; i >= 0; i--)
-                    if (ModelBuilder.IsCragTerrain(mesh.SurfaceGetMaterial(i)))
+                    if (mesh.SurfaceGetMaterial(i) is { } cragPart && ModelBuilder.IsCragTerrain(cragPart))
                     {
                         crag ??= new ArrayMesh();
                         crag.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, mesh.SurfaceGetArrays(i));
                         mesh.SurfaceRemove(i);
+                        // Drawn with the floor's crag material instead: the model's own goes now, on this thread, not
+                        // with the .NET finalizer.
+                        cragPart.Dispose();
                     }
                 // The ProjectOnTerrain surfaces of such a model lie on that copy and are laid on the terrain with it.
                 ArrayMesh? ground = null;

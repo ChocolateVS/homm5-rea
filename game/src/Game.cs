@@ -97,9 +97,33 @@ public partial class Game : Node
         // (Main::cleanup → finalize_display), which logged "RenderingServer::get_singleton() is null" in ~ImageTexture
         // and a leaked texture RID at every exit. Hand the cursor back while the renderer still exists.
         Input.SetCustomMouseCursor(null);
+        StopAudioForExit();
         // Quitting in a battle: the adventure screen waits outside the tree, so the tree's teardown does not free it.
         Combat.CombatScreen.DropParkedScene(now: true);
         Fs?.Dispose();
+    }
+
+    /// <summary>
+    /// The sounds still playing at exit: a stopped player's playback is only dropped by the audio thread's next mix, and
+    /// the audio driver stops right after the scene tree's teardown, so every playback still on (map ambience, music, a
+    /// battle's sounds) was reported as leaked (AudioStreamPlayback* / AudioStream* ObjectDB instances). This (last) root
+    /// child stops what is left and gives the audio thread a few mixes to drop them. Not in the browser (no audio thread).
+    /// </summary>
+    void StopAudioForExit()
+    {
+        if (OperatingSystem.IsBrowser()) return;
+        static void Stop(Node n)
+        {
+            switch (n)
+            {
+                case AudioStreamPlayer p: p.Stop(); break;
+                case AudioStreamPlayer2D p: p.Stop(); break;
+                case AudioStreamPlayer3D p: p.Stop(); break;
+            }
+            foreach (var c in n.GetChildren(true)) Stop(c);
+        }
+        Stop(GetTree().Root);
+        OS.DelayMsec(100);
     }
 
     // Dev/test hook: `-- --screenshot=out.png --screenshot-after=3.0` saves the
@@ -217,6 +241,13 @@ public partial class Game : Node
         // screen leave it fragmented) and give the freed heap back, or the process keeps the load's peak committed.
         System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
+    /// <summary>The .dds path a <see cref="LoadTexture"/> texture was loaded from (dev: --gc-census; a linear search).</summary>
+    internal string? CachedTexturePath(Texture2D t)
+    {
+        foreach (var (path, tex) in _textures) if (tex == t) return path;
+        return null;
     }
 
     /// <summary>Whether <see cref="LoadTexture"/> has this .dds loaded (a later call reads nothing).</summary>

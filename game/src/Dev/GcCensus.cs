@@ -62,7 +62,12 @@ public partial class GcCensus : Node
             if (_seen.ContainsKey(k)) continue;
             if (!k.TryGetTarget(out var o) || o is not RefCounted rc) { _seen[k] = ""; continue; }
             string path = rc is Resource r && r.ResourcePath is { Length: > 0 } p ? " " + p : "";
-            if (rc is ShaderMaterial sm) path += " shader " + (sm.Shader is { } sh ? (sh.ResourcePath is { Length: > 0 } sp ? sp : $"#{sh.Code.Length}:{sh.Code.Split('\n').FirstOrDefault(l => l.Contains("uniform"))?.Trim()}") : "null");
+            if (rc is ShaderMaterial sm)
+            {
+                path += " shader " + (sm.Shader is { } sh ? (sh.ResourcePath is { Length: > 0 } sp ? sp : $"#{sh.Code.Length}") : "null");
+                foreach (var param in new[] { "tex", "atlas", "albedo" })
+                    if (sm.GetShaderParameter(param).Obj is Texture2D t) { path += $" {param}={Game.Instance.CachedTexturePath(t) ?? t.ResourcePath}"; break; }
+            }
             else if (rc is ImageTexture it) path += $" {it.GetWidth()}x{it.GetHeight()} {it.GetFormat()}";
             else if (rc is ArrayMesh am) path += $" surf {am.GetSurfaceCount()} {am.ResourceName}";
             else if (rc is Resource rn && rn.ResourceName is { Length: > 0 } n2) path += " " + n2;
