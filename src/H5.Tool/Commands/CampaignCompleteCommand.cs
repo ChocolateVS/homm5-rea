@@ -138,7 +138,8 @@ sealed class CampaignCompleteCommand : ICommand
                 {
                     failed++;
                     Console.WriteLine($"{line} EXCEPTION {e.GetType().Name}: {e.Message}");
-                    Console.WriteLine("    " + e.StackTrace?.Split('\n').FirstOrDefault()?.Trim());
+                    // The first frames of the stack (the throw site alone named a Dictionary insert, not who called it).
+                    foreach (var f in (e.StackTrace ?? "").Split('\n').Take(12)) Console.WriteLine("    " + f.Trim());
                 }
             }
         }

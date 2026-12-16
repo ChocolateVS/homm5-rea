@@ -472,7 +472,10 @@ public sealed class MissionDriver
             var m = Regex.Match(_src, @"function\s+" + Regex.Escape(fn) + @"\s*\((.*?)(?=\n\s*function\s|\z)", RegexOptions.Singleline);
             if (!m.Success) continue;
             string body = m.Groups[1].Value;
-            var loops = Regex.Matches(body, @"\bfor\s+(\w+)\s*=\s*(\d+)\s*,\s*(\d+)\s+do").ToDictionary(x => x.Groups[1].Value, x => (int.Parse(x.Groups[2].Value), int.Parse(x.Groups[3].Value)));
+            // A handler may reuse a loop variable (MMH A1C3M5: two `for i = …` loops): the first loop of a name counts.
+            var loops = new Dictionary<string, (int, int)>(StringComparer.Ordinal);
+            foreach (Match x in Regex.Matches(body, @"\bfor\s+(\w+)\s*=\s*(\d+)\s*,\s*(\d+)\s+do"))
+                loops.TryAdd(x.Groups[1].Value, (int.Parse(x.Groups[2].Value), int.Parse(x.Groups[3].Value)));
             var caps = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (Match c in Regex.Matches(body, @"GetHeroCreatures\s*\([^,()]+,\s*(\w+)\s*\)\s*>\s*(\d+)"))
             {
