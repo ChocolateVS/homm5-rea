@@ -6,6 +6,8 @@ namespace H5.Core.Data;
 
 public sealed class CreatureDef
 {
+    /// <summary>PresetPrice (SCreature +0xcc, serializer 00ade8c0): a duel preset stack's price per creature (00b5e850); 0 = Power / ArmyCostDivider.</summary>
+    public int PresetPrice;
     public string Id = "";
     /// <summary>CreatureType enum value of <see cref="Id"/> (types.xml): the exe's creature table index; -1 when missing.</summary>
     public int Number = -1;
@@ -72,6 +74,8 @@ public sealed class CombatAbilityDef
 
 public sealed class SpellDef
 {
+    /// <summary>PresetPrice (SSpell +0xe8, serializer 0084a870): the spell's duel preset price (009ab5e0); 0 = Level × SpellsMultiplier; negative = invalid in a preset (00b5e0d0).</summary>
+    public int PresetPrice;
     public string Id = "";
     /// <summary>In the stock engine's fixed-size table (StockTables): only these take part in random pools.</summary>
     public bool Stock = true;
@@ -144,6 +148,8 @@ public sealed class ArtifactSetDef
 
 public sealed class ArtifactDef
 {
+    /// <summary>PresetPrice (artifact record +0x68, serializer 00849900): the duel preset price (00b5de00); 0 = CostOfGold / ArtifactCostDivider.</summary>
+    public int PresetPrice;
     public string Id = "";
     /// <summary>In the stock engine's fixed-size table (StockTables): only these take part in random pools.</summary>
     public bool Stock = true;
@@ -176,6 +182,8 @@ public sealed class HeroClassDef
 
 public sealed class WarMachineDef
 {
+    /// <summary>PresetPrice (SWarMachine +0xd8, serializer 00adebf5): a duel preset's price for owning the machine (00b5dd70).</summary>
+    public int PresetPrice;
     public string Id = "";
     public int Shots, Initiative, Health, CombatSize;
     /// <summary>War machine record +0xa4 TimeToCommand (seconds; FUN_004baf50): the machine's turn time in a dynamic battle.</summary>
@@ -342,5 +350,10 @@ public sealed class DuelPreset
     public int Index;
     public string Name = "";
     public HeroInstance Hero = new();
+    /// <summary>The AdvMapHero's own PresetPrice. The exe's preset price (009ab5e0) does not read it: the preset record
+    /// (filled by 009ab2c0) holds no copy of it; see <see cref="DuelPresetPrice"/>.</summary>
     public int PresetPrice;
+    /// <summary>The record's own Editable skills, without the class's primary skill that the hero instance adds (009ab2c0
+    /// copies Editable as it is; 009ab440 counts these masteries).</summary>
+    public List<SkillEntry> EditableSkills = new();
 }

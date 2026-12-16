@@ -199,6 +199,7 @@ public partial class DuelWaitScreen : UiScreen
         _speed.ShowRoom(room, IsHost);
         _custom.Enabled = IsHost && !room.InProgress;
         _custom.Show(CustomPresetsPanel.RangeOf(room.Settings));
+        ShowPresetRange(CustomPresetsPanel.RangeOf(room.Settings));
         // The host's first arena (Random_Arena) is resolved as soon as the room is set up.
         if (IsHost && room.Settings?["arena"] == null && _arenas.Count > 0 && !room.InProgress) PickArena(0);
         Find("game_name")?.SetValue("name", ChatLogView.Escape(room.Name));
@@ -232,6 +233,20 @@ public partial class DuelWaitScreen : UiScreen
         }
     }
 
+    (int Min, int Max) _shownRange;
+
+    /// <summary>
+    /// 00739170: a new (min, max) rebuilds the screen's preset list, 007447b0 → 007c56e0(custom = (min, max) ≠ (0, 0)):
+    /// (0, 0) = every preset, else the presets with min ≤ price ≤ max (max &lt; 0: no upper bound) that pass the preset
+    /// check (H5.Core DuelPresetPrice; only its traced part). The page reset on a changed list (007469d0) is a GAP.
+    /// </summary>
+    void ShowPresetRange((int Min, int Max) range)
+    {
+        if (_grid == null || range == _shownRange) return;
+        _shownRange = range;
+        _grid.SetShown(range == (0, 0) ? null : H5.Core.Data.DuelPresetPrice.Filter(Game.Instance.Db, range.Min, range.Max));
+    }
+
     static Texture2D? PresetFace(RoomPlayer? p, bool left)
     {
         if (PresetOf(p) is not { } i || i < 0 || i >= DuelPresetList.All.Count) return null;
@@ -254,7 +269,9 @@ public partial class DuelWaitScreen : UiScreen
         {
             // 00736320: an already random page keeps its roll; FUN_00b25910 is the shared UI generator (ours: Godot's).
             if (RandomOf(Me)) return;
-            int roll = (int)(GD.Randi() % (uint)DuelPresetList.All.Count);
+            // the roll is over the screen's list (the custom-presets filter narrows it)
+            var shown = _grid.Shown;
+            int roll = shown[(int)(GD.Randi() % (uint)shown.Count)];
             LobbyService.Instance.Send(new SetPlayerOptions(new JsonObject { ["preset"] = roll, ["random"] = true }));
             return;
         }

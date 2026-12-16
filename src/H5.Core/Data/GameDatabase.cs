@@ -29,6 +29,8 @@ public sealed class GameDatabase
     /// <summary>InternalName → all shared heroes using it.</summary>
     public Dictionary<string, List<HeroDef>> HeroesByName { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<DuelPreset> DuelPresets { get; } = new();
+    /// <summary>Maps/DuelPresets/dpcoeff.xdb (SDuelPresetCoefficients); null when the file is missing.</summary>
+    public DuelPresetCoefficients? DuelPresetCoefficients { get; private set; }
     /// <summary>Artifact set effect id (ARTFSET_EFFECT_*) → member artifacts (DefaultStats ArtifactSets).</summary>
     public Dictionary<string, List<string>> ArtifactSets { get; } = new();
     /// <summary>The DefaultStats ArtifactSets/Sets records in data order (the set index of the exe's set manager, 00e7aaf0).</summary>
@@ -81,6 +83,7 @@ public sealed class GameDatabase
         db.LoadWarMachines();
         db.LoadHeroes(fs);
         db.LoadDuelPresets();
+        db.DuelPresetCoefficients = DuelPresetCoefficients.Load(db._x);
         db.LoadArtifactSets();
         db.Arenas = ArenaLoader.Load(db._x);
         db.ArenaTable = CombatArenaTable.Load(db._x);
@@ -148,7 +151,7 @@ public sealed class GameDatabase
                 MinDamage = o.Int("MinDamage"), MaxDamage = o.Int("MaxDamage"), Speed = o.Int("Speed"),
                 Initiative = o.Int("Initiative"), Flying = o.Bool("Flying"), Health = o.Int("Health"),
                 TimeToCommand = XmlHelpers.FloatValue(o.Element("TimeToCommand")),
-                SpellPoints = o.Int("SpellPoints"), SpellPoints1 = o.Int("SpellPoints1"), SpellPoints2 = o.Int("SpellPoints2"), Exp = o.Int("Exp"), Power = o.Int("Power"),
+                SpellPoints = o.Int("SpellPoints"), SpellPoints1 = o.Int("SpellPoints1"), SpellPoints2 = o.Int("SpellPoints2"), Exp = o.Int("Exp"), Power = o.Int("Power"), PresetPrice = o.Int("PresetPrice"),
                 Tier = o.Int("CreatureTier"), Upgrade = o.Bool("Upgrade"), PairCreature = o.Str("PairCreature"),
                 Town = o.Str("CreatureTown"), WeeklyGrowth = o.Int("WeeklyGrowth"), Cost = Resources.Parse(o.Element("Cost")),
                 CombatSize = Math.Max(1, o.Int("CombatSize", 1)), Range = o.Int("Range"), BaseCreature = o.Str("BaseCreature"),
@@ -209,7 +212,7 @@ public sealed class GameDatabase
                 Name = Text(o, "NameFileRef", f),
                 Description = Text(o, "LongDescriptionFileRef", f),
                 Level = o.Int("Level"), School = o.Str("MagicSchool"), RequiredHeroLevel = o.Int("RequiredHeroLevel"),
-                IsAimed = o.Bool("IsAimed"), ManaCost = o.Int("TrainedCost"),
+                IsAimed = o.Bool("IsAimed"), ManaCost = o.Int("TrainedCost"), PresetPrice = o.Int("PresetPrice"),
                 Damage = o.Items("damage").Select(PowerFormula.Parse).ToArray(),
                 Duration = o.Items("duration").Select(PowerFormula.Parse).ToArray(),
                 IsAreaAttack = o.Bool("IsAreaAttack"), CanSelectDead = o.Bool("CanSelectDead"),
@@ -256,7 +259,7 @@ public sealed class GameDatabase
             {
                 Id = id, Stock = StockTables.Kept(_x.FileSystem, ArtifactTable, id),
                 Name = Text(o, "NameFileRef", f), Description = Text(o, "DescriptionFileRef", f),
-                Type = o.Str("Type"), Slot = o.Str("Slot"), CostOfGold = o.Int("CostOfGold"),
+                Type = o.Str("Type"), Slot = o.Str("Slot"), CostOfGold = o.Int("CostOfGold"), PresetPrice = o.Int("PresetPrice"),
                 Attack = m.Int("Attack"), Defence = m.Int("Defence"), Knowledge = m.Int("Knowledge"),
                 SpellPower = m.Int("SpellPower"), Morale = m.Int("Morale"), Luck = m.Int("Luck"),
             };
@@ -283,7 +286,7 @@ public sealed class GameDatabase
             {
                 VisualPath = XdbRef.Parse(o.Href("Visual"), f).Path is { Length: > 0 } vp ? vp : null,
                 Id = id, Shots = o.Int("Shots"), Initiative = o.Int("Initiative"), Health = o.Int("Health"),
-                CombatSize = o.Int("CombatSize", 1), Cost = Resources.Parse(o.Element("Cost")),
+                CombatSize = o.Int("CombatSize", 1), Cost = Resources.Parse(o.Element("Cost")), PresetPrice = o.Int("PresetPrice"),
                 TimeToCommand = XmlHelpers.FloatValue(o.Element("TimeToCommand")),
                 Offense = o.StrItems("Offense").Select(s => (int)XmlHelpers.ParseDouble(s)).ToArray(),
                 Defense = o.StrItems("Defense").Select(s => (int)XmlHelpers.ParseDouble(s)).ToArray(),
@@ -445,10 +448,13 @@ public sealed class GameDatabase
             if (heroRef.IsEmpty || !_x.FileSystem.Exists(heroRef.Path)) { Warnings.Add($"duel preset {index}: missing hero"); index++; continue; }
             var hi = LoadHeroInstance(_x.Load(heroRef.Path).Root!, heroRef.Path);
             var name = _x.ReadText(item.Href("PresetNameFileRef"), DuelPresetsFile)?.Trim();
+            var heroRoot = _x.Load(heroRef.Path).Root;
             DuelPresets.Add(new DuelPreset
             {
                 Index = index++, Hero = hi, Name = string.IsNullOrEmpty(name) ? hi.DisplayName : name,
-                PresetPrice = _x.Load(heroRef.Path).Root.Int("PresetPrice"),
+                PresetPrice = heroRoot.Int("PresetPrice"),
+                EditableSkills = heroRoot!.Element("Editable").Items("skills")
+                    .Select(s => new SkillEntry(s.Str("SkillID"), MasteryParse.Parse(s.Str("Mastery")))).ToList(),
             });
         }
     }
