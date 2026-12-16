@@ -238,13 +238,21 @@ public partial class DuelWaitScreen : UiScreen
     /// <summary>
     /// 00739170: a new (min, max) rebuilds the screen's preset list, 007447b0 → 007c56e0(custom = (min, max) ≠ (0, 0)):
     /// (0, 0) = every preset, else the presets with min ≤ price ≤ max (max &lt; 0: no upper bound) that pass the preset
-    /// check (H5.Core DuelPresetPrice; only its traced part). The page reset on a changed list (007469d0) is a GAP.
+    /// check (H5.Core DuelPresetPrice). 00743d60 keeps an unchanged list (same count, the same preset records in order);
+    /// a changed one replaces the grid items (007445d0) and resets both hero pages (007469d0 ×2): the pick (+0xf0) and the
+    /// flags +0xc / +0xd cleared, and a list of exactly one preset picks it at once (00746480(0, 0, 0): item 0). Here each
+    /// player owns the page of their side, so this screen resets its own pick (options cleared, which also clears Ready).
     /// </summary>
     void ShowPresetRange((int Min, int Max) range)
     {
         if (_grid == null || range == _shownRange) return;
         _shownRange = range;
-        _grid.SetShown(range == (0, 0) ? null : H5.Core.Data.DuelPresetPrice.Filter(Game.Instance.Db, range.Min, range.Max));
+        var list = range == (0, 0) ? null : H5.Core.Data.DuelPresetPrice.Filter(Game.Instance.Db, range.Min, range.Max);
+        if (_grid.Shown.SequenceEqual(list ?? Enumerable.Range(0, DuelPresetList.All.Count).ToList())) return;
+        _grid.SetShown(list);
+        var shown = _grid.Shown;
+        if (shown.Count == 1) { if (PresetOf(Me) != shown[0] || RandomOf(Me)) Pick(shown[0]); }
+        else if (Me?.Options is { Count: > 0 }) LobbyService.Instance.Send(new SetPlayerOptions(new JsonObject()));
     }
 
     static Texture2D? PresetFace(RoomPlayer? p, bool left)

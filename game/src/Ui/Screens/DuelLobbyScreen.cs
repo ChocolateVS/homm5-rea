@@ -85,6 +85,7 @@ public partial class DuelLobbyScreen : UiScreen
         _games.RowActivated += _ => Join();
         _games.SetHeaderLook(HeaderWindows("SubHeaderSamples"), HeaderWindows("SortIconDown").FirstOrDefault(),
             HeaderWindows("SortIconUp").FirstOrDefault());
+        _games.SetHeaderTooltips(_sortColumns.Take(5).Select(c => UiGameRoot.RelatedTextAt(GamesTexts, c + "_Tooltip")).ToArray(), this);
         _games.HeaderClicked += SortBy;
         Find("MPCommonChatLog")?.AddChild(_log);
         // The Players panel (UI/Lobby/Main/Players, NUI::NLobbyPlayers 006fec30): the PlayersList list control with the

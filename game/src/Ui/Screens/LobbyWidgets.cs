@@ -168,6 +168,27 @@ public partial class ListRowsView : Control
         _additive.QueueRedraw();
     }
 
+    /// <summary>
+    /// 006fc330: each header button's tooltip is the list control's related text "&lt;column&gt;_Tooltip" (vf 0x68). Our header
+    /// is drawn, so each button gets an empty window of its rectangle that carries the tooltip for the TooltipManager
+    /// (anchored to that rectangle, as the exe's button); mouse events pass on to this list.
+    /// </summary>
+    public void SetHeaderTooltips(IReadOnlyList<string?> tips, UiScreen? screen)
+    {
+        if (_headerButtons == null) return;
+        for (int i = 0; i < _headerButtons.Length && i < tips.Count; i++)
+        {
+            if (string.IsNullOrEmpty(tips[i])) continue;
+            var r = _headerButtons[i];
+            var node = new UiNode(new UiWindow { Type = "WindowSimple", Name = $"HeaderTip{i}" })
+            {
+                Screen = screen, Position = r.Position, Size = r.Size, MouseFilter = MouseFilterEnum.Pass,
+            };
+            node.SetTooltip(tips[i]);
+            AddChild(node);
+        }
+    }
+
     /// <summary>A sort icon window: the Normal background of the button state its instance's State field selects.</summary>
     static (UiDrawable?, UiWindow)? IconOf(UiWindow? w)
     {
