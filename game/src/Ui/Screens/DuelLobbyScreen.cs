@@ -355,7 +355,10 @@ public partial class DuelLobbyScreen : UiScreen
     /// 006ffe30: the Player List gets the lobby's players (ours: the server's PlayerList answer), the Friend List the
     /// friends (ours: <see cref="FriendList"/>). A row (006ffc40): column 0 the player's name; column 1 the rating
     /// (PlayerRatingItem `value` = the rating, getting_rating "..." while asked, no_rating "N/A") only for entries the
-    /// ubi.com ladder rated — none on our servers, so it stays empty. Sorted by the name column (sorter 0, ascending).
+    /// ubi.com ladder rated — none on our servers, so it stays empty. Sorted by the name column with the name sorter's
+    /// comparison (006ff950 column 0: 0047b0e0 = strncmp over the shorter length, then the shorter name first — a
+    /// case-sensitive byte order, so ordinal here). The sort direction and when the original sorts at all (only after a
+    /// header click or always) are GAPs (AUDIT_FRONTEND "Friend List / Player List tabs").
     /// </summary>
     void FillPlayers()
     {
@@ -363,14 +366,15 @@ public partial class DuelLobbyScreen : UiScreen
         _playerNames = _tab == 0
             ? (lobby.Connected ? lobby.Players?.Players.Select(p => p.Name).ToList() ?? new() : new())
             : FriendList.Load();
-        _playerNames.Sort(StringComparer.OrdinalIgnoreCase);
+        _playerNames.Sort(StringComparer.Ordinal);
         _playerRows.SetRows(_playerNames.Select(n => new[] { "<body>" + ChatLogView.Escape(n), "" }).ToList());
         // Our connection line (name, server, ping, join code, channel) only while no list is shown.
         _players.Visible = _playerNames.Count == 0 && _tab == 0;
     }
 
     /// <summary>
-    /// 00700110 (the list's item listener, CWindowListCtrl +0x1b4 vf 4, called by 00cba310): on the Player List a
+    /// 00700110 (the list's item listener, CWindowListCtrl +0x1b4 vf 8, called by the list's IClickNotify 00cba370
+    /// for a click of kind 2 — ours: a double click): on the Player List a
     /// player not yet a friend (00700310's is-friend check) gets the question add_player_to_friends_header /
     /// add_player_to_friends_text (`name`); on the Friend List remove_player_from_friends_header / _text. Yes →
     /// 00700310 adds / removes; a refused change shows cant_add_player_to_friends / cant_remove_player_from_friends
