@@ -1,4 +1,5 @@
 using H5.Core.Data;
+using H5.Core.Numerics;
 
 namespace H5.Combat;
 
@@ -39,7 +40,7 @@ public sealed partial class Battle
     /// <summary>
     /// FUN_00bfb3d0(unit), the rune share: over the unit's spell list (vf 0x248 = 00a73a50: the creature's own list, an empty
     /// one under Phantom, effect 0x28) the runes (FUN_00a345b0: spell record +0x88 = 5) each add 3 to the total and, by their
-    /// state FUN_0041a040, 3 (state 0), 1 (states 1 and 2) or 0 (state 3); share = sum / total, 0 without runes. The runes
+    /// state FUN_0041a040, 3 (state 0), 1 (states 1 and 2) or 0 (state 3); share = sum / total (x87: chopped), 0 without runes. The runes
     /// in a creature's list are its hero's (FUN_0041a250 from the set-up FUN_00c54f50: a creature of town 9, Fortress, gets
     /// every rune of the hero's book, hero vf 0xcc), so this is 0 for every other stack. See <see cref="AiRuneState"/>.
     /// </summary>
@@ -55,7 +56,7 @@ public sealed partial class Battle
             total += 3;
             sum += AiRuneState(h, u, sp) switch { 0 => 3, 1 or 2 => 1, _ => 0 };
         }
-        return total > 0 ? (float)sum / total : 0f;
+        return total > 0 ? X87.Div(sum, total) : 0f;   // 00bfb472: FILD sum, FIDIV total, FSTP float (chopped)
     }
 
     /// <summary>

@@ -52,7 +52,7 @@ public class AiCombatGapTests(GameDataFixture f)
         Assert.Equal(0, OriginalBattleAI.ExeManaLimit(99, 100, 50));      // our damage below the enemy health: no limit
         Assert.Equal(0, OriginalBattleAI.ExeManaLimit(100, 100, 50));     // d = h: (1 − 1) · mana
         Assert.Equal(25, OriginalBattleAI.ExeManaLimit(200, 100, 50));    // keep (1 − h/d) of the mana
-        Assert.Equal(45, OriginalBattleAI.ExeManaLimit(1000, 100, 50));   // d = 10h: still the formula (0.9f · 50 = 45 in single precision)
+        Assert.Equal(44, OriginalBattleAI.ExeManaLimit(1000, 100, 50));   // d = 10h: still the formula; x87 chop: 1 − chop(0.1) → 0.89999998f, · 50 → 44.999998 → 44 (was 45 rounded to nearest)
         Assert.Equal(33, OriginalBattleAI.ExeManaLimit(300, 100, 50));    // (1 − 1/3) · 50 = 33.3 truncated
         Assert.Equal(50, OriginalBattleAI.ExeManaLimit(1001, 100, 50));   // above 10h: the whole mana
     }
@@ -475,7 +475,7 @@ public class AiCombatGapTests(GameDataFixture f)
         // Strong Rune: a re-activation is state 1 (1 of 3); a rune already used this turn state 2 (1 of 3).
         h.Perks.Add(Sk.StrongRune);
         Assert.Equal(1, rb.AiRuneState(h, d, f.Db.Spell("SPELL_RUNE_OF_CHARGE")!));
-        Assert.Equal(1f / 3f, rb.AiRuneShare(d));
+        Assert.Equal(H5.Core.Numerics.X87.Div(1, 3), rb.AiRuneShare(d));
         // A rune the army cannot pay for: state 3.
         h.Resources = new int[7];
         Assert.Equal(3, rb.AiRuneState(h, d, f.Db.Spell("SPELL_RUNE_OF_CHARGE")!));

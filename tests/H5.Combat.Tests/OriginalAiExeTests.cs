@@ -22,18 +22,21 @@ public class OriginalAiExeTests(GameDataFixture f)
     }
 
     [Fact]
-    public void DecisionsUseTheRowOfTheGameDifficultyAndSide()   // FUN_008d0840 → FUN_00a2f0d0
+    public void DecisionsUseTheHeroicRowOnEveryGameDifficulty()   // FUN_008d0840 → FUN_00a2f0d0, CCombat ctor 00af7280 (+0x94 = 4)
     {
         var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));
         b.Begin();
         b.State.AiControlled = new[] { true, true };
         int side = b.SideToAct ?? 0;
-        var easy = new OriginalBattleAI { GameDifficulty = 0 };
-        easy.Decide(b, side);
-        Assert.Equal(AiDifficulty.Normal, easy.LastRow);
-        var hard = new OriginalBattleAI { GameDifficulty = 2 };
-        hard.Decide(b, side);
-        Assert.Equal(AiDifficulty.Heroic, hard.LastRow);
+        // A computer side: the combat's own difficulty CCombat+0x94 is always 4 → level 6, the Heroic row, on every game
+        // difficulty (was: the game difficulty, Easy / Normal → the Normal row).
+        foreach (int d in new[] { 0, 1, 2, 3 })
+        {
+            var ai = new OriginalBattleAI { GameDifficulty = d };
+            ai.Decide(b, side);
+            Assert.Equal(6, ai.LastLevel);
+            Assert.Equal(AiDifficulty.Heroic, ai.LastRow);
+        }
         // The same AI playing for a human (auto combat) uses level 5.
         var auto = new OriginalBattleAI { GameDifficulty = 0, HumanSides = new[] { true, true } };
         auto.Decide(b, side);
@@ -173,7 +176,7 @@ public class OriginalAiExeTests(GameDataFixture f)
         b.Begin();
         b.State.Active = b.State.Units[0].Id;
         b.State.AiControlled = new[] { true, true };
-        var normal = new OriginalBattleAI { GameDifficulty = 1 };   // Normal row: ConsiderOnlyShortestPathToEnemy
+        var normal = new OriginalBattleAI { RowOverride = AiDifficulty.Normal };   // Normal row: ConsiderOnlyShortestPathToEnemy
         normal.Decide(b, 0);
         int strikes = normal.LastCandidates.Count(c => c.Command is AttackCmd);
         // MMH55 sets ConsiderOnlyShortestPathToEnemy false on every row: Normal keeps every strike cell too.

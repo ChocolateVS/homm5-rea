@@ -1,3 +1,5 @@
+using H5.Core.Numerics;
+
 namespace H5.Combat.AI;
 
 /// <summary>
@@ -21,8 +23,9 @@ namespace H5.Combat.AI;
 public sealed partial class OriginalBattleAI : ISteppedBattleAI
 {
     /// <summary>
-    /// Game difficulty on the script scale (AdvState.Difficulty: 0 Easy, 1 Normal, 2 Hard, 3 Heroic). The exe reads
-    /// the engine value through the combat (vf 0x38 → CCombat+0x94) in FUN_008d0840.
+    /// Game difficulty on the script scale (AdvState.Difficulty: 0 Easy, 1 Normal, 2 Hard, 3 Heroic). Not read by the
+    /// exe's combat AI: FUN_008d0840 and the flee decision take the combat's own value (vf 0x38 → CCombat+0x94,
+    /// <see cref="ExeCombatDifficulty"/>), which the game difficulty never reaches.
     /// </summary>
     public int GameDifficulty { get; init; } = 1;
     /// <summary>
@@ -127,7 +130,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         LastMode = mode;
         var coefs = _stats.CompareCoefs;
         bool human = HumanSides is { } hs ? hs[side] : !s.AiControlled[side];
-        LastLevel = ExeThinkLevel(human, EngineDifficulty(GameDifficulty));
+        LastLevel = ExeThinkLevel(human, ExeCombatDifficulty);
         LastRow = RowOverride ?? ExeRow(LastLevel);
         var diff = _stats.Difficulty[(int)LastRow];
 
@@ -201,12 +204,24 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
 
     // ---------------------------------------------------------------- think level and row
 
+    /// <summary>
+    /// CCombat+0x94 (combat vf 0x38 = 00af7e70), the "engine difficulty" FUN_008d0840 and the flee decision (004f6670) read:
+    /// the constructor 00af7280 sets 4 (and +0x138 = 0, combat vf 0x110 = 00af7f30); the only other writer is the save
+    /// restore 00af8640 (CCombat's operator&amp; through its +0x19c base: chunk 7 = +0x94 and chunk 0x1f = +0x138, 4 raw
+    /// bytes each, saver vf 0x28), which reloads what the object held. The five callers of the factory 00af7520 (00432d30,
+    /// 007a9e60, 007e1e40, 007e2ca0, 00a77b10) set the combat up through vf 4 (+0x134), vf 0x2c (+0xb4) and the objects
+    /// vf 0xc (+0xd4) / vf 0x10 (+0x174) return, never +0x94 / +0x138, and no store of the exe at +0x94 / +0x138 or at
+    /// those offsets from the +8 / +0x19c / +0x1ac bases reaches a CCombat. So a computer side thinks at level
+    /// FUN_004f66c0(4) = 6 (the DifficultyHeroic row) and its flee test passes the difficulty gate and takes no difficulty offset off the threshold (004f6680: 0 for engine 4), on every game difficulty.
+    /// </summary>
+    public const int ExeCombatDifficulty = 4;
+
     /// <summary>Engine difficulty (0 Normal, 1 Easy, 2 Hard, 3 Heroic) from the script scale; inverse of the script map 00a33780.</summary>
     public static int EngineDifficulty(int script) => script switch { 0 => 1, 1 => 0, 2 => 2, _ => 3 };
 
     /// <summary>
     /// Think level (think +0x18, set to 4 by the constructor FUN_008d27a0, then FUN_008d0840): a nested look-ahead
-    /// think → 2 (not ported); combat vf 0x110 (CCombat+0x138) 1 → 3, 2 → 1 (never set by our battles); otherwise a
+    /// think → 2 (not ported); combat vf 0x110 (CCombat+0x138, always 0: see <see cref="ExeCombatDifficulty"/>) 1 → 3, 2 → 1; otherwise a
     /// human side → max(level, 5) = 5, a computer side → FUN_004f66c0(engine difficulty): 0, 1 → 0; 2 → 4; 3 → 5; 4 → 6.
     /// </summary>
     public static int ExeThinkLevel(bool humanSide, int engineDifficulty)
@@ -276,13 +291,14 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
 
     /// <summary>
     /// FUN_00a2f280's damage rule: d = our damage (FUN_00bfa1b0 of our half vs the enemy's), h = the enemy health
-    /// (value [6]), both as floats. d &lt; h → 0; d ≤ 10·h (00e22820) → trunc((1 − h/d) · mana) in single precision; else the whole mana.
+    /// (value [6]), both FILD → FSTP float (chopped). d &lt; h → 0; d ≤ chop(h · 10) (00e22820) → FISTP (chop control word)
+    /// of chop(chop(1 − chop(h / d)) · mana) (x87, 0x00a2f33f..0x00a2f398); else the whole mana.
     /// </summary>
     public static int ExeManaLimit(int ourDamage, int enemyHealth, int mana)
     {
-        float d = ourDamage, h = enemyHealth;
+        float d = X87.Chop(ourDamage), h = X87.Chop(enemyHealth);
         if (d < h) return 0;
-        if (d <= h * 10f) return (int)((1f - h / d) * mana);
+        if (d <= X87.Mul(h, 10f)) return X87.Fist(X87.Mul(X87.Sub(1f, X87.Div(h, d)), mana));
         return mana;
     }
 
