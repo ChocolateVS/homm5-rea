@@ -109,6 +109,21 @@ The source is premultiplied by the vertex colour's own alpha, so the colour keys
   (also kept at CGScene +0x120, a 16-bit field cleared by the ctor; its value per caller is not traced). On the shader path 0x00f47b84 is a constant 1 (static data, only read:
   0x009b11b5, 0x00c45343, 0x00c455a0), so ps 0x2b always runs there; ps 0x2a and its stage-1 texel are unused,
   and 0x009b1190 sets D3DRS_ALPHAREF (0x18) = 0x00ffcb08 instead.
+* Checked again from the bytecode (its embedded D3DX assembly listing agrees): vs 0x29 reads the colour as
+  `dcl_tangent0 v4`, the vertex declaration 0x00f47a90 gives tangent0 = offset 0x18, type D3DCOLOR (so 0..1 RGBA, no
+  ×2 / ×4); `mul oD0.xyz, v4.xyz, v4.w`, `mov oD0.w, v4`; fog `r0 = max(min(clip.w · c19.x + c19.y, v0.z · c19.z +
+  c19.w), c0.x)`, `oD1.w = r0`, `oFog = c1.x + r0 − v4.w`, `oD1.xyz = (c1.x + r0 − v4.w) · c20`. c0 = 0, c1 = 1
+  (FUN_009b01f0, set once with c2 = (0.5, 1, 2, 4), c6 = (1/2048, …)); c19 / c20 = the distance / height fog terms
+  and the fog colour (FUN_009add40, from the scene's fog block whenever it changes). oFog and oD1.rgb are unused on
+  this path: 0087e220 sets fog mode 0 (FUN_009aeb60(0) → 009ade70: D3DRS_FOGENABLE = 0) before the shader path's
+  set-up, and ps 0x2b reads only v1.a. The CPU colour is the colour key × instance intensity (0x00b67db0, no scale).
+* Render mode (the 5th argument of vf 0x54, from its only caller FUN_00b73ec0, whose callers 0x00b7468f / 0x00b74a90
+  pick it): 0 when FUN_009acfc0 (byte 0x0100296f) is set — FUN_00a40ff0 sets it when `gfx_tnl_mode` is 1 or the device
+  reports no vertex / pixel shader version (0x010025c4 / 0x010025cc; also the device-failure path 0x00a410c0); the
+  profiles have no `gfx_tnl_mode`, so it is 0 on shader hardware. Otherwise by the view's type [+0x8c] (jump tables
+  0x00b7471c / 0x00b74b8c): 0 → mode 2, 1 → 3, 2 → 1, 3 → 4, other → 1. Modes 3 / 4 draw no particles. In mode 2 the
+  pass struct's +0 dword is the first dword of FUN_00b73ec0's 4th argument (0x00a91bde), which is 0 or the
+  `[+0x14]` resource pointer of `[[[view+0x14]+0x24]+0x18]` (0x00b73f97); which view types the screens use is not traced.
 * So the main scene draws `src.rgb = t.rgb · c.rgb · c.a · f`, `src.a = t.a · c.a · f` (f = vs 0x29 fog
   visibility, oD1.w, clamped to [0, 1]), blended ONE / INVSRCALPHA in gamma space on the 8-bit target. No light
   term. The fixed-function path (mode 0) gives `min(1, 4 · t.rgb · c.rgb · k.rgb · c.a)`, `t.a · c.a · k.a`,
@@ -116,7 +131,7 @@ The source is premultiplied by the vertex colour's own alpha, so the colour keys
   passed by 0x0087f070 from pass +0x118 = +0x144 (lit, 0x0087f120 arg 2) / +0x148, set by the ctor 0x0087fad0
   from the scene light object `[[CGScene+0x78]+0x2c]` / `+0x28` (call sites 0x00a8de80, 0x00a91af9,
   0x00a91b3b; 0x00a8cc94 passes 0, 0)).
-  H5Reborn draws the main-scene form (`EffectAssets.ParticleShader`, both renderers), without f.
+  H5Reborn draws the main-scene form (`EffectAssets.ParticleShader`, both renderers), with f.
 * `CONVERT_TRANSPARENT` — RGB premultiplied by alpha (RGB ≤ A in every pixel).
 * `CONVERT_TRANSPARENT_ADD` — alpha = 0 everywhere, so the colour adds.
 * `CONVERT_ORDINARY` — straight alpha (colour where A = 0). The conversion is done at export (the
@@ -147,7 +162,8 @@ exists in the original.
   wrappers; no shader files); premultiplied/straight-alpha as above is assumed.
 * `CONVERT_ORDINARY` premultiply on load for the effect models is H5Reborn's (see above; the model blend
   itself is not traced).
-* Particles: the fog visibility f (vs 0x29 oD1.w, constants c19 / c0 / c1) is not ported; the fixed-function
+* Particles: the fog visibility f is ported with the scene fog's h5_fog_factor (per vertex, as oD1.w); for a light
+  record without DistanceFog / HeightFog the exe's c19 values are not traced (H5Reborn uses f = 1). The fixed-function
   form (render mode 0, and mode 2 when its argument's flag byte is set; × 4 · instance colour k) is not ported,
   and which screens draw through mode 0 / with that flag is not identified (GAP).
 * `L_LIT` particle lighting, `IsCrown`, `GlueToBone`, wind, decals (`SpellVisual.Decal`) not implemented.

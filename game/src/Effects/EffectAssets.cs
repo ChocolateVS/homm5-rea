@@ -38,12 +38,21 @@ public static class EffectAssets
             #define H5_SCREEN_BLEND
             #include "res://src/Render/H5Lit.gdshaderinc"
             uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
+            varying float v_fog;
+            void vertex() {
+                // vs 0x29: oD1.w = max(min(depth · c19.x + c19.y, z · c19.z + c19.w), c0.x = 0), saturated as a colour —
+                // the scene's distance / height fog visibility (c19 from FUN_009add40), per vertex.
+                vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+                v_fog = h5_fog_factor(-(VIEW_MATRIX * vec4(wp, 1.0)).z, wp.y);
+            }
             void fragment() {
                 vec4 t = texture(atlas, UV);
                 // H5_Game.exe main-scene particle pass (docs/formats/effects.md): vs 0x29 oD0 = (c.rgb · c.a, c.a),
-                // ps 0x2b r0 = t0 · v0 (· fog v1.a, not ported), blended ONE / INVSRCALPHA in gamma space on the
-                // 8-bit target (h5_blend_premul: Forward+ blends in linear space). The texel is the DDS as stored.
-                vec4 b = h5_blend_premul(h5_gamma(t.rgb) * COLOR.rgb * COLOR.a, t.a * COLOR.a, H5_SCREEN_DST);
+                // ps 0x2b r0 = t0 · v0 · v1.a (v1.a = the fog visibility; hardware fog is off: 0087e220 sets fog mode 0),
+                // blended ONE / INVSRCALPHA in gamma space on the 8-bit target (h5_blend_premul: Forward+ blends in
+                // linear space). The texel is the DDS as stored.
+                float k = COLOR.a * v_fog;
+                vec4 b = h5_blend_premul(h5_gamma(t.rgb) * COLOR.rgb * k, t.a * k, H5_SCREEN_DST);
                 ALBEDO = b.rgb;
                 ALPHA = b.a;
             }
