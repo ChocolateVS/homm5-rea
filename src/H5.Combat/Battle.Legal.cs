@@ -112,7 +112,8 @@ public sealed partial class Battle
         }
         foreach (var ab in UnitAbilities(unit))
             la.Abilities.Add(new AbilityOption { Ability = ab.Id, Targeting = ab.Targeting, Targets = AbilityTargets(ab, la.Side, unit) });
-        if (unit.IsWarMachine) { la.CanDefend = false; }
+        // A war machine may defend: the combat screen enables Defend whenever a unit awaits a command (005446c0 mode 0x80 /
+        // 0x100 / 8) and CDefendCreatureCmd (004e0280 → unit vf 0x204) has no war-machine test (see DoDefend).
         return la;
     }
 

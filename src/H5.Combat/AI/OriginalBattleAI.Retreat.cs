@@ -98,7 +98,7 @@ public sealed partial class OriginalBattleAI
     {
         if (NextOwnTurnLimit(b, side) is not double limit) { yield return false; yield break; }
         if (!DiesWithin(CombatValue.Of(b, side), 2.0)) { yield return false; yield break; }
-        var sim = new Battle(b.Db, b.State.Clone());
+        var sim = new Battle(b.Db, b.State.Clone()) { InThink = true };
         var ai = new OriginalBattleAI
         {
             GameDifficulty = GameDifficulty, HumanSides = HumanSides, RowOverride = RowOverride, Retreats = false, _stats = _stats,

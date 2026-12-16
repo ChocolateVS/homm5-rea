@@ -14,6 +14,12 @@ public sealed partial class Battle
     public BattleState State => S;
     public GameDatabase Db { get; }
     RpgStats Stats => Db.Stats;
+    /// <summary>
+    /// A copy an AI or a query plays commands on (not a real battle): an automatic war machine of a human side then waits
+    /// as a decision point instead of thinking inside the battle (<see cref="AutoMachineTurn"/>), so a think does not nest
+    /// another think per simulated command.
+    /// </summary>
+    internal bool InThink { get; init; }
     internal List<BattleEvent> _ev = new();
     const double Eps = 1e-9;
 
@@ -121,7 +127,7 @@ public sealed partial class Battle
         S.AutoCombat ??= new[] { false, false };
         S.AutoCombat[c.Side] = c.On;
         // Auto combat off while a machine or tower of the side waits for the AI only because of it: the turn goes on as
-        // it would have without auto combat (the engine's own choice, Battle.AiDrivesMachine).
+        // it would have without auto combat (Battle.AiDrivesMachine; a machine with its perk then waits for the player).
         if (!c.On && S.Phase == BattlePhase.Combat && S.Active is int a && !Actor.IsHero(a) && S.Unit(a) is { } u
             && u.Side == c.Side && u.Alive && !AiDrivesMachine(u))
         {
@@ -408,6 +414,9 @@ public sealed partial class Battle
         // Bad morale is rolled when the gauge crosses 1.0 in the clock tick, not here (ReadyHook, Battle.Sweep17.cs).
 
         if (u.IsWarMachine) return WarMachineTurn(u);
+        // A siege tower always plays itself (00af2c60 → 00bbcb40 kind 4: the combat AI's think picks its shot) — a human
+        // defender's tower too; a computer side's tower waits for that side's AI (TowerAwaitsAi).
+        if (IsSiegeTower(u) && !S.AiControlled[u.Side] && !S.Simulated) return AutoMachineTurn(u);
         if (u.IsObject) { if (TowerAwaitsAi(u)) return true; ObjectTurn(u); return false; }
 
         if (u.GetEffect("SPELL_BERSERK") is { } frenzy)
@@ -580,6 +589,9 @@ public sealed partial class Battle
         }
         if (CheckActive(c, c.ActorId, out var u) is { } err) return err;
         if (IsSiegeTower(u)) return DoTowerCommand(u, null);   // a computer side's tower: "Chose defend" ends its turn
+        // A war machine's defend (unit vf 0x204 = the base 00a6b420, not the creature's 008a6be0): the turn ends and the
+        // log gets its line; no defending posture, Preparation, rage or Take Roots.
+        if (u.IsWarMachine) { Emit(new Defended(u.Id)); EndAction(u.Id, 0); return null; }
         DefendEffects(u);
         EndAction(u.Id, 0);
         return null;

@@ -165,8 +165,9 @@ public sealed class CombatValue
     /// ×1.1 under Rune of Etherealness, FISTP chop; 1 for a Phantom copy), [6] += hp, a2 += (defence + 1)·hp; creatures
     /// also [8] += hp, a3 += (defence + 1)·hp. Averages: [4] = a0/[3], [5] = a1/[3], [7] = a2/[6], [9] = a3/[8],
     /// [11] /= a4, [13] /= a5, [15] /= a6.
-    /// [0] is 0 for every unit: its source, the unit vf 0x84 object (+= its vf 0xc), is null on the creature (008ae290),
-    /// hero (00bc2b50) and war-machine (00a76cf0) unit interfaces (all → FUN_00c98940).
+    /// [0]: the unit vf 0x84 object (+= its vf 0xc) is null on the creature (008ae290), hero (00bc2b50) and war-machine
+    /// (00a76cf0) unit interfaces (all → FUN_00c98940); a siege tower's (00bff090) adds its shot damage (00bfdfb0) —
+    /// GAP-detail: towers are left out here (objects are skipped).
     /// [2] += <see cref="Battle.AiSpellPotential"/> (FUN_00bfa360(10, 0)) for each walker and flyer and, in FUN_00bfbe50, for
     /// the army's hero. The bonus is <see cref="ExeBonus"/> (FUN_00bfb4b0). The harpy rule: with FUN_00a2f8f0(enemy army)
     /// (<see cref="NoRangedThreat"/>) a stack with Strike and Return + No Enemy Retaliation (FUN_00a2f130) is a shooter.

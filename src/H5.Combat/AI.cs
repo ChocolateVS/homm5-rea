@@ -46,7 +46,7 @@ public sealed class GreedyBattleAI : IBattleAI
         double bestScore = double.NegativeInfinity;
         foreach (var (cmd, heuristic) in candidates)
         {
-            var sim = new Battle(b.Db, s.Clone());
+            var sim = new Battle(b.Db, s.Clone()) { InThink = true };
             var r = sim.Apply(cmd);
             if (!r.Ok) continue;
             double score = Evaluate(sim, side) - baseline + heuristic;

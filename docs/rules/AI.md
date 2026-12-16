@@ -72,7 +72,7 @@ Per-decision ledger with addresses and status: `docs/rules/AUDIT_AI.md`, section
   means of (stat + 1) (FUN_00bf9ee0); health ×1.4 incorporeal (×1.1 Rune of Etherealness), 1 for a Phantom copy.
   The contact matrix FUN_004b23b0: per creature size a flood of the free positions (own stacks expanded, the others on
   their far corner, all blocking), stacks bordering one region are in contact; adjacent stacks always (`Contact`).
-  **exact** (`CombatValue.Fill`). [0] = 0 (unit vf 0x84 null for every unit class); [2] = FUN_00bfa360(10, 0) of the walkers,
+  **exact** (`CombatValue.Fill`). [0] = 0 for creatures, heroes and war machines (unit vf 0x84 null), but a siege tower (CCombatTownBuilding, vf 0x84 = its building interface 00bff090) adds its shot damage (building vf 0xc = 00bfdfb0) — GAP: ours leaves towers out of the value (`CombatValue.Fill` skips objects; whether a tower adds other terms, e.g. health, is not traced); [2] = FUN_00bfa360(10, 0) of the walkers,
   flyers and the hero (best damage spell, min(casts, 10) · damage / 10; `Battle.AiSpellPotential`); the bonus FUN_00bfb4b0
   (`ExeBonus`: morale · luck, disabled time, initiative, speed, shooter flags, ATB, mana; clamp 0..13) and the health terms
   (Celestial Shield ×1.25, Deflect Arrows ((1 − s) + s/(1 − g)) · hp · hp, defence ×2 under 0x13d) **exact** as far as

@@ -141,7 +141,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         {
             if (!cache.TryGetValue(c.Command, out var r))
             {
-                var sim = new Battle(b.Db, s.Clone());
+                var sim = new Battle(b.Db, s.Clone()) { InThink = true };
                 bool applied = sim.Apply(c.Command).Ok;
                 yield return null;
                 r = applied ? (CombatValue.Of(sim, side, chance), la.IsHero ? sim.State.Heroes[side].Mana : 0) : (null, 0);
@@ -292,8 +292,14 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         return cand.MovePrice < cur.MovePrice;
     }
 
+    /// <summary>
+    /// "End of choose. Chose defend." (008d1cb0): despite the log text the record is a CWaitCreatureCmd (vtable 00e17ddc, RTTI
+    /// .?AVCWaitCreatureCmd; the defend command is CDefendCreatureCmd, vtable 00e17db8), whose execute 004e0330 calls the unit's
+    /// wait (vf 0x210: creature 008a1990 → base 00a6b570, ATB 0.5), with no once-per-turn test. A tower (no wait) keeps its
+    /// turn end (<see cref="DefendCmd"/> → <c>DoTowerCommand</c>).
+    /// </summary>
     static BattleCommand Defend(LegalActions la, int side) =>
-        la.CanDefend && !la.IsHero ? new DefendCmd(la.Actor) { Side = side } : new WaitCmd(la.Actor) { Side = side };
+        la.CanWait || la.IsHero ? new WaitCmd(la.Actor) { Side = side } : new DefendCmd(la.Actor) { Side = side };
 
     // ---------------------------------------------------------------- spell tables
 

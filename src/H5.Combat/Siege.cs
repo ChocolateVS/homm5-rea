@@ -379,25 +379,6 @@ public sealed partial class Battle
         return 1;
     }
 
-    /// <summary>Automatic catapult turn (no Catapult perk, or AI-controlled): shoots at random valid targets.</summary>
-    bool CatapultTurn(Unit u)
-    {
-        var h = HeroOf(u);
-        if (S.Siege == null) { FinishTurn(u, 0, allowMorale: false); return false; }
-        if (h.HasPerk(Sk.Catapult) && !S.AiControlled[u.Side] && h.Present && CatapultTargets().Count > 0) return true;
-        if (AiDrivesMachine(u) && CatapultTargets().Count > 0) return true;   // the computer side's combat AI (FUN_008d5c00)
-        // One action: the aimed building is chosen once and receives all shots (exe FUN_00b3bb50 loop);
-        // every shot rolls its own hit chance and may stray (FUN_00b3b7d0).
-        var targets = CatapultTargets();
-        if (targets.Count > 0)
-        {
-            var aimed = targets[S.Rng.Range(0, targets.Count - 1)];
-            for (int i = 0; i < WarMachineShotsPerAction(u) && u.Alive; i++) CatapultShot(u, aimed);
-        }
-        FinishTurn(u, 0, allowMorale: false);
-        return false;
-    }
-
     /// <summary>Manual catapult shot (Catapult perk): the target cell selects the building.</summary>
     string? DoCatapultShot(Unit u, UseAbilityCmd c)
     {
@@ -425,8 +406,8 @@ public sealed partial class Battle
 
     void TowerTurn(Unit tower)
     {
-        // GAP: in the exe the CombatAI think picks the target on both sides (the human side's towers too: think level 5;
-        // 008d6940 → 008d3950(0), scored by 008d5eb0); here a tower without a computer owner keeps the most valuable stack.
+        // The engine's choice, reached only by a computer side's tower without targets (the human defender's towers go to
+        // the think: Battle.BeginTurn → AutoMachineTurn): the most valuable visible attacking stack.
         var target = TowerTargets(tower).OrderByDescending(o => (double)o.Count * o.Power).ThenBy(o => o.Id).FirstOrDefault();
         if (target != null) TowerShot(tower, target);
         if (S.Phase != BattlePhase.Finished) FinishTurn(tower, 0, allowMorale: false);

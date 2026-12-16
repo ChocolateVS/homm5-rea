@@ -1388,58 +1388,82 @@ public sealed partial class Battle
 
     // ------------------------------------------------------------------ automatic actors
 
-    /// <summary>War machine turn. Returns true if the player controls it (has the matching perk).</summary>
+    /// <summary>
+    /// War machine turn; true when it waits for a command. The combat's turn loop (FUN_00af5930 → FUN_00af2c60) first asks
+    /// the unit whether it plays itself (unit vf 0xd8; a war machine: FUN_00a75f10, <see cref="MachineIsAutomatic"/>) and
+    /// then plays it inside the combat (FUN_00bbcb40: a think FUN_008d27a0(unit, 0) → FUN_008d6a70, its record executed),
+    /// before the combat screen (FUN_0053f400) sees the unit. A machine that does not play itself waits for its side's
+    /// owner: the player, or the side's combat AI (computer side, auto combat, a combat nobody plays).
+    /// </summary>
     bool WarMachineTurn(Unit u)
     {
-        var h = HeroOf(u);
-        switch (u.CreatureId)
-        {
-            case "WAR_MACHINE_BALLISTA":
-                if (h.HasPerk(Sk.Ballista) && !S.AiControlled[u.Side] && h.Present) return true;
-                if (AiDrivesMachine(u) && CanShoot(u) && GetLegalActions() is { Shoot.Count: > 0 }) return true;
-                {
-                    // Automatic ballista: one action, all its shots at one target (FUN_00a65260 loop).
-                    var target = S.Living.Where(o => o.Side != u.Side && o.Kind == UnitKind.Creature && !o.HasEffect(H5.Combat.Fx.Invisible))
-                        .OrderByDescending(o => (double)o.Count * o.Power).ThenBy(o => o.Id).FirstOrDefault();
-                    if (target != null) PerformRangedAttack(u, target);
-                    if (CheckEnd()) return false;
-                }
-                FinishTurn(u, 0, allowMorale: false);
-                return false;
-            case "WAR_MACHINE_CATAPULT":
-                return CatapultTurn(u);
-            case "WAR_MACHINE_FIRST_AID_TENT":
-                if (h.HasPerk(Sk.FirstAid) && !S.AiControlled[u.Side] && h.Present && u.Shots > 0) return true;
-                // Only with a stack the tent can treat: the think's records on undead / mechanical stacks fail, and with none
-                // left it defends ("Chose defend"), the turn end below.
-                if (AiDrivesMachine(u) && u.Shots > 0 && (S.LivingOf(u.Side).Any(o => o.Kind == UnitKind.Creature && IsLiving(o))
-                    || h.HasPerk(Sk.PlagueTent) && S.Living.Any(o => o.Side != u.Side && o.Kind == UnitKind.Creature && IsLiving(o)))) return true;
-                var heal = BestTentTarget(u);
-                if (heal != null && u.Shots > 0) TentHeal(u, heal);
-                FinishTurn(u, 0, allowMorale: false);
-                return false;
-            default:
-                FinishTurn(u, 0, allowMorale: false);
-                return false;
-        }
+        if (u.CreatureId == "WAR_MACHINE_CATAPULT" && S.Siege == null) { FinishTurn(u, 0, allowMorale: false); return false; }
+        if (MachineIsAutomatic(u) && !S.AiControlled[u.Side] && !S.Simulated) return AutoMachineTurn(u);
+        return true;
     }
 
     /// <summary>
-    /// A computer side's Ballista, Catapult and First Aid Tent take their turn from the side's combat AI: the combat screen
-    /// (FUN_0053f400) hands every unit of a computer army to the army's NWorld::CCombatAI (FUN_0056fef0 → FUN_0054b650),
-    /// whose generator FUN_008d6940 has a war-machine branch (OriginalBattleAI.MachineRecords). The engine's own choice
-    /// below stays for a human side's machine without the perk outside auto combat (the screen waits for the player's input
-    /// there: FUN_0053f400 hands a human army's unit to the AI only in auto combat or when the army's vf 0x30 = FUN_004d9000
-    /// holds; how the exe then plays a machine without its perk is not traced) and for the Ammo Cart (the exe AI generates
-    /// nothing for it and defends). A side in auto combat (<see cref="AutoCombatCmd"/>: FUN_0053ee80, the screen byte set by
-    /// FUN_0054b930) is handed to the AI like a computer side. A combat nobody plays (quick combat, the exe's simulated
-    /// combat) is played by the combat AI for both armies, so every machine there goes to it.
+    /// The war machine's vf 0xd8 (FUN_00a75f10, via the thunk 00a76e20 in slot 0xd8 of vtable 00e70594): it plays itself
+    /// unless its hero (army vf 0xc) is present and has the machine's perk (hero vf 0x290): Ballista (type 1) HERO_SKILL_BALLISTA
+    /// (0x17), Catapult (2) HERO_SKILL_CATAPULT (0x18), First Aid Tent (3) HERO_SKILL_FIRST_AID (0x16) and then also at least two
+    /// entries in its castable list (vf 0x248; ours: its abilities, First Aid and the Plague Tent) or a target for its first-aid
+    /// entry 0xbd (FUN_00982be0); any other machine (the Ammo Cart) always plays itself.
+    /// GAP-detail: a byte of the machine (interface − 0x60) makes it never play itself; its writer is not identified.
+    /// </summary>
+    internal bool MachineIsAutomatic(Unit u)
+    {
+        var h = HeroOf(u);
+        if (!h.Present) return true;
+        switch (u.CreatureId)
+        {
+            case "WAR_MACHINE_BALLISTA": return !h.HasPerk(Sk.Ballista);
+            case "WAR_MACHINE_CATAPULT": return !h.HasPerk(Sk.Catapult);
+            case "WAR_MACHINE_FIRST_AID_TENT":
+                if (!h.HasPerk(Sk.FirstAid)) return true;
+                var abilities = UnitAbilities(u).ToList();
+                if (abilities.Count >= 2) return false;
+                return !abilities.Any(ab => ab.Id == "FIRST_AID" && AbilityTargets(ab, Controller(u), u).Count > 0);
+            default: return true;
+        }
+    }
+
+    H5.Combat.AI.OriginalBattleAI? _autoThink;
+
+    /// <summary>
+    /// A human side's war machine that plays itself (<see cref="MachineIsAutomatic"/>): FUN_00bbcb40 runs the combat AI's
+    /// think for it (FUN_008d27a0 with the flag argument 0; no flee decision, unlike the army's CCombatAI vf 0 = 00c97930) and
+    /// executes the chosen record — a shot, a heal, a catapult shot, or the "Chose defend" wait (no record at all: the Ammo
+    /// Cart). A human side's think level is 5 whatever the game difficulty (FUN_008d0840), so the battle needs no outside
+    /// AI settings. Inside an AI's own simulation (<see cref="InThink"/>) the machine waits as a decision point instead.
+    /// A computer side's machine stays with that side's AI (GAP-detail: there the exe also skips the flee decision and
+    /// passes the flag 0; ours asks the side's CCombatAI port, which runs the flee decision first).
+    /// </summary>
+    bool AutoMachineTurn(Unit u)
+    {
+        if (InThink) return true;
+        _autoThink ??= new H5.Combat.AI.OriginalBattleAI { Retreats = false };
+        var cmd = _autoThink.Decide(this, Controller(u));
+        string? err = cmd switch
+        {
+            ShootCmd c => DoShoot(c),
+            UseAbilityCmd c => DoAbility(c),
+            WaitCmd c => DoWait(c),
+            DefendCmd c => DoDefend(c),
+            _ => "unexpected command",
+        };
+        if (err == null) return true;   // the command's EndAction already advanced to the next decision
+        FinishTurn(u, 0, allowMorale: false);
+        return false;
+    }
+
+    /// <summary>
+    /// A machine or tower whose side's combat AI plays it: the combat screen (FUN_0053f400) hands every unit of a computer
+    /// army to the army's NWorld::CCombatAI (FUN_0056fef0 → FUN_0054b650), whose generator FUN_008d6940 has a war-machine
+    /// branch (OriginalBattleAI.MachineRecords); a side in auto combat (<see cref="AutoCombatCmd"/>: FUN_0053ee80, the screen
+    /// byte set by FUN_0054b930) likewise; a combat nobody plays (quick combat) is played by the combat AI for both armies.
+    /// A human army's unit outside auto combat waits for the player unless the army's vf 0x30 (FUN_004d9000) holds.
     /// </summary>
     bool AiDrivesMachine(Unit u) => S.AiControlled[u.Side] || S.Simulated || (S.AutoCombat?[u.Side] ?? false);
-
-    Unit? BestTentTarget(Unit tent) =>
-        S.LivingOf(tent.Side).Where(o => o.Kind == UnitKind.Creature && IsLiving(o) && (o.TopHealth < o.MaxHealthCache || HeroOf(tent).HasPerk(Sk.FirstAid) && o.Count < o.InitialCount))
-            .OrderByDescending(o => o.MaxHealthCache - o.TopHealth).ThenBy(o => o.Id).FirstOrDefault();
 
     /// <summary>First Aid Tent heal (exe FUN_00977190): 10/20/50/100 by War Machines mastery, +5 per level for
     /// HERO_SPEC_EMPIRIC, then doubled by Ring of Machine Affinity.</summary>

@@ -16,7 +16,7 @@ public sealed partial class Battle
     {
         var list = new List<(int Actor, double Time)>();
         if (S.Phase != BattlePhase.Combat || count <= 0) return list;
-        var sim = new Battle(Db, S.Clone());
+        var sim = new Battle(Db, S.Clone()) { InThink = true };
         if (S.Active is int active)
         {
             list.Add((active, S.Time));

@@ -60,7 +60,7 @@ public sealed partial class Battle
         int dmg;
         try
         {
-            var sim = new Battle(Db, S.Clone());
+            var sim = new Battle(Db, S.Clone()) { InThink = true };
             var st = sim.S.Unit(targetId)!;
             double baseDmg = sim.SpellBaseDamage(sp, sp, m, power);
             if (sim.SpellDamageFinal(st, sp, baseDmg, side, ignoreResist: false, sim.S.Heroes[side], rollLuck: false) is not double d) return null;

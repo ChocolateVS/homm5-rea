@@ -11,10 +11,11 @@ namespace H5.Combat.Tests;
 public class AiWarMachineTests(GameDataFixture f)
 {
     // Preset 0 (Ving) brings a Ballista; the enemy preset 3 has its own machines.
-    (Battle b, BattleState s, Unit ballista) Duel(bool computer)
+    (Battle b, BattleState s, Unit ballista) Duel(bool computer, bool perk = false)
     {
         var s = BattleSetup.CreateDuel(f.Db, 0, 3, 5, skipTactics: true, arena: "Grass_Big_01");
         s.Heroes[0].Perks.RemoveAll(p => p is Sk.Ballista or Sk.TripleBallista);
+        if (perk) s.Heroes[0].Perks.Add(Sk.Ballista);
         s.AiControlled = new[] { computer, computer };
         var b = new Battle(f.Db, s);
         b.Begin();
@@ -46,7 +47,7 @@ public class AiWarMachineTests(GameDataFixture f)
                 var r = b.Apply(ai.Decide(b, side));
                 Assert.True(r.Ok, r.Error);
             }
-            // Without the perk, a human side's Ballista keeps the engine's automatic turn.
+            // Without the perk, a human side's Ballista plays itself inside the combat (FUN_00af2c60 → FUN_00bbcb40).
             Assert.Equal(computer, decided);
         }
     }
@@ -56,7 +57,7 @@ public class AiWarMachineTests(GameDataFixture f)
     {
         foreach (bool off in new[] { false, true })
         {
-            var (b, s, ballista) = Duel(computer: false);
+            var (b, s, ballista) = Duel(computer: false, perk: true);
             Assert.True(b.Apply(new AutoCombatCmd(true) { Side = 0 }).Ok);
             var ai = new OriginalBattleAI();
             bool waited = false;
@@ -69,9 +70,9 @@ public class AiWarMachineTests(GameDataFixture f)
                     waited = true;
                     if (off)
                     {
-                        // Auto combat off while it waits: the engine's own turn, and the Ballista is no longer the actor.
+                        // Auto combat off while it waits: with its perk the Ballista now waits for the player.
                         Assert.True(b.Apply(new AutoCombatCmd(false) { Side = 0 }).Ok);
-                        Assert.NotEqual(ballista.Id, b.GetLegalActions()?.Actor);
+                        Assert.Equal(ballista.Id, b.GetLegalActions()?.Actor);
                     }
                     else Assert.IsType<ShootCmd>(ai.Decide(b, side));
                     break;
@@ -81,6 +82,66 @@ public class AiWarMachineTests(GameDataFixture f)
             }
             Assert.True(waited);
         }
+    }
+
+    /// <summary>Plays the battle with the AI for every decision; returns every event and whether the unit ever waited.</summary>
+    static (List<BattleEvent> Events, bool Waited) PlayOut(Battle b, BattleState s, int unitId, int steps = 80)
+    {
+        var ai = new OriginalBattleAI();
+        var events = new List<BattleEvent>();
+        bool waited = false;
+        for (int i = 0; i < steps && s.Phase != BattlePhase.Finished; i++)
+        {
+            if (b.GetLegalActions()?.Actor == unitId) waited = true;
+            var r = b.Apply(ai.Decide(b, b.SideToAct ?? 0));
+            Assert.True(r.Ok, r.Error);
+            events.AddRange(r.Events);
+        }
+        return (events, waited);
+    }
+
+    [Fact]
+    public void AHumanSidesBallistaWithoutItsPerkShootsByItself()   // FUN_00a75f10 (vf 0xd8) → FUN_00af2c60 → FUN_00bbcb40
+    {
+        var (b, s, ballista) = Duel(computer: false);
+        Assert.True(b.MachineIsAutomatic(ballista));
+        var (events, waited) = PlayOut(b, s, ballista.Id);
+        Assert.False(waited);
+        Assert.Contains(events, e => e is AttackStarted a && a.Attacker == ballista.Id);
+        var (b2, _, withPerk) = Duel(computer: false, perk: true);
+        Assert.False(b2.MachineIsAutomatic(withPerk));
+    }
+
+    [Fact]
+    public void AMachineWithoutAHeroAndTheAmmoCartPlayThemselves()   // FUN_00a75f10: no hero → 1; machine type 4 → 1
+    {
+        var (b, s, ballista) = Duel(computer: false, perk: true);
+        var cart = s.Units.FirstOrDefault(u => u.Side == 0 && u.CreatureId == "WAR_MACHINE_AMMO_CART")
+                   ?? BattleSetup.AddWarMachine(f.Db, s, 0, "WAR_MACHINE_AMMO_CART");   // stock preset 0 has none
+        Assert.True(b.MachineIsAutomatic(cart));
+        Assert.False(b.MachineIsAutomatic(ballista));
+        s.Heroes[0].Present = false;
+        Assert.True(b.MachineIsAutomatic(ballista));
+        // The cart's think generates nothing; "Chose defend" is a wait (CWaitCreatureCmd, ATB 0.5).
+        s.Heroes[0].Present = true;
+        var (events, waited) = PlayOut(b, s, cart.Id);
+        Assert.False(waited);
+        Assert.Contains(events, e => e is Waited w && w.Actor == cart.Id);
+    }
+
+    [Fact]
+    public void AWarMachineMayDefendWithoutAPosture()   // 004e0280 → unit vf 0x204 = 00a6b420 for a war machine
+    {
+        var (b, s, ballista) = Duel(computer: false, perk: true);
+        var ai = new OriginalBattleAI();
+        for (int i = 0; i < 60 && b.GetLegalActions()?.Actor != ballista.Id; i++) Assert.True(b.Apply(ai.Decide(b, b.SideToAct ?? 0)).Ok);
+        var la = b.GetLegalActions()!;
+        Assert.Equal(ballista.Id, la.Actor);
+        Assert.True(la.CanDefend);
+        var r = b.Apply(new DefendCmd(ballista.Id) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Contains(r.Events, e => e is Defended d && d.Actor == ballista.Id);
+        Assert.False(ballista.Defending);
     }
 
     [Fact]
@@ -198,8 +259,20 @@ public class AiWarMachineTests(GameDataFixture f)
         Assert.True(target.TotalHealth < before || !target.Alive);
         Assert.NotEqual(tower.Id, s.Active);
 
-        // A human defender's tower keeps the engine's automatic shot.
+        // A human defender's tower does not wait: it plays itself through the same think (00af2c60 → 00bbcb40 kind 4).
         s.AiControlled = new[] { true, false };
         Assert.False(b.TowerAwaitsAi(tower));
+        var strong = new ArmySetup { Army = { new ArmySlot("CREATURE_ARCHER", 300), new ArmySlot("CREATURE_FOOTMAN", 300) } };
+        s = BattleSetup.Create(f.Db, attacker, strong, 11, skipTactics: true,
+            siege: new SiegeSetup { Town = "TOWN_HEAVEN", FortLevel = 3, TownLevel = 10, TownMaxLevel = 10 });
+        s.AiControlled = new[] { true, false };
+        b = new Battle(f.Db, s);
+        b.Begin();
+        tower = s.Units.First(u => u.Alive && Battle.IsSiegeTower(u) && u.Side == 1 && u.BaseInitiative > 0);
+        var (events, waited) = PlayOut(b, s, tower.Id, 120);
+        Assert.False(waited);   // (PlayOut also fails on any tower waiting: its Decide would be asked for a non-decision)
+        var towers = s.Units.Where(u => Battle.IsSiegeTower(u) && u.Side == 1).Select(u => u.Id).ToHashSet();
+        Assert.True(events.Any(e => e is AttackStarted a && towers.Contains(a.Attacker)),
+            $"tower turns {events.Count(e => e is TurnStarted t && towers.Contains(t.Actor))}, phase {s.Phase}");
     }
 }
