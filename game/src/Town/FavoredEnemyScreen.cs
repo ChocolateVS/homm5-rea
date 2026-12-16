@@ -31,8 +31,8 @@ public sealed partial class FavoredEnemyScreen : TownSubScreen
         for (int p = 0; p < 2; p++)
         {
             if (_heroes[p] is not { } h) continue;
-            // TODO(exe): the panel's initial list (screen +8) is not decoded; here the hero's list padded with empty
-            // entries to the Avenger mastery.
+            // Panel ctor 006482c0: the list (+8) is the hero's favoured-enemy object (hero vf 0x25c) list (vf 4,
+            // assigned 007310b0) resized (005d4d30) to its count (vf 0x14), new entries 0 (empty).
             var l = h.FavoriteEnemies.ToList();
             int max = H5.Adventure.Engine.Adventure.FavoriteEnemiesMax(h);
             while (l.Count < max) l.Add("");
@@ -43,6 +43,7 @@ public sealed partial class FavoredEnemyScreen : TownSubScreen
             for (int i = 0; i < 4; i++)
             {
                 int panel = p, slot = i;
+                // Slot binder 0063eea0 / 0063f100: "Up" (+8) passes 1 → 00648a30 steps back, "Down" (+0xc) 0 → forward.
                 if (Ui.Find($"{Panels[p]}/ud{i + 1}/Up") is { } up) up.Clicked += _ => Cycle(panel, slot, back: true);
                 if (Ui.Find($"{Panels[p]}/ud{i + 1}/Down") is { } dn) dn.Clicked += _ => Cycle(panel, slot, back: false);
             }
@@ -55,9 +56,29 @@ public sealed partial class FavoredEnemyScreen : TownSubScreen
 
     H5.Adventure.Engine.Adventure Game => Owner.Session.Game;
 
-    /// <summary>Candidates (FUN_00648990): an empty entry, then every creature. TODO(exe): sort order (comparator 006477e0) not decoded.</summary>
-    List<string> Candidates() => _candidates ??=
-        new[] { "" }.Concat(Game.Core.Creatures.Values.Where(c => c.Stock).Select(c => c.Id)).ToList();
+    /// <summary>
+    /// Candidates (FUN_00648990, built once): every id of the stock creature table, 0 (CREATURE_UNKNOWN = the empty
+    /// entry) included, sorted (std::sort 009ab910) by comparator 006477e0 on the records (00ada2a0): town +0x98 in the
+    /// order of 00647770 (00af1150 mode 1: TOWN_NO_TYPE, TOWN_HEAVEN … TOWN_STRONGHOLD), then tier +0x8c ascending,
+    /// then the base creatures (+0x100 BaseCreature = 0) before the upgrades. The empty entry sorts by its record
+    /// (Creatures/None.xdb: TOWN_HEAVEN, tier 1, no base) among the Haven tier-1 bases. TODO(exe): the order of
+    /// equal keys (two upgrades of a tier, the empty entry and the Peasant) is std::sort's and not reproduced: here by id.
+    /// </summary>
+    List<string> Candidates()
+    {
+        if (_candidates != null) return _candidates;
+        var recs = Game.Core.Creatures.Values.Where(c => c.Stock && c.Number > 0)
+            .Select(c => (Id: c.Id, c.Number, c.Town, c.Tier, Base: c.BaseCreature is { Length: > 0 } b && b != "CREATURE_UNKNOWN"))
+            .ToList();
+        var none = Game.Core.Creatures.GetValueOrDefault("CREATURE_UNKNOWN");
+        recs.Add(("", 0, none?.Town ?? "TOWN_HEAVEN", none?.Tier ?? 1, false));
+        static int TownRank(string t) => t == "TOWN_NO_TYPE" ? 0 : Array.IndexOf(TownOrder, t) is var i and >= 0 ? i + 1 : int.MaxValue;
+        return _candidates = recs.OrderBy(r => TownRank(r.Town)).ThenBy(r => r.Tier).ThenBy(r => r.Base).ThenBy(r => r.Number)
+            .Select(r => r.Id).ToList();
+    }
+
+    static readonly string[] TownOrder =
+        { "TOWN_HEAVEN", "TOWN_PRESERVE", "TOWN_ACADEMY", "TOWN_DUNGEON", "TOWN_NECROMANCY", "TOWN_INFERNO", "TOWN_FORTRESS", "TOWN_STRONGHOLD" };
 
     /// <summary>FUN_00647ae0: step through the candidates from the current entry until the strict check passes.</summary>
     string Next(int panel, int slot, bool back)
