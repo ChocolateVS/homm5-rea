@@ -99,19 +99,31 @@ The source is premultiplied by the vertex colour's own alpha, so the colour keys
   `a = t0.a · v0.a`, no vertex shader; vertices by 0x00881d70): the CPU does the same premultiply in MMX —
   per channel `((c·256+255)>>1 · (k·256+255)>>1) >> 16`, × `((a>>1)·256+255) >> 16` on r, g, b
   (alpha lane × 0x7fff), `>> 5`, saturate — c = the colour key, k = the instance colour +0xa0.
-* So `src = 4 · L · t.rgb · c.rgb · c.a`, `src.a = t.a · c.a`, blended ONE / INVSRCALPHA, all in gamma space
-  on the 8-bit target, where L = the stage-1 texel (shader path: the texture at draw context +8, bound by
-  0x009b11ca; each quad gets its own texel rect from the sink counters +0x54..+0x64) or the instance colour
-  (fixed-function: sink +0xa0 = renderer +0xe0 = arg 5 of renderer vf 0x34 (0x008822d0 → 0x00882020), passed
-  by 0x0087f070 from pass +0x118 = +0x144 (lit) / +0x148, set by the pass ctor 0x0087fad0 from
-  `[[EDI+0x78]+0x2c]` / `+0x28` (call sites 0x00a8de80, 0x00a91af9, 0x00a91b3b; 0x00a8cc94 passes 0, 0)).
-  L is not traced: H5Reborn draws `t.rgb · c.rgb` (no `c.a`, no 4 · L). Porting the `c.a` factor alone
-  (tried: scratchpad particles/cap) whitens nothing any more but also removes most fire (menu fire band,
-  adventure fire glow): the fire keys have a low alpha, so the exe's 4 · L must restore them.
+* Which path draws: the pass struct's byte +0 (0x0087e220: set = fixed-function). The scene frame CGScene vf 0x54
+  (0x00a91900, vtable 0x00e72044) switches on its render mode (jump table 0x00a925c0): mode 1 = the full scene
+  0x00c465c0 (lights, shadows, reflections 0x00c45680), whose pass byte is its static pass struct's +0xbc
+  (0x010d8800 / 0x010d8738, constructed 0 by 0x00c46900 and cleared before every frame; nothing sets it) → the
+  shader path; mode 0 = 0x00cad6f0, which builds its pass struct with byte 1 (0x00cad660(1, …)) → fixed-function
+  (which screens use mode 0 not traced); mode 2 (the combat frame per docs/rules/audit/combat_sweep_19.md) calls
+  0087ed90 itself with a pass struct whose byte +0 is the low byte of the frame's 4th argument's first dword
+  (also kept at CGScene +0x120, a 16-bit field cleared by the ctor; its value per caller is not traced). On the shader path 0x00f47b84 is a constant 1 (static data, only read:
+  0x009b11b5, 0x00c45343, 0x00c455a0), so ps 0x2b always runs there; ps 0x2a and its stage-1 texel are unused,
+  and 0x009b1190 sets D3DRS_ALPHAREF (0x18) = 0x00ffcb08 instead.
+* So the main scene draws `src.rgb = t.rgb · c.rgb · c.a · f`, `src.a = t.a · c.a · f` (f = vs 0x29 fog
+  visibility, oD1.w, clamped to [0, 1]), blended ONE / INVSRCALPHA in gamma space on the 8-bit target. No light
+  term. The fixed-function path (mode 0) gives `min(1, 4 · t.rgb · c.rgb · k.rgb · c.a)`, `t.a · c.a · k.a`,
+  k = the instance colour (sink +0xa0 = renderer +0xe0 = arg 5 of renderer vf 0x34 (0x008822d0 → 0x00882020),
+  passed by 0x0087f070 from pass +0x118 = +0x144 (lit, 0x0087f120 arg 2) / +0x148, set by the ctor 0x0087fad0
+  from the scene light object `[[CGScene+0x78]+0x2c]` / `+0x28` (call sites 0x00a8de80, 0x00a91af9,
+  0x00a91b3b; 0x00a8cc94 passes 0, 0)).
+  H5Reborn draws the main-scene form (`EffectAssets.ParticleShader`, both renderers), without f.
 * `CONVERT_TRANSPARENT` — RGB premultiplied by alpha (RGB ≤ A in every pixel).
 * `CONVERT_TRANSPARENT_ADD` — alpha = 0 everywhere, so the colour adds.
-* `CONVERT_ORDINARY` — straight alpha (colour where A = 0); premultiplied on load by H5Reborn so the
-  same blend gives a normal alpha blend.
+* `CONVERT_ORDINARY` — straight alpha (colour where A = 0). The conversion is done at export (the
+  CONVERT_TRANSPARENT DDS files are already premultiplied); the runtime reads `ConversionType` into the Texture
+  description +0x50 (reader 0x00c7a680) and no consumer of it was found, so the particle pass samples the DDS as
+  stored and straight-alpha texels add their colour where A is low. The particle atlas keeps the texels as
+  stored; H5Reborn still premultiplies them on load for the effect models (`LoadPremultipliedTexture`).
 
 ## `bin/Lights/<uid>` — animated lights (98 files, 100 % decoded)
 Nival chunk stream; chunk 1 = { 1: f32 fps, 2: i32 type (0), 3: f32 length (s),
@@ -133,10 +145,11 @@ exists in the original.
 ## Open items
 * `AM_TRANSPARENT` effect-model blend not traced in the exe (render states are set through engine
   wrappers; no shader files); premultiplied/straight-alpha as above is assumed.
-* `CONVERT_ORDINARY` premultiply on load is H5Reborn's: the runtime reads `ConversionType` into the
-  Texture description +0x50 (reader 0x00c7a680); no consumer of it was traced.
-* Particle vertex-alpha premultiply and light term `4 · L` (above) not ported until L is traced; the particle
-  fog (vs 0x29 oD1) not ported.
+* `CONVERT_ORDINARY` premultiply on load for the effect models is H5Reborn's (see above; the model blend
+  itself is not traced).
+* Particles: the fog visibility f (vs 0x29 oD1.w, constants c19 / c0 / c1) is not ported; the fixed-function
+  form (render mode 0, and mode 2 when its argument's flag byte is set; × 4 · instance colour k) is not ported,
+  and which screens draw through mode 0 / with that flag is not identified (GAP).
 * `L_LIT` particle lighting, `IsCrown`, `GlueToBone`, wind, decals (`SpellVisual.Decal`) not implemented.
 * Whether instance `Scale` affects bake positions: the exe passes Scale as the size factor; the data
   (creature hit bakes ~2.7 units authored at Scale 0.5–0.7) indicates positions scale too, which

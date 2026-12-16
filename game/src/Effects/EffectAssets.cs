@@ -40,9 +40,10 @@ public static class EffectAssets
             uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
             void fragment() {
                 vec4 t = texture(atlas, UV);
-                // Original modulates texel by vertex colour (both premultiplied/additive-ready), in gamma space, and
-                // blends ONE / INVSRCALPHA on the 8-bit target (h5_blend_premul: Forward+ blends in linear space).
-                vec4 b = h5_blend_premul(h5_gamma(t.rgb) * COLOR.rgb, t.a * COLOR.a, H5_SCREEN_DST);
+                // H5_Game.exe main-scene particle pass (docs/formats/effects.md): vs 0x29 oD0 = (c.rgb · c.a, c.a),
+                // ps 0x2b r0 = t0 · v0 (· fog v1.a, not ported), blended ONE / INVSRCALPHA in gamma space on the
+                // 8-bit target (h5_blend_premul: Forward+ blends in linear space). The texel is the DDS as stored.
+                vec4 b = h5_blend_premul(h5_gamma(t.rgb) * COLOR.rgb * COLOR.a, t.a * COLOR.a, H5_SCREEN_DST);
                 ALBEDO = b.rgb;
                 ALPHA = b.a;
             }
@@ -60,7 +61,7 @@ public static class EffectAssets
         int width = 0, height = 0;
         for (int i = 0; i < slots.Length; i++)
         {
-            if (slots[i] is not { } href || LoadImage(href, out flipY[i]) is not { } img) continue;
+            if (slots[i] is not { } href || LoadImage(href, out flipY[i], premultiply: false) is not { } img) continue;
             images[i] = img;
             width += img.GetWidth() + Pad * 2;
             height = Math.Max(height, img.GetHeight() + Pad * 2);
@@ -112,10 +113,12 @@ public static class EffectAssets
     }
 
     /// <summary>
-    /// Decodes a (Texture) xdb's DDS into an RGBA image in premultiplied form (straight-alpha
-    /// CONVERT_ORDINARY exports are premultiplied on load).
+    /// Decodes a (Texture) xdb's DDS into an RGBA image; with <paramref name="premultiply"/> straight-alpha
+    /// CONVERT_ORDINARY exports are premultiplied on load (H5Reborn's, for the effect models). The particle atlas
+    /// keeps the texels as stored: the exe samples the DDS as is (no runtime consumer of ConversionType, Texture
+    /// description +0x50, reader 0x00c7a680).
     /// </summary>
-    public static Image? LoadImage(string textureXdb, out bool flipY)
+    public static Image? LoadImage(string textureXdb, out bool flipY, bool premultiply = true)
     {
         flipY = false;
         bool straight = false;
@@ -129,7 +132,7 @@ public static class EffectAssets
         if (root?.Name.LocalName == "Texture")
         {
             flipY = string.Equals(root.Element("FlipY")?.Value, "true", StringComparison.OrdinalIgnoreCase);
-            straight = root.Element("ConversionType")?.Value == "CONVERT_ORDINARY";
+            straight = premultiply && root.Element("ConversionType")?.Value == "CONVERT_ORDINARY";
             if (!path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase))
             {
                 var dest = (string?)root.Element("DestName")?.Attribute("href");
