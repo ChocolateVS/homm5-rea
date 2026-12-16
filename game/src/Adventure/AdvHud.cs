@@ -79,7 +79,41 @@ public partial class AdvHud : Control
     public override void _Process(double delta)
     {
         if (!_ghostLook && _waitingLook == _screen.Session.IsHumanTurn) ApplyButtonStates();
+        UpdateNextHero();
     }
+
+    /// <summary>Ghost Mode's part of 00608040: whether another of the local player's ghosts can be selected (set by the
+    /// ghost controller); null outside Ghost Mode.</summary>
+    public Func<bool>? GhostNextHero { get; set; }
+
+    /// <summary>
+    /// 00594990 (OnJog-NextHero, IWindow vf 0x3c) by the controller mode (+0x5f4 +0x3c vf 0x44): mode 0 — 006039f0: some hero
+    /// of the player's list (player vf 0xc0, world vf 0x100) other than the player's selected one (+0x24 table, entry 0)
+    /// whose map object's vf 0x48 (008dad60) holds; mode 2 — 00608040: the same over the player's ghosts (vf 0x178, world
+    /// vf 0xd8; the table's entry +8 the selected ghost); any other mode — off.
+    /// </summary>
+    void UpdateNextHero()
+    {
+        bool on;
+        if (_ghostLook) on = GhostNextHero?.Invoke() ?? false;
+        else if (_waitingLook) on = false;
+        else
+        {
+            var g = _screen.Session.Game;
+            int sel = _screen.SelectedHeroId;
+            on = _screen.Session.S.Heroes.Any(h => h.Alive && h.Owner == _screen.Session.Human.Index && !h.Garrisoned && h.Id != sel && CanMove(g, h));
+        }
+        if (Screen.Find("OnJog-NextHero") is { } w && w.Enabled != on) w.Enabled = on;
+    }
+
+    /// <summary>
+    /// The map movable's vf 0x48 = 008e5120 → 008dad60: with a route (vf 0x1c), its affordable nodes (vf 0x38) + 1 must
+    /// exceed 1 — the route's first step paid; without one vf 0x44 = 008e5150 → 008db210 (<c>OriginalAdventureAI.CanStep</c>).
+    /// </summary>
+    static bool CanMove(H5.Adventure.Engine.Adventure g, H5.Adventure.State.HeroState h) =>
+        h.WalkPath is { Count: > 1 } wp && wp[0] == h.Pos
+            ? g.StepCost(h, wp[0], wp[1], h.MovePoints) <= h.MovePoints
+            : H5.Adventure.AI.OriginalAdventureAI.CanStep(g, h);
     string? _spellbookTip;
 
     /// <summary>
@@ -114,8 +148,8 @@ public partial class AdvHud : Control
     /// serializer 00a0b4b0 names them). Mode 1 — the player vf 0x44 state 1 that GiveTurnToNextPlayers 00998060 gives every
     /// player but the next one outside Ghost Mode (00998520: a finished simultaneous-turn player), i.e. the local human
     /// while another player (an AI, a remote human) moves — Menu on; JogDialButton, GhostGuard, Spellbook, NextHero,
-    /// MoveHero and DigGrail off. MoveHero / NextHero have their own enable rules in modes 0 / 2 (0058d9f0; 00594990:
-    /// 006039f0 / 00608040) that are not ported: they are re-enabled when mode 1 ends.
+    /// MoveHero and DigGrail off. NextHero has its own rule in every mode (00594990, <see cref="UpdateNextHero"/>); MoveHero's
+    /// (0058d9f0) is not ported: it is re-enabled when mode 1 ends.
     /// </summary>
     void ApplyButtonStates()
     {
@@ -127,7 +161,6 @@ public partial class AdvHud : Control
         Enable("GhostGuard", _ghostLook);
         Enable("OnJog-Spellbook", !waiting && (_ghostLook || _screen.SelectedHeroId >= 0 && _screen.Session.S.Hero(_screen.SelectedHeroId) is { Alive: true }));
         Enable("OnJog-MoveHero", !waiting);
-        Enable("OnJog-NextHero", !waiting);
         if (_ghostLook || waiting) Enable("OnJog-DigGrail", false);
         Enable("OnJog-Scenario", true);
         var map = _screen.Session.Map;

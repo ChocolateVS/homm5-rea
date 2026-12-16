@@ -1075,7 +1075,9 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             if (_saveNotices.Count > 0) payload["save"] = new JsonArray(_saveNotices.Select(x => (JsonNode)x.DeepClone()).ToArray());
             if (_ghosts != null)
             {
-                var gv = _ghosts.ViewFor(mp, _lm.Map);
+                var gv = _ghosts.ViewFor(mp, _lm.Map, resync);
+                // 004fbf80's layer choice: the player's state (vf 0x44) == 2.
+                gv["inGhostMode"] = InGhostMode(mp);
                 if (GhostCountdown) gv["countdownMs"] = GhostCountdownLeft;
                 var (phase, phases) = GhostPhase(mp);
                 gv["phase"] = phase;

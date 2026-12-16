@@ -258,4 +258,36 @@ public class GhostModeTests
         Assert.Empty(g.G.PossessLevels(obj, me)!);   // the possessor is never on the attacker's team
         Assert.Equal(new[] { gh.Level(GhostSkills.Possess) }, g.Engine.GhostPossessHook!(obj, enemy));
     }
+
+    [Fact]
+    public void TheGhostsVisionFillsItsOwnersGhostLayerOnly() // 00bc87a0 / 00bc7b50 → 0098f4e0(r, 1, layer 1, mode 0), 004fbf80
+    {
+        var g = new Game();
+        int me = g.Waiting.MyPlayer, enemy = g.Active.MyPlayer;
+        var gh = g.GhostOf(me);
+        var map = g.Engine.Map;
+        var f = map.Floor(gh.Pos.Floor)!;
+        int r = g.G.Data.BaseVisibleRange;
+        bool Seen(Tile t) => g.G.FogOf(me, t.Floor) is { } l && l[t.Y * f.Width + t.X];
+        // The creation reveals the disc around the start tile.
+        Assert.True(Seen(gh.Pos));
+        var start = g.GhostOf(me).Pos;
+        // The other player's layer holds only its own ghost's sight, and the normal explored tiles are untouched by ghosts.
+        var mineNormal = g.Engine.S.Players.Find(p => p.Index == me)!.Explored[gh.Pos.Floor].ToArray();
+        // A far walk reveals around every tile it crosses.
+        var hero = g.Engine.S.Heroes.First(h => h.Alive && h.Owner == enemy);
+        gh.Pos = new Tile(hero.Pos.X > 5 ? hero.Pos.X - 4 : hero.Pos.X + 4, hero.Pos.Y, hero.Pos.Floor);
+        var from = gh.Pos;
+        Assert.True(g.H.Send(g.Waiting.MySide, AdvNetCommands.GhostTouch(gh.Id, "touch", hero.Id, hero: true)));
+        Assert.True(Seen(gh.Pos));
+        var far = new Tile(Math.Clamp(gh.Pos.X + Math.Sign(gh.Pos.X - from.X) * r, 0, f.Width - 1), gh.Pos.Y, gh.Pos.Floor);
+        Assert.Equal(far.X > map.BorderSize - 1 && far.X < f.Width - map.BorderSize, Seen(far));
+        Assert.Equal(mineNormal, g.Engine.S.Players.Find(p => p.Index == me)!.Explored[gh.Pos.Floor]);
+        // The view carries the layer (and the state that picks it) to the owner's client.
+        Assert.True((bool?)g.Waiting.Ghosts!["inGhostMode"]);
+        Assert.False((bool?)g.Active.Ghosts!["inGhostMode"]);
+        var layer = g.Waiting.GhostFog![gh.Pos.Floor];
+        Assert.Equal(g.G.FogOf(me, gh.Pos.Floor), layer);
+        Assert.True(layer[start.Y * f.Width + start.X]);
+    }
 }

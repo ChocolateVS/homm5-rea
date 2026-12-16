@@ -268,11 +268,14 @@ public partial class AdvNetDevDriver : Node
                 gc.DevCenterOnGhost();
                 Shot("ghost_map");
                 gc.DevMove(-1, 0);
+                // Zoomed out for the next shot: the ghost fog layer's edge (004fbf80 in ghost mode) shows around the ghost.
+                screen?.World.Camera.SetDistance(Adventure.AdvCamera.MaxZoom);
                 _ghostPhase = 2; _stepT = 0;
                 break;
             case 2 when _stepT > 4:
                 Log($"after move: {g?["ghosts"]?.ToJsonString()}");
                 Shot("ghost_moved");
+                screen?.World.Camera.SetDistance(Adventure.AdvCamera.DefDistance);
                 gc.DevTouchOwnHero();   // refused (own team): the GHOST_CANT_CURSE sign flies
                 _ghostPhase = 3; _stepT = 0;
                 break;

@@ -54,6 +54,13 @@ public partial class GhostController : Node
     {
         if (!ReferenceEquals(_shown, Ghosts)) { _shown = Ghosts; Sync(); }
         _screen.Hud.SetGhostLook(Active);
+        // 00608040: another own ghost than the selected one whose map object's vf 0x48 holds. GAP: the ghost's vf 0x48
+        // (CAdvMapGhost's vf 0x44 / 0xf4 / 0x110 behind 008dad60) not traced: ours, any other own ghost.
+        _screen.Hud.GhostNextHero ??= () => Selected is { } sel && MyGhosts().Any(g => (int)g["ghost"]! != (int)sel["ghost"]!);
+        // 004fbf80: in ghost mode (state 2) the screen's fog is the ghost layer (+0xc8), else the explored tiles (+0xbc).
+        bool ghostFog = (bool?)Ghosts?["inGhostMode"] ?? false;
+        if (ghostFog != (_screen.World.FogLayer != null))
+            _screen.World.FogLayer = ghostFog ? f => _net.Replica.GhostFog is { } l && f < l.Count ? l[f] : null : null;
         if (!Active) _cast = 0;
         UpdateBanner();
     }

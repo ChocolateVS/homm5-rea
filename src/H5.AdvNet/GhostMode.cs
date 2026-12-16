@@ -309,7 +309,73 @@ public sealed class GhostMode
             if (lvl > best) { best = lvl; gh.DefaultUpgrade = skill; }
         }
         Ghosts.Add(gh);
+        Look(gh, gh.Pos);
         return gh;
+    }
+
+    // ---------------------------------------------------------------- the ghost fog layer
+    // The player keeps a second fog grid set +0xc8 beside +0xbc (built by 004ffd30, all unexplored, only with Ghost Mode on).
+    // vf 0x1b0 = 004fc170(tile, r, value, layer) → 004fc100 writes the byte into +0xc8 when layer is set, else +0xbc; of its
+    // callers only the ghost's own vision passes layer 1: 0098f4e0(tile, IGhost vf 0x60 = 00ca1370 = RPGStats +0xaf0
+    // BaseVisibleRange, 1, 1, mode 0 = this player only, no allies) at the ghost's creation 00bc87a0, placement 00bc7a80, every
+    // tile change 00bc7b50 and the floor refresh 004fc9d0 (its ghost list); every other caller (heroes, towns, scripts, spells,
+    // 004fca97 / 004fcb55, 008e2e80 / 008e36c0, 00426930, 00427100, 00451f90, 00b02740, 00b54770, 00c5fb50) passes layer 0.
+    // The grid is never cleared. Read by vf 0x19c = 004fb7d0(floor) → 004fbf80(floor, player state vf 0x44 == 2): with the fog
+    // flag +0x21c, +0xc8 for a player in ghost mode, +0xbc otherwise (+0xd4, all open, without the flag).
+    readonly Dictionary<int, List<bool[]>> _fog = new();
+    readonly Dictionary<int, int> _fogRev = new(), _fogSent = new();
+
+    /// <summary>The ghost layer of a player's floor (row-major, the floor's width), or null when none of it was seen.</summary>
+    public bool[]? FogOf(int player, int floor) =>
+        _fog.TryGetValue(player, out var l) && floor >= 0 && floor < l.Count && l[floor].Length > 0 ? l[floor] : null;
+
+    /// <summary>004fc170 on layer 1: the disc dx² + dy² ≤ r² inside the floor without its border (as <c>Adventure.Reveal</c>).</summary>
+    void Look(Ghost gh, Tile c)
+    {
+        var map = _g.Map;
+        var f = map.Floor(c.Floor);
+        if (f == null) return;
+        if (!_fog.TryGetValue(gh.Owner, out var layers))
+            _fog[gh.Owner] = layers = map.Floors.Select(x => x == null ? Array.Empty<bool>() : new bool[x.Width * x.Height]).ToList();
+        var ex = layers[c.Floor];
+        int r = _d.BaseVisibleRange, b = map.BorderSize, n = 0;
+        for (int y = Math.Max(b, c.Y - r); y <= Math.Min(f.Height - b - 1, c.Y + r); y++)
+            for (int x = Math.Max(b, c.X - r); x <= Math.Min(f.Width - b - 1, c.X + r); x++)
+            {
+                int dx = x - c.X, dy = y - c.Y;
+                if (dx * dx + dy * dy > r * r) continue;
+                int i = y * f.Width + x;
+                if (!ex[i]) { ex[i] = true; n++; }
+            }
+        if (n > 0) _fogRev[gh.Owner] = _fogRev.GetValueOrDefault(gh.Owner) + 1;
+    }
+
+    /// <summary>The player's ghost layer for its view: "fogRev" always, "fog" (per floor, bits packed LSB first, base64) when
+    /// it changed since the last view built for that player or <paramref name="full"/>.</summary>
+    void FogView(JsonObject o, int me, bool full)
+    {
+        int rev = _fogRev.GetValueOrDefault(me);
+        o["fogRev"] = rev;
+        if (!_fog.TryGetValue(me, out var layers) || (!full && _fogSent.TryGetValue(me, out var sent) && sent == rev)) return;
+        _fogSent[me] = rev;
+        var arr = new JsonArray();
+        foreach (var bits in layers)
+        {
+            var packed = new byte[(bits.Length + 7) / 8];
+            for (int i = 0; i < bits.Length; i++) if (bits[i]) packed[i >> 3] |= (byte)(1 << (i & 7));
+            arr.Add(new JsonObject { ["n"] = bits.Length, ["bits"] = Convert.ToBase64String(packed) });
+        }
+        o["fog"] = arr;
+    }
+
+    /// <summary>Unpacks one floor of <see cref="FogView"/>.</summary>
+    public static bool[] UnpackFog(JsonObject floor)
+    {
+        int n = (int?)floor["n"] ?? 0;
+        var packed = Convert.FromBase64String((string?)floor["bits"] ?? "");
+        var bits = new bool[n];
+        for (int i = 0; i < n && (i >> 3) < packed.Length; i++) bits[i] = (packed[i >> 3] & (1 << (i & 7))) != 0;
+        return bits;
     }
 
     /// <summary>
@@ -481,13 +547,16 @@ public sealed class GhostMode
                 if (f == null || !f.InBounds(to.X, to.Y)) return "outside the map";
                 int cost = 0;
                 var cur = gh.Pos;
+                var steps = new List<Tile>();
                 while (cur != to)
                 {
                     int dx = Math.Sign(to.X - cur.X), dy = Math.Sign(to.Y - cur.Y);
                     cost += GhostRules.MoveCost(_d, gh.Level(GhostSkills.Speed), dx != 0 && dy != 0);
                     cur = new Tile(cur.X + dx, cur.Y + dy, to.Floor);
+                    steps.Add(cur);
                 }
                 if (!Spend(gh, cost)) return Refuse(gh, "GHOST_NOT_ENOUGH_ENERGY", gh.Pos, 0);
+                foreach (var st in steps) Look(gh, st);   // 00bc7b50 per tile change
                 gh.Pos = to;
                 return null;
             }
@@ -563,6 +632,7 @@ public sealed class GhostMode
             if (next == target) break;
             if (!Spend(gh, GhostRules.MoveCost(_d, gh.Level(GhostSkills.Speed), dx != 0 && dy != 0))) break;
             cur = next;
+            Look(gh, cur);   // 00bc7b50: every tile change reveals the ghost layer
             moved = true;
         }
         if (!moved) return Refuse(gh, "HERO_NO_MOVEPOINTS", gh.Pos, 0);
@@ -741,7 +811,7 @@ public sealed class GhostMode
     }
 
     /// <summary>What a player sees of ghost mode: its own ghosts fully; other ghosts on explored tiles; its signs.</summary>
-    public JsonObject ViewFor(int me, AdvMap map)
+    public JsonObject ViewFor(int me, AdvMap map, bool fullFog = false)
     {
         var mine = _g.S.Players.Find(p => p.Index == me);
         var ghosts = new JsonArray();
@@ -793,7 +863,7 @@ public sealed class GhostMode
         var signs = new JsonArray();
         foreach (var s in Signs.Where(s => s.Player == me))
             signs.Add(new JsonObject { ["seq"] = s.Seq, ["key"] = s.Key, ["type"] = s.Type, ["x"] = s.At.X, ["y"] = s.At.Y, ["floor"] = s.At.Floor });
-        return new JsonObject
+        var view = new JsonObject
         {
             ["activeFor"] = ActiveFor,
             ["ghosts"] = ghosts,
@@ -803,5 +873,7 @@ public sealed class GhostMode
             ["energyPerLevel"] = _d.EnergyPerLevel,
             ["touchCost"] = _d.TouchObjectCost,
         };
+        FogView(view, me, fullFog);
+        return view;
     }
 }

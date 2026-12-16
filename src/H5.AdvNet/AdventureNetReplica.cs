@@ -103,6 +103,8 @@ public sealed class AdventureNetReplica
     public int MapEdits { get; private set; }
     public BattleReplica? Battle { get; private set; }
     public JsonObject? Ghosts { get; private set; }
+    /// <summary>The local player's ghost fog layer per floor (player +0xc8), kept between the views that do not resend it.</summary>
+    public List<bool[]>? GhostFog { get; private set; }
     public JsonObject? Turn { get; private set; }
 
     /// <summary>Events to animate, in order (adventure events and battle events interleaved by arrival).</summary>
@@ -208,7 +210,11 @@ public sealed class AdventureNetReplica
         if (p["chat"] is JsonArray chat)
             foreach (var c in chat)
                 Chat.Enqueue(new ChatLine((int)c!["from"]!, (string)c["name"]!, (string)c["scope"]!, (string)c["text"]!));
-        if (p["ghosts"] is JsonObject g) Ghosts = g;
+        if (p["ghosts"] is JsonObject g)
+        {
+            Ghosts = g;
+            if (g["fog"] is JsonArray fog) GhostFog = fog.OfType<JsonObject>().Select(GhostMode.UnpackFog).ToList();
+        }
         ScriptDialogs = p["scriptUi"] is JsonArray sd
             ? sd.OfType<JsonObject>().Select(d => new ScriptDialog((int)d["id"]!, (string?)d["kind"] ?? "", (string?)d["text"] ?? "", (string?)d["title"], (string?)d["icon"])).ToList()
             : Array.Empty<ScriptDialog>();

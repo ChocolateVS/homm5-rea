@@ -1567,11 +1567,23 @@ public partial class AdvWorld : Node3D
     /// <summary>Set while a view that shows the map without fog of war is open (puzzle map).</summary>
     public bool SuppressWarFog { get; set; }
 
+    /// <summary>
+    /// The fog grid the screen reads instead of the player's explored tiles (player vf 0x19c = 004fb7d0 → 004fbf80: the ghost
+    /// layer +0xc8 while the player is in ghost mode, state 2); null = the explored tiles (+0xbc).
+    /// </summary>
+    public Func<int, bool[]?>? FogLayer { get; set; }
+
+    bool[]? Layer(int f)
+    {
+        if (FogLayer != null) return FogLayer(f);
+        var player = _session.Human;
+        return f < player.Explored.Count ? player.Explored[f] : null;
+    }
+
     ReadOnlySpan<bool> ExploredSpan(int f)
     {
         int n = Map.TilesX * Map.TilesY;
-        var player = _session.Human;
-        if (f < player.Explored.Count && player.Explored[f] is { } bits && bits.Length >= n) return bits.AsSpan(0, n);
+        if (Layer(f) is { } bits && bits.Length >= n) return bits.AsSpan(0, n);
         return _noBits.Length == n ? _noBits : _noBits = new bool[n];
     }
 
@@ -1580,8 +1592,7 @@ public partial class AdvWorld : Node3D
     bool[] ExploredBits(int f)
     {
         int n = Map.TilesX * Map.TilesY;
-        var player = _session.Human;
-        if (f < player.Explored.Count && player.Explored[f] is { } bits && bits.Length >= n) return bits[..n];
+        if (Layer(f) is { } bits && bits.Length >= n) return bits[..n];
         return new bool[n];
     }
 
@@ -1661,7 +1672,6 @@ public partial class AdvWorld : Node3D
     public bool IsExplored(Tile t)
     {
         if (RevealAll) return true;
-        var p = _session.Human;
-        return t.Floor < p.Explored.Count && p.Explored[t.Floor] is { } bits && t.Y * Map.TilesX + t.X < bits.Length && bits[t.Y * Map.TilesX + t.X];
+        return t.Floor >= 0 && Layer(t.Floor) is { } bits && t.Y * Map.TilesX + t.X < bits.Length && bits[t.Y * Map.TilesX + t.X];
     }
 }

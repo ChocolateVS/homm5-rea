@@ -115,8 +115,9 @@ public static class ProtocolInfo
     /// against a PB_VICTIM's listed hero state 3 (00bc3af0 → 00c214d0 / 009d1250).
     /// 56: the hot-seat Surrender (<c>SurrenderCmd</c>, 0042f460; saved <c>PlayerState.Surrendered</c>).
     /// 57: <c>summon_creatures</c> carries <c>ByAi</c> / <c>Back</c>: the computer's Summon Creatures (00869430 → 00cdf570).
-    /// 58: a sailing hero leaving the map (beaten, fled, surrendered, dismissed) takes his ship off it (world vf 0xf0 = 00994040).</summary>
-    public const int Version = 58;
+    /// 58: a sailing hero leaving the map (beaten, fled, surrendered, dismissed) takes his ship off it (world vf 0xf0 = 00994040).
+    /// 59: the Ghost Mode view carries the player's ghost fog layer (player +0xc8: "fogRev", "fog") and "inGhostMode".</summary>
+    public const int Version = 59;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
