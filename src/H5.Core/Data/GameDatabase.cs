@@ -252,7 +252,10 @@ public sealed class GameDatabase
                 Name = _x.ReadText((string?)nameRef?.Attribute("href"), f)?.Trim() ?? "",
             };
             foreach (var p in o.Items("SkillPrerequisites"))
+            {
                 s.Prerequisites.AddRange(p.StrItems("dependenciesIDs"));
+                s.PrerequisitesByClass.Add((p.Str("Class"), p.Items("dependenciesIDs").Select(i => SkillOrNone(i.Value.Trim())).ToList()));
+            }
             if (o.Element("AIRacesValues") is { } ai)
                 for (int r = 0; r < AiRaces.Length; r++)
                 {
@@ -453,6 +456,9 @@ public sealed class GameDatabase
         }
     }
 
+    /// <summary>A skill enum item as the exe reads it: empty = HERO_SKILL_NONE (0).</summary>
+    static string SkillOrNone(string id) => id.Length == 0 ? "HERO_SKILL_NONE" : id;
+
     void LoadDuelPresets()
     {
         var root = _x.Load(DuelPresetsFile).Root!;
@@ -470,6 +476,8 @@ public sealed class GameDatabase
                 PresetPrice = heroRoot.Int("PresetPrice"),
                 EditableSkills = heroRoot!.Element("Editable").Items("skills")
                     .Select(s => new SkillEntry(s.Str("SkillID"), MasteryParse.Parse(s.Str("Mastery")))).ToList(),
+                EditablePerks = heroRoot.Element("Editable").Items("perkIDs").Select(i => SkillOrNone(i.Value.Trim())).ToList(),
+                PrimarySkillMastery = MasteryParse.Parse(heroRoot.Str("PrimarySkillMastery")),
             });
         }
     }

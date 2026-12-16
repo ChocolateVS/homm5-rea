@@ -114,6 +114,9 @@ public sealed class SkillDef
     public string HeroClass = "";
     public string BasicSkillId = "";
     public List<string> Prerequisites = new();
+    /// <summary>SkillPrerequisites as the exe keeps them (skill record +0x60, 0x14-byte entries: +4 Class, +8 dependenciesIDs),
+    /// in file order, empty items as HERO_SKILL_NONE (enum 0); read by the duel preset check 00b5e3c0.</summary>
+    public List<(string Class, List<string> Deps)> PrerequisitesByClass = new();
     /// <summary>
     /// AIRacesValues (exe skill record +0x70 + 0x10·(town type − 3)): per town type TOWN_HEAVEN..TOWN_STRONGHOLD,
     /// [3·i] CommanderValue (+4), [3·i + 1] CollectorSupplierValue (+8), [3·i + 2] FreelancerValue (+0xc).
@@ -356,4 +359,8 @@ public sealed class DuelPreset
     /// <summary>The record's own Editable skills, without the class's primary skill that the hero instance adds (009ab2c0
     /// copies Editable as it is; 009ab440 counts these masteries).</summary>
     public List<SkillEntry> EditableSkills = new();
+    /// <summary>The record's Editable perkIDs as they are (+0x5c), empty items as HERO_SKILL_NONE (enum 0): 00b5e3c0 walks every entry.</summary>
+    public List<string> EditablePerks = new();
+    /// <summary>The AdvMapHero's PrimarySkillMastery (+0x118, record +0x8c).</summary>
+    public Mastery PrimarySkillMastery;
 }
