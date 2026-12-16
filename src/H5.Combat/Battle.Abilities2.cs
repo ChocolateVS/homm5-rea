@@ -172,9 +172,14 @@ public sealed partial class Battle
             }
             case Ab.AmmoSteal:
             {
-                // One aimed hostile target (spell Ammo_Steal.xdb IsAimed, exe 009865a0); the range check is the
-                // engine's (speed) — the exe's AmmoSteal_DistanceDecrease / CalcDistanceIgnoreObstacles test is not traced.
-                if (t!.MaxShots <= 0 || t.IsWarMachine || Distance(u, t) > SpeedOf(u)) return "target out of reach";
+                // One aimed hostile target (spell Ammo_Steal.xdb IsAimed, exe 009865a0). Range (target check FUN_0097f610
+                // case 0x144, 009807a0..009807d1): with AmmoSteal_CalcDistanceIgnoreObstacles (RPGStats +0x2a0, true in
+                // both data sets) the target is in reach when FUN_00b3c870(caster, target) ≤ (speed vf 0x48 −
+                // AmmoSteal_DistanceDecrease (+0x2a4)) · 2. The false branch (an obstacle-aware path, FUN_00c540c0) is
+                // not ported — no shipped data selects it.
+                const string necro = "combat/Creatures/Necropolis/";
+                int reach = (SpeedOf(u) - (int)Stats.Get(necro + "AmmoSteal_DistanceDecrease", 0)) * 2;
+                if (t!.MaxShots <= 0 || t.IsWarMachine || AI.OriginalBattleAI.ExeDistance(u, u.Pos, t, t.Pos) > reach) return "target out of reach";
                 u.AbilityUses[Ab.AmmoSteal] = 1;
                 int n = AmmoStealAmount(u, t);
                 Emit(new AbilityTriggered(u.Id, c.Ability, t.Id));

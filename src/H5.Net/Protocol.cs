@@ -126,8 +126,10 @@ public static class ProtocolInfo
     /// layer is saved.
     /// 65: siege buildings are combat script units (DefenderBuildingDeath); catapult targets per 00b3b560 / 00bfc9d0.
     /// 66: the human's route searches (SetWalkPath, cursor / click, path mode 0) and the caravans' (modes 8 / 9) do not go
-    /// through cells the owner has not explored (fog gate 00c08a32).</summary>
-    public const int Version = 66;
+    /// through cells the owner has not explored (fog gate 00c08a32).
+    /// 67: Chain Lightning hops by the squared cell distance (combat vf 0x118, two tie draws); Ammo Steal reaches
+    /// FUN_00b3c870 ≤ 2 · speed (FUN_0097f610 case 0x144).</summary>
+    public const int Version = 67;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

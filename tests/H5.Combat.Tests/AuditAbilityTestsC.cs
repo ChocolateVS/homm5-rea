@@ -97,6 +97,25 @@ public class AuditAbilityTestsC(GameDataFixture f)
         Assert.Equal(otherShots, other.Shots);
     }
 
+    // FUN_0097f610 case 0x144 (009807a0..009807d1, CalcDistanceIgnoreObstacles true): in reach when FUN_00b3c870
+    // (min + 2·max of |dx|, |dy|) ≤ (speed − AmmoSteal_DistanceDecrease) · 2 — s cells straight are in reach, s cells
+    // diagonally (3s) are not.
+    [Fact]
+    public void AmmoStealReachIsTheExeDistanceAgainstTwiceTheSpeed()
+    {
+        bool InReach(bool diagonal)
+        {
+            var b = f.Duel("CREATURE_POLTERGEIST", 3, "CREATURE_ARCHER", 10, 1, new Cell(1, 1), new Cell(9, 9));
+            b.Begin();
+            var u = b.State.Units[0]; var t = b.State.Units[1];
+            int sp = b.SpeedOf(u);
+            t.Pos = new Cell(1 + sp, diagonal ? 1 + sp : 1);
+            return Use(b, u, Ab.AmmoSteal, t).Ok;
+        }
+        Assert.True(InReach(false));
+        Assert.False(InReach(true));
+    }
+
     [StockFact]
     public void LeapRetaliationAddsTheBonusToOne()   // exe FUN_00a58de0 special 0x140: ×(1 + Base + PerCell·cells)
     {
