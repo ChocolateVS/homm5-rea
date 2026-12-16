@@ -590,7 +590,9 @@ public sealed partial class SphinxScreen : MapBuildingScreen
 /// </summary>
 public sealed partial class GarrisonScreen : MapBuildingScreen
 {
-    (int Row, int Slot)? _picked;
+    /// <summary>A slot of the two rows, the dragger's item (the garrison screen's drag clients, 006d36b0 / 006d36f0).</summary>
+    sealed record GSlot(int Row, int Slot, Control Node);
+    readonly List<GSlot> _slots = new();
     /// <summary>
     /// The building's stacks the hero may not take (constructor 006d38b0: when the holder's vf 0x24 fails for the
     /// hero — a garrison whose army is not collectable — every stack it holds as the screen opens goes on the list at
@@ -608,7 +610,12 @@ public sealed partial class GarrisonScreen : MapBuildingScreen
             for (int i = 0; i < H5.Adventure.State.Army.Slots; i++)
             {
                 int r = row, slot = i;
-                if (Ui.Find($"CreatureSwapMain/armyholder{row}/creature{i}") is { } b) b.Clicked += _ => Pick(r, slot);
+                if (Ui.Find($"CreatureSwapMain/armyholder{row}/creature{i}") is { } b)
+                {
+                    var g = new GSlot(r, slot, b);
+                    _slots.Add(g);
+                    b.GuiInput += ev => { if (ev is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: false }) Dnd.Press(g); };
+                }
             }
         Ui.Find("CreatureSwapMain/HeaderView")?.SetText("<h1><center>" + adv.ObjectTitle(building));
         Ui.Find("CreatureSwapMain/CreatureSwapView")?.SetValue("desc", TownUi.Text("UI/Garrison/ScreenDesc.txt"));
@@ -616,22 +623,36 @@ public sealed partial class GarrisonScreen : MapBuildingScreen
 
     H5.Adventure.State.Stack?[] Row(int row) => row == 0 ? Hero.Army : Adv.Session.S.Obj(Object).Army;
 
-    void Pick(int row, int slot)
-    {
-        if (_picked is not { } from)
+    /// <summary>
+    /// The screen's dragger (<see cref="DragNDrop{T}"/>, as the stock screens; was: click-click): a press on a stack
+    /// picks it up unless it is on the held list (006d36b0, the drag filter's slot 2); the drag window is the screen's
+    /// "dndicon" (when its template has one), the source's picture hidden meanwhile.
+    /// </summary>
+    DragNDrop<GSlot> Dnd => _dnd ??= new DragNDrop<GSlot>(this,
+        g => Row(g.Row)[g.Slot] is { Count: > 0 } && !(g.Row == 1 && _held.Contains(g.Slot)),
+        g =>
         {
-            // 006d36b0 (the drag filter's slot 2): a listed stack is not picked up.
-            if (Row(row)[slot] is { Count: > 0 } && !(row == 1 && _held.Contains(slot))) _picked = (row, slot);
             Refresh();
-            return;
-        }
-        _picked = null;
-        if (from == (row, slot)) { Refresh(); return; }
+            var win = DragNDrop<GSlot>.FindWindow(g.Node, "dndicon");
+            if (win != null && Row(g.Row)[g.Slot] is { Count: > 0 } st) TownUi.SetPicture(win.FindChild("icon", true, false) as Control, TownUi.CreatureIcon(st.Creature));
+            return win;
+        },
+        (from, at) =>
+        {
+            var to = _slots.LastOrDefault(s => s.Node.IsVisibleInTree() && s.Node.GetGlobalRect().HasPoint(at));
+            if (to == null || to == from) { Refresh(); return; }
+            Drop(from.Row, from.Slot, to.Row, to.Slot);
+        },
+        _ => Refresh());
+    DragNDrop<GSlot>? _dnd;
+
+    void Drop(int fromRow, int fromSlot, int row, int slot)
+    {
         // 006d36f0 (slot 1): onto a listed stack only its own creature is dropped (CCreature +0x1c of both).
-        if (row == 1 && _held.Contains(slot) && Row(row)[slot] is { Count: > 0 } held && Row(from.Row)[from.Slot]?.Creature != held.Creature) { Refresh(); return; }
+        if (row == 1 && _held.Contains(slot) && Row(row)[slot] is { Count: > 0 } held && Row(fromRow)[fromSlot]?.Creature != held.Creature) { Refresh(); return; }
         // The garrison screen's drop (00652b70): Shift opens the split window (00587bd0), the same creature merges
         // (0061f970), anything else moves / exchanges (0061f8b0).
-        var a = SideOf(from.Row, from.Slot);
+        var a = SideOf(fromRow, fromSlot);
         var b = SideOf(row, slot);
         if (ArmyMove.ShiftHeld) { ArmyMove.OpenSplit(this, a, b, Apply, Refresh); return; }
         if (ArmySplit.Drop(a, b) is { } cmd) Apply(cmd);
@@ -652,10 +673,9 @@ public sealed partial class GarrisonScreen : MapBuildingScreen
                 var s = army[i];
                 var icon = Ui.Find($"CreatureSwapMain/armyholder{row}/creature{i}/icon");
                 if (icon == null) continue;
-                icon.Visible = s is { Count: > 0 };
+                icon.Visible = s is { Count: > 0 } && !(_dnd is { Dragging: true } && _dnd.Source is { } src && src.Row == row && src.Slot == i);
                 TownUi.SetPicture(icon, s is { Count: > 0 } ? TownUi.CreatureIcon(s.Creature) : null);
                 (icon.FindChild("NumberOfCreatures", false, false) as UiNode)?.SetValue("NumberOfCreatures", s?.Count.ToString() ?? "");
-                icon.Modulate = _picked == (row, i) ? new Color(1.4f, 1.4f, 1f) : Colors.White;
             }
         }
     }

@@ -150,7 +150,7 @@ public sealed partial class MapTavernScreen : MapBuildingScreen
             TavernHeroView.Show(Ui, offers[_tab], offers[_tab] is { } oid ? game.TavernOfferArmy(Me, oid) : null);
             // 00636d20: status 004f46a0 (3 money, 5 heroes) and the tile list (no place).
             int status = game.MapTavernHireStatus(Me);
-            bool place = Hero is { } v && game.MapTavernFreeTiles(v).Count > 0;
+            bool place = Hero is { } v && game.MapTavernFreeTiles(v, Object).Count > 0;
             blocked = status switch { 3 => T("hire_result_no_money"), 5 => T("hire_result_max_heroes"), _ => place ? null : T("hire_result_no_place") };
             can = offers[_tab] != null && blocked == null;
         }

@@ -48,20 +48,25 @@ public sealed partial class Adventure
     }
 
     /// <summary>
-    /// Tiles a hero hired at the map tavern may appear on: the free tiles around the visiting hero (the exe collects
-    /// them when the hero enters, 00873bf0 → tavern vfunc 0x8c, and each hire takes the LAST one of the list,
-    /// 006350b0 → +0x1a8 − 4). The exe's collection order is not traced (GAP): here the neighbours in move order.
+    /// The tile a hero hired at the map tavern appears on, as a list of at most one (the exe collects it when the hero
+    /// enters, 00873bf0 → 00cec8e0, and each hire takes the LAST entry, 006350b0 → +0x1a8 − 4). 00cec8e0 lists the
+    /// tavern's entrance tiles' neighbours as the caravan start does (00cec660(…, land): <see cref="CaravanStartTiles"/>;
+    /// the visitor is not involved) and keeps the free one (entry +4 = no object) nearest to the visitor's position
+    /// (visitor vf 0xa4; squared distance over the packed x / y, the first one on a tie, 00cec948..00cec9b3),
+    /// appended to the list by 00cecbf0.
     /// </summary>
-    public List<Tile> MapTavernFreeTiles(HeroState visitor)
+    public List<Tile> MapTavernFreeTiles(HeroState visitor, int tavern)
     {
         var list = new List<Tile>();
-        foreach (var (dx, dy) in Dirs)
+        if (tavern < 0 || tavern >= Map.Objects.Count) return list;
+        int best = -1;
+        Tile pick = default;
+        foreach (var t in CaravanStartTiles(tavern))
         {
-            var n = visitor.Pos.Offset(dx, dy);
-            var f = Map.Floor(n.Floor);
-            if (f != null && f.InBounds(n.X, n.Y) && !f.IsBlocked(n.X, n.Y) && !f.IsWater(n.X, n.Y) && HeroAt(n) == null && !ObjectsAt(n).Any())
-                list.Add(n);
+            int d = DistSq(t, visitor.Pos);
+            if (best == -1 || d < best) { best = d; pick = t; }
         }
+        if (best != -1) list.Add(pick);
         return list;
     }
 
@@ -91,7 +96,7 @@ public sealed partial class Adventure
             case 3: return "not enough gold";
             case 5: return "too many heroes";
         }
-        var tiles = MapTavernFreeTiles(visitor);
+        var tiles = MapTavernFreeTiles(visitor, c.Tavern);
         if (tiles.Count == 0) return "no place for hero";
         var tile = tiles[^1];
         int cost = HireCost(p);

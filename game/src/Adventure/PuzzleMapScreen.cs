@@ -15,11 +15,14 @@ namespace H5Reborn.Adventure;
 /// puzzle's vf 0 = 00a7f8c0 less its third argument). The third argument is the pieces the opening obelisk visit just
 /// opened (CObeliskLogEntry +0x14 = 00a7f880's delta → 0076d460 → cmd +0x18; 0 from the P key): those stay shown and are
 /// queued on +0x184, which 0076d650 fades (vf 0xfc(1 − min(1, t / 3000 ms)), t from its first tick) and then hides.
-/// TODO(exe): the exact zoom of the view.
+/// The view's camera is the exe's puzzle camera (00594ad0, IPuzzleMapViewer vf 0 of the adventure screen): a new camera
+/// (007d8760) given FOV = 00cf6490(screen H/W, 60°), pitch −π/2 (straight down), yaw 0, distance 35, near 1, far 1000
+/// through its vf 0x34. Its anchor is not set there (only the floor of the given tile): ours centres on the grail (UNVERIFIED).
 /// </summary>
 public sealed partial class PuzzleMapScreen : Control
 {
-    const float ViewTiles = 24f;
+    // 00594ad0: 60° through 00cf6490, distance 35 (exe units = ours), near 1, far 1000.
+    const float CamFov = 60f, CamDistance = 35f, CamNear = 1f, CamFar = 1000f;
 
     readonly AdventureScreen _adv;
 
@@ -46,13 +49,15 @@ public sealed partial class PuzzleMapScreen : Control
         var target = adv.World.TileCenter(grail);
         var cam = new Camera3D
         {
-            Projection = Camera3D.ProjectionType.Orthogonal, Size = ViewTiles * AdvWorld.Unit, Near = 1, Far = 2000,
+            Projection = Camera3D.ProjectionType.Perspective, Near = CamNear, Far = CamFar,
             CullMask = ~(AdvWorld.ShroudLayer | AdvWorld.SkyLayer), Environment = env, Current = true,
         };
         vp.AddChild(cam);
         container.AddChild(vp);
         AddChild(container);
-        cam.Position = target + new Vector3(0, 500, 0);
+        // 00cf6490 then the projection 00cf7c30: the view (1024 × 768 layout, H/W 0.75) gets 60° across, the exe's extent.
+        AdvCamera.SetProjection(cam, CamFov, new Vector2(1024, 768));
+        cam.Position = target + new Vector3(0, CamDistance, 0);
         cam.LookAtFromPosition(cam.Position, target, Vector3.Forward);
 
         var ui = new UiScreen("UI/PuzzleMap.(WindowScreen).xdb");

@@ -59,7 +59,7 @@ public class TavernMentorTests(Fixture f)
         Assert.False(g.Apply(new HireHeroInTavernCmd(h.Id, o.Index, 0) { Player = p.Index }).Ok);
 
         p.Purse = new Purse(new Resources(0, 0, 0, 0, 0, 0, cost + 100));
-        var tiles = g.MapTavernFreeTiles(h);
+        var tiles = g.MapTavernFreeTiles(h, o.Index);
         Assert.NotEmpty(tiles);
         var r = g.Apply(new HireHeroInTavernCmd(h.Id, o.Index, 0) { Player = p.Index });
         Assert.True(r.Ok, r.Error);
@@ -67,6 +67,24 @@ public class TavernMentorTests(Fixture f)
         Assert.Equal(tiles[^1], hired.Pos);
         Assert.Equal(100, p.Purse[Purse.Gold]);
         Assert.Null(p.Tavern[0]);
+    }
+
+    [Fact]
+    public void MapTavernTileIsTheTavernsFreeNeighbourNearestTheVisitor()
+    {
+        // 00873bf0 → 00cec8e0: 00cec660 lists the neighbours of the tavern's entrance tiles (the caravan start order),
+        // and the free one nearest to the visitor (squared distance, the first one on a tie) is the only entry.
+        var g = f.NewGame("A2M1");
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        var o = g.Map.Objects.First(x => x.Kind == ObjectKind.Building && x.ActiveTiles.Any() && H5.Adventure.Data.AdventureDb.BankFor(x.Shared.Type) == null);
+        var cands = g.CaravanStartTiles(o.Index);
+        Assert.NotEmpty(cands);
+        var tiles = g.MapTavernFreeTiles(h, o.Index);
+        Assert.Single(tiles);
+        int D(Tile t) => (t.X - h.Pos.X) * (t.X - h.Pos.X) + (t.Y - h.Pos.Y) * (t.Y - h.Pos.Y);
+        int min = cands.Min(D);
+        Assert.Equal(cands.First(t => D(t) == min), tiles[0]);
     }
 
     [Fact]
