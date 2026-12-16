@@ -267,7 +267,22 @@ public partial class AdvNetDevDriver : Node
                 Log($"ghosts: {g?["ghosts"]?.ToJsonString()}");
                 gc.DevCenterOnGhost();
                 Shot("ghost_map");
-                gc.DevMove(-1, 0);
+                Log($"plot far: {gc.DevPlotFar()}");   // a click: the route is stored and shown (006007f0)
+                _ghostPhase = 10; _stepT = 0;
+                break;
+            case 10 when _stepT > 2:
+                Log($"route: {g?["ghosts"]?.ToJsonString()}");
+                Shot("ghost_route");
+                screen?.MoveSelectedHero();   // MB_Move_Hero → CMoveCmd on the ghost (006049d0)
+                _ghostPhase = 11; _stepT = 0;
+                break;
+            case 11 when _stepT > 3:
+                gc.DevCenterOnGhost();
+                Log($"plot far again: {gc.DevPlotFar()}");
+                _ghostPhase = 12; _stepT = 0;
+                break;
+            case 12 when _stepT > 1.5:
+                screen?.MoveSelectedHero();
                 // Zoomed out for the next shot: the ghost fog layer's edge (004fbf80 in ghost mode) shows around the ghost.
                 screen?.World.Camera.SetDistance(Adventure.AdvCamera.MaxZoom);
                 _ghostPhase = 2; _stepT = 0;

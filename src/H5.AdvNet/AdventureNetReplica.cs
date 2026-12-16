@@ -23,6 +23,14 @@ public static class AdvNetCommands
     public static JsonNode ScriptAnswer(int id, bool yes) => new JsonObject { ["$t"] = "scriptui", ["id"] = id, ["yes"] = yes };
     /// <summary>CApproveSimultaneousConflict: the answer to a simultaneous-turns notice with <c>Approve</c> set.</summary>
     public static JsonNode SimultaneousApprove() => new JsonObject { ["$t"] = "simul", ["action"] = "approve" };
+    /// <summary>CSetWalkPathCmd on a ghost: its route to a tile.</summary>
+    public static JsonNode GhostPathTo(int ghost, int x, int y, int floor) =>
+        new JsonObject { ["$t"] = "ghost", ["action"] = "path", ["ghost"] = ghost, ["x"] = x, ["y"] = y, ["floor"] = floor };
+    /// <summary>CSetWalkPathCmd on a ghost: its route to an object or hero (touched on arrival).</summary>
+    public static JsonNode GhostPath(int ghost, int target, bool hero) =>
+        new JsonObject { ["$t"] = "ghost", ["action"] = "path", ["ghost"] = ghost, [hero ? "hero" : "object"] = target };
+    /// <summary>CMoveCmd on a ghost: its stored route is walked.</summary>
+    public static JsonNode GhostGo(int ghost) => new JsonObject { ["$t"] = "ghost", ["action"] = "go", ["ghost"] = ghost };
     public static JsonNode GhostMove(int ghost, int x, int y, int floor) =>
         new JsonObject { ["$t"] = "ghost", ["action"] = "move", ["ghost"] = ghost, ["x"] = x, ["y"] = y, ["floor"] = floor };
     public static JsonNode GhostUpgrade(int ghost, string skill) => new JsonObject { ["$t"] = "ghost", ["action"] = "upgrade", ["ghost"] = ghost, ["skill"] = skill };

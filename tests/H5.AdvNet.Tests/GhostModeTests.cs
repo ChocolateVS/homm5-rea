@@ -231,13 +231,12 @@ public class GhostModeTests
         int me = g.Waiting.MyPlayer;
         var hero = g.Engine.S.Heroes.First(h => h.Alive && h.Owner == g.Active.MyPlayer);
         var gh = g.GhostOf(me);
-        gh.Pos = new Tile(hero.Pos.X > 5 ? hero.Pos.X - 4 : hero.Pos.X + 4, hero.Pos.Y, hero.Pos.Floor);
+        g.G.Place(gh, new Tile(hero.Pos.X > 5 ? hero.Pos.X - 4 : hero.Pos.X + 4, hero.Pos.Y, hero.Pos.Floor));
         int before = gh.Available;
         Assert.True(g.H.Send(g.Waiting.MySide, AdvNetCommands.GhostTouch(gh.Id, "touch", hero.Id, hero: true)));
-        Assert.Equal(1, Math.Abs(gh.Pos.X - hero.Pos.X));
-        Assert.Equal(hero.Pos.Y, gh.Pos.Y);
-        // Three steps paid, the last one into the hero's tile is never taken; then the touch.
-        Assert.Equal(before - 3 * GhostRules.MoveCost(g.G.Data, gh.Level(GhostSkills.Speed), false) - g.G.Data.TouchObjectCost, gh.Available);
+        Assert.Equal(1, Math.Max(Math.Abs(gh.Pos.X - hero.Pos.X), Math.Abs(gh.Pos.Y - hero.Pos.Y)));
+        // At least three steps paid (the ghost's route; the last one into the hero's tile is never taken); then the touch.
+        Assert.True(before - gh.Available >= 3 * GhostRules.MoveCost(g.G.Data, gh.Level(GhostSkills.Speed), false) + g.G.Data.TouchObjectCost);
         Assert.Equal("GHOST_CURSE", g.LastSign(me));
     }
 
@@ -276,7 +275,7 @@ public class GhostModeTests
         var mineNormal = g.Engine.S.Players.Find(p => p.Index == me)!.Explored[gh.Pos.Floor].ToArray();
         // A far walk reveals around every tile it crosses.
         var hero = g.Engine.S.Heroes.First(h => h.Alive && h.Owner == enemy);
-        gh.Pos = new Tile(hero.Pos.X > 5 ? hero.Pos.X - 4 : hero.Pos.X + 4, hero.Pos.Y, hero.Pos.Floor);
+        g.G.Place(gh, new Tile(hero.Pos.X > 5 ? hero.Pos.X - 4 : hero.Pos.X + 4, hero.Pos.Y, hero.Pos.Floor));
         var from = gh.Pos;
         Assert.True(g.H.Send(g.Waiting.MySide, AdvNetCommands.GhostTouch(gh.Id, "touch", hero.Id, hero: true)));
         Assert.True(Seen(gh.Pos));
@@ -299,7 +298,7 @@ public class GhostModeTests
         var gh = g.GhostOf(me);
         var map = g.Engine.Map;
         var hero = g.Engine.S.Heroes.First(h => h.Alive && h.Owner == enemy);
-        gh.Pos = new Tile(hero.Pos.X > 5 ? hero.Pos.X - 4 : hero.Pos.X + 4, hero.Pos.Y, hero.Pos.Floor);
+        g.G.Place(gh, new Tile(hero.Pos.X > 5 ? hero.Pos.X - 4 : hero.Pos.X + 4, hero.Pos.Y, hero.Pos.Floor));
         Assert.True(g.H.Send(g.Waiting.MySide, AdvNetCommands.GhostTouch(gh.Id, "touch", hero.Id, hero: true)));
         var mine = g.Engine.S.Players.Find(p => p.Index == me)!;
         var f = map.Floor(hero.Pos.Floor)!;
@@ -311,6 +310,75 @@ public class GhostModeTests
         Assert.False(ViewFilter.WithGhostLayer(me, null, () => ViewFilter.Sees(map, mine, only)));
         // The enemy hero the ghost stands by is in the waiting player's view.
         Assert.Contains(g.Waiting.View.Heroes, h => h.Id == hero.Id);
+    }
+
+    [SkippableFact]
+    public void AClickKeepsARouteAndTheSecondClickOrMoveHeroWalksIt() // 006007f0: CSetWalkPathCmd, then CMoveCmd 005d51c0; 006049d0
+    {
+        var g = new Game();
+        var gh = g.GhostOf(g.Waiting.MyPlayer);
+        var f = g.Engine.Map.Floor(gh.Pos.Floor)!;
+        var layer = g.G.FogOf(gh.Owner, gh.Pos.Floor)!;
+        var to = Enumerable.Range(-4, 9).SelectMany(dy => Enumerable.Range(-4, 9).Select(dx => new Tile(gh.Pos.X + dx, gh.Pos.Y + dy, gh.Pos.Floor)))
+            .Where(t => f.InBounds(t.X, t.Y) && Math.Max(Math.Abs(t.X - gh.Pos.X), Math.Abs(t.Y - gh.Pos.Y)) >= 3)
+            .FirstOrDefault(t => g.Engine.FindGhostPath(gh.Owner, gh.Pos, t, 100, x => layer[x.Y * f.Width + x.X]) is { Count: >= 3 } p
+                && !g.Engine.S.Heroes.Any(h => h.Alive && h.Pos == t), new Tile(-1, -1));
+        Require.That(to.X >= 0, "no ghost route 3 tiles away on this map");
+        var start = gh.Pos;
+        int before = gh.Available;
+        Assert.True(g.H.Send(g.Waiting.MySide, AdvNetCommands.GhostPathTo(gh.Id, to.X, to.Y, to.Floor)), string.Join(";", g.H.Rejections));
+        Require.That(gh.Route != null, "no ghost route 3 tiles away on this map");
+        Assert.Equal(start, gh.Pos);   // the route is only stored
+        Assert.Equal(start, gh.Route![0]);
+        Assert.Equal(to, gh.Route[^1]);
+        Assert.Equal(before, gh.Available);
+        var mine = g.Waiting.Ghosts!["ghosts"]!.AsArray().First(n => (int)n!["ghost"]! == gh.Id)!;
+        Assert.Equal(gh.Route.Count - 1, mine["route"]!.AsArray().Count);
+        Assert.True(g.H.Send(g.Waiting.MySide, AdvNetCommands.GhostGo(gh.Id)), string.Join(";", g.H.Rejections));
+        Assert.Equal(to, gh.Pos);
+        Assert.Null(gh.Route);
+        Assert.True(gh.Available < before);
+        Assert.False(g.H.Send(g.Waiting.MySide, AdvNetCommands.GhostGo(gh.Id)));   // no route left
+    }
+
+    [SkippableFact]
+    public void TheGhostsPathGoesAroundRefusedCellsAndNotThroughItsUnexploredTiles() // 00ceb540 kind 3; 00c08890 → 009d1350
+    {
+        var g = new Game();
+        var eng = g.Engine;
+        var gh = g.GhostOf(g.Waiting.MyPlayer);
+        var f = eng.Map.Floor(gh.Pos.Floor)!;
+        int b = 10;
+        // A cell whose straight neighbour two steps on is enterable but the one between is refused.
+        Tile? from = null, to = null;
+        for (int y = b; y < f.Height - b && from == null; y++)
+            for (int x = b; x < f.Width - b && from == null; x++)
+                if (eng.FindGhostPath(gh.Owner, new Tile(x, y, gh.Pos.Floor), new Tile(x + 2, y, gh.Pos.Floor), 100, _ => true) is { Count: 3 }
+                    && eng.FindGhostPath(gh.Owner, new Tile(x, y, gh.Pos.Floor), new Tile(x + 1, y, gh.Pos.Floor), 100, _ => true) == null)
+                { from = new Tile(x, y, gh.Pos.Floor); to = new Tile(x + 2, y, gh.Pos.Floor); }
+        Require.That(from != null, "no refused cell between two free ones on this map");
+        var path = eng.FindGhostPath(gh.Owner, from!.Value, to!.Value, 100, _ => true)!;
+        Assert.DoesNotContain(new Tile(from.Value.X + 1, from.Value.Y, from.Value.Floor), path);
+        // Only the start explored: a neighbour is reached, nothing beyond it.
+        Assert.Null(eng.FindGhostPath(gh.Owner, from.Value, to.Value, 100, t => t == from.Value));
+        // 00ca9a20: a diagonal step costs round(base·√2) unless the movement left lies in [base, round(base·√2)).
+        Assert.Equal(141, H5.Adventure.Engine.Adventure.GhostStep(100, true, 1000));
+        Assert.Equal(100, H5.Adventure.Engine.Adventure.GhostStep(100, true, 120));
+        Assert.Equal(141, H5.Adventure.Engine.Adventure.GhostStep(100, true, 50));
+        Assert.Equal(100, H5.Adventure.Engine.Adventure.GhostStep(100, false, 0));
+    }
+
+    [Fact]
+    public void TheGhostLayerGoesIntoTheNetworkSave() // CPlayer serializer 00501940: grid +0xc8 at tag 0x13
+    {
+        var g = new Game();
+        int me = g.Waiting.MyPlayer;
+        var gh = g.GhostOf(me);
+        var before = (bool[])g.G.FogOf(me, gh.Pos.Floor)!.Clone();
+        var snap = g.G.Snapshot(0);
+        g.G.Restore(snap, 0);
+        Assert.Equal(before, g.G.FogOf(me, gh.Pos.Floor));
+        Assert.Null(g.G.FogOf(me, gh.Pos.Floor + 7));
     }
 
     [Fact]

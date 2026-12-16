@@ -59,12 +59,19 @@ public partial class GhostController : Node
     public override void _Process(double delta)
     {
         if (!ReferenceEquals(_shown, Ghosts)) { _shown = Ghosts; Sync(); }
+        ShowRoute();
         _screen.Hud.SetGhostLook(Active);
         // 00608040: another own ghost than the selected one whose map object's vf 0x48 holds.
         _screen.Hud.GhostNextHero ??= () => Selected is { } sel && MyGhosts().Any(g => (int)g["ghost"]! != (int)sel["ghost"]! && CanMove(g));
-        // 0058d9f0 in state 2: the selected ghost's route (+0x544) and vf 0x48. Ours: a ghost walks at the click, it keeps no
-        // route, so MoveHero stays off (GAP: the ghost's route display).
-        _screen.Hud.GhostMoveHero ??= () => false;
+        // 0058d9f0 in state 2: the selected ghost's route (+0x544) and vf 0x48.
+        _screen.Hud.GhostMoveHero ??= () => Selected is { } s && s["route"] is JsonArray { Count: > 0 } && CanMove(s);
+        // MB_Move_Hero in state 2 (006049d0 → 006038c0, the selected ghost): CMoveCmd when it has a route and vf 0x48 holds.
+        _screen.GhostGo ??= () =>
+        {
+            if (!Active) return false;
+            if (Selected is { } s && s["route"] is JsonArray { Count: > 0 } && CanMove(s)) _net.Ghost(AdvNetCommands.GhostGo((int)s["ghost"]!));
+            return true;
+        };
         // 004fbf80: in ghost mode (state 2) the screen's fog is the ghost layer (+0xc8), else the explored tiles (+0xbc).
         bool ghostFog = (bool?)Ghosts?["inGhostMode"] ?? false;
         if (ghostFog != (_screen.World.FogLayer != null))
@@ -301,8 +308,10 @@ public partial class GhostController : Node
 
     /// <summary>
     /// A click: aiming → on a valid target CGhostCastSpell (00601820; execute 004282e0 sets the ghost's mode and walks it
-    /// there), an invalid one does nothing and the aim stays; otherwise a picked hero / object at any distance is walked to and
-    /// touched on arrival (the hero walk commands from 006007f0), any other tile is walked to.
+    /// there), an invalid one does nothing and the aim stays; otherwise the hero click handler 006007f0 on the selected ghost
+    /// (00603560: state 2 → 006038a0): the route to the picked hero / object (00cebd50, touched on arrival) or tile (00ceb710);
+    /// when the ghost's stored route already ends on the new route's end (0041a760 on the last nodes) CSetWalkPathCmd and
+    /// CMoveCmd (005d51c0) go, else only CSetWalkPathCmd (the route is shown; none clears it).
     /// </summary>
     void Click(Vector2 mouse, Tile tile)
     {
@@ -316,8 +325,57 @@ public partial class GhostController : Node
             _cast = 0;
             return;
         }
-        if (target is { } t) _net.Ghost(AdvNetCommands.GhostTouch(id, "touch", t.Id, t.Hero));
-        else _net.Ghost(AdvNetCommands.GhostMove(id, tile.X, tile.Y, tile.Floor));
+        PlotOrGo(g, target is { } t ? t.Hero ? _net.Replica.View.Heroes.First(h => h.Id == t.Id).Pos : _screen.Session.Map.Objects[t.Id].Pos : tile,
+            target is { } t2 ? AdvNetCommands.GhostPath(id, t2.Id, t2.Hero) : AdvNetCommands.GhostPathTo(id, tile.X, tile.Y, tile.Floor));
+    }
+
+    void PlotOrGo(JsonObject g, Tile end, JsonNode pathCmd)
+    {
+        int id = (int)g["ghost"]!;
+        _net.Ghost(pathCmd);
+        if (g["route"] is JsonArray { Count: > 0 } r && r[^1] is JsonArray last && (int)last[0]! == end.X && (int)last[1]! == end.Y && (int)g["floor"]! == end.Floor)
+            _net.Ghost(AdvNetCommands.GhostGo(id));
+    }
+
+    Tile? _routeShownFor;
+    string _routeShown = "";
+
+    /// <summary>The selected ghost's stored route with the GhostPlotting markers of its class's town (00ce9a80). GAP: the
+    /// markers' kinds for a ghost (005b0c10 / 005b08e0 not traced for it; all Available).</summary>
+    void ShowRoute()
+    {
+        var g = Active ? Selected : null;
+        var key = g?["route"]?.ToJsonString() ?? "";
+        if (key == _routeShown) return;
+        _routeShown = key;
+        if (g?["route"] is not JsonArray { Count: > 0 } r) { if (_routeShownFor != null) _screen.World.ClearPath(); _routeShownFor = null; return; }
+        int fl = (int)g["floor"]!;
+        var steps = r.Select(n => (new Tile((int)n![0]!, (int)n[1]!, fl), AdvWorld.Marker.Available)).ToList();
+        var town = _data.Classes.Find(c => c.Id == (string?)g["class"])?.Town ?? "TOWN_HEAVEN";
+        _screen.World.ShowPath(town, steps, ghost: true);
+        _routeShownFor = steps[^1].Item1;
+    }
+
+    /// <summary>
+    /// Test hook: plots the selected ghost's route (a click through <see cref="PlotOrGo"/>) to the tile of its ghost layer
+    /// farthest from this player's heroes that its path search reaches; returns the tile.
+    /// </summary>
+    public Tile? DevPlotFar()
+    {
+        if (Selected is not { } g) return null;
+        var at = new Tile((int)g["x"]!, (int)g["y"]!, (int)g["floor"]!);
+        var f = _screen.Session.Map.Floor(at.Floor);
+        if (f == null || _net.Replica.GhostFog is not { } fog || at.Floor >= fog.Count || fog[at.Floor] is not { } layer) return null;
+        var heroes = _net.Replica.View.Heroes.Where(h => h.Alive && h.Owner == Me && h.Pos.Floor == at.Floor).Select(h => h.Pos).ToList();
+        int Far(Tile t) => heroes.Count == 0 ? 0 : heroes.Min(h => Math.Max(Math.Abs(h.X - t.X), Math.Abs(h.Y - t.Y)));
+        foreach (var t in Enumerable.Range(0, layer.Length).Where(i => layer[i]).Select(i => new Tile(i % f.Width, i / f.Width, at.Floor))
+            .OrderByDescending(Far).ThenBy(t => t.Y).ThenBy(t => t.X).Take(200))
+        {
+            if (_screen.Session.Game.FindGhostPath(Me, at, t, 100, x => layer[x.Y * f.Width + x.X]) is not { Count: > 1 }) continue;
+            PlotOrGo(g, t, AdvNetCommands.GhostPathTo((int)g["ghost"]!, t.X, t.Y, t.Floor));
+            return t;
+        }
+        return null;
     }
 
     /// <summary>Test hook: moves the selected ghost by an offset (a move command, never a touch).</summary>
@@ -391,8 +449,8 @@ public partial class GhostController : Node
     {
         if (Selected is not { } g) return;
         int id = (int)g["ghost"]!;
-        if (_net.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Pos == tile) is { } h) _net.Ghost(AdvNetCommands.GhostTouch(id, "touch", h.Id, hero: true));
-        else _net.Ghost(AdvNetCommands.GhostMove(id, tile.X, tile.Y, tile.Floor));
+        if (_net.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Pos == tile) is { } h) PlotOrGo(g, h.Pos, AdvNetCommands.GhostPath(id, h.Id, true));
+        else PlotOrGo(g, tile, AdvNetCommands.GhostPathTo(id, tile.X, tile.Y, tile.Floor));
     }
 
     // ---------------------------------------------------------------- GhostInfo screen

@@ -121,8 +121,10 @@ public static class ProtocolInfo
     /// (009968b0: his ship off the map, the owner's hero death 004fe5b0 / the flight path for the return set) and removes his caravans.
     /// 61: the combat AI's gating cells follow the think's spread strategy (+0x1bb = settings +0xa7, 00a2fd40): enemy units only.
     /// 62: a player in ghost mode is sent what stands on tiles only its ghosts saw (004fbf80); network saves keep Ghost Mode.
-    /// 63: SetObjectOwner on a hero runs objective slot 2 for the new owner (00426fe0 → player vf 0xb8 → 004fea50).</summary>
-    public const int Version = 63;
+    /// 63: SetObjectOwner on a hero runs objective slot 2 for the new owner (00426fe0 → player vf 0xb8 → 004fea50).
+    /// 64: ghosts keep a route (CSetWalkPathCmd / CMoveCmd, 006007f0) searched by the ghost flood (00ceb540, kind 3); the ghost
+    /// layer is saved.</summary>
+    public const int Version = 64;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

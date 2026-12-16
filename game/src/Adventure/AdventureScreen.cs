@@ -413,8 +413,12 @@ public partial class AdventureScreen : Control
     /// MB_Move_Hero (Space / the HUD button, 00599bd0): wakes the selected hero if it sleeps (hero list vf 0x3c / 0x38(hero, 0)),
     /// then moves it along its route (006049d0) — the one shown, or the one kept from an earlier turn.
     /// </summary>
+    /// <summary>MB_Move_Hero in ghost mode (state 2: 006049d0 takes the selected ghost); true = handled.</summary>
+    public Func<bool>? GhostGo { get; set; }
+
     public void MoveSelectedHero()
     {
+        if (GhostGo?.Invoke() == true) return;
         if (InputLocked || Selected is not { } h) return;
         if (_sleepingHeroes.Remove(h.Id)) Hud.Refresh();
         Tile? dest = _plotted ?? (h.WalkPath is { Count: > 1 } wp ? wp[^1] : null);

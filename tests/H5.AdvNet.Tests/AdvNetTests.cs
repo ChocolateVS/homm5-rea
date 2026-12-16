@@ -367,7 +367,15 @@ public class SessionTests
         var gh = ghosts[0]!;
         int energy = (int)gh["energy"]!;
         Assert.True(energy >= Env.GhostData.EnergyReviveBase);
-        Assert.True(h.Send(side, AdvNetCommands.GhostMove((int)gh["ghost"]!, (int)gh["x"]! + 2, (int)gh["y"]!, (int)gh["floor"]!)), string.Join(";", h.Rejections));
+        // A tile two or more steps away that the ghost's path search reaches over its ghost layer.
+        var at = new H5.Adventure.Map.Tile((int)gh["x"]!, (int)gh["y"]!, (int)gh["floor"]!);
+        var fl = h.Session.Game.Map.Floor(at.Floor)!;
+        var layer = h.Session.Ghosts!.FogOf(waiting.MyPlayer, at.Floor)!;
+        var to = Enumerable.Range(-3, 7).SelectMany(dy => Enumerable.Range(-3, 7).Select(dx => new H5.Adventure.Map.Tile(at.X + dx, at.Y + dy, at.Floor)))
+            .First(t => fl.InBounds(t.X, t.Y) && Math.Max(Math.Abs(t.X - at.X), Math.Abs(t.Y - at.Y)) >= 2
+                && h.Session.Game.FindGhostPath(waiting.MyPlayer, at, t, 100, x => layer[x.Y * fl.Width + x.X]) != null
+                && !h.Session.Game.S.Heroes.Any(x => x.Alive && x.Pos == t));
+        Assert.True(h.Send(side, AdvNetCommands.GhostMove((int)gh["ghost"]!, to.X, to.Y, to.Floor)), string.Join(";", h.Rejections));
         var after = waiting.Ghosts!["ghosts"]!.AsArray().First(g => (int)g!["ghost"]! == (int)gh["ghost"]!)!;
         Assert.True((int)after["energy"]! < energy);
         // The active player cannot use ghosts.

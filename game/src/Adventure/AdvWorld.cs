@@ -1441,7 +1441,9 @@ public partial class AdvWorld : Node3D
     /// <summary>The shown route markers with their tiles, in route order (for <see cref="PassPath"/>).</summary>
     readonly List<(Tile Tile, Node3D Node)> _pathNodes = new();
 
-    public void ShowPath(string townType, IReadOnlyList<(Tile Tile, Marker Kind)> steps)
+    /// <param name="ghost">A ghost's route: 00ce9a80 returns TownTypesInfo GhostPlotting (+0x68) instead of plotting when the
+    /// army's vf 0x30 (its ghost) is set.</param>
+    public void ShowPath(string townType, IReadOnlyList<(Tile Tile, Marker Kind)> steps, bool ghost = false)
     {
         foreach (var c in _pathRoot.GetChildren()) c.QueueFree();
         _pathNodes.Clear();
@@ -1449,7 +1451,7 @@ public partial class AdvWorld : Node3D
         {
             bool last = i == steps.Count - 1;
             var (tile, kind) = steps[i];
-            if (PlotMesh(townType, last, kind) is not { } entry) continue;
+            if (PlotMesh(townType, last, kind, ghost) is not { } entry) continue;
             var node = new MeshInstance3D { Mesh = entry.Mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             // Markers are projected on the terrain in the original; lifted a little so the
             // tile-centre height (bilinear) never puts them under the actual triangles.
@@ -1484,16 +1486,16 @@ public partial class AdvWorld : Node3D
         if (IsInstanceValid(n)) n.QueueFree();
     }
 
-    (ArrayMesh Mesh, ModelAsset Model)? PlotMesh(string townType, bool target, Marker kind)
+    (ArrayMesh Mesh, ModelAsset Model)? PlotMesh(string townType, bool target, Marker kind, bool ghost = false)
     {
-        var key = $"{townType}|{target}|{kind}";
+        var key = $"{townType}|{target}|{kind}|{ghost}";
         if (_plotCache.TryGetValue(key, out var cached)) return cached;
         const string table = "GameMechanics/RefTables/TownTypesInfo.xdb";
         string field = (target ? "Target" : "Point") + kind switch { Marker.Available => "Available", Marker.Contested => "Contested", _ => "Gray" };
         string? PathFor(string type)
         {
             var item = Game.Instance.Xdb.Load(table).Root!.Element("objects")!.Elements("Item").FirstOrDefault(i => (string?)i.Element("ID") == type);
-            var h = (string?)item?.Element("obj")?.Element("plotting")?.Element(field)?.Attribute("href");
+            var h = (string?)item?.Element("obj")?.Element(ghost ? "GhostPlotting" : "plotting")?.Element(field)?.Attribute("href");
             return string.IsNullOrEmpty(h) ? null : XdbRef.Parse(h, table).Path;
         }
         // Heroes without a town of their own (neutral races) fall back to the Haven markers.

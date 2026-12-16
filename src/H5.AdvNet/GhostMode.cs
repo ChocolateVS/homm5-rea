@@ -226,6 +226,14 @@ public sealed class Ghost
     public Dictionary<string, int> Levels = new();
     public Dictionary<string, int> Experience = new();
     public string DefaultUpgrade = GhostSkills.Devour;
+    /// <summary>
+    /// The stored route (CAdvMapMovable's, set by CSetWalkPathCmd from 006007f0 and walked by CMoveCmd), from the ghost's
+    /// tile to its end; null = none. <see cref="RouteTarget"/>: the object (or hero, <see cref="RouteHero"/>) it was searched
+    /// to (00cebd50), touched on arrival; −1 = a tile.
+    /// </summary>
+    public List<Tile>? Route;
+    public int RouteTarget = -1;
+    public bool RouteHero;
     public int Level(string skill) => Levels.TryGetValue(skill, out var l) ? l : 0;
     public int Available => Math.Max(0, Revived - Spent);
 }
@@ -330,6 +338,14 @@ public sealed class GhostMode
     public bool[]? FogOf(int player, int floor) =>
         _fog.TryGetValue(player, out var l) && floor >= 0 && floor < l.Count && l[floor].Length > 0 ? l[floor] : null;
 
+    /// <summary>The placement 00bc7a80: the ghost stands on <paramref name="t"/> and reveals its ghost layer around it.</summary>
+    public void Place(Ghost gh, Tile t)
+    {
+        gh.Pos = t;
+        gh.Route = null;
+        Look(gh, t);
+    }
+
     /// <summary>004fc170 on layer 1: the disc dx² + dy² ≤ r² inside the floor without its border (as <c>Adventure.Reveal</c>).</summary>
     void Look(Ghost gh, Tile c)
     {
@@ -360,13 +376,15 @@ public sealed class GhostMode
         if (!_fog.TryGetValue(me, out var layers) || (!full && _fogSent.TryGetValue(me, out var sent) && sent == rev)) return;
         _fogSent[me] = rev;
         var arr = new JsonArray();
-        foreach (var bits in layers)
-        {
-            var packed = new byte[(bits.Length + 7) / 8];
-            for (int i = 0; i < bits.Length; i++) if (bits[i]) packed[i >> 3] |= (byte)(1 << (i & 7));
-            arr.Add(new JsonObject { ["n"] = bits.Length, ["bits"] = Convert.ToBase64String(packed) });
-        }
+        foreach (var bits in layers) arr.Add(PackFog(bits));
         o["fog"] = arr;
+    }
+
+    static JsonObject PackFog(bool[] bits)
+    {
+        var packed = new byte[(bits.Length + 7) / 8];
+        for (int i = 0; i < bits.Length; i++) if (bits[i]) packed[i >> 3] |= (byte)(1 << (i & 7));
+        return new JsonObject { ["n"] = bits.Length, ["bits"] = Convert.ToBase64String(packed) };
     }
 
     /// <summary>Unpacks one floor of <see cref="FogView"/>.</summary>
@@ -541,26 +559,40 @@ public sealed class GhostMode
         if (gh == null) return "no such ghost";
         switch ((string?)c["action"])
         {
+            case "path":
+            {
+                // CSetWalkPathCmd from the click handler 006007f0 (state 2: the selected ghost, 006038a0): the route to a tile
+                // (00ceb710) or to an object / hero (00cebd50); none clears the stored one.
+                bool hero = c["hero"] != null, obj = c["object"] != null;
+                Tile to;
+                int id = -1;
+                if (hero || obj)
+                {
+                    id = (int?)(hero ? c["hero"] : c["object"]) ?? -1;
+                    if (hero ? _g.S.Hero(id) is not { Alive: true } : id < 0 || id >= _g.Map.Objects.Count || _g.S.Obj(id) is { Removed: true })
+                        return hero ? "no such hero" : "no such object";
+                    to = hero ? _g.S.Hero(id)!.Pos : _g.Map.Objects[id].Pos;
+                }
+                else
+                {
+                    to = new Tile((int)c["x"]!, (int)c["y"]!, (int?)c["floor"] ?? gh.Pos.Floor);
+                    var f = _g.Map.Floor(to.Floor);
+                    if (f == null || !f.InBounds(to.X, to.Y)) return "outside the map";
+                }
+                gh.Route = PathFor(gh, to);
+                gh.RouteTarget = gh.Route == null ? -1 : id;
+                gh.RouteHero = gh.Route != null && hero;
+                return null;
+            }
+            case "go":
+                // CMoveCmd (005d51c0: the second click on the route's end in 006007f0, or MoveHero 006049d0 → vf 0x1c route
+                // and the movable's vf 0x48).
+                return Go(gh);
             case "move":
             {
-                if (gh.Attacking) return Refuse(gh, "GHOST_CANNOT_MOVE_ATTACKING", gh.Pos, 0);
-                var to = new Tile((int)c["x"]!, (int)c["y"]!, (int?)c["floor"] ?? gh.Pos.Floor);
-                var f = _g.Map.Floor(to.Floor);
-                if (f == null || !f.InBounds(to.X, to.Y)) return "outside the map";
-                int cost = 0;
-                var cur = gh.Pos;
-                var steps = new List<Tile>();
-                while (cur != to)
-                {
-                    int dx = Math.Sign(to.X - cur.X), dy = Math.Sign(to.Y - cur.Y);
-                    cost += GhostRules.MoveCost(_d, gh.Level(GhostSkills.Speed), dx != 0 && dy != 0);
-                    cur = new Tile(cur.X + dx, cur.Y + dy, to.Floor);
-                    steps.Add(cur);
-                }
-                if (!Spend(gh, cost)) return Refuse(gh, "GHOST_NOT_ENOUGH_ENERGY", gh.Pos, 0);
-                foreach (var st in steps) Look(gh, st);   // 00bc7b50 per tile change
-                gh.Pos = to;
-                return null;
+                // Test hook: the route to a tile and its walk at once.
+                var err = Command(player, new JsonObject { ["ghost"] = gh.Id, ["action"] = "path", ["x"] = c["x"]?.DeepClone(), ["y"] = c["y"]?.DeepClone(), ["floor"] = c["floor"]?.DeepClone() });
+                return err ?? Go(gh);
             }
             case "upgrade":
             {
@@ -612,34 +644,96 @@ public sealed class GhostMode
         }
     }
 
+    /// <summary>The ghost's route to a tile (<see cref="H5.Adventure.Engine.Adventure.FindGhostPath"/>) over its owner's ghost layer.</summary>
+    List<Tile>? PathFor(Ghost gh, Tile to)
+    {
+        var f = _g.Map.Floor(to.Floor);
+        var layer = FogOf(gh.Owner, to.Floor);
+        return _g.FindGhostPath(gh.Owner, gh.Pos, to, StepBase(gh), t => layer != null && f != null && layer[t.Y * f.Width + t.X]);
+    }
+
+    /// <summary>IGhost vf 0x10 = 00bc7b30: BaseMoveCost / Speed level.</summary>
+    int StepBase(Ghost gh) => GhostRules.MoveCost(_d, gh.Level(GhostSkills.Speed), false);
+
     /// <summary>
-    /// The walk to a touched target (006007f0 / CGhostCastSpell send the hero walk commands; CAdvMapGhost moves as a
-    /// CAdvMapMovable): the path ends on the target's tile and, as an object is at its last node (00bc7cb0 → 008d9d80), the
-    /// ghost stops on the node before it (008dffd0) and touches on arrival. Every step costs MoveCost through IGhost vf 0x50
-    /// (00bc7d20; the last step into the target is free and never taken), as far as the energy goes (00bc7e00); a walk cut
-    /// short ends without a touch (returns ""). Nothing to walk → null. Can't move at all → 00bc7f50's sign.
-    /// Our path: straight / diagonal steps (the ghost path search is the client's, not traced).
+    /// CMoveCmd on the ghost: its stored route is walked (<see cref="Walk"/>); a route searched to an object or hero ends
+    /// on the node before it with the touch 00bc8290 (CAdvMapGhost vf 0x28: enchant vf 0x1c = 0044ed60, mode 0).
+    /// </summary>
+    string? Go(Ghost gh)
+    {
+        if (gh.Attacking) return Refuse(gh, "GHOST_CANNOT_MOVE_ATTACKING", gh.Pos, 0);
+        if (gh.Route is not { Count: > 1 } route) return "no route";
+        GhostTarget? t = null;
+        if (gh.RouteTarget >= 0)
+        {
+            bool alive = gh.RouteHero ? _g.S.Hero(gh.RouteTarget) is { Alive: true } : _g.S.Obj(gh.RouteTarget) is not { Removed: true };
+            if (alive) t = TargetOf(gh.RouteHero, gh.RouteTarget) ?? NewTarget(gh.RouteHero, gh.RouteTarget);
+        }
+        if (t != null && Near(gh.Pos, PosOf(t)) && route[^1] == PosOf(t))
+        {
+            gh.Route = null;
+            return TouchAndKeep(gh, t, 0);
+        }
+        var err = Walk(gh, route, t != null && route[^1] == PosOf(t));
+        if (err != null || gh.Route != null || t == null) return err;
+        return TouchAndKeep(gh, t, 0);
+    }
+
+    GhostTarget NewTarget(bool hero, int id) => new()
+    {
+        IsHero = hero, Id = id, Kind = hero ? "curse" : _g.Map.Objects[id].Kind == ObjectKind.Monster ? "possess" : "haunt",
+    };
+
+    string? TouchAndKeep(Ghost gh, GhostTarget t, int mode)
+    {
+        var err = Touch(gh, t, mode);
+        if (err == null && !Targets.Contains(t)) Targets.Add(t);
+        return err;
+    }
+
+    /// <summary>
+    /// The walk of a route (CAdvMapGhost moves as a CAdvMapMovable): every step is priced through IGhost vf 0x50 (00bc7d20)
+    /// with 00ca9a20(vf 0x10, diagonal, the energy left) and taken as far as the energy goes (00bc7e00 counts the steps it
+    /// can pay); every tile change reveals the ghost layer (00bc7b50). <paramref name="stopBefore"/>: an object stands on the
+    /// last node (00bc7cb0 → 008d9d80), the ghost stops on the node before it (008dffd0). The walked part leaves the stored
+    /// route (null once it is all walked). Can't move at all → 00bc7f50's sign (attacking) or HERO_NO_MOVEPOINTS (008db000).
+    /// </summary>
+    string? Walk(Ghost gh, List<Tile> route, bool stopBefore)
+    {
+        if (gh.Attacking) return Refuse(gh, "GHOST_CANNOT_MOVE_ATTACKING", gh.Pos, 0);
+        int end = stopBefore ? route.Count - 2 : route.Count - 1, i = 0;
+        int stepBase = StepBase(gh);
+        while (i < end)
+        {
+            var next = route[i + 1];
+            var cur = route[i];
+            int cost = H5.Adventure.Engine.Adventure.GhostStep(stepBase, next.X != cur.X && next.Y != cur.Y, gh.Available);
+            if (!Spend(gh, cost)) break;
+            i++;
+            gh.Pos = next;
+            Look(gh, next);
+        }
+        if (i == 0 && end > 0) return Refuse(gh, "HERO_NO_MOVEPOINTS", gh.Pos, 0);
+        gh.Route = i >= end ? null : route.GetRange(i, route.Count - i);
+        return null;
+    }
+
+    /// <summary>
+    /// The walk to a touched target of CGhostCastSpell (00601820; execute 004282e0 sets the ghost's mode and sends the walk):
+    /// the ghost's route to the target's tile, walked to the node before it. Nothing to walk → null; a walk cut short ends
+    /// without a touch (returns ""); no route → "no route".
     /// </summary>
     string? WalkTo(Ghost gh, Tile target)
     {
         if (Near(gh.Pos, target)) return null;
         if (gh.Pos.Floor != target.Floor) return "another floor";
         if (gh.Attacking) return Refuse(gh, "GHOST_CANNOT_MOVE_ATTACKING", gh.Pos, 0);
-        var cur = gh.Pos;
-        bool moved = false;
-        while (true)
-        {
-            int dx = Math.Sign(target.X - cur.X), dy = Math.Sign(target.Y - cur.Y);
-            var next = new Tile(cur.X + dx, cur.Y + dy, target.Floor);
-            if (next == target) break;
-            if (!Spend(gh, GhostRules.MoveCost(_d, gh.Level(GhostSkills.Speed), dx != 0 && dy != 0))) break;
-            cur = next;
-            Look(gh, cur);   // 00bc7b50: every tile change reveals the ghost layer
-            moved = true;
-        }
-        if (!moved) return Refuse(gh, "HERO_NO_MOVEPOINTS", gh.Pos, 0);
-        gh.Pos = cur;
-        return Near(cur, target) ? null : "";
+        if (PathFor(gh, target) is not { Count: > 1 } path) return "no route";
+        var err = Walk(gh, path, true);
+        if (err != null) return err;
+        bool arrived = gh.Route == null;
+        gh.Route = null;
+        return arrived ? null : "";
     }
 
     string Refuse(Ghost gh, string key, Tile at, int type)
@@ -817,7 +911,9 @@ public sealed class GhostMode
     // 0x0c273c80) are registered with the object factory 00c1ae00 by the static initializers 00de2130 / 00dd9560, and CGhost's
     // serializer (vtable 00e92ad4 slot 3 = 00ca3190) writes tags 1..10 (its owner, its skills list 00ca3270 at tag 6, the
     // energy and the flags). Ours: the ghosts, the enchanted targets' lists and the turn times go into the network save; the
-    // flying signs are not kept. The ghost fog layer (player +0xc8) is not saved (the player serializer not traced).
+    // flying signs are not kept. The ghost fog layer is saved as the exe's player does: CPlayer's serializer (vtable 00e1a078
+    // slot 3 = 00501940) writes the grid sets +0xbc (tag 0x12), +0xc8 (the ghost layer, tag 0x13) and +0xd4 (tag 0x14) with
+    // 00503730.
     sealed class SaveDto
     {
         public List<Ghost> Ghosts { get; set; } = new();
@@ -828,6 +924,8 @@ public sealed class GhostMode
         public int NextId { get; set; } = 1;
         public int SignSeq { get; set; }
         public bool Started { get; set; }
+        /// <summary>The ghost layers: player → per floor, the bits packed as in the view ("n" / "bits").</summary>
+        public Dictionary<int, List<JsonObject>> Fog { get; set; } = new();
     }
 
     static readonly System.Text.Json.JsonSerializerOptions SaveJson = new() { IncludeFields = true };
@@ -838,6 +936,7 @@ public sealed class GhostMode
     {
         Ghosts = Ghosts, Targets = Targets, ActiveFor = ActiveFor, NextId = _nextId, SignSeq = _signSeq, Started = _started,
         TurnElapsedMs = _started ? nowMs - _turnStartMs : 0, PrevTurnMs = _started ? _turnStartMs - _prevTurnStartMs : 0,
+        Fog = _fog.ToDictionary(kv => kv.Key, kv => kv.Value.Select(PackFog).ToList()),
     }, SaveJson)!.AsObject();
 
     /// <summary>Restores <see cref="Snapshot"/> at session time <paramref name="nowMs"/>; the next <see cref="BeginTurn"/> (the
@@ -855,6 +954,12 @@ public sealed class GhostMode
         _turnStartMs = nowMs - d.TurnElapsedMs;
         _prevTurnStartMs = _turnStartMs - d.PrevTurnMs;
         _restored = d.Started;
+        _fog.Clear(); _fogSent.Clear();
+        foreach (var (player, floors) in d.Fog)
+        {
+            _fog[player] = floors.Select(UnpackFog).ToList();
+            _fogRev[player] = _fogRev.GetValueOrDefault(player) + 1;
+        }
     }
 
     /// <summary>What a player sees of ghost mode: its own ghosts fully; other ghosts on explored tiles; its signs.</summary>
@@ -873,6 +978,8 @@ public sealed class GhostMode
                 o["revived"] = gh.Revived;
                 o["attacking"] = gh.Attacking;
                 o["default"] = gh.DefaultUpgrade;
+                if (gh.Route is { Count: > 1 } route)
+                    o["route"] = new JsonArray(route.Skip(1).Select(t => (JsonNode)new JsonArray(t.X, t.Y)).ToArray());
                 var lv = new JsonObject();
                 var xp = new JsonObject();
                 foreach (var skill in GhostSkills.All)
