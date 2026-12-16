@@ -365,4 +365,33 @@ public class SiegeTests(GameDataFixture f)
         Assert.Equal(0, MicroArtifacts.Bonus(footman, MicroEffect.Luck));
         Assert.True(footman.TopHealth <= footman.MaxHealthCache);
     }
+
+    /// <summary>
+    /// 00984f32..00984f9e: the top creature's health above the new per-creature health goes through the take-damage routine
+    /// (vf 0x1f4 = 008a6e20), whose own steps run — a blinded stack wakes up; a stack whose top fits keeps its blindness.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConsumeArtifactCutsTheTopThroughTheDamageRoutine(bool fullTop)
+    {
+        var hero = f.Db.DuelPresets[0].Hero;
+        var art = new MicroArtifact { Effects = { new MicroArtifactEntry(MicroEffect.Health, 5) } };
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = hero, Army = { new ArmySlot("CREATURE_FOOTMAN", 20) { MicroArtifact = art } } },
+            new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 10) } },
+            5, obstacles: Array.Empty<Cell>(), skipTactics: true);
+        s.Heroes[0].Perks.Add("HERO_SKILL_MELT_ARTIFACT");
+        s.Units.RemoveAll(u => u.IsWarMachine);
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        var footman = s.Units.First(u => u.CreatureId == "CREATURE_FOOTMAN");
+        if (!fullTop) footman.TopHealth = 1;
+        b.AddEffect(footman, new Effect { Id = "SPELL_BLIND", Remaining = 2 });
+        s.Active = Actor.Hero(0);
+        var r = b.Apply(new UseAbilityCmd(Actor.Hero(0), "CONSUME_ARTIFACT", footman.Id) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(!fullTop, footman.HasEffect("SPELL_BLIND"));
+        Assert.Equal(20, footman.Count);
+    }
 }

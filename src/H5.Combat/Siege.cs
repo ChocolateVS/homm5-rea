@@ -654,8 +654,12 @@ public sealed partial class Battle
     /// case 0x40: n = the effect count (FUN_00c0a440) of the target creature's artifact; n &gt; 0 → hero level (vf 0x23c) ·
     /// RPGStats +0x684 (MeltArtifact_HealPerArtifactEffectPerHeroLevel, an int) · (n + 1), all integer; else 0. The artifact is
     /// then cleared (FUN_00c0a870 empty set → FUN_004bcb50) and the amount heals / resurrects the stack. The hero's ATB becomes
-    /// chop(ATB (vf 0x184 +0x1c) − RPGStats +0x688 MeltArtifact_ATBUsage) (vf 0x18c), not 1 − usage. GAP-details: the
-    /// targets of vf 0x1d4 / 0x1f4 and the heal's own path (vf 0x130 / 0x1f8 / 0x280) are not decompiled.
+    /// chop(ATB (vf 0x184 +0x1c) − RPGStats +0x688 MeltArtifact_ATBUsage) (vf 0x18c), not 1 − usage. combatQ: the slots
+    /// on the creature (vtable 00e4fba4): vf 0x1a8 = 008a0f30 the per-creature health, vf 0x1d4 = 008a4270 the top
+    /// creature's health (the last {count, top} history entry), vf 0x1f4 = 008a6e20 the take-damage routine, vf 0x1f8 =
+    /// 008a7780 the heal (flag 1: resurrecting, <see cref="Heal"/>); on the hero (vtable 00e8499c) vf 0x110 = 00a6c010 and
+    /// vf 0x130 = 00a713c0 turn and animate the caster, and the target's vf 0x280 / 0x104 / 0x110 (skipped under the
+    /// combat's vf 0x108) are its hit animation — presentation only.
     /// </summary>
     void ConsumeArtifact(HeroState h, Unit t, ref double reset)
     {
@@ -663,13 +667,17 @@ public sealed partial class Battle
         int heal = n > 0 ? h.Level * (int)Stats.Get("combat/HeroSkills/Wizard/MeltArtifact_HealPerArtifactEffectPerHeroLevel", 10) * (n + 1) : 0;
         // The clear (004bcb50: the stack's artifact becomes the empty set) takes every artifact effect away, the army-getter
         // part (hit points, attack, defence, speed, initiative) too: the base values are rebuilt without it. Then 00984f32..
-        // 00984f9e: when vf 0x1d4 exceeds the per-creature health vf 0x1a8 it calls vf 0x1f4 with the difference — read here
-        // as the top creature's health cut to the new maximum (the slots' targets not decompiled).
+        // 00984f9e: when the top creature's health (vf 0x1d4) exceeds the per-creature health (vf 0x1a8) the difference goes
+        // through the take-damage routine (vf 0x1f4 = 008a6e20) as it is — no Arcane Armor / Blood Rage / Last Stand (those
+        // are the pipeline 00a61600's): the top is cut to the new maximum, and the routine's own steps run (Blind and Sleep
+        // end, Battle Rage re-applied, Spirit Link feeds the hero).
         if (t.MicroArtifact != null)
         {
             int top = t.TopHealth;
             MicroArtifacts.Reapply(Db, S, t, null);
-            t.TopHealth = Math.Min(top, t.MaxHealthCache);
+            t.TopHealth = top;   // Reapply rebuilds the base values only; the stack's health is its own
+            if (t.TopHealth > t.MaxHealthCache)
+                DealDamage(t, t.TopHealth - t.MaxHealthCache, -1, AttackKind.Other, "CONSUME_ARTIFACT", RageAbsorb.None);
         }
         t.ArtifactEffects = -1;
         Emit(new AbilityTriggered(Actor.Hero(h.Side), "CONSUME_ARTIFACT", t.Id));
