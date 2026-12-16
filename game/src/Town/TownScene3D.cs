@@ -391,12 +391,13 @@ public partial class TownScene3D : Node3D
                 var mesh = ModelBuilder.BuildMesh(_loader.Load(skyPath), skinned: false);
                 for (int i = 0; i < mesh.GetSurfaceCount(); i++)
                 {
-                    StandardMaterial3D? sm = mesh.SurfaceGetMaterial(i) switch
+                    // H5Lit: the self-lit backdrop variant (the texel as is in both renderers, via h5_albedo), as the arena does.
+                    if (H5LitMaterials.IsH5Lit(mesh.SurfaceGetMaterial(i)))
                     {
-                        StandardMaterial3D std => (StandardMaterial3D)std.Duplicate(),
-                        ShaderMaterial shm => new StandardMaterial3D { AlbedoTexture = shm.GetShaderParameter("tex").As<Texture2D>() },
-                        _ => null,
-                    };
+                        mesh.SurfaceSetMaterial(i, H5LitMaterials.AsBackdrop((ShaderMaterial)mesh.SurfaceGetMaterial(i), alpha: false));
+                        continue;
+                    }
+                    StandardMaterial3D? sm = mesh.SurfaceGetMaterial(i) is StandardMaterial3D std ? (StandardMaterial3D)std.Duplicate() : null;
                     if (sm == null) continue;
                     sm.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
                     sm.DisableFog = true;

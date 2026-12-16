@@ -774,6 +774,7 @@ public partial class AdvWorld : Node3D
         Code = """
             shader_type spatial;
             render_mode unshaded, cull_back, depth_draw_never, shadows_disabled, fog_disabled;
+            #include "res://src/Render/H5Lit.gdshaderinc"
             uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
             uniform float clip_scale = 1.0;
             void vertex() {
@@ -786,7 +787,7 @@ public partial class AdvWorld : Node3D
             #endif
                 POSITION = clip;
             }
-            void fragment() { ALBEDO = texture(tex, UV).rgb; }
+            void fragment() { ALBEDO = h5_albedo(h5_gamma(texture(tex, UV).rgb)); }
             """,
     };
 

@@ -109,6 +109,10 @@ public static class EffectMaterials
         for (int i = 0; i < result.Length; i++)
         {
             var m = asset.Materials[i];
+            // A material effect class (M_CLOUDS_H5: the menu's cloud layers, M_REFLECT_WATER) is the material whatever
+            // model carries it: ModelBuilder's (its blends go through the h5_* colour-space helpers). Before, these were
+            // drawn as Godot-lit premultiplied surfaces: lit navy in Forward+, black in Compatibility (the main menu sky).
+            if (i < effects.Count && effects[i].Effect is "M_CLOUDS_H5" or "M_REFLECT_WATER") continue;
             var tex = m.DiffuseTexture != null ? Game.Instance.LoadTexture(m.DiffuseTexture) : null;
             switch (m.AlphaMode)
             {

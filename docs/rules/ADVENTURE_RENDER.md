@@ -132,6 +132,27 @@ particles4/cap/t5, mean |Forward+ − Compatibility|): FireBallHit (`--view-effe
 Forward+). Cost: +0.4 – 0.6 ms GPU a frame at 1920×1080 on an RTX 2070 SUPER in the Haven town (1.3 – 1.5 → 1.8 – 1.9;
 the quads cover the whole screen there).
 
+Sweep of every project shader (render2): every ALBEDO / EMISSION / DIFFUSE_LIGHT write now goes through the helpers.
+`h5_diffuse(g)` is the DIFFUSE_LIGHT that lands as g (with ALBEDO = 1): Forward+ the exact sRGB decode, Compatibility
+the exact inverse of its output conversion, `((g + 0.055) / 1.055)^2.4` (the sRGB decode let lit values under ~0.012
+land as 0 there); used by H5Lit, AdvTerrain and the arena Terrain. `h5_war_mul` no longer returns the raw value in
+Compatibility when there is no fog of war (it went through the lossy approximations); the self-lit blended H5Lit
+EMISSION goes through `h5_compat_albedo`. Brought onto the helpers: the adventure sky dome (raw source_color texel into
+ALBEDO), BookLit (its own sRGB code; blended variant now `h5_blend_mix`), the combat target highlight (blend_add,
+now `h5_blend_add`), the town sky dome (was a StandardMaterial3D copy of the H5Lit material; now
+`H5LitMaterials.AsBackdrop`, as the arena's). The main menu's dark-blue sky top left (Forward+) / black (Compatibility)
+was neither: it is the `clouds` effect's cloud layers, material class M_CLOUDS_H5 (AM_TRANSPARENT, AddPlaced), which
+`EffectMaterials.ForModel` had replaced by its Godot-lit premultiplied shader (lit navy in Forward+, black in
+Compatibility, also with the sun's shadow off; why Godot's lit premultiplied path gives black there was not pinned down). A material effect class is the material
+whatever model carries it, so effect models now keep ModelBuilder's M_CLOUDS_H5 (and M_REFLECT_WATER) material; the
+clouds shader takes the effect's animated `opacity` as an alpha factor. The layers now show (lavender haze over the
+sky and the castle) in both renderers; where several additive layers overlap Forward+ still sums them in linear space
+(each is exact only against the opaque scene), so the menu's top left is darker there than in Compatibility, which adds
+in gamma space as the exe: (33, 29, 42) vs (49, 40, 78); whole frame mean |Forward+ − Compatibility| 12.0 → 11.3 stock,
+1.4 → 1.2 MMH 5.5 (scratchpad render2/cap b1 before, b5 after). The look of the layers rests on the untraced constant
+of ps 00f71e14 (t·c0, taken as 1; GAP, as in the M_CLOUDS_H5 row). Paired captures after the sweep (b1, mean
+|Forward+ − Compatibility|): FireBallHit 0.6, A2M5 0.6, Haven town 0.6, duel 2.3, hero screen 4.9 (animation pose).
+
 | Item | Evidence | Original | Ours | Status |
 |---|---|---|---|---|
 | Unshaded outputs (sea, M_CLOUDS_H5 cards, effect models and particles, overlays, route / selection marks, self-lit H5Lit parts, the placeholder water) | probe above | gamma-space colour on the 8-bit target | `H5Lit.gdshaderinc` `h5_albedo` (gamma → ALBEDO space: as is in Compatibility, sRGB → linear in Forward+) and `h5_gamma` (the reverse, for source_color samples); `h5_war_mul` goes through them; the particle shader multiplies by the raw vertex colour in Compatibility; `WaterMaterial` linearises its source_color uniforms there. BookLit and the combat highlight already used `OUTPUT_IS_SRGB` | FIXED |

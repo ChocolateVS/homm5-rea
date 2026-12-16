@@ -76,6 +76,14 @@ vec3 h5_compat_albedo(vec3 g) {
 	return x;
 }
 
+// A gamma-space colour as the DIFFUSE_LIGHT (with ALBEDO = 1) that lands as it: Forward+ decodes sRGB exactly; the
+// Compatibility renderer's output conversion max(1.055·l^(1/2.4) − 0.055, 0) has the exact inverse below (ALBEDO 1 stays
+// 1 through its cubic), where the sRGB decode let everything under ~0.012 land as 0.
+vec3 h5_diffuse(vec3 g) {
+	if (OUTPUT_IS_SRGB) return pow((clamp(g, 0.0, 1.0) + 0.055) / 1.055, vec3(2.4));
+	return h5_srgb_to_linear(g);
+}
+
 // A gamma-space colour as the value an ALBEDO / EMISSION write needs in this renderer.
 vec3 h5_albedo(vec3 g) {
 	return OUTPUT_IS_SRGB ? h5_compat_albedo(g) : h5_srgb_to_linear(g);
@@ -280,7 +288,7 @@ float h5_warfog_at(vec3 world_pos) {
 // (vertex colour × w on the gamma texel): for the unlit materials outside H5Lit (effect models, overlays, selection
 // and route marks).
 vec3 h5_war_mul(vec3 albedo_rgb, float war) {
-	if (war >= 1.0) return albedo_rgb;
+	if (war >= 1.0 && !OUTPUT_IS_SRGB) return albedo_rgb;
 	return h5_albedo(h5_gamma(albedo_rgb) * war);
 }
 

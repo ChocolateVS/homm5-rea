@@ -97,6 +97,8 @@ public partial class UnitView : Node3D
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, CULL;
 STENCIL
+#define H5_SCREEN_BLEND
+#include ""res://src/Render/H5Lit.gdshaderinc""
 uniform vec3 color;          // gamma-space highlight colour
 uniform float alpha = 1.0;
 uniform float offset = 0.0;  // world units along the normal
@@ -104,9 +106,10 @@ void vertex() {
 	VERTEX += normalize(NORMAL) * offset / max(length(MODEL_MATRIX[0].xyz), 1e-4);
 }
 void fragment() {
+	// blend_add (SRCALPHA / ONE): dst + colour · alpha on the target in gamma space (h5_blend_add).
 	vec3 c = clamp(color, 0.0, 1.0);
-	ALBEDO = OUTPUT_IS_SRGB ? c : mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-	ALPHA = alpha;
+	ALBEDO = h5_blend_add(OUTPUT_IS_SRGB ? c : c * alpha, H5_SCREEN_DST);
+	ALPHA = OUTPUT_IS_SRGB ? alpha : 1.0;
 }
 ";
     static Shader? _tintShader, _shellShader, _stencilShader, _behindShader;

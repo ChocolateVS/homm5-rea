@@ -44,14 +44,16 @@ varying float v_alpha;  // the surface's alpha
 varying float v_alpha2; // the ALPHA written (Forward+: raised by h5_blend_alpha where needed)
 #endif
 
-// A blended variant's gamma-space colour as the value to write (ALBEDO space): AM_TRANSPARENT mixes it with the
-// target in gamma space, AddPlaced (H5_ADD, SRCALPHA / ONE) adds colour × alpha (H5Lit.gdshaderinc h5_blend_mix).
+// A blended variant's gamma-space colour as the value its blend needs: AM_TRANSPARENT mixes it with the target in
+// gamma space, AddPlaced (H5_ADD, SRCALPHA / ONE) adds colour × alpha (H5Lit.gdshaderinc h5_blend_mix). Forward+: the
+// linear value (ALBEDO / DIFFUSE_LIGHT space alike); Compatibility: the gamma colour itself (the hardware blends gamma
+// values with ALPHA = a), which the caller writes through h5_compat_albedo (EMISSION) or h5_diffuse (DIFFUSE_LIGHT).
 #ifdef H5_BLEND
 vec3 h5_blended(vec3 c, float a, float a2, vec3 dst) {
-#ifdef H5_ADD
-	return h5_blend_add(OUTPUT_IS_SRGB ? c : c * a, dst);
-#else
 	if (OUTPUT_IS_SRGB) return clamp(c, 0.0, 1.0);
+#ifdef H5_ADD
+	return h5_blend_add(c * a, dst);
+#else
 	return h5_blend_solve(h5_blend_target(c, a, dst), a2, dst);
 #endif
 }
@@ -125,7 +127,8 @@ void fragment() {
 	if (self_illum > 0.5) {
 		// Unlit: no light pass contributes, so emit the texel directly.
 #ifdef H5_BLEND
-		EMISSION = h5_blended(e, v_alpha, v_alpha2, v_dst);
+		vec3 be = h5_blended(e, v_alpha, v_alpha2, v_dst);
+		EMISSION = OUTPUT_IS_SRGB ? h5_compat_albedo(be) : be;
 #else
 		vec3 e = mix(h5_fog_color, t.rgb * v_war, clamp(v_fog + 1.0 - v_war, 0.0, 1.0));
 		EMISSION = h5_albedo(e);
@@ -147,13 +150,13 @@ void light() {
 #ifdef H5_BLEND
 		// DIFFUSE_LIGHT is linear in both renderers; h5_blended gives an ALBEDO-space value.
 		vec3 b = h5_blended(c, v_alpha, v_alpha2, v_dst);
-		DIFFUSE_LIGHT += OUTPUT_IS_SRGB ? h5_srgb_to_linear(b) : b;
+		DIFFUSE_LIGHT += OUTPUT_IS_SRGB ? h5_diffuse(b) : b;
 #else
-		DIFFUSE_LIGHT += h5_srgb_to_linear(c);
+		DIFFUSE_LIGHT += h5_diffuse(c);
 #endif
 	} else {
 		// Dynamic point lights add to the vertex colour in the original; approximate per pixel.
 		float ndl = max(dot(NORMAL, LIGHT), 0.0);
-		DIFFUSE_LIGHT += h5_srgb_to_linear(clamp(h5_light_scale * v_tex * LIGHT_COLOR * ndl * ATTENUATION / PI, 0.0, 1.0)) * v_fog * v_war;
+		DIFFUSE_LIGHT += h5_diffuse(clamp(h5_light_scale * v_tex * LIGHT_COLOR * ndl * ATTENUATION / PI, 0.0, 1.0)) * v_fog * v_war;
 	}
 }

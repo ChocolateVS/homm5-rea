@@ -19,7 +19,9 @@ public static class BookLit
 
     const string Body = @"
 shader_type spatial;
-render_mode unshaded, specular_disabled, CULL, BLEND;
+render_mode unshaded, specular_disabled, CULL, BLEND_MODE;
+SCREEN_DEFINE
+#include ""res://src/Render/H5Lit.gdshaderinc""
 uniform sampler2D tex : filter_linear_mipmap, repeat_enable;   // raw (gamma-space) texels
 uniform bool has_tex = true;
 uniform float opacity = 1.0;
@@ -32,10 +34,6 @@ uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform float light_scale = 4.0;
 uniform vec3 emission = vec3(0.0);   // linear, added (hover / bookmark glow)
 varying vec3 v_c;
-vec3 to_linear(vec3 c) {
-	c = clamp(c, 0.0, 1.0);
-	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-}
 void vertex() {
 	float d = dot(normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz), normalize(sun_dir));
 	v_c = clamp(ambient_color + (light_color - ambient_color) * max(d, 0.0) + (shade_color - ambient_color) * max(-d, 0.0), 0.0, 1.0);
@@ -44,10 +42,10 @@ void fragment() {
 	vec4 t = has_tex ? texture(tex, UV) : vec4(1.0);
 	if (alpha_scissor >= 0.0 && t.a < alpha_scissor) discard;
 	vec3 c = self_illum ? t.rgb : clamp(light_scale * t.rgb * v_c, 0.0, 1.0);
-	vec3 lin = to_linear(c) + emission;
-	// The Compatibility renderer works in sRGB (OUTPUT_IS_SRGB) and writes ALBEDO as is.
-	ALBEDO = OUTPUT_IS_SRGB ? mix(lin * 12.92, 1.055 * pow(max(lin, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), lin)) : lin;
-	ALPHA_LINE
+	vec3 g = h5_linear_to_srgb(h5_srgb_to_linear(c) + emission);
+	// Written through the colour-space helpers (H5Lit.gdshaderinc): lands as g in both renderers; the blended
+	// variant mixes with the target in gamma space as D3D9 does.
+	OUTPUT_LINES
 }
 ";
 
@@ -57,8 +55,11 @@ void fragment() {
     {
         if (Shaders.TryGetValue((blend, twoSided), out var s)) return s;
         var code = Body.Replace("CULL", twoSided ? "cull_disabled" : "cull_back")
-            .Replace("BLEND", blend ? "blend_mix, depth_draw_opaque" : "blend_mix")
-            .Replace("ALPHA_LINE", blend ? "ALPHA = t.a * opacity;" : "");
+            .Replace("BLEND_MODE", blend ? "blend_mix, depth_draw_opaque" : "blend_mix")
+            .Replace("SCREEN_DEFINE", blend ? "#define H5_SCREEN_BLEND" : "")
+            .Replace("OUTPUT_LINES", blend
+                ? "vec4 b = h5_blend_mix(g, t.a * opacity, H5_SCREEN_DST); ALBEDO = b.rgb; ALPHA = b.a;"
+                : "ALBEDO = h5_albedo(g);");
         return Shaders[(blend, twoSided)] = new Shader { Code = code };
     }
 

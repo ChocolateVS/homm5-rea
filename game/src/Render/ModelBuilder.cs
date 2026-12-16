@@ -218,6 +218,7 @@ public static class ModelBuilder
                     #include "res://src/Render/H5Lit.gdshaderinc"
                     uniform sampler2D tex : filter_linear_mipmap, repeat_enable;   // raw (gamma-space) texels
                     uniform float speed = 0.3;
+                    uniform float opacity = 1.0;   // an effect model's animated object opacity (EffectPlayer), 1 elsewhere
                     varying float war;
                     // Adventure fog of war (1 elsewhere): transparent objects are scaled by it too
                     // (FUN_00cf9a80 from the CTransparentRenderer).
@@ -227,6 +228,7 @@ public static class ModelBuilder
                         vec4 a = texture(tex, UV + drift);
                         vec4 b = texture(tex, UV * 0.9 - drift * 0.7);
                         vec4 c = (a + b) * 0.5;
+                        c.a *= opacity;
                         vec3 src_g = c.rgb * war;
                     {{blended}}
                     }
