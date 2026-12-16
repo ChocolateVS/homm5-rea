@@ -17,7 +17,18 @@ public sealed partial class HavenTrainingScreen : CreatureTransformScreen
     const string Texts = "UI/HavenTraining/Texts.(WindowRelatedTexts).xdb";
     const string CostLabel = "UI/HavenTraining/ArmyHolder/Creature/training_cost.txt";
 
-    public HavenTrainingScreen(TownScreen owner) : base(owner, "UI/HavenTraining.(WindowScreen).xdb") { }
+    public HavenTrainingScreen(TownScreen owner) : base(owner, "UI/HavenTraining.(WindowScreen).xdb")
+    {
+        // 00657820 (00657c80..00657d1d): the slot's icon gets a clicking tooltip (vf 0x74 ← 006b7c80) of a copy of the
+        // slot's stack (stack vf 004bd5d0), cleared (vf 0x74(0)) without a stack.
+        for (int row = 0; row < 2; row++)
+            for (int i = 0; i < H5.Adventure.State.Army.Slots; i++)
+            {
+                int r = row, slot = i;
+                if (Ui.Find($"armyholder{row}/creature{i}/icon") is { } icon)
+                    AdvDialogs.HoldTooltip(icon, () => RowArmy(r)?[slot] is { Count: > 0 } s ? H5Reborn.Combat.CreatureTooltip.BuildStack(s.Creature, s.Count) : null);
+            }
+    }
 
     /// <summary>
     /// The screen opens only when the garrison or the visiting hero can use it (transformer slot 0 =

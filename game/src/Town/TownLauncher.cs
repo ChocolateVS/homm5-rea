@@ -165,6 +165,8 @@ public static class TownLauncher
         h.InTown = town.Object;
         // `--town-dev-hero=def:<HeroId>` swaps the hero's definition (portrait checks, e.g. def:GodricMP).
         if (what.StartsWith("def:", StringComparison.Ordinal)) h.DefId = what[4..];
+        // `--town-dev-hero=class:HERO_CLASS_KNIGHT` sets the hero's class (class screens: Haven training, favoured enemies).
+        if (what.StartsWith("class:", StringComparison.Ordinal)) h.Class = what[6..];
         // `--town-dev-hero=pair`: a second hero of the owner sits in the garrison, each with one artifact in the bag
         // (market artifact pages: Hero1 = the garrison hero, Hero2 = the visiting one).
         if (what == "pair")
