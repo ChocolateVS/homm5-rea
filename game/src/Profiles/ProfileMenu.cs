@@ -114,6 +114,10 @@ public static class ProfileMenu
         var box = new UiScreen("UI/SimpleEditBox.(WindowScreen).xdb") { MouseFilter = Control.MouseFilterEnum.Stop, Name = "FirstProfile" };
         box.Find("header")?.SetValue("value", UiResources.Instance.Text("UI/SetFirstProfileName/header.txt")?.Trim() ?? "Enter profile name");
         if (box.Find("canceledit") is { } cancel) cancel.Visible = false;
+        // 006f3880: with exactly one of okedit / canceledit shown, that button takes CenterButtonPlace's x (vf 0x50 → vf 0x58).
+        if (box.Find("okedit") is { } ok && box.Find("CenterButtonPlace") is { } place)
+            ok.Window.Placement = ok.Window.Placement.MergedWith(new H5.Core.Ui.UiPlacement
+                { Position = (new H5.Core.Ui.Int2(place.Window.Placement.Position.Value.X, ok.Window.Placement.Position.Value.Y), true) });
         var edit = box.Find("editname") as UiEditLine;
         if (edit != null) { edit.MaxLength = ProfileManager.MaxNameLength; edit.Value = ProfileManager.DefaultName; }
         void Ok()

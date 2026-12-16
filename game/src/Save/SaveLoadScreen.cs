@@ -266,8 +266,10 @@ public partial class SaveLoadScreen : UiScreen
             return;
         }
         if (_onLoad != null) { _close(); _onLoad(e); return; }
+        // 00805c10: a save that fails its check (00805d50) gets 00679150(question 0, warning 0) — a plain message box,
+        // text UIGameRoot save_wrong, caption UIGameRoot error (UI/Common/error.txt).
         if (SaveManager.Load(e.FileName) is { } error)
-            MessageBoxes.Message(this, SaveManager.Text("UI/SaveLoad/LoadSpecific/load.txt", "Load"), error);
+            MessageBoxes.Message(this, SaveManager.Text("UI/Common/error.txt", "Error"), error);
     }
 
     void DoDelete()

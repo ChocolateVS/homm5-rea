@@ -74,6 +74,9 @@ public partial class UiScreen : Control
         Place(Root, new UiRect(0, 0, 0, 0));
         var rootNode = _nodes[Root];
         rootNode.Scale = new Vector2(scale, scale);
+        // The root's rect is in virtual units like its children's: a root placed off the origin (a 1024x768 screen
+        // centred on a wider virtual screen, e.g. UI/SimpleEditBox at 16:9) sits at that offset × the scale.
+        rootNode.Position = new Vector2(Root.Rect.X, Root.Rect.Y) * scale;
         // Bitmap fonts stay pixel-exact at integer scales; filter otherwise.
         rootNode.TextureFilter = Math.Abs(scale - Math.Round(scale)) < 0.001 ? TextureFilterEnum.Nearest : TextureFilterEnum.Linear;
     }
