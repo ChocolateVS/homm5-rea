@@ -45,8 +45,10 @@ public static class ProtocolInfo
     /// 23: a side's auto combat is battle state (AutoCombatCmd): its war machines and towers then take the combat AI's turn
     /// (0053f400); the AI's shot records skip war machines and copies in a short combat (008d3950, think +0x1b7).
     /// 24: game data floats are read through the engine's own text conversion (0x00a487b0, every digit step chopped:
-    /// "0.3" is 0.29999998, "0.75" is 0.74999994), so rules coefficients move by an ulp or two.</summary>
-    public const int Version = 24;
+    /// "0.3" is 0.29999998, "0.75" is 0.74999994), so rules coefficients move by an ulp or two.
+    /// 25: Summon Creatures opens the summon screen (event <c>summon_creatures_screen</c>) and each move is a
+    /// <c>summon_creatures</c> command (CSummonCreaturesCmd 0042afb0).</summary>
+    public const int Version = 25;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

@@ -349,11 +349,13 @@ public sealed partial class Adventure
         var att = S.Hero(pb.AttackerHero)!;
         var attackerSetup = new ArmySetup { Hero = ToInstance(att), Army = att.Army.ToSlots() };
         var defHero = BattleDefenderHero(pb);
-        // The defender's records name the stack objects of its army: the hero's, else the town garrison's. The copy taken
+        // The defender's records name the stack objects of its army: the hero's, else the town garrison's or a garrison object's. The copy taken
         // when the battle was posted may predate their numbering (stacks made in the same command), so the ids are read
         // from the army itself while it still is that copy.
         var defArmy = (defHero != null ? pb.VirtualHero == null ? defHero.Army : null
-            : pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } garrisonTown ? garrisonTown.Garrison : null)?.Live().ToList();
+            : pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } garrisonTown ? garrisonTown.Garrison
+            : pb.DefenderObject >= 0 && pb.DefenderObject < Map.Objects.Count && IsArmyHolder(O(pb.DefenderObject))
+              && S.Objects.TryGetValue(pb.DefenderObject, out var held) && held.Guards.Count == 0 ? held.Army : null)?.Live().ToList();
         bool sameArmy = defArmy != null && defArmy.Count == pb.DefenderArmy.Count
             && defArmy.Zip(pb.DefenderArmy).All(x => x.First.Creature == x.Second.Creature && x.First.Count == x.Second.Count);
         var defenderSetup = new ArmySetup
@@ -804,7 +806,7 @@ public sealed partial class Adventure
             if (pb.DefenderObject >= 0 && O(pb.DefenderObject).Kind != ObjectKind.Town)
             {
                 var os = S.Obj(pb.DefenderObject);
-                if (IsArmyHolder(O(pb.DefenderObject)) && os.Owner >= 0 && os.Guards.Count == 0) SetArmy(os.Army, c.DefenderSurvivors);
+                if (IsArmyHolder(O(pb.DefenderObject)) && os.Owner >= 0 && os.Guards.Count == 0) SetArmy(os.Army, c.DefenderSurvivors, c.DefenderOutcome);   // the generic write-back on the stack objects (004e1880 / 004dc920)
                 else os.Guards = c.DefenderSurvivors.Select(a => new Stack(a.Creature, a.Count)).ToList();
             }
             else if (pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } t && defHero == null)

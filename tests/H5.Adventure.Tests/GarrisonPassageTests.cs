@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using H5.Adventure.Engine;
 using H5.Adventure.Map;
 using H5.Adventure.State;
@@ -116,5 +117,32 @@ public class GarrisonPassageTests(Fixture f)
         h.Pos = a;
         var p = g.FindPath(h, b);
         Assert.True(p == null || !p.Contains(cell));
+    }
+
+    /// <summary>A garrison object's stacks are numbered like any army's (its constructor registers the filled slots), and a
+    /// won defence writes the fight back on those objects (the generic 004e1880 / 004dc920): the stack stays, its count drops.</summary>
+    [Fact]
+    public void AGarrisonsStacksAreNumberedAndAWonDefenceKeepsThem()
+    {
+        var g = f.NewGame("A2M11");
+        var h = MyHero(g);
+        int enemy = g.S.Players.First(pl => pl.Index != h.Owner && !pl.Team.Equals(g.S.Players.First(x => x.Index == h.Owner).Team)).Index;
+        var (gar, cell, a, b) = Setup(g, h, enemy);
+        var creature = h.Army.First(s => s is { Count: > 0 })!.Creature;
+        var stack = new Stack(creature, 5);
+        g.S.Obj(gar.Index).Army[0] = stack;
+        g.NumberNewStacks();
+        int id = stack.Id;
+        Assert.NotEqual(0, id);
+        h.Pos = a;
+        var r = g.Apply(new MoveHeroCmd(h.Id, cell) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.Contains(r.Events, e => e is BattleRequested);
+        r = g.Apply(new ResolveBattleCmd(1, new List<ArmySlot>(), new List<ArmySlot> { new(creature, 3) }) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        var army = g.S.Obj(gar.Index).Army;
+        Assert.Same(stack, army.Live().Single());
+        Assert.Equal(3, stack.Count);
+        Assert.Equal(id, stack.Id);
     }
 }

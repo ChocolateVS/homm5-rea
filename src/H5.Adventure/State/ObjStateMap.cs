@@ -73,6 +73,15 @@ public sealed class ObjStateMap : IDictionary<int, ObjState>, IReadOnlyDictionar
 
     public ObjState? GetValueOrDefault(int key) => TryGetValue(key, out var v) ? v : null;
 
+    /// <summary>The keys whose state matches <paramref name="test"/>, read without taking a copy of a shared state (the test
+    /// must only read); a caller that then writes goes through the indexer, which hands out the copy's own instance.</summary>
+    public List<int> KeysWhere(Func<ObjState, bool> test)
+    {
+        var keys = new List<int>();
+        foreach (var (k, v) in _d) if (v != null && test(v)) keys.Add(k);
+        return keys;
+    }
+
     public int Count => _d.Count;
     public bool ContainsKey(int key) => _d.ContainsKey(key);
     public Dictionary<int, ObjState>.KeyCollection Keys => _d.Keys;

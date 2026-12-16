@@ -232,7 +232,7 @@ public partial class AdvHud : Control
         return _faces[h.DefId] = t;
     }
 
-    static Texture2D? TownIcon(TownState t)
+    internal static Texture2D? TownIcon(TownState t)
     {
         const string table = "GameMechanics/RefTables/TownTypesInfo.xdb";
         var item = Game.Instance.Xdb.Load(table).Root!.Element("objects")!.Elements("Item").FirstOrDefault(i => (string?)i.Element("ID") == t.Type);

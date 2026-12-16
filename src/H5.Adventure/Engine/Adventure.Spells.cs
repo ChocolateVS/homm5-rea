@@ -23,6 +23,17 @@ public sealed record CastAdventureSpellCmd(int HeroId, string Spell, Tile? Targe
 
 public sealed record AdventureSpellCast(int HeroId, string Spell, Tile From, Tile To) : AdvEvent;
 
+/// <summary>
+/// CSummonCreaturesCmd (vtable 00e0dc88, ctor 00434f60, execute 0042afb0): one move of the Summon Creatures screen from the
+/// town's army (slot <paramref name="SrcSlot"/>) to the caster's (slot <paramref name="DstSlot"/>), <paramref name="Count"/>
+/// creatures; <paramref name="ChargeMove"/> is the screen's "nothing summoned yet" (screen +0x214 clear).
+/// </summary>
+public sealed record SummonCreaturesCmd(int HeroId, int TownObject, int SrcSlot, int DstSlot, int Count, bool ChargeMove) : AdvCommand;
+
+/// <summary>The cast of Summon Creatures posted its dialog log entry (CSummonCreaturesDialogLogEntry 00866260: caster,
+/// town): the owner's interface opens the summon screen (005a5d90 case 0x31 → 00784ff0).</summary>
+public sealed record SummonCreaturesScreen(int HeroId, int TownObject) : AdvEvent;
+
 /// <summary>A hero cast the script custom ability SPELL_ABILITY_CUSTOM&lt;Ability&gt; (fires CUSTOM_ABILITY_TRIGGER).</summary>
 public sealed record CustomAbilityUsed(int HeroId, int Ability) : AdvEvent;
 
@@ -192,8 +203,22 @@ public sealed partial class Adventure
                 RevealAround(h);
                 return null;
             }
+            case SpellSummonCreatures when c.Stacks == null:
+            {
+                // Can-cast 008652f0 case 0xea: the movement left at least the summon's move cost (00864830) and a town
+                // (00ccf6e0, the Town Portal pick). The cast 008656e0 takes the spell's mana (hero vf 0x160) and posts
+                // the dialog entry; no town → ADVENTURE_SUMMON_CREATURES_FAILED. The creatures cost nothing yet.
+                if (h.Mana < mana) return "not enough mana";
+                if (h.MovePoints < SummonMoveCost(h)) return "not enough movement points";
+                if (PortalTown(h) is not { } town) return "no friendly town";
+                h.Mana -= mana;
+                Emit(new AdventureSpellCast(h.Id, c.Spell, h.Pos, h.Pos));
+                Emit(new SummonCreaturesScreen(h.Id, town.Object));
+                return null;
+            }
             case SpellSummonCreatures:
             {
+                // A save or replay from before the summon screen (TownObject / Stacks): the old one-step summon.
                 var town = c.TownObject >= 0 ? S.Town(c.TownObject) : NearestOwnTown(h, t => t.Garrison.StackCount() > 0);
                 if (town == null || town.Owner != h.Owner) return "no friendly town with a garrison";
                 var slots = (c.Stacks ?? Enumerable.Range(0, State.Army.Slots).ToList()).Distinct()
@@ -228,5 +253,80 @@ public sealed partial class Adventure
             default:
                 return "not an adventure spell";
         }
+    }
+}
+
+public sealed partial class Adventure
+{
+    /// <summary>
+    /// The summon's move cost, 00864830: trunc(float(max movement, hero vf 0xfc) · clamp(Summon Creatures' duration[0]
+    /// (record +0xa0, 00a34cd0 → 00a34c40), 0, 1)) — 0.75 in the data. The power fed to the formula is hero vf 0x18, taken
+    /// as the spell power (its PerPower is 0 in both data sets).
+    /// </summary>
+    public int SummonMoveCost(HeroState h)
+    {
+        var rec = Db.Core.Spell(SpellSummonCreatures);
+        float v = rec?.Duration.Length > 0 ? rec.Duration[0].EvalX87(HeroSpellPower(h)) : 0.75f;
+        return (int)H5.Core.Numerics.X87.Mul(h.MaxMovePoints, Math.Clamp(v, 0f, 1f));
+    }
+
+    /// <summary>
+    /// The mana for <paramref name="count"/> summoned creatures, 00864b30: x = clamp(damage[0] (record +0x94), 0, 100),
+    /// c = trunc(x · count), the week's spell-cost change (00bcddf0 with world vf 0xb0), at least 1 — 1 a creature in the data.
+    /// </summary>
+    public int SummonManaCost(HeroState h, int count)
+    {
+        var rec = Db.Core.Spell(SpellSummonCreatures);
+        float x = rec?.Damage.Length > 0 ? Math.Clamp(rec.Damage[0].EvalX87(HeroSpellPower(h)), 0f, 100f) : 1f;
+        int c = (int)H5.Core.Numerics.X87.Mul(x, count);
+        c = H5.Combat.MoonWeek.SpellCost(c, S.MoonWeek);
+        return Math.Max(1, c);
+    }
+
+    /// <summary>
+    /// The summon screen's town row (00785530): the town's hero slot 1 holder's army (town vf 0x18(1) → vf 0x48) when it
+    /// has one, else the town's own army (vf 0x2c). UNVERIFIED: slot 1 taken as the garrison hero.
+    /// </summary>
+    public Stack?[]? SummonSourceArmy(TownState t) =>
+        S.Heroes.Find(x => x.Alive && x.Garrisoned && x.InTown == t.Object)?.Army ?? t.Garrison;
+
+    /// <summary>
+    /// 0042afb0: refused when the cost (00864b30) is above the mana; the creatures go over by CTransferCreaturesCmd (00434ed0:
+    /// a whole stack as its object, a part split off as a new stack, onto an empty slot or the same creature), the mana is
+    /// taken (vf 0x128), and with the move flag the move cost (vf 0x100) — when the movement is short by then the command
+    /// fails after the creatures and the mana have gone (no rollback), as here.
+    /// </summary>
+    string? DoSummonCreatures(SummonCreaturesCmd c)
+    {
+        if (S.Hero(c.HeroId) is not { Alive: true } h || h.Owner != Current.Index) return "not your hero";
+        if (S.Town(c.TownObject) is not { } town || town.Owner != h.Owner) return "not your town";
+        var src = SummonSourceArmy(town)!;
+        if (c.SrcSlot is < 0 or >= State.Army.Slots || c.DstSlot is < 0 or >= State.Army.Slots) return "no such slot";
+        if (src[c.SrcSlot] is not { Count: > 0 } from || c.Count <= 0 || c.Count > from.Count) return "no such creatures";
+        int cost = SummonManaCost(h, c.Count);
+        if (cost > h.Mana) return "not enough mana";
+        var to = h.Army[c.DstSlot];
+        if (to != null && to.Count > 0 && to.Creature != from.Creature) return "the slot holds another creature";
+        if (c.Count == from.Count)
+        {
+            src[c.SrcSlot] = null;
+            if (to is { Count: > 0 }) to.Count += from.Count;
+            else h.Army[c.DstSlot] = from;
+        }
+        else
+        {
+            from.Count -= c.Count;
+            if (to is { Count: > 0 }) to.Count += c.Count;
+            else h.Army[c.DstSlot] = new Stack(from.Creature, c.Count) { Artifact = null };
+        }
+        h.Mana -= cost;
+        Emit(new ArmyChanged(h.Id, -1));
+        Emit(new ArmyChanged(-1, town.Object));
+        if (c.ChargeMove)
+        {
+            int move = SummonMoveCost(h);
+            if (h.MovePoints >= move) h.MovePoints -= move;
+        }
+        return null;
     }
 }

@@ -8,9 +8,9 @@ namespace H5.Adventure.Engine;
 public sealed partial class Adventure
 {
     /// <summary>
-    /// Every stack object of a hero's army, a town's garrison or a caravan gets its world id (the exe registers a stack
+    /// Every stack object of a hero's army, a town's garrison, a caravan or a map object's army (garrisons) gets its world id (the exe registers a stack
     /// in the world's object registry 00450480 from its constructor 004bd2f0; here a new object is numbered after the
-    /// command, script action or script native that made it, in hero, town, caravan and slot order). An id never changes and is never given twice.
+    /// command, script action or script native that made it, in hero, town, caravan, map object and slot order). An id never changes and is never given twice.
     /// </summary>
     /// <summary>The numbering for script natives, which change armies outside a command (see <see cref="EnsureStackIds"/>).</summary>
     public void ScriptEnsureStackIds() => EnsureStackIds();
@@ -32,6 +32,9 @@ public sealed partial class Adventure
         foreach (var t in S.Towns) Number(t.Garrison);
         if (S.UnplacedTowns != null) foreach (var t in S.UnplacedTowns) Number(t.Garrison);
         foreach (var c in S.Caravans) Number(c.Army);
+        // Garrison objects' armies (and any other map object's army of stack objects): the exe's garrison constructor
+        // registers its filled slots' stacks at the load (AUDIT_ADVENTURE "World object id": garrisons 11 + filled slots).
+        foreach (var k in S.Objects.KeysWhere(o => o.Army.Any(s => s is { Id: 0 })).OrderBy(k => k)) Number(S.Objects[k].Army);
     }
 
     /// <summary>

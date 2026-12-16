@@ -31,6 +31,9 @@ public static class CreatureInfoWindow
         public int UpgradeTown { get; init; } = -1;
         /// <summary>The engine asked for the upgrader's checks and prices.</summary>
         public H5.Adventure.Engine.Adventure? Engine { get; init; }
+        /// <summary>A hero that is not in <see cref="State"/> (the tavern offer's preview, built on a copy of the game): the
+        /// stack is read from his army and its record made with him, as 006c6c70 passes the shown hero's stack in mode 1.</summary>
+        public H5.Adventure.State.HeroState? Snapshot { get; init; }
     }
 
     /// <summary>Dev (screenshots): the last screen shown.</summary>
@@ -67,7 +70,7 @@ public static class CreatureInfoWindow
     /// initiative chop(004bc190 + 0.5f), morale 004ba9d0 (00bcdd00; Undead and Mechanical 0, Bravery at least 1), luck
     /// 004ba970 (00bcdcf0) — and 0078d1a0 colours each against the creature record's own value (the copy at +0x18..
     /// +0x40; lower red, higher green), morale (window slot 6) and luck (slot 7) included. Null: the plain record
-    /// (the other openers pass their stack and hero; their morale / luck rows are not ported).
+    /// (the other openers pass their stack and hero).
     /// </param>
     /// <param name="stackMoraleLuck">
     /// The info screen of an army stack (0078a4f0 → 0078e700: the record of the stack with its hero): the record's
@@ -77,8 +80,8 @@ public static class CreatureInfoWindow
     static (int Morale, int Luck)? StackMoraleLuck(ArmyContext? a)
     {
         if (a?.Engine == null) return null;
-        var h = a.Hero >= 0 ? a.State.Hero(a.Hero) : null;
-        var town = a.Hero >= 0 ? null : a.State.Town(a.Town);
+        var h = a.Snapshot ?? (a.Hero >= 0 ? a.State.Hero(a.Hero) : null);
+        var town = h != null || a.Hero >= 0 ? null : a.State.Town(a.Town);
         var army = h?.Army ?? town?.Garrison;
         return army == null ? null : a.Engine.StackInfoMoraleLuck(army, a.Slot, h, town);
     }
@@ -87,7 +90,7 @@ public static class CreatureInfoWindow
     static (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int Initiative, int Speed)? StackValues(ArmyContext? a)
     {
         if (a?.Engine == null) return null;
-        var h = a.Hero >= 0 ? a.State.Hero(a.Hero) : null;
+        var h = a.Snapshot ?? (a.Hero >= 0 ? a.State.Hero(a.Hero) : null);
         var army = h?.Army ?? (a.Hero >= 0 ? null : a.State.Town(a.Town)?.Garrison);
         return army != null && a.Slot >= 0 && a.Slot < army.Length && army[a.Slot] is { } s ? a.Engine.StackInfoValues(s, h) : null;
     }
@@ -189,7 +192,7 @@ public static class CreatureInfoWindow
     {
         var jog = new UiScreen("UI/Common/JogDial/JogDial.xdb", info.Bus);
         info.AddChild(jog);
-        var army = a.Hero >= 0 ? a.State.Hero(a.Hero)?.Army : a.State.Town(a.Town)?.Garrison;
+        var army = a.Snapshot?.Army ?? (a.Hero >= 0 ? a.State.Hero(a.Hero)?.Army : a.State.Town(a.Town)?.Garrison);
         int stacks = army == null ? 0 : H5.Adventure.State.Army.StackCount(army);
         string T(string name) => UiGameRoot.RelatedTextAt(ScreenTexts, name) ?? "";
         void Set(string name, string rootId, string? tooltip, bool enabled)

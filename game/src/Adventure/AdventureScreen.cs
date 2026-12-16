@@ -283,6 +283,29 @@ public partial class AdventureScreen : Control
 
     HeroState? Selected => SelectedHeroId >= 0 ? Session.S.Hero(SelectedHeroId) : null;
 
+    /// <summary>The interface's selected town per player (record +4 of the per-player 0x1c records at interface +0x24,
+    /// indexed by the player, vf 0x2c), as the town's object key; absent = empty.</summary>
+    readonly Dictionary<int, int> _selectedTown = new();
+
+    /// <summary>
+    /// The interface's selected town (00603880). 00594990: a town that is gone or no longer the player's (town vf 0xbc
+    /// against vf 0x2c, 00603580) is replaced by index 0 of the player's town list (006044d0(0)); 00606cc0: an empty
+    /// slot takes the player's main town (player vf 4) when it is his, else the first of the list (vf 0xc4).
+    /// </summary>
+    public TownState? SelectedTown()
+    {
+        int me = Session.Human.Index;
+        var towns = MyTowns();
+        TownState? t;
+        if (_selectedTown.TryGetValue(me, out int key)) t = towns.Find(x => x.Object == key) ?? towns.FirstOrDefault();
+        else t = Session.Game.MainTownOf(me) is { } main && main.Owner == me ? main : towns.FirstOrDefault();
+        if (t != null) _selectedTown[me] = t.Object; else _selectedTown.Remove(me);
+        return t;
+    }
+
+    /// <summary>00604470 / 006044d0: the town becomes the interface's selected town.</summary>
+    void SetSelectedTown(TownState t) => _selectedTown[Session.Human.Index] = t.Object;
+
     /// <summary>Dev: whether the map refuses input now (`--adventure-click` waits for it).</summary>
     public bool DevInputLocked => InputLocked;
     bool InputLocked => !IsLoaded || _playing || _modal > 0 || !Session.IsHumanTurn || Session.PendingEvents > 0 || Autoplay || Session.ComputerTurnsRunning;
@@ -347,6 +370,7 @@ public partial class AdventureScreen : Control
     {
         // 00603910: no selected hero, or one that holds a town's garrison (00b4c270) → cleared, then 00606cc0's candidates.
         if (Selected is not { Alive: true, Garrisoned: false }) TownHandsOverHero(Session.Game.SelectionCandidate(Session.Human.Index));
+        if (town.Owner == Session.Human.Index) SetSelectedTown(town);   // 006044d0(the town's index in the list)
         var at = Selected is { Alive: true } h ? h.Pos : town.Pos;
         if (at.Floor != World.Floor) World.SetFloor(at.Floor);
         World.Camera.CenterOn(at);
@@ -357,6 +381,7 @@ public partial class AdventureScreen : Control
         var towns = MyTowns();
         if (i < 0 || i >= towns.Count) return;
         var t = towns[i];
+        SetSelectedTown(t);   // the town button / input_select_town_NN: 0058c360 → 006044d0(index)
         if (t.Pos.Floor != World.Floor) World.SetFloor(t.Pos.Floor);
         World.Camera.CenterOn(t.Pos);
     }
@@ -630,6 +655,9 @@ public partial class AdventureScreen : Control
     void CastAdventureSpell(HeroState h, string spell, Tile? target)
     {
         var r = Session.Apply(new CastAdventureSpellCmd(h.Id, spell, target) { Player = Session.Human.Index });
+        // The cast's dialog log entry (00866260) → the owner's interface opens the summon screen (005a5d90 case 0x31).
+        if (r.Ok && r.Events.OfType<H5.Adventure.Engine.SummonCreaturesScreen>().FirstOrDefault() is { } sum)
+            _dialogLayer.AddChild(new SummonCreatureScreen(this, sum.HeroId, sum.TownObject));
         if (!r.Ok)
         {
             var cant = spell switch

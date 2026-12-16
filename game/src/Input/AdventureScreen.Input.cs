@@ -56,7 +56,7 @@ public partial class AdventureScreen
         bus.On("input_adv_show_objectives", ShowScenarioInfo);
         // 0058c790: the mission box on its second tab (FUN_00603a90(…, 1, …)), the log; 0058c710 ("information") uses tab 0.
         bus.On("input_adv_show_objectives_log", () => ShowMissionBox("TabLog"));
-        bus.On("adv_show_town", ShowSelectedHeroTown);
+        bus.On("adv_show_town", ShowSelectedTown);
         bus.On("sleep_wake_hero", ToggleSleepSelected);
         Hud.RegisterInputAudit();
         AddChild(new Interaction.AdvTooltip(this));
@@ -158,13 +158,13 @@ public partial class AdventureScreen
         Hero.HeroScreen.Open(this, h).ShowPageByName(page);
     }
 
-    /// <summary>adv_show_town (exe @0058c320 → @00604990): opens the town the selected hero is visiting; not in ghost
-    /// mode (00603560) nor while +0x77d is set.</summary>
-    void ShowSelectedHeroTown()
+    /// <summary>adv_show_town (exe @0058c320 → @00604990): opens the interface's selected town (record +4, 00603880 —
+    /// not the selected hero's town) through 006047f0 (the town's owner allied with the player, 00a85030); not in ghost
+    /// mode (00603560) nor while +0x77d is set or 00603980 blocks.</summary>
+    void ShowSelectedTown()
     {
-        if (InputLocked || InGhostMode || Selected is not { } h) return;
-        var town = Session.S.Towns.FirstOrDefault(t => t.Owner == Session.Human.Index && t.Object == h.InTown);
-        if (town != null) Town.TownScreen.Open(this, town);
+        if (InputLocked || InGhostMode) return;
+        if (SelectedTown() is { } town) Town.TownScreen.Open(this, town);
     }
 
     /// <summary>

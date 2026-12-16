@@ -155,9 +155,13 @@ public sealed class ArmySlots
                 // 00813f90: a double click while the stack hangs on the cursor acts on the slot and puts it back.
                 _dnd?.Cancel();
                 Changed?.Invoke();
-                var ctx = InfoRules != null && v.Snapshot == null && InfoRules(v) is var (allowed, controllable)
-                    ? new H5Reborn.Interaction.CreatureInfoWindow.ArmyContext(_infoState, v.Hero, v.Hero >= 0 ? -1 : v.Town, v.Slot, allowed, controllable,
-                        cmd => { bool ok = _sink()(cmd); Changed?.Invoke(); return ok; }) { UpgradeTown = UpgradeTown?.Invoke(v) ?? -1, Engine = Engine?.Invoke() }
+                // A snapshot hero (the tavern offer's preview): his stack and record, nothing applied (006c6c70 in mode 1).
+                var ctx = InfoRules != null && InfoRules(v) is var (allowed, controllable)
+                    ? v.Snapshot != null
+                        ? new H5Reborn.Interaction.CreatureInfoWindow.ArmyContext(_infoState, v.Hero, -1, v.Slot, allowed, controllable, _ => false)
+                            { Engine = Engine?.Invoke(), Snapshot = v.Snapshot }
+                        : new H5Reborn.Interaction.CreatureInfoWindow.ArmyContext(_infoState, v.Hero, v.Hero >= 0 ? -1 : v.Town, v.Slot, allowed, controllable,
+                            cmd => { bool ok = _sink()(cmd); Changed?.Invoke(); return ok; }) { UpgradeTown = UpgradeTown?.Invoke(v) ?? -1, Engine = Engine?.Invoke() }
                     : null;
                 H5Reborn.Interaction.CreatureInfoWindow.Show(_overlay, st.Creature, st.Count, v.Snapshot ?? (v.Hero >= 0 ? _infoState.Hero(v.Hero) : null), ctx);
                 return;

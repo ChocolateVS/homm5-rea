@@ -123,7 +123,11 @@ public partial class HeroScreen
         if (slot < 0) return;
         var stack = _hero.Army[slot]!;
         var (allowed, controllable) = InfoRules(_hero.Id);
-        var ctx = _preview ? null : new Interaction.CreatureInfoWindow.ArmyContext(_adv.Session.S, _hero.Id, -1, slot, allowed, controllable,
+        // A tavern offer (mode 1): the provider holds the preview hero's stack; nothing can be applied to it.
+        var ctx = _preview
+            ? new Interaction.CreatureInfoWindow.ArmyContext(_adv.Session.S, _hero.Id, -1, slot, allowed, controllable, _ => false)
+                { Engine = _adv.Session.Game, Snapshot = _hero }
+            : new Interaction.CreatureInfoWindow.ArmyContext(_adv.Session.S, _hero.Id, -1, slot, allowed, controllable,
             cmd => Apply(cmd)) { UpgradeTown = UpgradeTown(_hero.Id), Engine = _adv.Session.Game };
         Interaction.CreatureInfoWindow.Show(this, stack.Creature, stack.Count, _hero, ctx);
     }

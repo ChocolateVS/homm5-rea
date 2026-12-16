@@ -11,7 +11,7 @@ public sealed partial class Adventure
     /// FUN_00cce410: without ability 0x1d the town's extra resource is cleared (+0x1dc = −1, +0x1e0 = 0); with it the
     /// resource is drawn from [0, 5] (008e7840) on the seed H(world seed (world vfunc 0x124 = +0x50), town world id
     /// (+8), current week (world vfunc 0xb0 = +0x58)) (008e7930), and the amount is 2 for wood / ore, else 1.
-    /// The town's world object id (+8) is taken as the town's map object index (not traced).
+    /// The town's world object id (+8) is <see cref="WorldId"/> (the replayed registration number; the map index without one).
     /// </summary>
     public void RollTradeGuild(TownState t)
     {

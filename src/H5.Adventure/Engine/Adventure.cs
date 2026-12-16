@@ -180,6 +180,7 @@ public sealed partial class Adventure
             SwapMoveArtifactCmd c => DoSwapMoveArtifact(c),
             SwapWarMachinesCmd c => DoSwapWarMachines(c),
             CastAdventureSpellCmd c => DoCastAdventureSpell(c),
+            SummonCreaturesCmd c => DoSummonCreatures(c),
             BuildShipCmd c => DoBuildShip(c),
             ExchangeResourcesCmd c => DoExchange(c),
             SendResourcesCmd c => DoSendResources(c),

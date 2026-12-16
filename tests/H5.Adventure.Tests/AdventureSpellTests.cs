@@ -164,6 +164,43 @@ public class AdventureSpellTests(Fixture f)
         }
     }
 
+    /// <summary>The cast (008656e0 case 0xea) only opens the screen; each move (CSummonCreaturesCmd 0042afb0) costs a mana a
+    /// creature (00864b30) and the first one also the move cost, 75% of the maximum (00864830).</summary>
+    [Fact]
+    public void SummonCreaturesOpensTheScreenAndEachMoveIsPaidOnItsOwn()
+    {
+        var (g, h) = Setup(f, Engine.Adventure.SpellSummonCreatures);
+        var town = g.PortalTown(h)!;
+        Array.Fill(town.Garrison, null);
+        foreach (var x in g.S.Heroes.Where(x => x.Garrisoned && x.InTown == town.Object)) { x.Garrisoned = false; x.InTown = -1; }
+        var creature = h.Army.Live().First().Creature;
+        int dst = Array.FindIndex(h.Army, s => s is { Count: > 0 } && s.Creature == creature);
+        var src = town.Garrison[2] = new Stack(creature, 7);
+        int before = h.Army[dst]!.Count, mana = h.Mana, move = h.MovePoints;
+        var r = g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellSummonCreatures) { Player = g.Current.Index });
+        Assert.True(r.Ok, r.Error);
+        Assert.Contains(r.Events, e => e is SummonCreaturesScreen ss && ss.HeroId == h.Id && ss.TownObject == town.Object);
+        Assert.Same(src, town.Garrison[2]);
+        Assert.Equal(move, h.MovePoints);
+        // duration[0]: 0.75 in TotE 3.1, 0 in MMH 5.5 (no move cost there).
+        int cost = (int)(h.MaxMovePoints * (float)g.Db.Core.Spell(Engine.Adventure.SpellSummonCreatures)!.Duration[0].Base);
+        r = g.Apply(new SummonCreaturesCmd(h.Id, town.Object, 2, dst, 3, true) { Player = g.Current.Index });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(4, src.Count);
+        Assert.Equal(before + 3, h.Army[dst]!.Count);
+        Assert.Equal(mana - 3, h.Mana);
+        Assert.Equal(move - cost, h.MovePoints);
+        r = g.Apply(new SummonCreaturesCmd(h.Id, town.Object, 2, dst, 4, false) { Player = g.Current.Index });
+        Assert.True(r.Ok, r.Error);
+        Assert.Null(town.Garrison[2]);
+        Assert.Equal(before + 7, h.Army[dst]!.Count);
+        Assert.Equal(mana - 7, h.Mana);
+        Assert.Equal(move - cost, h.MovePoints);
+        h.Mana = 0;
+        town.Garrison[0] = new Stack(creature, 2);
+        Assert.False(g.Apply(new SummonCreaturesCmd(h.Id, town.Object, 0, dst, 1, false) { Player = g.Current.Index }).Ok);
+    }
+
     [Fact]
     public void SummonCreaturesTakesChosenGarrisonStacksForOneManaEach()
     {
