@@ -739,10 +739,6 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
 
         var now = _clock();
         var state = _g.CreatePendingBattle(NextSeed());
-        // Ghost Mode: a possessed neutral stack may be taken over by the ghosts when attacked.
-        if (_ghosts != null && pb.DefenderHero < 0 && pb.DefenderObject >= 0 && pb.DefenderArmy.Count > 0
-            && _ghosts.RollPossession(pb.DefenderObject, atk, pb.DefenderArmy[0].Creature, _g.Core, _g.S.Rng) >= 0)
-            GhostMode.ApplyPossession(state, 1);
         // The combat AI's row follows the game difficulty and which sides are human (as QuickCombat.Resolve does).
         var ai = _battleAi is OriginalBattleAI o ? o.For(_g.S.Difficulty, new[] { IsHuman(atk), IsHuman(def) }, QuickCombat.RuneMoneyValues(_g)) : _battleAi;
         var net = new NetBattle(_g.Core, state, new[] { SideOf(atk), SideOf(def) }, atk, ai, now);

@@ -95,6 +95,13 @@ public sealed class Unit
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CopyFlag;
+    /// <summary>
+    /// Ghost Mode possession (CCombatCreature +0xe4, read through interface +0xa0 vf 0x18 = 008ae0c0): rolled at each of the
+    /// stack's turn starts (008a6c40 → 008a19e0) and kept until the next; while set the attack (008a4800) and defence
+    /// (008a22f0) are doubled after the base, hero and native-terrain terms. (Not written when false.)
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Possessed;
     public int CellsWalked;
     /// <summary>Agility (exe SPELL_ABILITY_AGILITY): -1 until the creature's first turn (worth its speed, FUN_008aaec0),
     /// then 0 at each of its turn starts (FUN_008a6c40) and the cells walked after a move (FUN_00a66050).</summary>
@@ -303,6 +310,16 @@ public sealed class BattleState
     /// <summary>A triple-duel army that was never on the field is being placed mid-battle (its army's vf 0xd4 placement).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MidBattleTactics;
+    /// <summary>
+    /// Ghost Mode possession of the neutral defenders (side 1): the Possess levels of the possessing player's ghosts, in the
+    /// order of the map object's active enchanters (0044db60's loop). The possessor (0044d920, CGhostEnchanted vf 0x48 with
+    /// the attacker's army, combat vf 0x84(1)): among the active enchanters whose player is active (vf 0x6c == 1) and on
+    /// another team than the attacker's, the player with the largest Σ Possess (the lowest index on a tie). Null: no
+    /// possession (no ghost touched the stack, or Ghost Mode off). Filled by the adventure layer; rolled by
+    /// <c>Battle.PossessionRoll</c> at each activation. (Not written when null: other battles' state and hashes unchanged.)
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? GhostPossess;
     /// <summary>
     /// Bonuses for all creatures of a side that do not depend on a hero being present: town buildings and
     /// town specialisations for the troops guarding (or assaulting) a town: the SPELL_TOWN_* effects of 00c54880 /

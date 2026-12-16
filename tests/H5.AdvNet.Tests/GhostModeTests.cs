@@ -240,4 +240,22 @@ public class GhostModeTests
         Assert.Equal(before - 3 * GhostRules.MoveCost(g.G.Data, gh.Level(GhostSkills.Speed), false) - g.G.Data.TouchObjectCost, gh.Available);
         Assert.Equal("GHOST_CURSE", g.LastSign(me));
     }
+
+    [Fact]
+    public void APossessedMonsterGivesTheBattleThePossessorsLevels() // 0044d920, 0044db60, 008a19e0
+    {
+        var g = new Game();
+        int enemy = g.Active.MyPlayer, me = g.Waiting.MyPlayer;
+        var gh = g.GhostOf(me);
+        var map = g.Engine.Map;
+        int obj = Enumerable.Range(0, map.Objects.Count).First(i => map.Objects[i].Kind == H5.Adventure.Map.ObjectKind.Monster
+            && g.Engine.S.Objects.ContainsKey(i));
+        Assert.Null(g.Touch(g.Waiting, gh, map.Objects[obj].Pos, "touch", obj, hero: false));
+        Assert.Equal("GHOST_POSSESS", g.LastSign(me));
+        Assert.Null(g.G.PossessLevels(obj, enemy));   // pending until the next processing
+        g.EndTurn();
+        Assert.Equal(new[] { gh.Level(GhostSkills.Possess) }, g.G.PossessLevels(obj, enemy));
+        Assert.Null(g.G.PossessLevels(obj, me));   // the possessor is never on the attacker's team
+        Assert.Equal(new[] { gh.Level(GhostSkills.Possess) }, g.Engine.GhostPossessHook!(obj, enemy));
+    }
 }

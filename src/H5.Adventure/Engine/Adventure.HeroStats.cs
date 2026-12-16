@@ -151,6 +151,12 @@ public sealed partial class Adventure
     /// <summary>(hero, vf slot 0x38 / 0x3c / 0x40, argument m) → the curse sum; null outside Ghost Mode.</summary>
     public Func<HeroState, int, int, int>? GhostCurseHook { get; set; }
 
+    /// <summary>
+    /// Ghost Mode possession of a neutral stack (map object, attacking player) → the Possess levels its creatures roll against
+    /// at each activation (<see cref="H5.Combat.BattleState.GhostPossess"/>), or null; set by H5.AdvNet GhostMode.
+    /// </summary>
+    public Func<int, int, int[]?>? GhostPossessHook { get; set; }
+
     /// <summary>vf 0x240 = 00b4c070: the lowest of base + worn attack, defence (below 0 → 0), spell power, knowledge (below 1 → 1).</summary>
     public int LowestPrimary(HeroState h) => Math.Min(
         Math.Min(Math.Max(0, h.Attack + WornSum(Core, h, a => a.WornAttackDefence(h.Town).Attack)),

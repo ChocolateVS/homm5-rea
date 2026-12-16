@@ -38,6 +38,7 @@ public static class BattleStateCopy
         c.RetreatDenied = A(s.RetreatDenied);
         c.NoTavernTown = A(s.NoTavernTown);
         c.PileOfSkulls = A(s.PileOfSkulls);
+        c.GhostPossess = s.GhostPossess == null ? null : A(s.GhostPossess);
         c.AiControlled = A(s.AiControlled);
         c.AutoCombat = s.AutoCombat == null ? null : A(s.AutoCombat);
         c.AiRetreat = Arr(s.AiRetreat, M);

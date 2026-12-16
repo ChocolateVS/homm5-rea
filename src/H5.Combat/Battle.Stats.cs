@@ -46,6 +46,7 @@ public sealed partial class Battle
         if (h.Present && !u.IsWarMachine && !u.IsObject) a += h.Attack;
         if (!u.IsWarMachine && !u.IsObject) a += Side(u).Attack;
         a += NativeTerrainBonus(u);   // exe FUN_008a4800: +1 when the battlefield is the creature race's native terrain
+        if (u.Possessed) a *= 2;   // exe 008a4800: Ghost Mode possession (+0xe4) doubles the sum so far
         a += Fx(u, "SPELL_BLOODLUST");
         a -= Fx(u, "SPELL_WEAKNESS");                       // Suffering
         a += Fx(u, H5.Combat.Fx.Enraged);
@@ -101,6 +102,7 @@ public sealed partial class Battle
         // f is DefenceBonusOnTakeRoots for ABILITY_TAKE_ROOTS creatures, else DefenceBonusOnDefend (not both);
         // Hold Ground multiplies it by the matching HoldGround_* multiplier.
         if (u.Defending || u.HasEffect(H5.Combat.Fx.TakeRoots)) d += DefendPostureBonus(u, h, Math.Floor(d));
+        if (u.Possessed) d *= 2;   // exe 008a22f0: Ghost Mode possession (+0xe4) doubles the sum so far
         d += Fx(u, "SPELL_STONESKIN");
         d += RageBonus(u, "DEMON_RAGE_BONUS_DEFENCE");
         if (u.Has(Ab.PreparedPosition) && !u.HasMovedFromStart) d += Stats.Get("combat/Creatures/Fortress/PreparedPosition_DefenceBonus", 5);

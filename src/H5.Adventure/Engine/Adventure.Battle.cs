@@ -438,6 +438,10 @@ public sealed partial class Adventure
             if (h != null) state.AiRetreat[side] = AiRetreatInfoFor(h);
         // The armies' killed-creature lists (army +0x44), read by the winner's rewards 00af5b80 after the battle.
         state.Kills = new[] { new List<KillRecord>(), new List<KillRecord>() };
+        // Ghost Mode: a neutral stack's ghost possession, rolled by the combat at each activation (008a6c40 → 008a19e0).
+        if (GhostPossessHook != null && defHero == null && pb.DefenderObject >= 0 && pb.DefenderObject < Map.Objects.Count
+            && O(pb.DefenderObject).Kind == ObjectKind.Monster)
+            state.GhostPossess = GhostPossessHook(pb.DefenderObject, att.Owner);
         return state;
     }
 

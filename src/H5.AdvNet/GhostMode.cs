@@ -38,9 +38,10 @@ namespace H5.AdvNet;
 //     attack, defence, spell power and knowledge by max(1, C/2) (00ca1580), morale by (C/2 − m + 1)/2 (00ca15d0) and luck
 //     by (C/2 − m)/2 (00ca15f0), m = the hero's lowest base + worn primary skill (00b4c070).
 //   * possess (0044d920, 0044db60): the player whose ghosts have the largest total Possess level controls
-//     the stack; when it is attacked the possession takes hold if Σ(PossessLevel d4) beats
-//     Σ((1 + 2·upgraded + tier) d4) for that creature; a possessed stack fights with doubled attack and
-//     defence (skill text).
+//     the stack; in combat, at each turn start of each of its creature stacks (008a6c40 → 008a19e0), on the combat RNG,
+//     the creature's Σ((1 + 2·upgraded + tier) d4) against each of that player's ghosts' Σ(PossessLevel d4) in turn:
+//     possessed for that activation when one ghost's sum is strictly larger — attack and defence doubled
+//     (008a4800 / 008a22f0); see H5.Combat Battle.PossessionRoll.
 //   * devour (00ca1da0, 00ca1ef0): ghost-versus-ghost contests roll Devour-level dice of 1..DevourDiceSize,
 //     re-rolled up to 10 times on a tie.
 //   * revenge (00ca1430): levels taken = round(power + 0.01), plus one with probability equal to the
@@ -55,7 +56,7 @@ namespace H5.AdvNet;
 //     on touches but energy; effects last until dispelled, purged or the target passes to the ghost's team.
 //   * the per-turn processing 0044ecd0: attacks (Devour contests 00ca1ef0), dispels (0044e140, Revenge level loss
 //     00ca1430 / 00ca2cc0), pending → active (0044ea50 / 0044eb90), own-team purge (0044e7c0).
-// Not traced (docs/rules/AUDIT_ADVENTURE.md, row "Ghost actions"): the 5 s turn-end window, the possessed stack's combat effect, the touch trigger (taken: an adjacent tile), the
+// Not traced (docs/rules/AUDIT_ADVENTURE.md, row "Ghost actions"): the 5 s turn-end window, the touch trigger (taken: an adjacent tile), the
 // ghost's own fog layer (0098f4e0(r, 1, 1, 0)), the command ids.
 
 public sealed class GhostSkillDef
@@ -288,6 +289,7 @@ public sealed class GhostMode
         };
         game.SoulstoneHook = Soulstone;
         game.GhostCurseHook = (h, slot, m) => CurseSum(h.Id, slot, m);
+        game.GhostPossessHook = PossessLevels;
     }
 
     public GhostData Data => _d;
@@ -719,38 +721,22 @@ public sealed class GhostMode
     static bool Near(Tile a, Tile b) => a.Floor == b.Floor && Math.Abs(a.X - b.X) <= 1 && Math.Abs(a.Y - b.Y) <= 1;
 
     /// <summary>
-    /// Possession when the neutral stack on map object <paramref name="obj"/> is attacked by <paramref name="attacker"/>
-    /// (0044d920, 0044db60): among the players (vf 0x6c == 1, taken as every ghost owner) not on the attacker's team,
-    /// the one whose active enchanters there have the largest Σ Possess level (the lowest index on a tie); then for each
-    /// of its ghosts in turn the creature rolls (1 + 2·upgraded + tier) d4 against the ghost's Possess d4 (008c0540) —
-    /// the first roll the creature loses possesses the stack. Returns that player, or -1.
+    /// The Possess levels the neutral stack on map object <paramref name="obj"/> rolls against in a battle the player
+    /// <paramref name="attacker"/> starts (<see cref="H5.Combat.BattleState.GhostPossess"/>): the possessor 0044d920 —
+    /// among the active enchanters whose player is active (vf 0x6c == 1; taken as every ghost owner) on another team than
+    /// the attacker's (combat vf 0x84(1), the attacking army), the player with the largest Σ Possess (strictly larger
+    /// wins, so the lowest index on a tie) — then that player's enchanters in list order (0044db60's loop). Null when no
+    /// ghost possesses it. The roll itself is the combat's, at each activation (008a6c40 → 008a19e0).
     /// </summary>
-    public int RollPossession(int obj, int attacker, string creature, GameDatabase core, Rng rng)
+    public int[]? PossessLevels(int obj, int attacker)
     {
-        if (TargetOf(false, obj) is not { Kind: "possess" } t) return -1;
-        // 008a19e0 → 0044d490: creature 0x22 (CREATURE_GHOST) is immune (COMBAT_LOG_GHOST_IMMUNE_TO_POSSESS, 00c9ac10).
-        if (creature == "CREATURE_GHOST") return -1;
+        if (TargetOf(false, obj) is not { Kind: "possess" } t) return null;
         var mine = t.Enchanters.Select(e => Find(e.Ghost)).OfType<Ghost>().Where(x => Enemies(x.Owner, attacker)).ToList();
-        if (mine.Count == 0) return -1;
+        if (mine.Count == 0) return null;
         var best = mine.GroupBy(x => x.Owner).Select(g => (Player: g.Key, Sum: g.Sum(x => x.Level(GhostSkills.Possess))))
-            .OrderByDescending(x => x.Sum).ThenBy(x => x.Player).First().Player;
-        core.Creatures.TryGetValue(creature, out var def);
-        foreach (var gh in mine.Where(x => x.Owner == best))
-        {
-            int resist = GhostRules.Dice(rng, GhostRules.PossessResistDice(def), 4);
-            if (resist < GhostRules.Dice(rng, gh.Level(GhostSkills.Possess), 4)) return best;
-        }
-        return -1;
-    }
-
-    /// <summary>A possessed stack fights with doubled attack and defence (Possess skill text; the combat side not traced).</summary>
-    public static void ApplyPossession(BattleState battle, int side)
-    {
-        foreach (var u in battle.Units.Where(u => u.Side == side && !u.IsWarMachine))
-        {
-            u.BaseAttack *= 2;
-            u.BaseDefence *= 2;
-        }
+            .OrderByDescending(x => x.Sum).ThenBy(x => x.Player).First();
+        if (best.Sum <= 0) return null;
+        return mine.Where(x => x.Owner == best.Player).Select(x => x.Level(GhostSkills.Possess)).ToArray();
     }
 
     /// <summary>What a player sees of ghost mode: its own ghosts fully; other ghosts on explored tiles; its signs.</summary>

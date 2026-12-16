@@ -395,6 +395,7 @@ public sealed partial class Battle
         u.AbilityUses.Remove(RuneTurnKey);   // exe FUN_008a6c40 → FUN_00a6e400 → FUN_00989130(1) (sweep 13)
         RemoveEffect(u, H5.Combat.Fx.TakeRoots);
         RemoveEffect(u, NecromancersDebuff);   // exe 008a6c40: lasts until the stack's next turn start
+        PossessionRoll(u);   // exe 008a6c40: +0xe4 = 008a19e0()
         // Mountain King: the hero's creatures get MountainKing_ActiveRune (Rune of Thunderclap) refreshed at the
         // start of each of their turns (exe FUN_008a6c40).
         if (u.Kind == UnitKind.Creature && HeroOf(u) is { Present: true, Specialization: "HERO_SPEC_MOUNTAIN_KING" })
