@@ -121,7 +121,8 @@ public sealed class LocalCombatSession : CombatSession
     readonly int[] _humanSides;
     readonly HashSet<int> _aiSides;
     readonly Queue<IReadOnlyList<BattleEvent>> _pending = new();
-    readonly IBattleAI _ai = H5.Combat.AI.BattleAiRegistry.Create("original");
+    // A duel's computer side plays at engine difficulty 2 (CDuelCombatCmd 00a77b10 → combat vf 0x2c at 0x00a77d1a), script Hard.
+    readonly IBattleAI _ai = H5.Combat.AI.BattleAiRegistry.Create("original", H5.Combat.AI.AiDifficulty.Hard);
     readonly int[] _presets;
     readonly ulong _seed;
 

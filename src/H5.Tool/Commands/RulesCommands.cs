@@ -40,7 +40,7 @@ sealed class CreatureCommand : ICommand
 sealed class DuelSimCommand : ICommand
 {
     public string Name => "duel-sim";
-    public string Help => "duel-sim <presetA> <presetB> [seed] [--games N] [--quiet] [--ai=original|greedy] [--ai0=..] [--ai1=..] [--difficulty=Normal] [--human=0|1]  - AI vs AI duel from duel presets (both computer sides unless --human)";
+    public string Help => "duel-sim <presetA> <presetB> [seed] [--games N] [--quiet] [--ai=original|greedy] [--ai0=..] [--ai1=..] [--difficulty=Hard] [--human=0|1]  - AI vs AI duel from duel presets (both computer sides unless --human)";
 
     public int Run(ToolContext ctx, string[] args)
     {
@@ -268,7 +268,10 @@ static class AiArgs
 
     public static (H5.Combat.IBattleAI, H5.Combat.IBattleAI) Create(string[] args)
     {
-        var d = H5.Combat.AI.BattleAiRegistry.ParseDifficulty(Opt(args, "--difficulty"));
+        // Default: a duel's difficulty — CDuelCombatCmd 00a77b10 hands the combat set-up vf 0x2c engine difficulty 2 (0x00a77d1a),
+        // script Hard (computer think level 4, the DifficultyHeroic row; OriginalBattleAI.CombatDifficulty).
+        var ds = Opt(args, "--difficulty");
+        var d = string.IsNullOrEmpty(ds) ? H5.Combat.AI.AiDifficulty.Hard : H5.Combat.AI.BattleAiRegistry.ParseDifficulty(ds);
         var (n0, n1) = Names(args);
         return (H5.Combat.AI.BattleAiRegistry.Create(n0, d), H5.Combat.AI.BattleAiRegistry.Create(n1, d));
     }

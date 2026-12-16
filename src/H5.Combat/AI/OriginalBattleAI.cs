@@ -808,8 +808,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
     /// Think +0x1bd (<see cref="GuardsShooter"/>) and the think +0x1bc enemy filter (<see cref="InsideTownOnly"/>, applied by the
     /// caller) are ported. GAP-details: a "Move-no-attack" record with Turns 0 (a strike without the return) has no command here and
     /// is left out (the war-machine record +0x1c == 2 skip, think +0x1b6, is applied by the caller: <see cref="CatapultAttacking"/>); the
-    /// adjacency / think +0x1b7 /
-    /// FUN_008d0440 skip are not applied. The moat stop (map +0x10 = 2 when think +0x1c8 is clear) and the siege attacker's second
+    /// adjacency / think +0x1b7 / FUN_008d0440 skip is applied (<see cref="ShortCombatSkip"/>). The moat stop (map +0x10 = 2 when think +0x1c8 is clear) and the siege attacker's second
     /// pass are ported (<see cref="IgnoresMoat"/>, <see cref="Battle.AiMoatFlag"/>).
     /// </summary>
     IEnumerable<Candidate> Attacks(Battle b, Unit u, int side, LegalActions la, List<Unit> enemies, CombatDifficulty diff, bool tooWeak, bool defensive, bool guard = false, bool shortCombat = false)
