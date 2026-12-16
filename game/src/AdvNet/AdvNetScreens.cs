@@ -188,7 +188,8 @@ public partial class AdvSetupScreen : UiScreen
         Find("timelimitvalue")?.SetValue("measurement", "");
         Find("difficultyvalue")?.SetValue("value", H5Reborn.Adventure.CustomGameScreen.DifficultyName(_set.Difficulty));
         Find("animationspeed_text")?.SetValue("speed", new[] { "Slow", "Normal", "Fast" }[_set.AnimationSpeed]);
-        Find("combatturnspeed_text")?.SetValue("speed", new[] { "Off", "Slow", "Normal", "Fast" }[_set.DynamicBattles]);
+        // 00a33810: RPGRoot COMBAT_TURNSPEED_NONE / _SLOW / _NORMAL / _FAST.
+        Find("combatturnspeed_text")?.SetValue("speed", CombatTurnSpeedBlock.Name(_set.DynamicBattles));
     }
 
     void LoadMaps()

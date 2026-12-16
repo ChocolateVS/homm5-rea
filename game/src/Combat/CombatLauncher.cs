@@ -95,6 +95,14 @@ public static class CombatLauncher
             Callable.From(() => StartVsAi(a, b, _seed ?? (ulong)Time.GetTicksUsec())).CallDeferred();
             return true;
         }
+        if (arg.StartsWith("--turn-speed=")) { TurnSpeed = int.Parse(arg["--turn-speed=".Length..]); return true; }
+        if (arg.StartsWith("--combat-hotseat="))
+        {
+            var parts = arg["--combat-hotseat=".Length..].Split(',');
+            int a = int.Parse(parts[0]), b = parts.Length > 1 ? int.Parse(parts[1]) : 1;
+            Callable.From(() => StartHotseat(a, b, _seed ?? (ulong)Time.GetTicksUsec())).CallDeferred();
+            return true;
+        }
         if (arg.StartsWith("--duel-perks=")) { DuelPerks = arg["--duel-perks=".Length..].Split(','); return true; }
         if (arg.StartsWith("--duel-spells=")) { DuelSpells = arg["--duel-spells=".Length..].Split(','); return true; }
         if (arg.StartsWith("--combat-seed=")) { _seed = ulong.Parse(arg["--combat-seed=".Length..]); return true; }
@@ -245,6 +253,18 @@ public static class CombatLauncher
         var session = new LocalCombatSession(Game.Instance.Db, a, b, seed, new[] { 0, 1 });
         GD.Print($"[H5] hot-seat duel {a} vs {b}, seed {seed}");
         CombatScreen.Open(session);
+    }
+
+    /// <summary>`--turn-speed=N`: the combat turn speed of a `--combat-hotseat` duel (0 off .. 3 fast).</summary>
+    public static int TurnSpeed;
+
+    /// <summary>`--combat-hotseat=A,B`: dev aid, a hot-seat duel of presets A and B at <see cref="TurnSpeed"/>.</summary>
+    public static void StartHotseat(int presetA, int presetB, ulong seed)
+    {
+        var session = new LocalCombatSession(Game.Instance.Db, presetA, presetB, seed, new[] { 0, 1 }).Timed(TurnSpeed);
+        GD.Print($"[H5] hot-seat duel {presetA} vs {presetB}, turn speed {TurnSpeed}, seed {seed}");
+        CombatScreen.Open(session);
+        if (Engine.GetMainLoop() is SceneTree tree) Ui.DevArgs.ScheduleInput(tree);
     }
 
     public static void StartVsAiRandom()

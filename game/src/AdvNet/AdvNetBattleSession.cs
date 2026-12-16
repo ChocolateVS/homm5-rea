@@ -25,7 +25,14 @@ public sealed class AdvNetBattleSession : CombatSession
         // The opening is shown from the replica directly; the raw queue only holds later updates.
         Opening = replica.Opening;
         net.Rejected += OnRejected;
+        // The game's dynamic battles (MPCreate combatturnspeed: the host runs them, NetBattle.TimeoutIfDue); this copy
+        // only shows the time, counted on this machine's clock from the update that started the timed state.
+        int speed = net.Replica.Settings.DynamicBattles;
+        if (speed > 0) { _timer = new DynamicBattleTimer(speed); _timer.Refresh(replica.Battle, NowMs); }
     }
+
+    readonly DynamicBattleTimer? _timer;
+    public override DynamicBattleTimer? Timer => _timer;
 
     void OnRejected(string reason) => LastRejection = reason;
 
@@ -65,6 +72,7 @@ public sealed class AdvNetBattleSession : CombatSession
         if (took) _net.RequestResyncIfNeeded();
         if (took && ReferenceEquals(b, _replica))
         {
+            _timer?.Refresh(_replica.Battle, NowMs);
             if (_replica.Ended && EndResult == null)
             {
                 var st = _replica.Battle.State;

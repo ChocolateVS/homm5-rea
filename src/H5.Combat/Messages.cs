@@ -25,6 +25,7 @@ namespace H5.Combat;
 [JsonDerivedType(typeof(SetDuelArmyCmd), "set_duel_army")]
 [JsonDerivedType(typeof(AcceptDuelArmyCmd), "accept_duel_army")]
 [JsonDerivedType(typeof(AutoCombatCmd), "auto_combat")]
+[JsonDerivedType(typeof(TimeoutCmd), "timeout")]
 public abstract record BattleCommand
 {
     /// <summary>Side issuing the command; the session layer fills it from the connection, never trusting the client.</summary>
@@ -71,6 +72,16 @@ public sealed record HeroAttackCmd(int TargetId) : BattleCommand;
 public sealed record SetDuelArmyCmd(int Index) : BattleCommand;
 /// <summary>Triple duel: accept the chosen army (exe NWorld::CAcceptCurDuelArmy, 00a774d0).</summary>
 public sealed record AcceptDuelArmyCmd : BattleCommand;
+/// <summary>
+/// Dynamic battle: the timed state <paramref name="State"/> about <paramref name="Who"/> (turn <paramref name="Turn"/>)
+/// ran out (00af4ad0's expiry; <see cref="DynamicBattle"/>). Made only by the host's <see cref="DynamicBattleTimer"/>:
+/// sessions refuse it from a player. Refused when the battle is no longer in that state.
+/// </summary>
+public sealed record TimeoutCmd(TimedState State, int Who, int Turn) : BattleCommand
+{
+    /// <summary>World vf 0x14 byte +1 (hot seat): only the timed side's placement ends.</summary>
+    public bool Hotseat { get; init; }
+}
 /// <summary>
 /// Leave the battle. Without <see cref="PayRansom"/> the hero flees (army lost, EndReason "fled");
 /// with it the hero surrenders, paying the ransom to keep the troops (EndReason "surrender").

@@ -12,7 +12,7 @@ namespace H5.Duel;
 // state hash with the server's to detect desyncs. Replicas let the client UI ask
 // the engine for legal actions without a round trip.
 //
-// GameStarted.Setup: { "side": n, "presets": [a, b], "state": <BattleState json>, "opening": [events] }
+// GameStarted.Setup: { "side": n, "presets": [a, b], "state": <BattleState json>, "opening": [events], "turn_speed": s }
 // GameCommand.Command: a BattleCommand json ("$t" tagged)
 // GameUpdate.Events:  { "command": <BattleCommand json with Side>, "events": [BattleEvent json] }
 
@@ -62,11 +62,23 @@ public sealed class TripleDuelSessionFactory(GameDatabase db, Func<int, int, ulo
     public IGameSession Create() => new DuelSession(db, heroes, triple: true);
 }
 
-public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInstance A, HeroInstance B)>? heroes = null, bool triple = false) : IGameSession
+public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInstance A, HeroInstance B)>? heroes = null, bool triple = false,
+    Func<long>? clock = null) : IGameSession, ITickableSession
 {
     Battle _battle = null!;
+    DynamicBattleTimer? _timer;
+    readonly Func<long> _clock = clock ?? (() => Environment.TickCount64);
 
     public Battle Battle => _battle;
+    /// <summary>The dynamic battle's clock (null when the room's combat turn speed is off).</summary>
+    public DynamicBattleTimer? Timer => _timer;
+
+    /// <summary>
+    /// The room's combat turn speed (MPDMWait combatturnspeedscroll → the start's settings [5] → CCombat +0x13c; 0 off,
+    /// 1 slow, 2 normal, 3 fast): {"turn_speed": n} in the room settings.
+    /// </summary>
+    public static int TurnSpeedOf(JsonObject? roomSettings) =>
+        roomSettings?["turn_speed"] is JsonValue v && v.TryGetValue<int>(out var i) ? Math.Clamp(i, 0, 3) : 0;
 
     public static int PresetOf(RoomPlayer p, int fallback) =>
         p.Options?["preset"] is JsonValue v && v.TryGetValue<int>(out var i) ? i : fallback;
@@ -114,6 +126,8 @@ public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInst
         var stateJson = JsonNode.Parse(state.Serialize())!;
         _battle = new Battle(db, state);
         var opening = JsonNode.Parse(MessageJson.Serialize(_battle.Begin()))!;
+        int speed = TurnSpeedOf(roomSettings);
+        if (speed > 0) { _timer = new DynamicBattleTimer(speed); _timer.Refresh(_battle, _clock()); }
         return playersBySide.Select((_, side) =>
         {
             var setup = new JsonObject
@@ -122,6 +136,7 @@ public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInst
                 ["presets"] = new JsonArray(a, b),
                 ["state"] = stateJson.DeepClone(),
                 ["opening"] = opening.DeepClone(),
+                ["turn_speed"] = speed,
             };
             if (ta != null && tb != null)
                 setup["triple"] = new JsonArray(new JsonArray(ta.Select(x => (JsonNode)x).ToArray()), new JsonArray(tb.Select(x => (JsonNode)x).ToArray()));
@@ -134,11 +149,24 @@ public sealed class DuelSession(GameDatabase db, Func<int, int, ulong, (HeroInst
         BattleCommand cmd;
         try { cmd = MessageJson.DeserializeCommand(command.ToJsonString()); }
         catch (Exception e) when (e is JsonException or NotSupportedException) { return new SessionResult.Rejected("malformed command"); }
-        // Never trust the client's claimed side.
+        // Never trust the client's claimed side; a timeout is the host's alone (Tick).
+        if (cmd is TimeoutCmd) return new SessionResult.Rejected("timeouts come from the host");
         cmd = cmd with { Side = side };
+        return Run(cmd);
+    }
 
+    /// <summary>Dynamic battle: the host's clock runs the timed states and applies their expiry like a command.</summary>
+    public SessionResult? Tick(long nowMs)
+    {
+        if (_timer == null || _battle == null || _battle.State.Phase == BattlePhase.Finished) return null;
+        return _timer.Tick(_battle, nowMs) is { } t && Run(t) is SessionResult.Accepted a ? a : null;
+    }
+
+    SessionResult Run(BattleCommand cmd)
+    {
         var result = _battle.Apply(cmd);
         if (!result.Ok) return new SessionResult.Rejected(result.Error ?? "rejected");
+        _timer?.Refresh(_battle, _clock());
 
         var payload = new JsonObject
         {
@@ -174,7 +202,17 @@ public sealed class DuelReplica
         Presets = setup["presets"]!.AsArray().Select(n => n!.GetValue<int>()).ToList();
         Battle = new Battle(db, BattleState.Deserialize(setup["state"]!.ToJsonString()));
         OpeningEvents = Battle.Begin();
+        TurnSpeed = setup["turn_speed"] is JsonValue v && v.TryGetValue<int>(out var sp) ? sp : 0;
+        if (TurnSpeed > 0) { Timer = new DynamicBattleTimer(TurnSpeed); Timer.Refresh(Battle, Environment.TickCount64); }
     }
+
+    /// <summary>The room's combat turn speed (0 = untimed).</summary>
+    public int TurnSpeed { get; }
+    /// <summary>
+    /// The timed state as this client sees it, for the display only (counted on this machine's clock from the update
+    /// that started it); the host alone decides when a time runs out and sends the <see cref="TimeoutCmd"/>.
+    /// </summary>
+    public DynamicBattleTimer? Timer { get; }
 
     /// <summary>
     /// Applies an authoritative update to the replica. Returns the server's events
@@ -185,6 +223,7 @@ public sealed class DuelReplica
         var cmd = MessageJson.DeserializeCommand(update.Events["command"]!.ToJsonString());
         var local = Battle.Apply(cmd);
         if (!local.Ok || Battle.State.ComputeHash() != update.StateHash) Desynced = true;
+        Timer?.Refresh(Battle, Environment.TickCount64);
         return MessageJson.DeserializeEvents(update.Events["events"]!.ToJsonString());
     }
 

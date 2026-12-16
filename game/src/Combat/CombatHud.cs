@@ -41,6 +41,8 @@ public partial class CombatHud : Control
 
         Screen = new UiScreen("UI/CombatScreen-Heavy.(WindowScreen).xdb");
         AddChild(Screen);
+        _timeViews = new CombatTimeViews(screen, Screen);
+        AddChild(_timeViews);
         foreach (var hidden in new[] { "RunesBar", "RunesBarSnapBottomPlace", "dndicon", "cursor_prediction", "Face", "TacticPhaseMarker", "OnJog-AtbToggle", "LogWindow", "OnJog-Special" })
             Screen.SetVisible(hidden, false);
 
@@ -75,10 +77,13 @@ public partial class CombatHud : Control
     double _devClock;
     int _devHoldStage;
 
+    readonly CombatTimeViews _timeViews;
+
     public override void _Process(double delta)
     {
         UpdateAtbScroll(delta);
         UpdateStrip(delta);
+        _timeViews.Update(_largeActor);
         if (CombatLauncher.AtbHold is { } hold && _devHoldStage < 2)
         {
             _devClock += delta;

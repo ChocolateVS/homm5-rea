@@ -60,6 +60,7 @@ public sealed partial class Battle
             SetDuelArmyCmd c => DoSetDuelArmy(c),
             AcceptDuelArmyCmd c => DoAcceptDuelArmy(c),
             AutoCombatCmd c => DoAutoCombat(c),
+            TimeoutCmd c => DoTimeout(c),
             _ when S.Phase != BattlePhase.Combat => "not in combat phase",
             MoveCmd c => DoMove(c),
             AttackCmd c => DoAttack(c),
@@ -143,14 +144,19 @@ public sealed partial class Battle
         if (S.Phase != BattlePhase.Tactics) return "not in tactics phase";
         if (TacticsStacks(c.Side).Any() && !S.LivingOf(c.Side).Any(u => !u.IsWarMachine && !u.IsObject))
             return "no creatures placed";
-        S.TacticsDone[c.Side] = true;
-        if (!S.MidBattleTactics) TacticsArrangement.Save(S, c.Side);
+        EndTacticsOf(c.Side);
+        return null;
+    }
+
+    void EndTacticsOf(int side)
+    {
+        S.TacticsDone[side] = true;
+        if (!S.MidBattleTactics) TacticsArrangement.Save(S, side);
         if (S.TacticsDone[0] && S.TacticsDone[1])
         {
             if (S.MidBattleTactics) EndMidBattleTactics();   // a triple-duel army placed mid-battle (TripleDuel.cs)
             else StartCombat();
         }
-        return null;
     }
 
     /// <summary>A combat hero's first ATB (ctor 00bc2010 over the base roll 00a73e70).</summary>

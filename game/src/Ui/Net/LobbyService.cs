@@ -585,6 +585,14 @@ public partial class LobbyService : Node
         Settings.Save();
     }
 
+    /// <summary>Remembers the Create Game dialog's combat turn speed (0072f260 stores duel_turnspeed_default on OK).</summary>
+    public void SetTurnSpeed(int speed)
+    {
+        if (Settings.TurnSpeed == speed) return;
+        Settings = Settings with { TurnSpeed = speed };
+        Settings.Save();
+    }
+
     public void SetMasterUrl(string? url)
     {
         Settings = Settings with { MasterUrl = string.IsNullOrWhiteSpace(url) ? null : url.Trim() };
@@ -608,10 +616,11 @@ public partial class LobbyService : Node
 /// runs their own (see docs/MULTIPLAYER.md).
 /// </summary>
 /// <para>TripleHeroes: the Create Game dialog's triple_heroes box (the exe's duel_triple_heroes_default, 0072f260).</para>
+/// <para>TurnSpeed: the Create Game dialog's combat turn speed (the exe's duel_turnspeed_default, 0072f3d0 / 0072f260).</para>
 /// <para>OnlineServer: the Online path's server (null = <see cref="LobbyService.DefaultOnlineServer"/>; the browser build uses its
 /// page's origin); OnlineUser / OnlinePassword: its HTTP basic-auth login, typed by the player and kept only in this file.</para>
 public sealed record NetSettings(string? PlayerName = null, string? MasterUrl = null, bool MapRouterPorts = true, bool TripleHeroes = false,
-    string? OnlineServer = null, string? OnlineUser = null, string? OnlinePassword = null)
+    string? OnlineServer = null, string? OnlineUser = null, string? OnlinePassword = null, int TurnSpeed = 0)
 {
     const string FilePath = "user://net_settings.json";
 

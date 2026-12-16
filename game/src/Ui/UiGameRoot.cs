@@ -84,6 +84,10 @@ public static class UiGameRoot
     /// <summary>Pak path of a Texture id (the (Texture) xdb), or null.</summary>
     public static string? Texture(string id) => Resolve("Texture", id);
 
+    /// <summary>Pak path of a fadeParams id (the (FadeParams) xdb: FadeIn / Stable / FadeOut times, WaitForCommand,
+    /// Window), or null.</summary>
+    public static string? FadeParams(string id) => Resolve("FadeParams", id);
+
     /// <summary>Pak path of a Window id (e.g. ID_ANNOUNCEMENT_BOX's WindowSimple xdb), or null.</summary>
     public static string? Window(string id) => Resolve("Window", id);
 

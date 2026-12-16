@@ -33,6 +33,7 @@ public partial class DuelWaitScreen : UiScreen
     readonly List<Combat.HotseatDuelScreen.ArenaEntry> _arenas = Combat.HotseatDuelScreen.LoadArenas();
     readonly UiComboBox? _arenaCombo;
     readonly CustomPresetsPanel _custom;
+    readonly CombatTurnSpeedBlock _speed;
     int _arena = -1;
     bool _autoStartPending = DevArgs.AutoStart;
 
@@ -40,8 +41,10 @@ public partial class DuelWaitScreen : UiScreen
     {
         foreach (var n in new[] { "tripleView_host", "tripleView_client", "time_pressing", "time_pressing_text", "dndicon" })
             SetVisible(n, false);
-        if (Find("combatturnspeed_text")?.GetParent() is Control speed) speed.Visible = false;
         if (Find("locked") is { } locked) locked.Enabled = false;
+        // 007447f0: the combat turn speed block; the host's pick travels in the room settings ("turn_speed").
+        _speed = new CombatTurnSpeedBlock(this);
+        _speed.BindRoom(() => IsHost);
 
         if (Find("presets_grid") is { } gridNode && Root.Find("line_template") is { } template && Root.Find("presets_table_back") is { } back)
         {
@@ -193,6 +196,7 @@ public partial class DuelWaitScreen : UiScreen
         if (room == null) return;
         ShowArena(ArenaIndexOf(room));
         if (_arenaCombo != null) _arenaCombo.Enabled = IsHost;
+        _speed.ShowRoom(room, IsHost);
         _custom.Enabled = IsHost && !room.InProgress;
         _custom.Show(CustomPresetsPanel.RangeOf(room.Settings));
         // The host's first arena (Random_Arena) is resolved as soon as the room is set up.

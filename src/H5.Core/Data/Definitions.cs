@@ -16,6 +16,8 @@ public sealed class CreatureDef
     public string Description = "";
     public int Attack, Defence, Shots, MinDamage, MaxDamage, Speed, Initiative, Health;
     public bool Flying;
+    /// <summary>Creature record +0x88 TimeToCommand (seconds; FUN_004bac50): a stack's turn time in a dynamic battle.</summary>
+    public float TimeToCommand;
     public int SpellPoints;
     /// <summary>Creature record +0x78 / +0x7c (exe FUN_004bab70 / 004bab80): the per-combat ability charges the stack starts
     /// with (creature interface +0x20 / +0x24, set by 008aaec0); see docs/rules/EXE_FINDINGS.md.</summary>
@@ -176,6 +178,8 @@ public sealed class WarMachineDef
 {
     public string Id = "";
     public int Shots, Initiative, Health, CombatSize;
+    /// <summary>War machine record +0xa4 TimeToCommand (seconds; FUN_004baf50): the machine's turn time in a dynamic battle.</summary>
+    public float TimeToCommand;
     /// <summary>Indexed by War Machines mastery 0..4.</summary>
     public int[] Offense = Array.Empty<int>(), Defense = Array.Empty<int>();
     public double[] MinDamageFactor = Array.Empty<double>(), MaxDamageFactor = Array.Empty<double>();

@@ -29,13 +29,16 @@ public partial class TripleDuelWaitScreen : UiScreen
     readonly TextureRect _drag = new() { Size = new Vector2(64, 64), MouseFilter = MouseFilterEnum.Ignore, Visible = false, ZIndex = 100 };
     /// <summary>The dragged item: a grid cell (preset index, count = random cell) or one of my slots (−1 − slot).</summary>
     int? _dragging;
+    readonly CombatTurnSpeedBlock _speed;
 
     public TripleDuelWaitScreen() : base("UI/MPDMWait.(WindowScreen).xdb")
     {
         foreach (var n in new[] { "host_info", "client_info", "time_pressing", "time_pressing_text", "ComboBoxPanel", "dndicon" })
             SetVisible(n, false);
-        if (Find("combatturnspeed_text")?.GetParent() is Control speed) speed.Visible = false;
         if (Find("locked") is { } locked) locked.Enabled = false;
+        // 007447f0 (the triple screens' view too): the combat turn speed block, the host's to change.
+        _speed = new CombatTurnSpeedBlock(this);
+        _speed.BindRoom(() => IsHost);
         _views[0] = Root.Find("tripleView_host");
         _views[1] = Root.Find("tripleView_client");
         if (Find("presets_grid") is { } gridNode && Root.Find("line_template") is { } template && Root.Find("presets_table_back") is { } back)
@@ -138,6 +141,7 @@ public partial class TripleDuelWaitScreen : UiScreen
         var room = LobbyService.Instance.Room;
         if (room == null) return;
         Find("game_name")?.SetValue("name", ChatLogView.Escape(room.Name));
+        _speed.ShowRoom(room, IsHost);
         var host = room.Players.FirstOrDefault(p => p.IsHost);
         var client = room.Players.FirstOrDefault(p => !p.IsHost);
         var pages = new[] { PageOf(host), PageOf(client) };

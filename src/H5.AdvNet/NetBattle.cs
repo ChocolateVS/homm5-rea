@@ -20,7 +20,6 @@ public sealed class NetBattle
     readonly IBattleAI _ai;
     readonly JsonNode _initialState;
     public long TurnStartedMs { get; private set; }
-    int _lastActor = int.MinValue;
     /// <summary>When the battle began (combat vf +0x88; its duration is FUN_00af1c00).</summary>
     public long StartedMs { get; }
     /// <summary>
@@ -81,6 +80,7 @@ public sealed class NetBattle
     public string? ApplyHuman(int roomSide, BattleCommand cmd, List<JsonObject> updates, long nowMs)
     {
         if (BattleSideOf(roomSide) is not { } bs) return "you are not in this battle";
+        if (cmd is TimeoutCmd) return "timeouts come from the host";
         var r = Apply(cmd with { Side = bs }, updates, nowMs);
         if (r != null) return r;
         RunAi(updates, nowMs);
@@ -99,6 +99,7 @@ public sealed class NetBattle
             ["hash"] = Battle.State.ComputeHash(),
         });
         TurnStartedMs = nowMs;
+        _timer?.Refresh(Battle, nowMs);
         return null;
     }
 
@@ -128,24 +129,21 @@ public sealed class NetBattle
     }
 
     /// <summary>
-    /// Dynamic battles: a human who runs out of time defends (assumption — the original's
-    /// timeout action was not traced). Limit = creature TimeToCommand (hero: DynamicBattle_HeroTimeToCommand)
-    /// × the speed coefficient (2 / 1.5 / 1 for slow / normal / fast).
+    /// Dynamic battles (<see cref="DynamicBattle"/>): the host's clock runs the combat's timed state; when its time is used
+    /// up the expiry is applied as a <see cref="TimeoutCmd"/> that every replica replays.
     /// </summary>
-    public bool TimeoutIfDue(Func<BattleState, int, double> timeToCommand, int dynamicSpeed, List<JsonObject> updates, long nowMs)
+    public bool TimeoutIfDue(int dynamicSpeed, List<JsonObject> updates, long nowMs)
     {
-        if (dynamicSpeed <= 0 || Finished || Battle.State.Phase != BattlePhase.Combat) return false;
-        if (Battle.SideToAct is not { } side || Controller[side] < 0) return false;
-        var actor = Battle.State.ActiveUnitOrHero();
-        if (actor != _lastActor) { _lastActor = actor; TurnStartedMs = nowMs; }
-        double coef = dynamicSpeed switch { 1 => 2.0, 2 => 1.5, _ => 1.0 };
-        double seconds = timeToCommand(Battle.State, actor) * coef;
-        if (nowMs - TurnStartedMs < seconds * 1000) return false;
-        if (Apply(new DefendCmd(actor) { Side = side }, updates, nowMs) != null)
-            Apply(new WaitCmd(actor) { Side = side }, updates, nowMs);
+        if (dynamicSpeed <= 0 || Finished) return false;
+        _timer ??= new DynamicBattleTimer(dynamicSpeed);
+        if (_timer.Tick(Battle, nowMs) is not { } t || Apply(t, updates, nowMs) != null) return false;
         RunAi(updates, nowMs);
         return true;
     }
+
+    DynamicBattleTimer? _timer;
+    /// <summary>The dynamic battle's clock once the battle is timed (null when untimed).</summary>
+    public DynamicBattleTimer? Timer => _timer;
 
     /// <summary>Hands control of a dropped human's battle side to the AI.</summary>
     public void ReleaseSide(int roomSide, List<JsonObject> updates, long nowMs)

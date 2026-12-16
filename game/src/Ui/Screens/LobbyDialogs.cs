@@ -38,7 +38,7 @@ public abstract partial class MpdmDialog : UiScreen
     /// <summary>
     /// The dialog's background texture (UI/MPDMCreate/back, drawn by the Main window) has the Locked Game check box's
     /// frame (lockedgame, 47,125) and the combat turn speed bar's groove (CombatTurnSpeedBlock 47,192: its scroll bar at
-    /// +4,+26) painted in. The dialogs that hide those controls (the speed block always; the check box in the login,
+    /// +4,+26) painted in. The dialogs that hide those controls (the speed block outside the Create Game dialog; the check box in the login,
     /// profile, password and player-name prompts) would leave an empty box and an empty bar on the parchment, so plain
     /// parchment of the same texture, copied from beside them, is drawn over their places.
     /// </summary>
@@ -91,6 +91,7 @@ public partial class CreateGameDialog : MpdmDialog
 {
     readonly UiNode? _online, _triple;
     readonly CustomPresetsPanel? _custom;
+    readonly CombatTurnSpeedBlock _speed;
 
     readonly bool? _fixedTriple;
 
@@ -117,6 +118,8 @@ public partial class CreateGameDialog : MpdmDialog
             panel.Visible = true;
             _custom = new CustomPresetsPanel(this, "CustomPresetsPanel");
         }
+        // 0072f3d0: the combat turn speed bar starts at duel_turnspeed_default; 0072f260 stores it back on OK.
+        _speed = new CombatTurnSpeedBlock(this, lobby.Settings.TurnSpeed);
         _online = Find("realtime");
         if (_online != null && lobby.IsHosting && lobby.OnlineCode == null && !string.IsNullOrWhiteSpace(lobby.Settings.MasterUrl))
         {
@@ -138,6 +141,8 @@ public partial class CreateGameDialog : MpdmDialog
         // 0072fe5f: the range read at OK (0072ddf0) goes with the game's options.
         JsonObject? settings = null;
         if (!triple && _custom is { Range: var range } && range != (0, 0)) CustomPresetsPanel.Store(settings = new JsonObject(), range);
+        lobby.SetTurnSpeed(_speed.Speed);
+        if (_speed.Speed > 0) (settings ??= new JsonObject())["turn_speed"] = _speed.Speed;
         lobby.Send(new CreateRoom(NameEdit?.Value ?? "", mode, 2, string.IsNullOrEmpty(password) ? null : password, settings));
         Close();
         if (_online is { Visible: true, State: 0 })

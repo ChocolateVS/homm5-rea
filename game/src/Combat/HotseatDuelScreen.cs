@@ -27,6 +27,7 @@ namespace H5Reborn.Combat;
 /// </summary>
 public partial class HotseatDuelScreen : UiScreen
 {
+    readonly CombatTurnSpeedBlock _speed;
     const string ArenasTable = "DuelArenasTable.(DuelArenas).xdb";
 
     internal sealed record ArenaEntry(string? Scene, string Name, string? Pic, string TownType);
@@ -48,7 +49,9 @@ public partial class HotseatDuelScreen : UiScreen
         // Network-only widgets of the stock window.
         foreach (var n in new[] { "tripleView_host", "tripleView_client", "time_pressing", "time_pressing_text", "ComboBoxPanel", "dndicon", "chatinput" })
             SetVisible(n, false);
-        if (Find("combatturnspeed_text")?.GetParent() is Control speed) speed.Visible = false;
+        // 007447f0: the combat turn speed block; the start (00732f10 / 007317b0) takes its value (settings [5]) as
+        // duel_realtime_default and into the start parameters (+0x6c), and the duel is timed like a network one.
+        _speed = new CombatTurnSpeedBlock(this);
         if (Find("locked") is { } locked) locked.Enabled = false;
 
         if (Find("presets_grid") is { } gridNode && Root.Find("line_template") is { } template && Root.Find("presets_table_back") is { } back)
@@ -222,6 +225,6 @@ public partial class HotseatDuelScreen : UiScreen
         var seed = (ulong)Time.GetTicksUsec();
         var arena = ResolveArena(seed);
         GD.Print($"[H5] hot-seat duel {a} vs {b}, arena {arena ?? "(engine pick)"}, seed {seed}");
-        CombatScreen.Open(new LocalCombatSession(Game.Instance.Db, a, b, seed, new[] { 0, 1 }, arena));
+        CombatScreen.Open(new LocalCombatSession(Game.Instance.Db, a, b, seed, new[] { 0, 1 }, arena).Timed(_speed.Speed));
     }
 }

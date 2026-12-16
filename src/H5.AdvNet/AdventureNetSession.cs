@@ -805,7 +805,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             {
                 if (!_battles.Contains(rb)) continue;
                 var updates = new List<JsonObject>();
-                if (rb.Net.TimeoutIfDue(TimeToCommand, _set.DynamicBattles, updates, nowMs))
+                if (rb.Net.TimeoutIfDue(_set.DynamicBattles, updates, nowMs))
                 {
                     PublishBattle(rb, updates);
                     if (rb.Net.Finished) FinishBattle(rb);
@@ -868,28 +868,6 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         foreach (var h in _g.S.Heroes.Where(h => h.Owner == me && h.Alive))
             for (int guard = 0; guard < 40 && h.PendingLevelUps.Count > 0; guard++)
                 if (!Send(new ChooseLevelUpCmd(h.Id, 0) { Player = me }).Ok) break;
-    }
-
-    readonly Dictionary<string, double> _creatureTime = new();
-
-    /// <summary>Creature TimeToCommand from its xdb; heroes use DynamicBattle_HeroTimeToCommand.</summary>
-    double TimeToCommand(BattleState s, int actor)
-    {
-        if (Actor.IsHero(actor)) return _g.Core.Stats.Get("combat/DynamicBattle_HeroTimeToCommand", 20);
-        var u = s.Units.Find(x => x.Id == actor);
-        if (u == null || !_g.Core.Creatures.TryGetValue(u.CreatureId, out var def)) return 10;
-        if (!_creatureTime.TryGetValue(def.Id, out var t))
-        {
-            t = 10;
-            try
-            {
-                var root = new H5.Core.Xdb.XdbLoader(_src.Fs).Load(def.SourcePath).Root;
-                if (H5.Core.Data.XmlHelpers.FloatValue(root?.Element("TimeToCommand")) is var v && v > 0) t = v;
-            }
-            catch (Exception) { }
-            _creatureTime[def.Id] = t;
-        }
-        return t;
     }
 
     // ------------------------------------------------------------------ players leaving

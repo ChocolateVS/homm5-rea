@@ -202,8 +202,9 @@ public sealed partial class Battle
         var deployed = t.Current == i ? new List<int>() : Deploy(side, i);
         t.Pending = true;
         Emit(new DuelArmyChanged(side, t.Current, withdrawn, deployed, true));
-        // GAP: the exe's accept for a side without a human (the combat's timed state 00af4ad0, state 1 → CAcceptCurDuelArmy)
-        // is not traced; the engine accepts an AI side's choice at once.
+        // GAP: the exe accepts only through a command — a player's, or with a combat turn speed the timed state's expiry
+        // (00af4ad0 state 1 → CAcceptCurDuelArmy; ours TimeoutCmd, DynamicBattle.cs); how an AI side's choice takes effect
+        // without one is not traced, so the engine accepts it at once.
         if (S.AiControlled[side]) AcceptDuelArmy(side);
     }
 

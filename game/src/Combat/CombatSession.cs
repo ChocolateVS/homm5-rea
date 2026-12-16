@@ -43,6 +43,17 @@ public abstract class CombatSession
     /// <summary>Called by the screen when playback is idle; lets local AI sides act.</summary>
     public virtual void Tick() { }
 
+    /// <summary>
+    /// The dynamic battle's time (<see cref="DynamicBattleTimer"/>: combat record +0x184, +0x20 left / +0x24 full), read
+    /// by the combat screen's time displays (vf 0x14c / 0x148); null when the battle is untimed. A network session's is
+    /// the replica's display copy (refreshed with every update on this machine's clock), a hot-seat duel's the one
+    /// that runs it.
+    /// </summary>
+    public virtual DynamicBattleTimer? Timer => null;
+
+    /// <summary>The clock <see cref="Timer"/> counts on (milliseconds).</summary>
+    public static long NowMs => System.Environment.TickCount64;
+
     public virtual void Leave() { }
 
     public bool CanAct(int side) =>
@@ -150,6 +161,22 @@ public sealed class LocalCombatSession : CombatSession
         Opening = _battle.Begin();
     }
 
+    DynamicBattleTimer? _timer;
+
+    /// <summary>
+    /// A hot-seat duel at combat turn speed <paramref name="speed"/> (the duel screens' block, settings [5]): the session
+    /// runs the dynamic battle itself (00af4ad0 on the hot-seat world: <see cref="DynamicBattle.Key"/>'s hot-seat tactics
+    /// state) and applies the expiry as a <see cref="TimeoutCmd"/>. 0 = untimed.
+    /// </summary>
+    public LocalCombatSession Timed(int speed)
+    {
+        _timer = speed > 0 ? new DynamicBattleTimer(speed, hotseat: true) : null;
+        _timer?.Refresh(_battle, NowMs);
+        return this;
+    }
+
+    public override DynamicBattleTimer? Timer => _timer;
+
     public override Battle Battle => _battle;
     public override IReadOnlyCollection<int> LocalSides => _humanSides;
     public override int ViewSide => _humanSides.Length > 0 ? _humanSides[0] : 0;
@@ -166,6 +193,7 @@ public sealed class LocalCombatSession : CombatSession
         // `--combat-trace-hash`: the state hash after every command (diff two builds' logs to find a desync's first command).
         if (CombatLauncher.TraceHash) GD.Print($"[H5] combat step {++_steps} {_battle.State.ComputeHash()} {MessageJson.Serialize(cmd)}");
         _pending.Enqueue(r.Events);
+        _timer?.Refresh(_battle, NowMs);
         CheckEnd();
     }
 
@@ -185,6 +213,8 @@ public sealed class LocalCombatSession : CombatSession
     public override void Tick()
     {
         if (Ended || _pending.Count > 0) return;
+        // 00af4ad0: the timed state's expiry once its time is used up (applied between playbacks, as a command would be).
+        if (_timer?.Tick(_battle, NowMs) is { } timeout) { Submit(timeout); return; }
         var s = _battle.State;
         if (s.Phase == BattlePhase.Tactics)
         {
@@ -234,6 +264,7 @@ public sealed class NetCombatSession : CombatSession
     public override bool Busy => _pendingCommands() > 0 || _updates.Count > 0;
     public override bool Desynced => _replica.Desynced;
     public override bool IsDuelMode => true;
+    public override DynamicBattleTimer? Timer => _replica.Timer;
 
     /// <summary>Feed every lobby message here (in arrival order).</summary>
     public void OnMessage(Message m)

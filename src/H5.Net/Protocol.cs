@@ -70,8 +70,10 @@ public static class ProtocolInfo
     /// 34: a computer player answers a monster's join offer as the exe does (00cdf1b0): AnswerChoiceCmd Option 2 (refuse:
     /// the monster is removed, CRefuseJoinMonsterCmd +0x34 = 1) and Option 10 + slot (join after emptying that slot).
     /// 35: siege side towers shoot only at fort level 3 (00bfe590 00bfe838; built from level 1 as before); Consume Artifact's
-    /// amount and ATB (00984a00 case 0x40, 009789b0).</summary>
-    public const int Version = 35;
+    /// amount and ATB (00984a00 case 0x40, 009789b0).
+    /// 36: dynamic battles: the host's clock runs the combat's timed states and sends their expiry as the battle command
+    /// <c>timeout</c> (<c>TimeoutCmd</c>); a duel room's combat turn speed is the setting <c>turn_speed</c>.</summary>
+    public const int Version = 36;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
