@@ -527,7 +527,8 @@ public static class MusicPlayer
         if (string.IsNullOrWhiteSpace(file)) return null;
         var full = H5.Core.IO.InstallPath.ResolveFile(Game.Instance.Install.Root, "bin", file);
         if (full == null) return null;
-        var stream = AudioStreamOggVorbis.LoadFromFile(full);
+        var stream = AudioStreamOggVorbis.LoadFromBuffer(H5.Assets.Audio.OggComments.DropInvalid(
+            H5.Core.IO.RandomAccessSources.TryReadVirtual(full) ?? System.IO.File.ReadAllBytes(full)));
         if (stream == null) return null;
         stream.Loop = loop;
         var p = new AudioStreamPlayer { Stream = stream, VolumeDb = Mathf.LinearToDb(Math.Max(0.001f, volume)), Bus = Options.AudioBuses.For(Options.AudioBuses.Music) };

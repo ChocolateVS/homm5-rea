@@ -49,6 +49,9 @@ public partial class Game : Node
         // Debug builds: a state hashed with an unnumbered army stack is reported, not thrown (AdvState.ComputeHash).
         H5.Adventure.State.AdvState.OnUnnumberedStacks = m => GD.PushError("[H5] " + m);
         Instance = this;
+        // The H5Lit globals exist before any screen (effect / model viewers included) builds a material against them;
+        // otherwise every material warns once per parameter until a scene's lighting registers them.
+        Render.H5Lighting.EnsureRegistered();
         try
         {
             _selection = FrontEnd.TargetPrompt.Compute();

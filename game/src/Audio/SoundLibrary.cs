@@ -68,7 +68,7 @@ public static class SoundLibrary
     {
         if (bytes.Length >= 4 && bytes[0] == 'O' && bytes[1] == 'g' && bytes[2] == 'g' && bytes[3] == 'S')
         {
-            var ogg = AudioStreamOggVorbis.LoadFromBuffer(bytes);
+            var ogg = AudioStreamOggVorbis.LoadFromBuffer(OggComments.DropInvalid(bytes)); // bare encoder comments: Godot warns
             if (ogg != null) ogg.Loop = loop;
             return ogg;
         }

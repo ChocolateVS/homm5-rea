@@ -179,8 +179,9 @@ public partial class MusicManager : Node
         var file = MusicData.ResolveFile(Game.Instance.Install.Root, track.FileName);
         if (file == null) { GD.PushWarning($"[H5][audio] music file missing: {track.FileName}"); return; }
         // Web build: the install's music lives in the browser, not on a file system (RandomAccessSources).
-        var stream = H5.Core.IO.RandomAccessSources.TryReadVirtual(file) is { } ogg
-            ? AudioStreamOggVorbis.LoadFromBuffer(ogg) : AudioStreamOggVorbis.LoadFromFile(file);
+        // The original files' bare encoder comment is dropped first (Godot warns about it on every load; audio unchanged).
+        var ogg = H5.Core.IO.RandomAccessSources.TryReadVirtual(file) ?? System.IO.File.ReadAllBytes(file);
+        var stream = AudioStreamOggVorbis.LoadFromBuffer(H5.Assets.Audio.OggComments.DropInvalid(ogg));
         if (stream == null) { GD.PushWarning($"[H5][audio] cannot load {file}"); return; }
         stream.Loop = false;
 
