@@ -47,6 +47,9 @@ Payloads are raw values or nested chunk sequences (the format does not tag which
 }
 ```
 
+The exe-written files (RMG saves, editor maps) end with three empty top-level chunks `[0] [2] [5]` after `[1]`, and give a
+length below 128 in one byte; `TerrainWriter` writes this layout (byte for byte on the RMG reference maps).
+
 Layer order is draw order: layer 0 is the base (all 255 on every map checked), later layers blend
 over it with their per-vertex weight (bilinear between vertices). `blend.png` renders produced this
 way match the expected look (beach arena: grass meeting a sandy river bed; A1L1: four grass

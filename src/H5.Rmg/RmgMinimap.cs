@@ -180,10 +180,20 @@ public static class RmgMinimap
     }
 
     /// <summary>
-    /// 0x00c1c720 then 0x00c1c460, converted by FISTP (truncating): the tile plus the mean of the passable and blocked
+    /// 0x00c1c720 then 0x00c1c460, converted by FISTP (truncating): the tile plus the mean of the blocked and active
     /// cell offsets ((1 / n)·sum, chopped), mapped to the 256 layer.
     /// </summary>
     public static (int X, int Y) Point(AdvMap m, MapObject o)
+    {
+        var (px, py) = Centre(o);
+        return ToLayer(px, py, m.BorderSize, m.TilesX, m.TilesX, Size);
+    }
+
+    /// <summary>
+    /// 0x00c1c720: the object's tile plus the mean of its blocked and active cell offsets, (1 / n)·sum in the game's
+    /// x87 precision (no division for a single cell; an object without cells, a ship, is its tile).
+    /// </summary>
+    public static (float X, float Y) Centre(MapObject o)
     {
         var cells = o.BlockedTiles.Concat(o.ActiveTiles).ToList();
         int sx = 0, sy = 0;
@@ -195,11 +205,18 @@ public static class RmgMinimap
             fx = X87.Mul(inv, sx);
             fy = X87.Mul(sy, inv);
         }
-        float px = X87.Add(fx, o.Pos.X), py = X87.Add(fy, o.Pos.Y);
-        int b = m.BorderSize;
-        float span = m.TilesX - 2 * b;
-        float x = X87.Div(X87.Mul(X87.Sub(px, b), Size), span);
-        float y = X87.Sub(Size, X87.Div(X87.Mul(X87.Sub(py, b), Size), span));
+        return (X87.Add(fx, o.Pos.X), X87.Add(fy, o.Pos.Y));
+    }
+
+    /// <summary>
+    /// The minimap transform of the save (0x00c1c460, size 256, the map's width for both axes) and of the adventure
+    /// HUD (005ac8d0, size 172, width and height): x' = (x − b)·S / (W − 2b), y' = S − (y − b)·S / (H − 2b), in the
+    /// game's x87 precision; the blit (0x00c1cae0) takes the point truncated (FISTP under the chop control word).
+    /// </summary>
+    public static (int X, int Y) ToLayer(float px, float py, int border, int width, int height, int size)
+    {
+        float x = X87.Div(X87.Mul(X87.Sub(px, border), size), width - 2 * border);
+        float y = X87.Sub(size, X87.Div(X87.Mul(X87.Sub(py, border), size), height - 2 * border));
         return ((int)x, (int)y);
     }
 

@@ -615,6 +615,8 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
         while (same < Math.Min(stock.Count, ours.Count) && stock[same] == ours[same]) same++;
         Assert.True(same == stock.Count && ours.Count == stock.Count,
             $"{name}: first difference at #{same} of {stock.Count} (ours {ours.Count}): stock {stock.ElementAtOrDefault(same)}, ours {ours.ElementAtOrDefault(same)}");
+        // Every object's name (0x009145b0: "item_%d" of two generator draws), in creation order.
+        Assert.Equal(Regex.Matches(xml, @"<Item href=""#n:inline\(\w+\)"" id=""item_(-?\d+)""").Select(m => int.Parse(m.Groups[1].Value)), r.Objects.Select(x => x.ItemId));
 
         // The surface terrain bit for bit: heights (chunk 5, 0x00918180 under the x87 control word), the depth grid
         // (chunk 10) and every texture layer's weights (0x00913510), in the saved layer order.
@@ -629,6 +631,12 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
         Assert.Equal(rt.HalfTileMap!.Data, fl0.Depth);
         Assert.Equal(rt.Layers.Select(l => l.TilePath.ToLowerInvariant()), fl0.Layers.Select(l => l.Tile.ToLowerInvariant()));
         for (int i = 0; i < rt.Layers.Count; i++) Assert.Equal(rt.Layers[i].Weights.Data, fl0.Layers[i].Weights);
+        // The whole file as the save writes it (TerrainWriter): byte for byte.
+        var written = H5.Assets.Terrain.TerrainWriter.Write(r.ToAdvMap(new SharedCatalog(f.Xdb)).Floors[0]!.Data!);
+        var exe = tm.ToArray();
+        int at = 0;
+        while (at < Math.Min(exe.Length, written.Length) && exe[at] == written[at]) at++;
+        Assert.True(at == exe.Length && written.Length == exe.Length, $"{name}: GroundTerrain.bin differs at byte {at} of {exe.Length} (ours {written.Length})");
     }
 
     /// <summary>

@@ -416,9 +416,12 @@ public partial class AdvHud : Control
         var session = _screen.Session;
         var s = session.S;
         var map = session.Map;
-        Vector2I At(Vector2 p) => new(
-            (int)Math.Round((p.X - border) * IconLayerSize / iw),
-            (int)Math.Round(IconLayerSize - (p.Y - border) * IconLayerSize / ih));
+        // 005ac8d0 (x87, the point truncated by the blit's FISTP): the save's transform with the HUD's size.
+        Vector2I At(Vector2 p)
+        {
+            var (x, y) = H5.Rmg.RmgMinimap.ToLayer(p.X, p.Y, border, iw + 2 * border, ih + 2 * border, IconLayerSize);
+            return new Vector2I(x, y);
+        }
         int Colour(int player) => player < 0 ? 0 : AdvColors.ColourModelIndex(s.Players.Find(p => p.Index == player)?.Colour ?? "");
         var live = map.Objects.Where(o => o.Pos.Floor == floor && !(s.Objects.TryGetValue(o.Index, out var os) && os.Removed)).ToList();
 
@@ -460,15 +463,11 @@ public partial class AdvHud : Control
         or ObjectKind.DwarvenWarren or ObjectKind.Garrison or ObjectKind.Dwelling
         || o.Kind == ObjectKind.Building && o.Shared.Type is "BUILDING_LIGHTHOUSE" or H5.Adventure.Engine.Adventure.DenOfThieves;
 
-    /// <summary>00c1c720: the object's tile plus the mean of its passable and blocked cell offsets (no division for one cell).</summary>
+    /// <summary>00c1c720: the object's tile plus the mean of its blocked and active cell offsets (shared with the RMG save's minimap).</summary>
     static Vector2 Centre(MapObject o)
     {
-        var cells = o.Shared.Passable.Select(c => H5.Adventure.Map.Footprint.Place(o.Pos, c, o.Rot))
-            .Concat(o.BlockedTiles).ToList();
-        float sx = 0, sy = 0;
-        foreach (var t in cells) { sx += t.X - o.Pos.X; sy += t.Y - o.Pos.Y; }
-        if (cells.Count > 1) { sx /= cells.Count; sy /= cells.Count; }
-        return new Vector2(o.Pos.X + sx, o.Pos.Y + sy);
+        var (x, y) = H5.Rmg.RmgMinimap.Centre(o);
+        return new Vector2(x, y);
     }
 
     /// <summary>00c1cae0: the icon centred on the point (top-left at point − size/2), pixels with alpha 0 skipped.</summary>

@@ -13,6 +13,8 @@ public sealed class RmgObject
     public required string Shared;
     public required SharedDef Def;
     public int X, Y, Floor;
+    /// <summary>The number of the object's name, "item_%d" (0x009145b0: (Next(0xffff) &lt;&lt; 16) + Next(0xffff), sprintf %d).</summary>
+    public int ItemId;
     public int Quarter;              // quarter turn of the angle (exe 0x00b0bbd0)
     public int Owner = -1;
     public int Zone;
@@ -205,10 +207,10 @@ public sealed partial class RmgGenerator
     /// creators 0x00914b40 / 0x00914cc0, the treasure blocks' 0x00915010): the object's name gets the number
     /// (Next(0xffff) &lt;&lt; 16) + Next(0xffff), two draws.
     /// </summary>
-    void CreateObjectDraws()
+    int CreateObjectDraws()
     {
-        Rng.Next(0xffff);
-        Rng.Next(0xffff);
+        int hi = Rng.Next(0xffff);
+        return unchecked((hi << 16) + Rng.Next(0xffff));
     }
 
     /// <summary>
@@ -224,9 +226,10 @@ public sealed partial class RmgGenerator
         if (g == null || g.Value.Stacks[0].Creature.MonsterShared == null) return null;
         var (c, count) = g.Value.Stacks[0];
         var d = Catalog.Get(c.MonsterShared!);
-        CreateObjectDraws();
+        int id = CreateObjectDraws();
         var o = new RmgObject
         {
+            ItemId = id,
             Shared = c.MonsterShared!, Def = d, X = x, Y = y, Floor = z.Floor, Zone = z.Id, Angle = angle, Quarter = ExeQuarter(angle),
             Creature = c.Id, Amount = count, Note = note, TwoStack = g.Value.Template,
         };

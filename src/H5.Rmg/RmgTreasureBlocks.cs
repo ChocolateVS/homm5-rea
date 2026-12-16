@@ -202,9 +202,9 @@ public sealed partial class RmgGenerator
         var f = Floors[z.Floor];
         int ix = (int)x, iy = (int)y;
         if (!f.In(ix, iy)) return;
-        CreateObjectDraws();
+        int id = CreateObjectDraws();
         var d = Catalog.Get(shared);
-        var o = new RmgObject { Shared = shared, Def = d, X = ix, Y = iy, Floor = z.Floor, Zone = z.Id, Amount = amount, Note = note, Angle = rot, Quarter = ExeQuarter(rot) };
+        var o = new RmgObject { ItemId = id, Shared = shared, Def = d, X = ix, Y = iy, Floor = z.Floor, Zone = z.Id, Amount = amount, Note = note, Angle = rot, Quarter = ExeQuarter(rot) };
         r.Objects.Add(o);
         r.Access[o] = ((int)b.X, (int)b.Y);   // every item tile neighbours the site; the hero reaches it past the guard
     }

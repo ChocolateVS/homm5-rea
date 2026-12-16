@@ -89,8 +89,8 @@ public class RmgMinimapTests(RmgFixture f) : IClassFixture<RmgFixture>
                 if (e == null) continue;
                 using var st = e.Open(); using var ms = new MemoryStream(); st.CopyTo(ms);
                 if (RmgReference.FromMapXdb(TextDecoding.Decode(ms.ToArray())) is not { } o || f.Db.Find(o.Template) == null) continue;
-                // GAP: True Random Towns — the start (0x00c9fa80) turns each random town into a town of a drawn race
-                // before the minimap is made; not ported, so those maps are left out.
+                // GAP (AUDIT_RMG "Save minimap: True Random Towns"): the save resolves the random dwellings (0x00c9fa80(1))
+                // from inputs not traced yet, so those maps are left out.
                 if (o.RandomTowns) continue;
             }
             var (diff, report) = Compare(Path.GetFileNameWithoutExtension(file), file);

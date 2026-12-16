@@ -183,10 +183,10 @@ public sealed partial class RmgGenerator
     /// </summary>
     internal RmgObject CreateObject(RmgResult r, RmgZone z, string shared, int x, int y, float angle, string note)
     {
-        CreateObjectDraws();
+        int id = CreateObjectDraws();
         var d = Catalog.Get(shared);
         int q = ExeQuarter(angle);
-        var o = new RmgObject { Shared = shared, Def = d, X = x, Y = y, Floor = z.Floor, Quarter = q, Angle = angle, Zone = z.Id, Note = note };
+        var o = new RmgObject { ItemId = id, Shared = shared, Def = d, X = x, Y = y, Floor = z.Floor, Quarter = q, Angle = angle, Zone = z.Id, Note = note };
         r.Objects.Add(o);
         if (d.Active.Count > 0) r.Access[o] = VisitTile(d, x, y, angle);
         return o;
