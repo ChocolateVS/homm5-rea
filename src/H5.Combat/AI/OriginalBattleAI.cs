@@ -103,8 +103,11 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         if (la == null || b.SideToAct != side) { yield return new WaitCmd(Actor.Hero(side)) { Side = side }; yield break; }
 
         // FUN_00c97930 runs the flee decision (FUN_00c972d0) before every think; the flag becomes a retreat (0054b650).
+        // A unit that plays itself (unit vf 0xd8: a war machine without its perk, a siege tower) never reaches the army's
+        // CCombatAI: the combat's turn loop (00af5930 → 00af2c60) runs FUN_00bbcb40's think for it, without the flee decision,
+        // whichever side owns it (Battle.PlaysItself; a human side's is played inside the battle, Battle.AutoMachineTurn).
         string? retreat = null;
-        if (Retreats)
+        if (Retreats && !(!la.IsHero && !s.Simulated && s.Unit(la.Actor) is { } self && b.PlaysItself(self)))
             foreach (var step in RetreatDecisionSteps(b, side))
             {
                 if (step.Done) { retreat = step.Reason; break; }
@@ -494,14 +497,23 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
     /// Think +0x1bc = settings +0xa8 = FUN_00a2f180: settings +0xa5 (FUN_00a30460: combat vf 0x58 ≠ 2 and the army is not the
     /// attacker, i.e. the siege defender), FUN_00af3cc0 false (always), army vf 0x12c = 004dade0 false (every creature of the army,
     /// vf 0x6c, inside the town: FUN_00b3e1c0 = FUN_00b3de90 on its vf 0x40 cell — the footprint's maximum corner,
-    /// <see cref="Battle.ExePos"/> — <see cref="Battle.InsideTown(Cell)"/>), then — the
-    /// cross-product branch needs our half's [0] &gt; 0, never here — FUN_00bf9eb0: we out-shoot the enemy. Set, the attack /
-    /// approach scan FUN_008d4330 and the shooter block FUN_008d4500 skip enemies outside the town.
+    /// <see cref="Battle.ExePos"/> — <see cref="Battle.InsideTown(Cell)"/>), then (0x00a2f1bd..0x00a2f20a) when our half's
+    /// [0] &gt; 0 (the towers' shot damage): oS = own.FUN_00bf9d30(enemy), eS = enemy.FUN_00bf9d30(own), oT / eT the same with
+    /// FUN_00bfc4a0; true when (oT − oS) · eS ≤ (eT − eS) · oS (32-bit IMUL); otherwise FUN_00bf9eb0: we out-shoot the enemy.
+    /// Set, the attack / approach scan FUN_008d4330 and the shooter block FUN_008d4500 skip enemies outside the town.
     /// </summary>
     internal static bool InsideTownOnly(Battle b, int side, CombatValue start) =>
         b.State.Siege is { } sg && sg.Town != "TOWN_NO_TYPE" && side == 1
         && b.State.Living.Where(u => u.Side == side && !u.IsObject && !u.IsWarMachine && !u.HasEffect(Fx.Invisible)).All(u => b.InsideTown(Battle.ExePos(u)))
-        && SideValue.OutShoots(start.My, start.Enemy);
+        && (TowerShareHolds(start.My, start.Enemy) || SideValue.OutShoots(start.My, start.Enemy));
+
+    static bool TowerShareHolds(SideValue o, SideValue e)
+    {
+        if ((int)o.Extra <= 0) return false;
+        int oS = o.ShooterPowerWithExtras(e), eS = e.ShooterPowerWithExtras(o);
+        int oT = o.DamageMeasure(e), eT = e.DamageMeasure(o);
+        return unchecked((eT - eS) * oS >= (oT - oS) * eS);
+    }
 
     /// <summary>
     /// The defensive strategy flag (think +0x1ac = settings +0x98, FUN_00a30460 → FUN_00a2fd40 with the think's nested

@@ -76,8 +76,11 @@ public static class ProtocolInfo
     /// 37: Ghost Mode as the exe: ghosts belong to players, not heroes (ghost commands and views carry <c>ghost</c> ids),
     /// touches take a mode (touch / dispel / guard) and the views carry the targets' lists and the flying signs.
     /// 38: <c>HeroRemoved</c> names the hero who beat him (<c>KillerId</c>: 004fe5b0 / 004fe770 → 004fe000 → sink vf 0xc,
-    /// PLAYER_REMOVE_HERO's winner).</summary>
-    public const int Version = 38;
+    /// PLAYER_REMOVE_HERO's winner).
+    /// 39: combat AI: a unit that plays itself thinks without the flee decision on a computer side too, a think without a
+    /// command defends (00bbcb40), the town's buildings enter the AI value (tower shot damage [0], building health) with
+    /// 00a2f180's tower branch, the retreat ratio in x87 steps.</summary>
+    public const int Version = 39;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

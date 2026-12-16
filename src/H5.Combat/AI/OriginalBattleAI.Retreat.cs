@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 namespace H5.Combat.AI;
 
 // The original AI's flee decision, H5_Game.exe FUN_00c972d0 (called by CCombatAI vf 0 = FUN_00c97930 before each think and
@@ -61,8 +62,10 @@ public sealed partial class OriginalBattleAI
         }
         float t = RetreatThreshold(info.ArtifactValue, info.Experience, engine, attacker: side == 0);
         var v = CombatValue.Of(b, side);
-        double my = v.MyPower, enemy = v.EnemyPower;
-        yield return new(true, my / (enemy * 1.1f + my) < t ? "ratio" : null);
+        // 0x00c976b0..0x00c976c4: FILD own, FILD enemy · 1.1f (00e0d4b0), FIADD own, FDIVP, FCOMP t — each step chopped.
+        int my = (int)v.MyPower, enemy = (int)v.EnemyPower;
+        float ratio = X87.Div(my, X87.Chop((double)X87.Mul(enemy, 1.1f) + my));
+        yield return new(true, ratio < t ? "ratio" : null);
     }
 
     /// <summary>The threshold of the last test (0x00c97599..0x00c97663), float steps as the exe stores them.</summary>
@@ -71,11 +74,13 @@ public sealed partial class OriginalBattleAI
         int p = (int)Math.Clamp(artifactValue, int.MinValue, int.MaxValue);
         float t = p > 10000 ? 0.22f : p > 5000 ? 0.21f : p > 0 ? 0.2f : 0.16f;
         float offset = engineDifficulty switch { 0 or 1 => 0.45f, 2 => 0.4f, 3 => 0.35f, _ => 0f };
-        t = t - offset;
-        double e = (int)Math.Clamp(experience, int.MinValue, int.MaxValue) * (double)5e-6f;
+        // x87 (24-bit, chop; 0x00c975e1..0x00c97646): FSUBR t − offset, FSTP; FILD experience · 5e-6f (00e91d10), above
+        // 0.3f (00e1a70c) → 0.3f; FADD t, FSTP; the attacker's FSUB 0.06f (00e91d0c), FSTP.
+        t = X87.Sub(t, offset);
+        float e = X87.Mul((int)Math.Clamp(experience, int.MinValue, int.MaxValue), 5e-6f);
         if (e > 0.3f) e = 0.3f;
-        t = (float)(e + t);
-        if (attacker) t = t - 0.06f;
+        t = X87.Add(e, t);
+        if (attacker) t = X87.Sub(t, 0.06f);
         if (t > 0.16f) t = 0.16f;
         return t;
     }

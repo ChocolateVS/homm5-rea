@@ -10,7 +10,7 @@ namespace H5.Combat.AI;
 /// </summary>
 public sealed class SideValue
 {
-    /// <summary>[0] flat extras (the unit vf 0x84 object; null for every unit class, so always 0).</summary>
+    /// <summary>[0] flat extras (the unit vf 0x84 object's vf 0xc: null for creatures, heroes and war machines; a siege tower's shot damage).</summary>
     public double Extra;
     /// <summary>[1] hero strike potential, split by the enemy's walker damage share in <see cref="DamageMeasure"/>.</summary>
     public double HeroPotential;
@@ -166,8 +166,8 @@ public sealed class CombatValue
     /// also [8] += hp, a3 += (defence + 1)·hp. Averages: [4] = a0/[3], [5] = a1/[3], [7] = a2/[6], [9] = a3/[8],
     /// [11] /= a4, [13] /= a5, [15] /= a6.
     /// [0]: the unit vf 0x84 object (+= its vf 0xc) is null on the creature (008ae290), hero (00bc2b50) and war-machine
-    /// (00a76cf0) unit interfaces (all → FUN_00c98940); a siege tower's (00bff090) adds its shot damage (00bfdfb0) —
-    /// GAP-detail: towers are left out here (objects are skipped).
+    /// (00a76cf0) unit interfaces (all → FUN_00c98940); a siege tower's (00bff090) adds its shot damage (00bfdfb0). The
+    /// town's buildings are valued after the units (see the loop's tail).
     /// [2] += <see cref="Battle.AiSpellPotential"/> (FUN_00bfa360(10, 0)) for each walker and flyer and, in FUN_00bfbe50, for
     /// the army's hero. The bonus is <see cref="ExeBonus"/> (FUN_00bfb4b0). The harpy rule: with FUN_00a2f8f0(enemy army)
     /// (<see cref="NoRangedThreat"/>) a stack with Strike and Return + No Enemy Retaliation (FUN_00a2f130) is a shooter.
@@ -251,6 +251,23 @@ public sealed class CombatValue
                 a3 += (long)(def + 1) * hp;
             }
         }
+        long extra = 0;
+        // The town's buildings (CCombatTownBuilding: 00855080 → 008543c0 → ctor 00bfe590, added to the defender's army by
+        // army vf 0x4c = 004dc070, which pushes the unit into the army list +0x28 that 00af4550 / 004da5b0 hand to 00bfbe50)
+        // are units of the defender's half. Their unit vtable 00e88034 gives FUN_00bfba50: [0] += the building interface's
+        // (vf 0x84 = 00bff090) vf 0xc = 00bfdfb0, the shot damage of a tower (0 for a building that does not shoot, vf 0x1e0 =
+        // 00bff7b0); damage 00bfb880 = 0 (count vf 0x1d8 = 1, damage vf 0x1ec / 0x1f0 = 0.0f), so every damage-weighted slot
+        // gets 0; health vf 0x1dc = 00bff430 = the building's current health (ctor +0xac), no effects (vf 0x28 = 00a6d330 on
+        // an empty list), defence vf 0x19c = 1, so [6] += hp and a2 += 2 · hp; kind (vf 0) 4, never [8]. Not in a unit list
+        // (inList). The moat is a CArenaMoat, not one of them (00855080: type 5 goes to vf 0x18 unless 0085c7f0 refuses it).
+        if (inList == null && s.Siege is { } sg && side == 1)
+            foreach (var bld in sg.Buildings)
+            {
+                health += bld.Health;
+                a2 += 2L * bld.Health;
+                if (bld.IsTower && s.Unit(bld.TowerUnit) is { Alive: true } tower) extra += tower.BaseMinDamage;
+            }
+        v.Extra = (int)extra;
         var hero = s.Heroes[side];
         if (hero.Present) spell += b.AiSpellPotential(null, hero);
         v.SpellPotential = spell;

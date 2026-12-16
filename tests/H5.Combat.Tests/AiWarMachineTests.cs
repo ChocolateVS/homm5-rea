@@ -53,6 +53,36 @@ public class AiWarMachineTests(GameDataFixture f)
     }
 
     [Fact]
+    public void AComputerSidesAutomaticBallistaThinksWithoutTheFleeDecision()   // 00af2c60 → 00bbcb40: no CCombatAI vf 0 (00c97930)
+    {
+        foreach (bool perk in new[] { false, true })
+        {
+            var (b, s, ballista) = Duel(computer: true, perk);
+            s.AiRetreat[0] = new AiRetreatInfo { ArtifactValue = 20000, Experience = 60000, HireCost = 0 };
+            s.Heroes[0].Resources = null;
+            var ai = new OriginalBattleAI { GameDifficulty = 3 };
+            for (int i = 0; i < 60 && s.Phase == BattlePhase.Combat; i++)
+            {
+                var la = b.GetLegalActions();
+                int side = b.SideToAct ?? 0;
+                if (la != null && la.Actor == ballista.Id)
+                {
+                    foreach (var u in s.Living.Where(u => u.Side == 0 && !u.IsWarMachine && !u.IsObject)) u.Count = 1;   // hopeless
+                    Assert.NotNull(ai.RetreatDecision(b, 0));
+                    var cmd = ai.Decide(b, side);
+                    // Without its perk the Ballista plays itself: the think runs without the flee decision; with the perk it
+                    // is the army's CCombatAI's unit and the flee decision comes first.
+                    Assert.Equal(perk, cmd is SurrenderCmd);
+                    goto next;
+                }
+                Assert.True(b.Apply(new OriginalBattleAI { Retreats = false }.Decide(b, side)).Ok);
+            }
+            Assert.Fail("the Ballista never acted");
+            next:;
+        }
+    }
+
+    [Fact]
     public void AHumanSidesBallistaGoesToTheAiInAutoCombat()   // FUN_0053f400 with FUN_0053ee80 (screen byte set by FUN_0054b930)
     {
         foreach (bool off in new[] { false, true })
@@ -234,6 +264,34 @@ public class AiWarMachineTests(GameDataFixture f)
         var fu = fs.Living.First(u => u.Side == 1 && u.Kind == UnitKind.Creature);
         Assert.False(OriginalBattleAI.CatapultAttacking(fb, fu, CombatValue.Of(fb, 1)));
     }
+    [Fact]
+    public void TheTownsBuildingsAreValuedInTheDefendersHalf()   // 00bfba50 on CCombatTownBuilding units (vtable 00e88034)
+    {
+        var attacker = ArmySetup.FromHero(f.Db.DuelPresets[0].Hero);
+        var defender = new ArmySetup { Army = { new ArmySlot("CREATURE_ARCHER", 30), new ArmySlot("CREATURE_FOOTMAN", 30) } };
+        var s = BattleSetup.Create(f.Db, attacker, defender, 11, skipTactics: true,
+            siege: new SiegeSetup { Town = "TOWN_HEAVEN", FortLevel = 3, TownLevel = 10, TownMaxLevel = 10 });
+        s.AiControlled = new[] { true, true };
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        var towers = s.Living.Where(Battle.IsSiegeTower).ToList();
+        Assert.NotEmpty(towers);
+        var v = CombatValue.Of(b, 1);
+        // [0] = the towers' shot damage (00bfdfb0); the attacker's half has none.
+        Assert.Equal(towers.Sum(t => t.BaseMinDamage), (int)v.My.Extra);
+        Assert.Equal(0, (int)v.Enemy.Extra);
+        Assert.Equal(0, (int)CombatValue.Of(b, 0).My.Extra);
+        // [6] += each building's current health (vf 0x1dc = 00bff430); no damage from them.
+        int hp = s.Siege!.Buildings.Sum(x => x.Health);
+        var bare = new Battle(f.Db, s.Clone());
+        foreach (var x in bare.State.Siege!.Buildings) x.Health = 0;
+        foreach (var t in bare.State.Living.Where(Battle.IsSiegeTower).ToList()) t.Count = 0;
+        var w = CombatValue.Of(bare, 1);
+        Assert.Equal(hp, (int)(v.My.Health - w.My.Health));
+        Assert.Equal(v.My.Damage, w.My.Damage);
+        Assert.Equal(0, (int)w.My.Extra);
+    }
+
     [Fact]
     public void AComputerDefendersTowerShootsWhereItsAiChooses()   // FUN_008d6940: a tower gets FUN_008d3950(0)'s records
     {

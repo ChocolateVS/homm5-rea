@@ -1408,7 +1408,10 @@ public sealed partial class Battle
     /// (0x17), Catapult (2) HERO_SKILL_CATAPULT (0x18), First Aid Tent (3) HERO_SKILL_FIRST_AID (0x16) and then also at least two
     /// entries in its castable list (vf 0x248; ours: its abilities, First Aid and the Plague Tent) or a target for its first-aid
     /// entry 0xbd (FUN_00982be0); any other machine (the Ammo Cart) always plays itself.
-    /// GAP-detail: a byte of the machine (interface − 0x60) makes it never play itself; its writer is not identified.
+    /// First 00a75f10 returns 0 (never automatic) when the byte at interface − 0x60 (object +0x6c of the unit base) is set; that
+    /// byte is only ever cleared — by the unit base constructor 00a73e70 and the base reset 00a6e400 (unit base vf 0x1c, also
+    /// called from the creature 008a6c40 and hero 00bbf400) — and 00a75f10 is its only reader through the unit interface, so it
+    /// is always 0 here.
     /// </summary>
     internal bool MachineIsAutomatic(Unit u)
     {
@@ -1430,13 +1433,20 @@ public sealed partial class Battle
     H5.Combat.AI.OriginalBattleAI? _autoThink;
 
     /// <summary>
+    /// Whether the unit plays itself (unit vf 0xd8, asked by the combat's turn loop FUN_00af2c60 before the combat screen sees
+    /// the unit): a war machine per <see cref="MachineIsAutomatic"/>, a siege tower always (kind 4). Its turn is FUN_00bbcb40's
+    /// think (FUN_008d27a0(unit, 0) → FUN_008d6a70) and execute on either side, never the army's CCombatAI (no flee decision).
+    /// </summary>
+    internal bool PlaysItself(Unit u) => u.IsWarMachine ? MachineIsAutomatic(u) : IsSiegeTower(u);
+
+    /// <summary>
     /// A human side's war machine that plays itself (<see cref="MachineIsAutomatic"/>): FUN_00bbcb40 runs the combat AI's
     /// think for it (FUN_008d27a0 with the flag argument 0; no flee decision, unlike the army's CCombatAI vf 0 = 00c97930) and
     /// executes the chosen record — a shot, a heal, a catapult shot, or the "Chose defend" wait (no record at all: the Ammo
     /// Cart). A human side's think level is 5 whatever the game difficulty (FUN_008d0840), so the battle needs no outside
     /// AI settings. Inside an AI's own simulation (<see cref="InThink"/>) the machine waits as a decision point instead.
-    /// A computer side's machine stays with that side's AI (GAP-detail: there the exe also skips the flee decision and
-    /// passes the flag 0; ours asks the side's CCombatAI port, which runs the flee decision first).
+    /// A computer side's machine waits for that side's AI port, which runs the same think without the flee decision
+    /// (<see cref="PlaysItself"/>; the think's level is the side's: FUN_008d0840 reads the side's player).
     /// </summary>
     bool AutoMachineTurn(Unit u)
     {
@@ -1451,6 +1461,9 @@ public sealed partial class Battle
             DefendCmd c => DoDefend(c),
             _ => "unexpected command",
         };
+        // No command to execute (FUN_00bbcb40: a null or invalid record, FUN_006e35e0 false, → LAB_00bbcdb8): a
+        // CDefendCreatureCmd (FUN_0054e750, vtable 00e17db8) for the unit is executed instead.
+        if (err != null && cmd is not DefendCmd) err = DoDefend(new DefendCmd(u.Id) { Side = Controller(u) });
         if (err == null) return true;   // the command's EndAction already advanced to the next decision
         FinishTurn(u, 0, allowMorale: false);
         return false;
