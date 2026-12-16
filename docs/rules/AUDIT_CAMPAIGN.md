@@ -260,32 +260,32 @@ Raelag — the exe would break the same way). A1C1M5 / A1C3M4 blocked, as read a
 | A1C1M1 | Won d1 | — |
 | A1C1M2 | Won d6 | — |
 | A1C1M3 | Won d4 | — |
-| A1C1M4 | Stuck d41 action limit | — |
+| A1C1M4 | Won d21 | — |
 | A1C1M5 | Stuck d5 blocked by scripts | — |
 | A1C2M1 | Won d3 | — |
 | A1C2M2 | Won d12 | — |
 | A1C2M3 | Won d18 | — |
-| A1C2M4 | Stuck d32 action limit | — |
+| A1C2M4 | Stuck d33 action limit | — |
 | A1C2M5 | Won d2 | — |
 | A1C3M1 | Won d4 | — |
 | A1C3M2 | Won d1 | — |
 | A1C3M3 | Won d11 | — |
 | A1C3M4 | Stuck d16 blocked by scripts | — |
-| A1C3M5 | Won d38 | — |
+| A1C3M5 | Exception (ArgumentException: a dictionary key added twice) | — |
 | A2C0M0 | Won d4 | Won d4 |
-| A2C1M1 | Won d20 | Won d15 |
+| A2C1M1 | Won d19 | Won d16 |
 | A2C1M2 | Won d31 | Won d23 |
 | A2C1M3 | Won d1 | Won d1 |
 | A2C1M4 | Won d22 | Won d11 |
 | A2C1M5 | Stuck d13 action limit | Won d5 |
 | A2C2M1 | Won d1 | Won d1 |
-| A2C2M2 | Won d43 | Won d25 |
+| A2C2M2 | Won d43 | Won d26 |
 | A2C2M3 | Won d11 | Won d7 |
-| A2C2M4 | Won d4 | Won d4 |
+| A2C2M4 | Won d6 | Won d7 |
 | A2C2M5 | Won d9 | Won d5 |
 | A2C3M1 | Won d11 | Won d8 |
 | A2C3M2 | Stuck d31 action limit | Stuck d17 action limit |
-| A2C3M3 | Lost d49 failed pri3 | Lost d34 failed pri3 |
+| A2C3M3 | Stuck d57 action limit | Won d36 |
 | A2C3M4 | Won d6 | Won d10 |
 | C1M1 | Won d5 | — |
 | C1M2 | Won d5 | — |
@@ -299,7 +299,7 @@ Raelag — the exe would break the same way). A1C1M5 / A1C3M4 blocked, as read a
 | C2M5 | Won d4 | — |
 | C3M1 | Won d20 | — |
 | C3M2 | Won d25 | — |
-| C3M3 | Stuck d57 action limit | — |
+| C3M3 | Won d49 | — |
 | C3M4 | Won d14 | — |
 | C3M5 | Won d6 | — |
 | C4M1 | Won d33 | — |
@@ -309,11 +309,11 @@ Raelag — the exe would break the same way). A1C1M5 / A1C3M4 blocked, as read a
 | C4M5 | Won d20 | — |
 | C5M1 | Stuck d28 action limit | — |
 | C5M2 | Won d29 | — |
-| C5M3 | Stuck d46 action limit | — |
+| C5M3 | Won d22 | — |
 | C5M4 | Won d9 | — |
-| C5M5 | Won d43 | — |
+| C5M5 | Won d41 | — |
 | C6M1 | Won d5 | — |
-| C6M2 | Stuck d61 action limit | — |
+| C6M2 | Stuck d70 action limit | — |
 | C6M3 | Won d17 | — |
 | C6M4 | Stuck d48 action limit | — |
 | C6M5 | Lost d2 failed prim4 | — |
@@ -353,6 +353,38 @@ the site's vf 0xe0 record's walls (+0x44); which site object an ambush gives (it
 vtables 00e92c0c / 00e92c2c / 00e92c50 are army containers). C5M1 names table (vf 0x38 of an unnamed AdvMapHero) and A1C2M4
 (MoveHeroRealTime's step rate: the walk command 005d50e0, vtable 00e0d730, is executed in the adventure screen's real time)
 not traced further.
+
+campaigns11: **Server sweep** — `tools/remote/campaign-sweep.sh OUTDIR [REV|--dirty] [--stock|--mmh|--both] [--only C1,A2C3]
+[--compare PREV] [-- campaign-complete args]` runs the sweep on the build server (campaign sweeps no longer run on the PCs):
+`h5ci.sh campaigns` starts one h5ci-camp container outside the build slot (3 CPUs, CPU weight 64 against a test run's 256,
+nice 19, 3000 MB, one sweep at a time, the memory watchdog; it starts only while a test run's 6000 MB + 3072 MB stay free), builds
+h5tool there, plays the campaigns 3 at a time (longest first) and the caller fetches the raw output and writes table.md with
+`tools/dev/campaign-sweep.sh --table-only`. Measured 2026-12-17 (main ed25819d + campaigns11, both sets, 9 test runs in the
+server's line): 25133 s (7 h) — a campaign process ~500 MB (1.6 GB for three), about 0.9 CPU each; per mission 3 - 20 times the
+PC's time (stock campaigns 95 - 204 s, MMH55 A2C1 17911 s against 661 s on a PC: the 6-core host is shared with the test runs,
+whose CPUs are its hyperthread siblings); no test run waited on it. The table above is this sweep: MMH55 47 of 60 won (was 45),
+stock 14 of 15 (was 13). Fixed since campaigns9: A1C1M4 (won d21), C3M3 (won d49), C5M3 (won d22), stock A2C3M3 (won d36: the
+campaigns10 driver changes); changed MMH55 A2C3M3 (lost d49 → stuck d57, action limit); REGRESSED A1C3M5 (won d38 → an
+exception, below). Driver workarounds against engine play: every win has the human heroes unbeatable and walked to the scripts'
+targets by the driver; of the wins, MMH55 20 of 47 and stock 5 of 14 needed no teleport (A1C1M1–M3, A1C2M1, A1C2M5, A1C3M2,
+A1C3M3, A2C0M1, A2C1M3, A2C2M1, A2C2M3, A2C2M4, A2C3M1, C1M1–M3, C2M3, C3M5, C6M1; stock A2C0M1, A2C1M3, A2C2M1, A2C2M4,
+A2C3M1); the other wins placed a hero next to a target after three days without progress (`teleports` in the raw output, up to
+100 a mission; stock A2C3M3 1741), and some rest on a targeted driver rule: C3M3 / C5M3 (creature totals gathered with
+AddObjectCreatures), A1C1M4 (army shaped to `garrison2`), A2C3M3 (keeps out of Hangvul's guard zone), C1M4 / C4M5 (buried
+Grail dug). C6M5 — the StartCombat arena is now built (SCRIPTS.md "StartCombat": the ambush loader 00854e10 → 00854540 builds
+FinalCombat's MAGIC_WALL, the catapult comes with it), but fortifications are no script units, so the Sovereign script's
+GetDefenderBuilding(BUILDING_MAGIC_WALL) is nil and DefenderBuildingDeath never fires: the battle runs to the turn limit
+(side 1 wins after 4999 turns) and C6M5 is still lost on day 2. C1M5, chained (Isabell L26 carried): stuck d34 at the action
+limit with prim4 open — the driver's "build TOWN_BUILDING_GRAIL in Dummar" is refused (cant_build) every day from day 31
+(why not read). C5M1 names table, traced further: the names table (00c00080) takes the hero's +0x1c interface (vtable 00e7e484,
+the one whose vf 0x388 receives ambushes) and its vf 0x38 = 00b4b340 returns the string at +0x24 of that interface (hero
++0x40) — the map object's own name field, no fallback to the shared hero's id visible there; who fills hero +0x40 for an
+AdvMapHero without a Name is not traced (GAP). A1C2M4 MoveHeroRealTime: the walk command's execute (vtable 00e0d730 vf 7 =
+004308f0) builds the path (0043eea0, then 00ceb710, or 00cebd50 with a target object at +0x18) and hands it to the walker's
+(+0x10) vf 0x18 with the command's +0x24 (MoveHeroRealTime's last constructor argument); the step rate lives behind that vf
+(GAP). A1C3M5: the regression was the driver's — `ShapeForTouch` (campaigns10) collected a touch handler's for-loops with
+ToDictionary and threw on the handler's two `for i = …` loops; fixed (5f920c5c: the first loop of a name counts), the mission
+is won again in a `--one` server run (won day 37, 78 teleports; the table keeps the sweep's exception).
 
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
