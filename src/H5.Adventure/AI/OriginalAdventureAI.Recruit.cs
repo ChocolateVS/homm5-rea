@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Engine;
 using H5.Adventure.Map;
 using H5.Adventure.State;
@@ -34,7 +35,9 @@ public sealed partial class OriginalAdventureAI
                 var sim = g.Simulation(StateCopy.OfSharingObjects(g.S, buyer));
                 if (!BuyOffer(sim, cmd, creature, real: false)) continue;
                 var sh = hero == null ? null : sim.S.Hero(hero.Id);
-                double d = (double)PurchaseValue(sim, st, buyer, sh) - v0 + (ignoreMoney ? 0.0 : ResourceValue(sim, me, sim.Current.Purse)) - m0;
+                // 00cde992..00cde9a0: ((V1 − V0) + FILD qword M1) − M0, each step chopped.
+                double d = X87.AddExact(X87.AddExact(X87.AddExact(PurchaseValue(sim, st, buyer, sh), -v0),
+                    ignoreMoney ? 0.0 : ResourceValue(sim, me, sim.Current.Purse)), -m0);
                 if (d > best) { best = d; bestCmd = (cmd, creature); }
             }
             if (bestCmd is not { } bc || !BuyOffer(g, bc.Cmd, bc.Creature, real: true)) break;

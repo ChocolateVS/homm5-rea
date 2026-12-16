@@ -104,7 +104,7 @@ public class AiSimulationTests(Fixture f)
         var g = f.NewGame("A2M1", 5);
         var t = g.S.Towns.First(x => x.Owner >= 0);
         Assert.Equal(336.0 * t.DevLevel, OriginalAdventureAI.BuildWeight(g, t, false));
-        Assert.Equal(336.0 * t.DevLevel * 2.7, OriginalAdventureAI.BuildWeight(g, t, true), 6);
+        Assert.Equal(H5.Core.Numerics.X87.Mul(336 * t.DevLevel, 2.7), OriginalAdventureAI.BuildWeight(g, t, true));   // chopped (0x009c3ad6)
         g.S.Day = 10;
         t.OwnedSinceDay = 7;
         Assert.Equal(3.0 * t.DevLevel, OriginalAdventureAI.BuildWeight(g, t, false));
@@ -196,8 +196,10 @@ public class AiSimulationTests(Fixture f)
         Assert.True(table.T.ContainsKey(town.Object));
         int mp = Math.Max(100, eh.MaxMovePoints);
         int cost = g.ReachableCosts(eh, diff.ThreatsDistanceInDays * mp)[gate];
-        double expected = OriginalAdventureAI.TownValue(g, st, diff, town, me) * (double)diff.ThreatsMultiplierOurs / Math.Max(1e-4, (double)cost / mp);
-        Assert.Equal(expected, table.H[eh.Id].Find(town.Object)!.Threat, 6);
+        // x87 (0x0086d383..0x0086d3ac): every step chopped.
+        double expected = H5.Core.Numerics.X87.Div(H5.Core.Numerics.X87.Mul(OriginalAdventureAI.TownValue(g, st, diff, town, me), diff.ThreatsMultiplierOurs),
+            Math.Max(1e-4, H5.Core.Numerics.X87.Div(cost, mp)));
+        Assert.Equal(expected, table.H[eh.Id].Find(town.Object)!.Threat);
     }
 
     [Fact]

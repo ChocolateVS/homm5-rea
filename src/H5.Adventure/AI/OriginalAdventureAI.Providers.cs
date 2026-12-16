@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Data;
 using H5.Adventure.Map;
 using H5.Adventure.State;
@@ -77,7 +78,7 @@ public sealed partial class OriginalAdventureAI
             double e = ExpGain(g, st, h, exp);
             if (e > v) v = e;
         }
-        return (long)(extra + v);
+        return (long)X87.AddExact(extra, v);   // 00a83630..00a8363e: FILD extra, FADD, ftol
     }
 
     /// <summary>Exe FUN_00bc3700: ExpValue(exp + n) − ExpValue(exp) as a double.</summary>
@@ -92,6 +93,9 @@ public sealed partial class OriginalAdventureAI
     /// the provider simulates and the creature banks (CAdvMapBuildingGuarded).
     /// UNVERIFIED-details: "hero has this type's buff" (hero vf 0x1fc) is taken as the next-battle visited set; the
     /// Tree of Knowledge price before the first visit is taken as free.
+    /// x87 (0x00b01c8b..0x00b01f70, 0x00b02334..0x00b02385): every product / sum of the weights is chopped, then ftol
+    /// (constants doubles 9.0 00e7a7e0, 0.5 00e0f470, 5.0 00e21c18, 500.0 00e64028, 7.0 00e3c658, 40.0 00e7a7d8,
+    /// 0.01 00e4f338, 2000.0 00e7a7d0, 10.0 00e22a78).
     /// </summary>
     long? BuildingValue(Engine.Adventure g, AdventureAiStats st, HeroState h, MapObject o, ObjState? os)
     {
@@ -107,10 +111,11 @@ public sealed partial class OriginalAdventureAI
         double w6 = ResourceWeights(g, h.Owner)[Purse.Gold], w5 = ResourceWeights(g, h.Owner)[Purse.Gem], avg = AverageResourceValue(g, h.Owner);
         switch (kind)
         {
-            case "BUILDING_WATER_WHEEL": return taken ? 0 : (long)(w6 * (g.S.Month == 1 && g.S.WeekOfMonth == 1 ? 500 : 1000));
-            case "BUILDING_WINDMILL": return taken ? 0 : (long)(avg * 9.0 * 0.5);
-            case "BUILDING_LEAN_TO": return playerVisited ? 0 : (long)(avg * 5.0 * 0.5);
-            case "BUILDING_WAGON": return playerVisited ? 0 : (long)((unchecked(st.ValueOfMinorArtifact * 50) + avg * 7.0 * 0.5 * 40.0) * 0.01);
+            case "BUILDING_WATER_WHEEL": return taken ? 0 : (long)X87.Mul(w6, g.S.Month == 1 && g.S.WeekOfMonth == 1 ? 500 : 1000);
+            case "BUILDING_WINDMILL": return taken ? 0 : (long)X87.Mul(X87.Mul(avg, 9.0), 0.5);
+            case "BUILDING_LEAN_TO": return playerVisited ? 0 : (long)X87.Mul(X87.Mul(avg, 5.0), 0.5);
+            case "BUILDING_WAGON": return playerVisited ? 0
+                : (long)X87.Mul(X87.AddExact(unchecked(st.ValueOfMinorArtifact * 50), X87.Mul(X87.Mul(X87.Mul(avg, 7.0), 0.5), 40.0)), 0.01);
             case "BUILDING_SKELETON": return playerVisited ? 0 : unchecked(st.ValueOfMinorArtifact * 20) / 100;
             case "BUILDING_STABLES":
                 return h.StablesThisWeek ? 0 : unchecked(st.ValueOfHundredMovePoints * ((7 - dow1) * Adv(g, "ForWeekStablesMaxLandMovementBonus", 0) + Adv(g, "VisitStablesMovementBonus", 0))) / 100;
@@ -134,7 +139,7 @@ public sealed partial class OriginalAdventureAI
             case "BUILDING_TREE_OF_KNOWLEDGE": return heroVisited ? 0 : TreeValue(g, st, h, o, os, p, w6, w5);
             case "BUILDING_BUOY": return heroBuff ? 0 : st.ValueOfMoraleBuff;
             case "BUILDING_MERMAIDS": return heroBuff ? 0 : st.ValueOfLuckBuff;
-            case "BUILDING_MYSTICAL_GARDEN": return taken ? 0 : (long)((w6 * 500.0 + w5 * 5.0) * 0.5);
+            case "BUILDING_MYSTICAL_GARDEN": return taken ? 0 : (long)X87.Mul(X87.Add(X87.Mul(w5, 5.0), X87.Mul(w6, 500.0)), 0.5);
             case "BUILDING_ARENA": return heroVisited ? 0 : (st.ValueOfAttributeDefence + st.ValueOfAttributeAttack) / 2;
             case "BUILDING_SCHOOL_OF_MAGIC": return heroVisited ? 0 : (st.ValueOfAttributeKnowledge + st.ValueOfAttributeSpellPower) / 2;
             case "BUILDING_WAR_ACADEMY": return heroVisited ? 0 : (st.ValueOfAttributeDefence + st.ValueOfAttributeAttack) / 2;
@@ -148,7 +153,7 @@ public sealed partial class OriginalAdventureAI
     {
         var price = os == null || os.Variant < 0 ? new Purse() : new Purse(g.TreeOfKnowledgePrice(o.Index));
         if (Affordable(p.Purse, price) < 1.0f) return 0;
-        int goldPart = (int)(long)(w6 * 2000.0), gemsPart = (int)(long)(w5 * 10.0);
+        int goldPart = (int)(long)X87.Mul(w6, 2000.0), gemsPart = (int)(long)X87.Mul(w5, 10.0);
         var t = g.Core.Experience;
         int need = (int)(t.For(h.Level + 1) - t.For(h.Level));
         int e = (int)ExpGain(g, st, h, need);

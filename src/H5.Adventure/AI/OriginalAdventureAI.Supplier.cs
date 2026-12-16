@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Engine;
 using H5.Adventure.State;
 using HeroState = H5.Adventure.State.HeroState;
@@ -90,7 +91,7 @@ public sealed partial class OriginalAdventureAI
                 var saveT = Snapshot(taker.Army);
                 var saveG = Snapshot(giver.Army);
                 ApplyMove(taker.Army, giver.Army, i, m);
-                double d = (double)SideEstimate(g, st, taker) - v0;
+                double d = X87.AddExact(SideEstimate(g, st, taker), -v0);   // 00cde2e4: FILD qword, FSUB — chopped
                 Restore(taker.Army, saveT);
                 Restore(giver.Army, saveG);
                 if (bestD < d) { bestD = d; best = i; }
@@ -193,7 +194,7 @@ public sealed partial class OriginalAdventureAI
             if (ta[i] is not { Count: > 0 } s) continue;
             if (!Allowed()) return;
             ta[i] = null;
-            double d = (double)unchecked((int)SideEstimate(g, st, taker)) - (double)v;
+            double d = (double)unchecked((int)SideEstimate(g, st, taker)) - (double)v;   // 00cdd102: chopped in the exe; only its sign is used (MATCH)
             ta[i] = s;
             if (!(d > 0.0)) continue;
             int to = Array.FindIndex(ga, x => x is { Count: > 0 } && x.Creature == s.Creature);
@@ -294,7 +295,7 @@ public sealed partial class OriginalAdventureAI
                 MeetingArtifacts(sim, st, ts.Taker, ts.Giver, real: false);
             }
             double after = HeroEstimate(sim, st, c);
-            return after / before > 1.1;
+            return X87.Div(after, before) > 1.1;   // 00c5b016..00c5b04d: FILD qword, FDIV (chopped), FCOMP double 1.1
         }
     }
 

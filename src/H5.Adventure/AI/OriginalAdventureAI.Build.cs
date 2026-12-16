@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Engine;
 using H5.Adventure.State;
 
@@ -102,13 +103,14 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>
     /// Build weight of a town (FUN_009c3a60): days the town has had its owner (FUN_00451d70: current day − day of
-    /// capture, 336 for a town owned since the start) × town level (int multiply), × 2.7 for the player's main town.
+    /// capture, 336 for a town owned since the start) × town level (int multiply), × 2.7 for the player's main town
+    /// (FILD, FMUL double 00e64030, chopped: 0x009c3ac8..0x009c3ad6).
     /// </summary>
     public static double BuildWeight(Engine.Adventure g, TownState t, bool mainTown)
     {
         int days = t.OwnedSinceDay < 0 ? 336 : g.S.Day - t.OwnedSinceDay;
         double d = unchecked(days * t.DevLevel);
-        return mainTown ? d * 2.7 : d;
+        return mainTown ? X87.Mul(d, 2.7) : d;
     }
 
     /// <summary>
@@ -269,7 +271,7 @@ public sealed partial class OriginalAdventureAI
             if (!sim.Apply(new BuildCmd(t.Object, key) { Player = me }).Ok) continue;
             UpgradeInTown(sim, st, sh, stn);
             Purchase(sim, st, t.Object, sh, false);
-            double d = (double)(ResourceValue(sim, me, sim.Player(me)!.Purse) + HeroEstimate(sim, st, sh)) - v0;
+            double d = X87.AddExact(ResourceValue(sim, me, sim.Player(me)!.Purse) + HeroEstimate(sim, st, sh), -v0);   // 009c4563: chopped
             if (bestD < d) { bestD = d; best = key; }
         }
         if (best == null) return;
@@ -320,7 +322,7 @@ public sealed partial class OriginalAdventureAI
                 cost[Purse.Gold] = sim.WarMachinePrice(stn, m);
                 if (!MarketTrade(sim, me, cost)) continue;
                 if (!sim.Apply(new BuyWarMachineCmd(t.Object, h.Id, m) { Player = me }).Ok) continue;
-                double d = (double)(ResourceValue(sim, me, sim.Player(me)!.Purse) + HeroEstimate(sim, st, sh)) - v0;
+                double d = X87.AddExact(ResourceValue(sim, me, sim.Player(me)!.Purse) + HeroEstimate(sim, st, sh), -v0);   // 00cddce0: chopped
                 if (bestD < d) { bestD = d; best = m; }
             }
             if (best == null) return;

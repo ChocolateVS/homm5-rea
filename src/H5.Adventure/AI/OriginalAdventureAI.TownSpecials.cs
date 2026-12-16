@@ -43,7 +43,7 @@ public sealed partial class OriginalAdventureAI
                     var sim = Simulation(g);
                     if (sim.S.Hero(h.Id) is not { } sh || sim.S.Town(t.Object) is not { } stn) continue;
                     if (!TransformStack(sim, stn, sh, mode, i)) continue;
-                    double d = PlayerValue(sim, st, diff, me) - v0;
+                    double d = X87.AddExact(PlayerValue(sim, st, diff, me), -v0);   // 00cdf0f8: FILD qword, FSUB — chopped
                     if (bestD < d) { bestD = d; best = i; }
                 }
                 if (best == -1) break;

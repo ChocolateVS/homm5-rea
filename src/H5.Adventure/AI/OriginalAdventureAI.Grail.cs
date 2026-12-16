@@ -101,7 +101,7 @@ public sealed partial class OriginalAdventureAI
     {
         if (GrailState(h.Owner) is not { Guess: { } t } state) return null;
         if (t.Floor != h.Pos.Floor || !costs.TryGetValue(t, out int cost)) return null;
-        return (t, cost, (long)(state.Value * state.Probability));
+        return (t, cost, (long)X87.Mul(state.Probability, state.Value));   // 0x00a7af24..0x00a7af33: FMUL, chopped, ftol
     }
 
     /// <summary>One template / map cell as 00bc6530 compares it: passability tile +8 (kind), +0 (ground), +4 (road) and the object key.</summary>
@@ -193,10 +193,11 @@ public sealed partial class OriginalAdventureAI
         bool underOnly = false;
         for (int dy = 0; dy < GrailTemplateH; dy++)
         {
-            int row = (int)Math.Floor((double)((float)dy * 5f * (1f / 12f) + 0.5f));
+            // 0x00bc6690..0x00bc66c4 / 0x00bc6737..0x00bc674f: chop(chop(chop(FILD d · 5.0f) · 1/12f | 0.0625f) + 0.5), floor.
+            int row = (int)Math.Floor((double)X87.AddExact(X87.Mul(X87.Mul(dy, 5f), 1f / 12f), 0.5));
             for (int dx = 0; dx < GrailTemplateW; dx++)
             {
-                int col = (int)Math.Floor((double)((float)dx * 5f * 0.0625f + 0.5f));
+                int col = (int)Math.Floor((double)X87.AddExact(X87.Mul(X87.Mul(dx, 5f), 0.0625f), 0.5));
                 int k = dy * GrailTemplateW + dx;
                 tOpen[k] = PuzzlePieceOrder[col + row * 6] < open;
                 tCell[k] = CellOf(gf, gkeys, grail.X - 8 + dx, grail.Y - 6 + dy);
@@ -281,6 +282,6 @@ public sealed partial class OriginalAdventureAI
                 }
         }
         if (best <= 0 || bestTile == null) return null;
-        return (bestTile.Value, (double)bestN / met);
+        return (bestTile.Value, X87.Div(bestN, met));   // 0x00bc7305: FILD, FIDIV, chopped
     }
 }

@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Engine;
 using H5.Adventure.State;
 using H5.Core.Data;
@@ -67,6 +68,8 @@ public sealed partial class OriginalAdventureAI
     /// total = hire price at the town + the tavern's cost when the town has none (then the tavern must be buildable
     /// today), which must be affordable; s = f · hv / (resource value of total + 1), f = 1 for a hero of the town's race,
     /// else 0.1; the best s wins, the later town on ties (s ≥ best).
+    /// x87: hv = FILD qword value · coef (0x0086ab1e..0x0086ab2c); s = (f · hv) / (FILD qword resource value + 1.0)
+    /// (0x0086ad98..0x0086add3, f = doubles 00e12e00 / 00e18598) — each step chopped.
     /// </summary>
     (double Score, TownState Town, bool Tavern, bool Forced)? HireScore(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff,
         List<TownState> towns, string id, double[] coef, bool overLimit)
@@ -80,7 +83,7 @@ public sealed partial class OriginalAdventureAI
         double c = forced ? 10.0 : coef[ri];
         var sim = Simulation(g);
         var preview = sim.TavernHeroPreview(id, me.Index, towns.Count > 0 ? g.EntranceOf(towns[0]) : default);
-        double hv = (double)HeroValue(sim, st, preview) * c;
+        double hv = X87.Mul(HeroValue(sim, st, preview), c);
         (double, TownState, bool)? best = null;
         foreach (var t in towns)
         {
@@ -101,7 +104,7 @@ public sealed partial class OriginalAdventureAI
             // the town is blocked for the AI); whether 0086b0a0 itself tests it is not traced.
             if (g.HireTownSlot(me, t) < 0) continue;
             double f = def.Town == t.Type ? 1.0 : 0.1;
-            double s = f * hv / ((double)ResourceValue(g, me.Index, total) + 1.0);
+            double s = X87.Div(X87.Mul(f, hv), X87.AddExact(ResourceValue(g, me.Index, total), 1.0));
             if (best == null || !(s < best.Value.Item1)) best = (s, t, tavern);
         }
         if (best is not { } b) return null;
@@ -113,28 +116,32 @@ public sealed partial class OriginalAdventureAI
     /// armies, the garrisons of towns without a garrison hero, 0.1 × the dwellings' current stock and one week of growth
     /// after building every buildable building once (on a copy, unlimited resources); H[race] = own heroes of that race;
     /// both normalised by max(1, max |v|); coef = P / H, or P + 1 for a race without heroes.
+    /// x87: the heroes' armies and the garrisons add FILD qword (power · count) to P (00867080, 0x0086711e..0x00867124),
+    /// the stock (0.1) and the growth (1.0) add chop(FILD qword (power · count) · factor) (008669d0, 0x00866a2e..
+    /// 0x00866a38); H += 1.0 (0x0086720a); coef: FDIV / FADD 1.0 (0x008684f5..0x0086851b) — every step chopped.
     /// </summary>
     public static double[] RaceCoefficients(Engine.Adventure g, int me)
     {
         int n = TownTypes.Length;
         var P = new double[n];
         var H = new double[n];
-        void AddCre(string? id, long count, double factor)
+        void AddCre(string? id, long count, double? factor)
         {
             if (id == null || !g.Core.Creatures.TryGetValue(id, out var c)) return;
             int r = Array.IndexOf(TownTypes, c.Town);
             if (r < 0) return;
-            P[r] += (double)((long)(Math.Max((double)c.Power, 1.0) * 100.0) * count) * factor;
+            long x = (long)(Math.Max((double)c.Power, 1.0) * 100.0) * count;
+            P[r] = factor is double f ? X87.AddExact(X87.Mul(x, f), P[r]) : X87.AddExact(x, P[r]);
         }
         foreach (var h in g.S.Heroes.Where(h => h.Alive && h.Owner == me))
         {
-            foreach (var s in h.Army.Live()) AddCre(s.Creature, s.Count, 1.0);
+            foreach (var s in h.Army.Live()) AddCre(s.Creature, s.Count, null);
             int r = Array.IndexOf(TownTypes, h.Town);
-            if (r >= 0) H[r] += 1.0;
+            if (r >= 0) H[r] = X87.AddExact(H[r], 1.0);
         }
         foreach (var t in g.S.Towns.Where(t => t.Owner == me))
         {
-            if (TownHeroes(g, t).Garrison == null) foreach (var s in t.Garrison.Live()) AddCre(s.Creature, s.Count, 1.0);
+            if (TownHeroes(g, t).Garrison == null) foreach (var s in t.Garrison.Live()) AddCre(s.Creature, s.Count, null);
             for (int tier = 1; tier <= 7; tier++) AddCre(TopCreature(g, t, tier), t.Available[tier - 1], 0.1);
             var sim = Simulation(g);
             var st2 = sim.S.Town(t.Object)!;
@@ -152,19 +159,19 @@ public sealed partial class OriginalAdventureAI
         Normalise(P);
         Normalise(H);
         var coef = new double[n];
-        for (int i = 0; i < n; i++) coef[i] = H[i] > 0.0 ? P[i] / H[i] : P[i] + 1.0;
+        for (int i = 0; i < n; i++) coef[i] = H[i] > 0.0 ? X87.Div(P[i], H[i]) : X87.AddExact(P[i], 1.0);
         return coef;
     }
 
     static string? TopCreature(Engine.Adventure g, TownState t, int tier) =>
         g.DwellingCreature(t, tier, 2) ?? g.DwellingCreature(t, tier, 1) ?? g.DwellingCreature(t, tier, 0);
 
-    /// <summary>FUN_00866a50: v · (1 / max(1, max |v|)).</summary>
+    /// <summary>FUN_00866a50: v · (1 / max(1, max |v|)); FDIVR 1.0, FMUL — chopped (0x00866b22..0x00866b35).</summary>
     static void Normalise(double[] v)
     {
         double m = 1.0;
         foreach (var x in v) m = Math.Max(m, Math.Abs(x));
-        double k = 1.0 / m;
-        for (int i = 0; i < v.Length; i++) v[i] *= k;
+        float k = X87.Div(1.0, m);
+        for (int i = 0; i < v.Length; i++) v[i] = X87.Mul(k, v[i]);
     }
 }

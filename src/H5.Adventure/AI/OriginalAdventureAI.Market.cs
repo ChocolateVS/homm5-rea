@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Engine;
 using H5.Adventure.State;
 
@@ -66,7 +67,7 @@ public sealed partial class OriginalAdventureAI
                     give = x;
                 }
                 int get = to == Purse.Gold ? unchecked(give * q) : give / q;
-                double score = w[src] * surplus[src] * 0.5;
+                double score = X87.Mul(X87.Mul(w[src], surplus[src]), 0.5);   // 0x008e735f..0x008e736b: FIMUL, FMUL 0.5 — chopped
                 if (best == -1 || score > bestScore)
                 {
                     bestScore = score; best = src; bestGive = give; bestGet = get; bestPartial = partial;

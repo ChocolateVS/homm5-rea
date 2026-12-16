@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Map;
 using H5.Adventure.State;
 using HeroState = H5.Adventure.State.HeroState;
@@ -53,8 +54,8 @@ public sealed partial class OriginalAdventureAI
             var r = eH.Find(town.Object);
             if (r == null) eH.Records.Add(r = new ThreatRecord { Town = town.Object });
             r.Path = path; r.Threat = threat; r.AccComing = acc; r.Defender = -1;
-            eH.SumThreat += threat;
-            eT.Total += threat;
+            eH.SumThreat = X87.AddExact(threat, eH.SumThreat);   // 00c28bf8..00c28c14: FADD, chopped
+            eT.Total = X87.AddExact(threat, eT.Total);
             eT.Heroes.Add(eh.Id);
         }
     }
@@ -109,6 +110,9 @@ public sealed partial class OriginalAdventureAI
     /// value = the town value (FUN_004eb480) for our own towns, ValueOfTown otherwise; eff = trunc(cost − acc ·
     /// ThreatsAccComingCoef), acc from yesterday's record: + (yesterday's cost − today's) when the hero came closer,
     /// else trunc(acc / ThreatsAccComingCalmingDivisor); at most ThreatsAccComingLimit, at least 0.
+    /// x87 (0x0086d29e..0x0086d3ac): calming = FISTP(chop(FILD acc → FSTP float) / float divisor); eff =
+    /// FISTP(chop(cost) − chop(acc · float coef)); threat = chop(value · multiplier) / max(1e-4 (00e15a98),
+    /// chop(eff / MP)) — every step chopped.
     /// GAP-details: the flood is the engine's path costs (the exe's mode-2 flood includes map spells, not decoded);
     /// the order of reached towns is the town list.
     /// </summary>
@@ -150,11 +154,11 @@ public sealed partial class OriginalAdventureAI
                     if (prevH?.Find(town.Object) is { } pr)
                     {
                         int d = pr.Path.Count > 0 ? pr.Cost - cost : 0;
-                        int a = d > 0 ? pr.AccComing + d : (int)((float)pr.AccComing / (float)diff.ThreatsAccComingCalmingDivisor);
+                        int a = d > 0 ? pr.AccComing + d : (int)X87.Div(X87.Chop(pr.AccComing), (float)diff.ThreatsAccComingCalmingDivisor);
                         acc = Math.Max(Math.Min(a, diff.ThreatsAccComingLimit), 0);
                     }
-                    int eff = Math.Max(0, (int)((float)cost - (float)acc * (float)diff.ThreatsAccComingCoef));
-                    double threat = value * mult / Math.Max(1e-4, (double)eff / mp);
+                    int eff = Math.Max(0, (int)X87.Sub(X87.Chop(cost), X87.Mul(acc, (float)diff.ThreatsAccComingCoef)));
+                    double threat = X87.Div(X87.Mul(value, mult), Math.Max(1e-4, X87.Div(eff, mp)));
                     table.Add(g, st, diff, eh, town, EnemyPath(g, eh, entrance, costs), acc, threat);
                 }
             }

@@ -773,21 +773,23 @@ public sealed partial class OriginalAdventureAI
     /// <summary>
     /// Old-target bonus (exe FUN_00a78940, 0x00a78a67): when the destination is the hero's remembered target the
     /// value becomes ftol(v · SearchOldTargetMultiplier) + 20 for v ≥ 0, ftol((float)v / multiplier) + 20 otherwise
-    /// (the multiplier is the float at AI/Adventure +0x204); no random factor is applied then.
+    /// (the multiplier is the float at AI/Adventure +0x204); no random factor is applied then. x87: FILD qword v, FMUL
+    /// float (0x00a78a92); negative: FILD qword v, FSTP float (chop), FDIV float (0x00a78a74..0x00a78a85) — chopped.
     /// </summary>
     public static long OldTargetValue(long v, float multiplier) =>
-        (v >= 0 ? (long)(v * (double)multiplier) : (long)((float)v / (double)multiplier)) + 20;
+        (v >= 0 ? (long)X87.Mul(v, multiplier) : (long)X87.Div(X87.Chop(v), multiplier)) + 20;
 
     /// <summary>
     /// Random factor (exe FUN_00a78940, 0x00a78ab7): r = Range(1, SearchBestPositionRandomFactor) inclusive +
     /// 100 − SearchBestPositionRandomFactor, i.e. r ∈ [101 − R, 100]; v &gt; 0 → max(1, ftol(r · v · 0.01f)),
-    /// otherwise ftol(v / r · 100).
+    /// otherwise ftol(v / r · 100). x87: FILD r, FILD qword v, FMULP, FMUL 0.01f (00e15a80) (0x00a78b0a..0x00a78b1a);
+    /// FILD qword v, FIDIV r, FMUL 100.0f (00e182c0) (0x00a78af5..0x00a78b03) — each step chopped.
     /// </summary>
     public static long RandomizedValue(long v, int roll, int randomFactor)
     {
         int r = roll + 100 - randomFactor;
-        if (v > 0) return Math.Max(1L, (long)((double)r * v * (double)0.01f));
-        return r == 0 ? 0 : (long)((double)v / r * 100.0);
+        if (v > 0) return Math.Max(1L, (long)X87.Mul(X87.Mul(r, v), 0.01f));
+        return r == 0 ? 0 : (long)X87.Mul(X87.Div(v, r), 100f);
     }
 
     /// <summary>

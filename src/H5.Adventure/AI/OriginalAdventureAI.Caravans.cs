@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Engine;
 using H5.Adventure.Map;
 using H5.Adventure.State;
@@ -15,7 +16,8 @@ public sealed partial class OriginalAdventureAI
     /// position + vf 0xb8 offsets) with the record's cost (+0x10) below twice the hero's daily movement (vf 0xfc).
     /// Every stock entry of the dwelling (vf 0x40 → vf 0, 16-byte entries: count &gt; 0 and a creature, the entry's last)
     /// gives a candidate (town, source, creature, days) with score = ftol(max(Power, 1) · 100) (004e9b30) · count ·
-    /// (1.0 when the creature's town (+0x98) is the town's race (vf 0xd4), else 0.5: 00e12e00 / 00e0f470) / max(days, 1).
+    /// (1.0 when the creature's town (+0x98) is the town's race (vf 0xd4), else 0.5: 00e12e00 / 00e0f470) / max(days, 1);
+    /// x87 FILD qword, FMUL, FIDIV — chopped (0x0086a641..0x0086a64d).
     /// The candidates are sorted (0086f7a0) and a later candidate with the same source and creature dropped. The
     /// budget is the purse (vf 0xd8) minus the AI demand (vf 0x28 → CPlayerAIInformation vf 0 = +8, our
     /// <c>AiDemand</c>), clamped at 0 (009d0770); in order each candidate takes the dwelling's whole current stock (vf 0xc)
@@ -50,7 +52,7 @@ public sealed partial class OriginalAdventureAI
                     if (!g.Core.Creatures.TryGetValue(list[row], out var cd)) continue;
                     double factor = cd.Town == t.Type ? 1.0 : 0.5;
                     long value = (long)(Math.Max((double)cd.Power, 1.0) * 100.0);
-                    double score = (double)(value * os.Available[row]) * factor / Math.Max(src.Days, 1);
+                    double score = X87.Div(X87.Mul(value * os.Available[row], factor), Math.Max(src.Days, 1));
                     cands.Add((t, src.Object, list[row], src.Days, score));
                 }
             }
@@ -84,14 +86,14 @@ public sealed partial class OriginalAdventureAI
         return true;
     }
 
-    /// <summary>009d0500: the smallest budget / cost (single precision) over the resources with a cost, negatives as 0.</summary>
+    /// <summary>009d0500: the smallest budget / cost (FILD, FIDIV, chopped) over the resources with a cost, negatives as 0.</summary>
     static float Ratio(int[] budget, int[] cost)
     {
         float r = float.MaxValue;
         for (int i = 0; i < 7; i++)
         {
             if (cost[i] == 0) continue;
-            float x = (float)budget[i] / cost[i];
+            float x = X87.Div(budget[i], cost[i]);
             if (x < 0f) x = 0f;
             if (x < r) r = x;
         }

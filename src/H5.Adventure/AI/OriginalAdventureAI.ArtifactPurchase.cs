@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Engine;
 using H5.Adventure.State;
 
@@ -31,7 +32,7 @@ public sealed partial class OriginalAdventureAI
                 if (stock[i] == null) continue;
                 var sim = Simulation(g);
                 if (sim.S.Hero(h.Id) is not { } sh || !BuyArtifact(sim, st, sh, market, i)) continue;
-                double gain = (double)unchecked(ResourceValue(sim, me, sim.Player(me)!.Purse) + HeroEstimate(sim, st, sh)) - baseV;
+                double gain = X87.AddExact(unchecked(ResourceValue(sim, me, sim.Player(me)!.Purse) + HeroEstimate(sim, st, sh)), -baseV);   // 00bc4705: FILD qword, FSUB — chopped
                 if (gain > bestGain) { bestGain = gain; best = i; }
             }
             if (best == -1) return;

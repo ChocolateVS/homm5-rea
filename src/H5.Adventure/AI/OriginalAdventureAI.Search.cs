@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Engine;
 using H5.Adventure.Map;
 using H5.Adventure.State;
@@ -552,7 +553,8 @@ public sealed partial class OriginalAdventureAI
                 bool crit = bestDays <= 1;
                 if (crit) d.Critical = imp;
                 d.State = crit ? 2 : 0;
-                d.Value = (long)(diff.ThreatsTownProtectDistanceInDays * bestThr / (bestDays * bestDays + 1) + (double)d.Value);
+                // 00a79308..00a7932a: FILD days · thr, FIDIV (days² + 1), + FILD qword value — chopped, ftol.
+                d.Value = (long)X87.AddExact(X87.Div(X87.Mul(diff.ThreatsTownProtectDistanceInDays, bestThr), bestDays * bestDays + 1), d.Value);
                 d.Threat = bestR;
             }
         }
@@ -566,7 +568,7 @@ public sealed partial class OriginalAdventureAI
             if (r.Defender >= 0 && r.Defender != h.Id) continue;
             if (!table.T.TryGetValue(r.Town, out var t2)) continue;
             if (!AttackerWins(g, st, diff, h.Army.Live(), h, eh.Army.Live(), eh)) continue;
-            double v = r.Threat + t2.Total;
+            double v = X87.AddExact(r.Threat, t2.Total);   // 00a794cd: FADD, chopped
             if (v > bv && g.S.Town(r.Town) is { } tw)
             {
                 bv = v; br = r;
@@ -582,7 +584,7 @@ public sealed partial class OriginalAdventureAI
             if ((oDays == 0 && j == 0) || oDays < eDays || j == br.Path.Count - 1)
             {
                 d.Tile = cell; d.Cost = oc; d.Critical = flag; d.State = 2;
-                d.Value = (long)((double)HeroEstimate(g, st, eh) + br.Threat + (double)d.Value);
+                d.Value = (long)X87.AddExact(X87.AddExact(HeroEstimate(g, st, eh), br.Threat), d.Value);   // 00a796c0..00a796cc
                 d.Threat = br;
                 return;
             }
@@ -598,6 +600,7 @@ public sealed partial class OriginalAdventureAI
     /// the engine's path cost from the destination with the searching hero's movement; beyond-limit costs do not occur
     /// with our flood (it stops at the limit).
     /// </summary>
+    /// <remarks>The damping (0x00a79a5d..0x00a79a9e), see <see cref="DampedValue"/>.</remarks>
     void StrategicPropagation(Engine.Adventure g, HeroState h, AdventureAiStats st, AdventureDifficulty diff, List<Candidate> dests)
     {
         int T = st.SearchAverageTerrainCost, maxCost = unchecked(T * st.SearchStrategicDistance);
@@ -614,7 +617,7 @@ public sealed partial class OriginalAdventureAI
             foreach (var (cell, c) in g.ReachableCosts(probe, maxCost))
             {
                 if (!byTile.TryGetValue(cell, out var hits)) continue;
-                long vv = (uint)c > (uint)maxCost ? (long)(3.0 * T / (3.0 * T + (uint)c - maxCost) * v) : v;
+                long vv = (uint)c > (uint)maxCost ? DampedValue(T, c, maxCost, v) : v;
                 foreach (var e in hits)
                 {
                     if (ReferenceEquals(e, d)) continue;
@@ -628,6 +631,18 @@ public sealed partial class OriginalAdventureAI
 
 public sealed partial class OriginalAdventureAI
 {
+    /// <summary>
+    /// The damping of <see cref="StrategicPropagation"/> beyond the limit (exe 0x00a79a5d..0x00a79a9e):
+    /// ftol(chop(3.0 · T) / chop(chop(chop(3.0 · T) + u) − limit) · v), u = the cost as unsigned (FILD, + 2^32 when
+    /// negative, chopped) — every step chopped.
+    /// </summary>
+    public static long DampedValue(int T, int cost, int limit, long v)
+    {
+        float t3 = X87.Mul(T, 3.0);
+        double u = cost >= 0 ? cost : X87.AddExact(cost, 4294967296.0);
+        return (long)X87.Mul(X87.Div(t3, X87.AddExact(X87.AddExact(t3, u), -limit)), v);
+    }
+
     /// <summary>Test hook: the simulated visit of an object at no move cost.</summary>
     public (int State, long Value) SimulatedVisitForTest(Engine.Adventure g, HeroState h, MapObject o)
     {

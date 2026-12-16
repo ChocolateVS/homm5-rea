@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using System.Reflection;
 using H5.Adventure.Engine;
 using H5.Adventure.State;
@@ -98,7 +99,7 @@ public sealed partial class OriginalAdventureAI
                 g.SyncArtifactInstances(src);
                 if (src != target) g.SyncArtifactInstances(target);
             }
-            double gain = (double)HeroEstimate(g, st, target) - t.Base;
+            double gain = X87.AddExact(HeroEstimate(g, st, target), -t.Base);   // 00bc49dc: FILD qword, FSUB — chopped
             HeroRestore(target, saveT);
             if (saveS != null) HeroRestore(src, saveS);
             if (t.Gain < gain) { t.Gain = gain; t.Source = src; t.From = from; t.To = dest; }

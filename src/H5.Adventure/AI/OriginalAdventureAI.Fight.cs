@@ -112,6 +112,8 @@ public sealed partial class OriginalAdventureAI
     ///   attacker (FUN_00a85090, at least 1);
     ///   otherwise without noMinimum the rival-army adjustment of <see cref="MonsterFightValue"/>, else (0, ftol(G · c)).
     /// The attacker wins (FUN_008664c0) when the state is &gt; 0, or 0 with a value &gt; 0.
+    /// x87: A, E, G (FILD qword of the 64-bit value difference, 00bc3700) and the army sums are exact; every product /
+    /// sum of the value steps is chopped (00bc3d73..00bc3d81, 00bc3e49..00bc3eca; 0.1 = double 00e18598).
     /// Callers: monsters 004eee00 (unseen, minimum), hero targets 00bc3ee0 (noMinimum), the danger gate 008672d0
     /// (noMinimum), the threat defence test 0086cd10 (noMinimum, siege).
     /// A siege against a town (arg 4's vf 0x54) gives the defender the town's Guard Post pair (FUN_00cd0a30,
@@ -152,7 +154,7 @@ public sealed partial class OriginalAdventureAI
         {
             int n = attHero == null ? 1 : Math.Max(1, g.S.Players.Count(p => !SameTeam(g, attHero.Owner, p.Index)));
             long est = new OriginalAdventureAI().HeroEstimate(g, st, defHero, HeroRole.Freelancer) / n;
-            return (0, (long)((double)est + gain * c));
+            return (0, (long)X87.AddExact(X87.Mul(gain, c), est));   // 00bc3d73..00bc3d81: FILD qword est, G · c, FADDP
         }
         if (!noMinimum && attHero != null)
         {
@@ -160,11 +162,13 @@ public sealed partial class OriginalAdventureAI
             if (m > 0)
             {
                 double total = PlayerHeroArmies(g, st, diff, attHero.Owner);
-                if (total <= m) return (0, (long)(((f * total - m) * 0.1 + gain) * c));
-                return (0, f * total >= m ? (long)(gain * c) : 0);
+                float ft = X87.Mul(f, total);                                          // 00bc3e7d..00bc3e87
+                if (total <= m)                                                         // 00bc3eb8..00bc3eca
+                    return (0, (long)X87.Mul(X87.AddExact(X87.Mul(X87.AddExact(ft, -m), 0.1), gain), c));
+                return (0, ft >= m ? (long)X87.Mul(gain, c) : 0);
             }
         }
-        return (0, (long)(gain * c));
+        return (0, (long)X87.Mul(gain, c));                                             // 00bc3e49..00bc3e51
     }
 
     /// <summary>Σ over the player's heroes of <see cref="AiArmyPower"/> (exe FUN_004ea9d0, no war machines).</summary>
