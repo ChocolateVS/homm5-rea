@@ -134,6 +134,11 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
     upload). Now 7 - 8.5 min on the server (50 - 60 s build + 360 - 450 s tests for both sets, the more Ghidra works
     the longer: the suite is CPU-bound there) or 5 - 6 min on the PC (warm: 22 s build + 210 - 260 s tests; the pool
     worktree's first build ever 4 min), the two machines working at the same time.
+    Measured 2026-12-16 (12 - 17 runs in the server's line, a third of them repeats of a commit already in it): a full
+    run keeps its 6 - 9 CPUs busy (CPU-bound; 10 - 14 min; peak 5.7 GB with ~10 GB to spare), so two at once would
+    neither fit nor finish sooner; a full run waited 35 - 120 min (7430 s for one stock run). With the result cache:
+    identical sources 27 s with 11 runs in line; a docs-only change a short run of 80 s (build 63 s + 40 tests) after
+    the running full run (553 s in all, against ~2 h); a filtered run likewise went ahead of 15 full runs.
 - **Local runs** are `tools/dev/quick.sh` (the affected tests) and Godot / screenshot work (the hidden-desktop launcher);
   whole suites go through `tools/remote/test.sh`.
 - A test that fails in the full run is run once more alone; "passed only when rerun alone" is reported and does not fail
