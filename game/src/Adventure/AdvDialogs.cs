@@ -37,7 +37,17 @@ public static partial class AdvDialogs
         registerClose(blocker);
         // MsgText (ResizeOnTextSet) is the item of the ScrollableText container: long messages scroll with its bar.
         if (screen.Find("MsgText") is { } msg && screen.Find("ScrollableText") is UiScrollableContainer area)
+        {
             area.AddItem(msg);
+            // 00675960 (text, case 2): after the text is set, the box shows its TextScroll slider (+0x130, vf 0x44) only
+            // when the text view (+0x128) is taller than the text container (+0x12c): rect height (vf 0xd4, bottom − top)
+            // of the container < that of the text view.
+            area.RangeUpdated += () =>
+            {
+                if (area.ScrollBar is { } bar)
+                    bar.Visible = bar.Window.Visible = area.Window.Rect.H < msg.Window.Rect.H;
+            };
+        }
         return screen;
     }
 

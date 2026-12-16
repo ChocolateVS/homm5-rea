@@ -212,6 +212,9 @@ public partial class UiScrollableContainer : UiNode
 
     public override void OnPlaced() => UpdateRange();
 
+    /// <summary>Raised after each range update (layout), when the item sizes are known.</summary>
+    public event Action? RangeUpdated;
+
     void UpdateRange()
     {
         if (Border == null) return;
@@ -223,6 +226,7 @@ public partial class UiScrollableContainer : UiNode
         if (_restore is float r && ScrollBar != null) { ScrollBar.SetValue(r); _restore = null; }
         PlaceContent();
         ApplyEnsure();
+        RangeUpdated?.Invoke();
     }
 
     void PlaceContent()
