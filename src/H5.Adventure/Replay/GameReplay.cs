@@ -31,7 +31,30 @@ public sealed class GameReplay
 
     /// <summary>A command (with the state hash after it), or, with <see cref="State"/>, a later snapshot: the state
     /// changed outside commands (the computer players' turn planning keeps its own fields in the state).</summary>
-    public sealed record Entry(int Player, string Command, string Hash, string? State = null);
+    public sealed record Entry(int Player, string Command, string Hash)
+    {
+        public Entry(int player, string command, string hash, string? state) : this(player, command, hash)
+        {
+            if (state != null) { Snapshot = SnapshotRecord(hash, state); SnapshotHash = hash; }
+        }
+
+        // A snapshot is kept as its file record (the gzip of its JSON), not as the state's string: a game recorded one
+        // full serialized state per change outside commands (every computer player's turn), ~150 MB of managed heap a
+        // game day that stayed for the whole game (and the browser's wasm heap is capped). Also written to the file as
+        // is instead of compressed again at every end of turn.
+        internal byte[]? Snapshot { get; init; }
+        internal string? SnapshotHash { get; init; }
+
+        /// <summary>The snapshot's serialized state (null for a command), decompressed on each read.</summary>
+        public string? State => Snapshot == null ? null : ReadSnapshot(Snapshot).State;
+
+        // By value, as before: the snapshot's state, not its compressed bytes (gzip output may differ for the same text).
+        public bool Equals(Entry? other) =>
+            other is not null && Player == other.Player && Command == other.Command && Hash == other.Hash
+            && (Snapshot == null) == (other.Snapshot == null) && (Snapshot == null || State == other.State);
+
+        public override int GetHashCode() => HashCode.Combine(Player, Command, Hash, Snapshot == null);
+    }
 
     // ---------------------------------------------------------------- file
 
@@ -41,7 +64,8 @@ public sealed class GameReplay
         WriteRecord(ms, Id.ToByteArray());
         var snap = new JsonObject { ["v"] = 1, ["map"] = Map, ["hash"] = StartHash, ["state"] = StartState };
         WriteRecord(ms, Encoding.UTF8.GetBytes(snap.ToJsonString()));
-        foreach (var e in Commands) WriteRecord(ms, e.State != null ? SnapshotRecord(e) : CommandRecord(e));
+        foreach (var e in Commands)
+            WriteRecord(ms, e.Snapshot == null ? CommandRecord(e) : e.SnapshotHash == e.Hash ? e.Snapshot : SnapshotRecord(e.Hash, e.State!));
         return ms.ToArray();
     }
 
@@ -56,15 +80,23 @@ public sealed class GameReplay
     }
 
     // A later snapshot: count 0, tag -1, the state compressed (gzip).
-    static byte[] SnapshotRecord(Entry e)
+    static byte[] SnapshotRecord(string hash, string state)
     {
         var ms = new MemoryStream();
         ms.Write(new byte[8]);
         using (var z = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
-            z.Write(Encoding.UTF8.GetBytes(new JsonObject { ["state"] = e.State, ["hash"] = e.Hash }.ToJsonString()));
+            z.Write(Encoding.UTF8.GetBytes(new JsonObject { ["state"] = state, ["hash"] = hash }.ToJsonString()));
         var b = ms.ToArray();
         BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(4), -1);
         return b;
+    }
+
+    static (string Hash, string State) ReadSnapshot(ArraySegment<byte> rec)
+    {
+        using var z = new System.IO.Compression.GZipStream(new MemoryStream(rec.Array!, rec.Offset + 8, rec.Count - 8), System.IO.Compression.CompressionMode.Decompress);
+        using var sr = new StreamReader(z, Encoding.UTF8);
+        var so = JsonNode.Parse(sr.ReadToEnd())!.AsObject();
+        return ((string?)so["hash"] ?? "", (string)so["state"]!);
     }
 
     static void WriteRecord(Stream s, byte[] payload)
@@ -104,10 +136,8 @@ public sealed class GameReplay
             int tag = BinaryPrimitives.ReadInt32LittleEndian(rec.AsSpan(4));
             if (count == 0 && tag == -1)
             {
-                using var z = new System.IO.Compression.GZipStream(new MemoryStream(rec.Array!, rec.Offset + 8, rec.Count - 8), System.IO.Compression.CompressionMode.Decompress);
-                using var sr = new StreamReader(z, Encoding.UTF8);
-                var so = JsonNode.Parse(sr.ReadToEnd())!.AsObject();
-                r.Commands.Add(new GameReplay.Entry(-1, "", (string?)so["hash"] ?? "", (string)so["state"]!));
+                var hash = ReadSnapshot(rec).Hash;
+                r.Commands.Add(new GameReplay.Entry(-1, "", hash) { Snapshot = rec.ToArray(), SnapshotHash = hash });
                 continue;
             }
             if (count != 1) continue;
@@ -210,10 +240,10 @@ public sealed class GameReplayPlayer
         if (State != Status.Playing) return false;
         if (Position >= Replay.Commands.Count) { State = Status.Finished; return false; }
         var e = Replay.Commands[Position];
-        if (e.State != null)
+        if (e.State is { } snapshot)
         {
             // A later snapshot: the game continues from the recorded state.
-            var next = new Engine.Adventure(Game.Db, Game.Map, AdvState.Deserialize(e.State));
+            var next = new Engine.Adventure(Game.Db, Game.Map, AdvState.Deserialize(snapshot));
             Game = next;
             Position++;
             if (Game.S.ComputeHash() != e.Hash) { Diverge($"snapshot {Position} does not restore the recorded state"); return false; }
