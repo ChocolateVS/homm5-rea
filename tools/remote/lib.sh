@@ -19,7 +19,8 @@ h5r_resolve() {
       || { rm -f "$idx"; echo "error: could not snapshot the working tree" >&2; return 1; }
     rm -f "$idx"
     H5R_REV="$tree"; H5R_SHA="$(git rev-parse --short HEAD)"
-    [ "$tree" = "$(git rev-parse 'HEAD^{tree}')" ] || { H5R_DIRTY=true; H5R_SHA+="+dirty"; }
+    # A clean tree is HEAD itself: the commit is archived (its id in the archive: the server can coalesce the run).
+    if [ "$tree" = "$(git rev-parse 'HEAD^{tree}')" ]; then H5R_REV="$(git rev-parse HEAD)"; else H5R_DIRTY=true; H5R_SHA+="+dirty"; fi
   else
     H5R_REV="$(git rev-parse --verify "$1^{commit}")" || return 1
     H5R_SHA="$(git rev-parse --short "$H5R_REV")"

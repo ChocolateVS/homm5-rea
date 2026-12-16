@@ -57,7 +57,7 @@ fi
 if [ "$WHERE" != server ]; then
   # The exact tree as a commit for the pool worktree (--dirty: the snapshot, taken once, the one the server gets too).
   LREV=$H5R_REV
-  [ "$REV" = --dirty ] && LREV=$(git commit-tree "$H5R_REV" -p HEAD -m "test.sh --dirty snapshot of $(git rev-parse --short HEAD)")
+  [ "$H5R_DIRTY" = true ] && LREV=$(git commit-tree "$H5R_REV" -p HEAD -m "test.sh --dirty snapshot of $(git rev-parse --short HEAD)")
   export H5_FULL_LABEL="$H5R_SHA"
 fi
 [ "$WHERE" = local ] && exec bash "$FULL" "$LREV" "${LOCAL[@]}"
@@ -71,7 +71,7 @@ fi
 echo "remote test of $H5R_SHA on $H5R_HOST ($SETS${FILTER:+; filter $FILTER})"
 # The commits this one contains, for the server's coalescing of full runs (h5ci.sh coal_step): a waiting full run of one
 # of them passes as "covered by" this one when this one passes.
-[ "$REV" = --dirty ] || git rev-list --max-count=3000 "$H5R_REV" | "${H5R_SSH[@]}" "cat > $H5R_RUN/ancestors" || true
+[ "$H5R_DIRTY" = true ] || git rev-list --max-count=3000 "$H5R_REV" | "${H5R_SSH[@]}" "cat > $H5R_RUN/ancestors" || true
 h5r_queue_note || true
 ARGS=(test "$H5R_RUN" --sets "$SETS")
 [ -n "$FILTER" ] && ARGS+=(--filter "$FILTER")
