@@ -171,7 +171,6 @@ public sealed partial class Adventure
         var os = S.Obj(o.Index);
         if (o.Quest == null) { Emit(new ObjectVisited(h.Id, o.Index, o.Shared.Type)); return; }
         PlayerByIndex(h.Owner)?.VisitedObjects.Add(o.Index);
-        if (QuestRequirement(o.Quest).Kind == "neutrals") SeerQuestCheck(h, o.Index);   // stand-in for the untraced slot 15 event
         Emit(new ObjectVisited(h.Id, o.Index, os.QuestDoneBy.Contains(h.Owner) ? "seerhut:done" : os.QuestTakenBy.Contains(h.Owner) ? "seerhut" : "seerhut:offer"));
     }
 
@@ -218,8 +217,8 @@ public sealed partial class Adventure
     /// The exe checks at the take (004f2560, flags 3, the taking hero) and on the IObjectivesChecker events (vtable
     /// 00e7a474; flags 1 complete, 2 uncomplete): the resources event (slot 1, every purse change) is modelled by
     /// <see cref="PurseChanged"/>, the hero events (army, artifacts, level, kills) by <see cref="HeroQuestEventsEnd"/>.
-    /// DEFEAT_NEUTRALS' event (slot 15, all players) has no traced caller (TODO(exe)): that kind alone is checked when a
-    /// hero visits the hut and at the hand-in, with that hero.
+    /// DEFEAT_NEUTRALS' event (slot 15, all players) is <see cref="ObjEventNeutralsDefeated"/> (a map monster beaten or
+    /// joined); a hero joining a player checks kinds 6 / 14 / 16 (slot 2, <see cref="ObjEventHeroJoined"/>).
     /// </summary>
     void SeerQuestCheck(HeroState h, int hut) => SeerQuestCheck(h.Owner, h, hut);
 
@@ -285,7 +284,7 @@ public sealed partial class Adventure
         if (!S.Obj(c.Hut).QuestTakenBy.Contains(p.Index)) return "quest not taken";
         var os = S.Obj(c.Hut);
         if (os.QuestDoneBy.Contains(p.Index)) return "quest already completed";
-        if (QuestRequirement(q).Kind == "neutrals") SeerQuestCheck(h, c.Hut);   // stand-in for the untraced slot 15 event; the hand-in itself checks nothing
+        // The hand-in itself checks nothing (DEFEAT_NEUTRALS: checker slot 15, ObjEventNeutralsDefeated).
         // 004f25f0 / 004f26b0 read the quest objective's state, completed (3) or failed (4), without a re-check: a quest once
         // met pays even when the condition no longer holds (its contribution then takes what is there).
         if (!os.QuestFailedBy.Contains(p.Index) && !os.QuestMetBy.Contains(p.Index)) return "quest not fulfilled";

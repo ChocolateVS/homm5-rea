@@ -464,6 +464,7 @@ public sealed partial class Adventure
         h.MovePoints = h.MaxMovePoints;
         if (!returning) S.Heroes.Add(h);
         S.HeroPool.Remove(defId);
+        ObjEventHeroJoined(h);   // 004fec50 → 004fea50: checker slot 2
         foreach (var other in S.Players) for (int i = 0; i < other.Tavern.Length; i++) if (other.Tavern[i] == defId) other.Tavern[i] = null;
         GiveOne(p, Purse.Gold, -cost);
         Emit(new HeroHired(h.Id, defId, t.Object));

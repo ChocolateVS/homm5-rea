@@ -800,6 +800,9 @@ public sealed partial class Adventure
                     case ObjectKind.Monster:
                         RumourMonsterBeaten(att, pb.DefenderArmy);
                         RemoveObject(o.Index);
+                        // 00af6680 (00af6bc0): a beaten map monster is removed (IAdvMapGuarded vf 0xc), then checker slot 15
+                        // with the winning side's hero.
+                        ObjEventNeutralsDefeated(att);
                         break;
                     case ObjectKind.Town when S.Town(o.Index) is { } t:
                         t.Garrison = State.Army.Empty();
@@ -850,6 +853,14 @@ public sealed partial class Adventure
                 var os = S.Obj(pb.DefenderObject);
                 if (IsArmyHolder(O(pb.DefenderObject)) && os.Owner >= 0 && os.Guards.Count == 0) SetArmy(os.Army, c.DefenderSurvivors, c.DefenderOutcome);   // the generic write-back on the stack objects (004e1880 / 004dc920)
                 else os.Guards = c.DefenderSurvivors.Select(a => new Stack(a.Creature, a.Count)).ToList();
+                // 00af6680 (00af6aaf): a winning map monster with no living stack (IAdvMapGuarded vf 0 = 004eeb70 false) is
+                // removed (vf 0xc) and checker slot 15 runs with no hero; one with creatures left only has its IAdvMapMonster
+                // vf 0x18 (004ee580: clears monster +0xf8) run.
+                if (O(pb.DefenderObject).Kind == ObjectKind.Monster && !os.Guards.Any(g => g.Count > 0))
+                {
+                    RemoveObject(pb.DefenderObject);
+                    ObjEventNeutralsDefeated(null);
+                }
             }
             else if (pb.DefenderObject >= 0 && S.Town(pb.DefenderObject) is { } t && defHero == null)
             {

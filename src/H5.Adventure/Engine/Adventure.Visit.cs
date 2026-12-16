@@ -1192,6 +1192,7 @@ public sealed partial class Adventure
             // and the join flag clear, 0042c0f0): the monster is removed and nothing joins — no box, no fight.
             case "join_free" or "join_paid" when !c.Accept && c.Option == 2:
                 RemoveObject(ch.Object);
+                ObjEventNeutralsDefeated(h);   // 0042c0f0: checker slot 15 with the hero, after the monster goes
                 ApplyPendingTeleport(h);
                 break;
             case "join_free" or "join_paid" when c.Accept && c.Option >= 10 && c.Option - 10 < h.Army.Length
@@ -1200,7 +1201,7 @@ public sealed partial class Adventure
                 S.Choice = ch;
                 return DoAnswer(c with { Option = 0 });
             case "join_free":
-                if (c.Accept) { JoinArmy(h, ch.Creatures); RemoveObject(ch.Object); ApplyPendingTeleport(h); }
+                if (c.Accept) { JoinArmy(h, ch.Creatures); RemoveObject(ch.Object); ObjEventNeutralsDefeated(h); ApplyPendingTeleport(h); }
                 else OfferFleeFight(h, ch.Object, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList());
                 break;
             case "join_paid":
@@ -1209,6 +1210,7 @@ public sealed partial class Adventure
                     GiveOne(p, Purse.Gold, -ch.Gold);
                     JoinArmy(h, ch.Creatures);
                     RemoveObject(ch.Object);
+                    ObjEventNeutralsDefeated(h);
                     ApplyPendingTeleport(h);
                 }
                 else OfferFleeFight(h, ch.Object, S.Obj(ch.Object).Guards.Select(g => new Stack(g.Creature, g.Count)).ToList());

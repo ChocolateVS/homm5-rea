@@ -322,6 +322,7 @@ public sealed partial class Adventure
         else { h = HeroFromDef(def, owner, pos); SetUpHeroBook(h); }
         if (back == null) S.Heroes.Add(h);
         S.HeroPool.Remove(def.Id);
+        ObjEventHeroJoined(h);   // 004fedf0 → 004fea50: checker slot 2
         RevealAround(h);
         Emit(new HeroHired(h.Id, h.DefId, -1));
         return h;

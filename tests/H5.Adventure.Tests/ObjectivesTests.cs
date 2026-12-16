@@ -620,4 +620,89 @@ public class ObjectivesTests(Fixture f)
         Assert.Contains(Engine.Adventure.GrailArtifact, hero.Backpack);
         Assert.Equal(Engine.Adventure.ObjActive, prim.State);
     }
+
+    /// <summary>A private A2M1 with its first monster named, hostile, never fleeing or joining (or always joining).</summary>
+    (Engine.Adventure G, PlayerState Me, PlayerState Other, MapObject M, ObjectiveRt Mine, ObjectiveRt Theirs) Neutrals(bool join)
+    {
+        string name = "testNeutrals";
+        // Secondary: a completed primary would end the game before the other player's check.
+        var mine = Custom(0, Engine.Adventure.KindDefeatNeutrals, name);
+        mine.Secondary = true;
+        var (g, me, other) = BareFresh("A2M1", map =>
+        {
+            var m = map.Objects.First(x => x.Kind == ObjectKind.Monster);
+            m.Name = name;
+            m.Mood = join ? "MONSTER_MOOD_FRIENDLY" : "MONSTER_MOOD_HOSTILE";
+            m.Courage = join ? "MONSTER_COURAGE_ALWAYS_JOIN" : "MONSTER_COURAGE_ALWAYS_FIGHT";
+        }, mine);
+        var theirs = Custom(other.Index, Engine.Adventure.KindDefeatNeutrals, name);
+        theirs.Secondary = true;
+        g.S.Objectives!.Add(theirs);
+        var mo = g.Map.Objects.First(x => x.Name == name);
+        g.S.Obj(mo.Index).Guards = new List<Stack> { new("CREATURE_PEASANT", join ? 5 : 1) };
+        return (g, me, other, mo, mine, theirs);
+    }
+
+    static List<AdvEvent> Attack(Engine.Adventure g, HeroState h, MapObject m)
+    {
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                if ((dx == 0 && dy == 0) || g.Map.Floor(m.Pos.Floor) is not { } fl || !fl.InBounds(m.Pos.X + dx, m.Pos.Y + dy) || fl.IsBlocked(m.Pos.X + dx, m.Pos.Y + dy)) continue;
+                h.Pos = new Tile(m.Pos.X + dx, m.Pos.Y + dy, m.Pos.Floor);
+                h.InBoat = false;
+                h.MovePoints = h.MaxMovePoints = 5000;
+                var r = g.Apply(new MoveHeroCmd(h.Id, m.Pos) { Player = h.Owner });
+                if (r.Ok && r.Events.Any(e => e is BattleRequested or ChoiceOffered)) return r.Events.ToList();
+            }
+        Assert.Fail("no tile to attack the monster from");
+        return new();
+    }
+
+    [Fact]
+    public void BeatingANamedMonsterCompletesEveryPlayersDefeatNeutrals()
+    {
+        // 00af6680 (00af6bc0): the beaten monster is removed (IAdvMapGuarded vf 0xc), then checker slot 15 (afdea0) checks
+        // every player's DEFEAT_NEUTRALS with flags 1 and the winner's hero.
+        var (g, me, other, m, mine, theirs) = Neutrals(join: false);
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == me.Index);
+        Assert.Contains(Attack(g, h, m), e => e is BattleRequested);
+        Assert.Equal(Engine.Adventure.ObjActive, mine.State);
+        var r = g.Apply(new ResolveBattleCmd(0, h.Army.ToSlots(), new List<H5.Core.Data.ArmySlot>()) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.True(g.S.Obj(m.Index).Removed);
+        Assert.Equal(Engine.Adventure.ObjCompleted, mine.State);
+        Assert.Equal(Engine.Adventure.ObjCompleted, theirs.State);
+    }
+
+    [Fact]
+    public void AMonsterJoiningCompletesDefeatNeutrals()
+    {
+        // CRemoveJoinMonsterCmd 0042c0f0: after the monster goes, checker slot 15 with the joining hero.
+        var (g, me, _, m, mine, theirs) = Neutrals(join: true);
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == me.Index);
+        Assert.Contains(Attack(g, h, m), e => e is ChoiceOffered { Kind: "join_free" });
+        Assert.Equal(Engine.Adventure.ObjActive, mine.State);
+        var r = g.Apply(new AnswerChoiceCmd(true, 0) { Player = h.Owner });
+        Assert.True(r.Ok, r.Error);
+        Assert.True(g.S.Obj(m.Index).Removed);
+        Assert.Equal(Engine.Adventure.ObjCompleted, mine.State);
+        Assert.Equal(Engine.Adventure.ObjCompleted, theirs.State);
+    }
+
+    [Fact]
+    public void AHeroJoiningThePlayerChecksAdvanceHeroes()
+    {
+        // 004fea50 (DeployReserveHero 004fedf0 → it): checker slot 2 (afdb10) checks the player's kinds 6 / 14 / 16 with
+        // the hero, flags 1 — here ADVANCE_HEROES asking for one more level-1 hero than the player has.
+        var (g0, me0, _) = Bare();
+        int have = g0.S.Heroes.Count(x => x.Alive && x.Owner == me0.Index);
+        var adv = Custom(0, Engine.Adventure.KindAdvanceHeroes, (have + 1).ToString(), "1");
+        var (g, me, _) = Bare(adv);
+        Assert.Equal(Engine.Adventure.ObjActive, adv.State);
+        var def = g.Core.Heroes.Values.First(d => d.Class.Length > 0 && d.Class != "HERO_CLASS_NONE" && !d.Id.StartsWith("TEST")
+                                                   && g.S.Heroes.All(x => x.DefId != d.Id));
+        g.ScriptDeployHero(def, me.Index, new Tile(2, 1, 0));
+        Assert.Equal(Engine.Adventure.ObjCompleted, adv.State);
+    }
 }

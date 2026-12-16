@@ -155,10 +155,10 @@ public sealed partial class Adventure
     }
 
     /// <summary>00afe8b0: every player's objectives of kind k.</summary>
-    void ObjCheckAll(int kind, int flags)
+    void ObjCheckAll(int kind, int flags, HeroState? hero = null)
     {
         if (S.Objectives == null) return;
-        foreach (var p in S.Players.Where(p => p.Alive).OrderBy(p => p.Index).ToList()) ObjCheck(p.Index, kind, flags);
+        foreach (var p in S.Players.Where(p => p.Alive).OrderBy(p => p.Index).ToList()) ObjCheck(p.Index, kind, flags, hero);
     }
 
     /// <summary>00c60520.</summary>
@@ -267,6 +267,41 @@ public sealed partial class Adventure
     /// which ours, finding objects by name at each check, has no state for).
     /// </summary>
     void ObjEventBorderGuard() => ObjCheckAll(KindOpenBorderGuard, 1);
+
+    /// <summary>
+    /// Slot 2 (afdb10): the player's ASSEMBLE_ARMY, OBTAIN_ARTIFACT and ADVANCE_HEROES (kinds 6 / 14 / 16, system vf 0, flags
+    /// 1) with the hero — the hut quests of those kinds too, being objectives of the same system. Its one caller is the
+    /// player's add-hero 004fea50 (004feb37, through the player's own checker pointer +0x160 — field 0x1e of the player
+    /// serializer, 00501c65 — when it is set and alive), after the hero is appended to the list (00c61bc0, under the limit
+    /// 0098de60); 004fea50's callers: the hire 004fec50 (player vf 0x15c), DeployReserveHero 004fedf0 (vf 0x174) and
+    /// player vf 0xb8 = 004ff8b0.
+    /// </summary>
+    void ObjEventHeroJoined(HeroState h)
+    {
+        _questHuts ??= Map.Objects.Where(o => o.Quest != null).Select(o => o.Index).ToArray();
+        foreach (var k in new[] { "army", "artifact", "level" }) HeroQuestEvent(h, k, 1);
+    }
+
+    /// <summary>
+    /// Slot 15 (afdea0): every player's DEFEAT_NEUTRALS (kind 0xb, system vf 4, flags 1) with the hero — the hut quests of
+    /// that kind too — then system vf 8 (each condition's vf 0x20; ours keeps no state for it). Callers: the join-monster
+    /// command 0042c0f0 (after the monster is removed, with the joining hero) and the battle end 00af6680 for a map monster
+    /// removed there (IAdvMapGuarded vf 0xc after the beaten side's guarded object (side vf 0x10) answered IAdvMapObject vf
+    /// 0x1c = 004f1240, the cast to IAdvMapMonster, not null): with the winner's hero for a beaten monster, with none for a
+    /// winning monster left with no living stack (IAdvMapGuarded vf 0 = 004eeb70 false).
+    /// </summary>
+    void ObjEventNeutralsDefeated(HeroState? h)
+    {
+        if (S.Objectives == null && !Map.Objects.Any(o => o.Quest != null)) return;
+        _questHuts ??= Map.Objects.Where(o => o.Quest != null).Select(o => o.Index).ToArray();
+        foreach (var p in S.Players.Where(p => p.Alive).OrderBy(p => p.Index).ToList())
+        {
+            if (S.Finished) return;
+            foreach (int hut in _questHuts)
+                if (QuestRequirement(Map.Objects[hut].Quest!).Kind == "neutrals") SeerQuestCheck(p.Index, h, hut, 1);
+            ObjCheck(p.Index, KindDefeatNeutrals, 1, h);
+        }
+    }
 
     /// <summary>
     /// The hero events (see Adventure.SeerHutEvents): army slots 4 / 5 (kind 6), artifacts 7 / 8 / 9 (kind 14), level 10
