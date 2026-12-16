@@ -115,11 +115,107 @@ public static class SeaSurface
         };
         var root = new Node3D { Name = "Sea" };
         root.AddChild(mi);
+        if (patches.Count > 0 && BuildSurf(data) is { } surf) root.AddChild(surf);
         // The mirror plane: 00c45680 averages the visible water's heights (per frame, not ported): the sea's 1.5, or on a
         // map with rivers / lakes only, the mean height of their vertices.
         float mirror = patches.Count > 0 ? SeaGeometry.BaseHeight : (float)rivers.SelectMany(p => p.Vertices).Average(v => v.Height);
         root.AddChild(new SeaReflection(mat, mirror, mesh.GetAabb()) { Name = "Reflection" });
         return root;
+    }
+
+    static Shader? _surfShader;
+
+    /// <summary>
+    /// The coast surf (<see cref="SurfGeometry"/>; CSurfMaterial 0089b640, Malkovsky/Surf.(Material).xdb). Queue 0089a2e0:
+    /// pass 100 with sort byte Priority (100) + 0x1f = 131, after the sea's 130; flags 0x150: alpha blend, z test, no z
+    /// write; not queued in the shadow pass. Vertex shader id 57 (00f71a54, apply 00896890): T = time · 1.6666666e-4
+    /// (c32; the time node in ms, as the anim-water clock), p = frac(v + T): in the first half the landward vertex (v ≥ 1)
+    /// runs out by e · D with e = 1 − (1 − 2p)², opacity e; in the second half both fall back by 0.5 · e · D with
+    /// e = (2p − 1)², opacity 1 − e; texture (frac(u) · 2, floor(u) ≥ 1.5). Pixel shader id 7 (00f71b44): rgb =
+    /// sat(lit · texture) (the shadowed branch not ported: the terrain's lit colour for an upward normal), alpha =
+    /// texture alpha · vertex opacity; war fog and distance fog as the sea.
+    /// </summary>
+    static MeshInstance3D? BuildSurf(TerrainData data)
+    {
+        var patches = SurfGeometry.Build(data);
+        if (patches.Count == 0) return null;
+        var verts = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var disp = new List<Vector2>();
+        var cols = new List<Color>();
+        var idx = new List<int>();
+        foreach (var p in patches)
+        {
+            int b = verts.Count;
+            foreach (var v in p.Vertices)
+            {
+                verts.Add(new Vector3(v.X, v.Z, -v.Y));
+                uvs.Add(new Vector2(v.U, v.V));
+                disp.Add(new Vector2(v.DispX, -v.DispY));
+                cols.Add(new Color(1, 1, 1, v.Alpha / 255f));
+            }
+            foreach (int i in p.Indices) idx.Add(b + i);
+        }
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
+        arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
+        arrays[(int)Mesh.ArrayType.TexUV2] = disp.ToArray();
+        arrays[(int)Mesh.ArrayType.Color] = cols.ToArray();
+        arrays[(int)Mesh.ArrayType.Index] = idx.ToArray();
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        _surfShader ??= new Shader
+        {
+            Code = """
+                shader_type spatial;
+                render_mode unshaded, cull_disabled, specular_disabled, depth_draw_never, blend_mix;
+                #define H5_SCREEN_BLEND
+                #include "res://src/Render/H5Lit.gdshaderinc"
+                uniform sampler2D surf_tex : filter_linear_mipmap, repeat_enable; // raw (gamma-space) texels
+                varying float v_fog;
+                varying float v_war;
+                varying float v_a;
+                varying vec3 v_lit;
+                void vertex() {
+                    float u = UV.x, v = UV.y;
+                    float isb = v >= 1.0 ? 1.0 : 0.0;
+                    vec3 d = vec3(UV2.x, 0.0, UV2.y);
+                    float p = fract(v + TIME * 1000.0 * 1.6666666e-4);
+                    float a;
+                    if (p < 0.5) {
+                        float e = 1.0 - (1.0 - 2.0 * p) * (1.0 - 2.0 * p);
+                        VERTEX += isb * e * d; a = e;
+                    } else {
+                        float e = (2.0 * p - 1.0) * (2.0 * p - 1.0);
+                        VERTEX += isb * d - 0.5 * e * d; a = 1.0 - e;
+                    }
+                    v_a = COLOR.a * a;
+                    UV = vec2(fract(u) * 2.0, floor(u) >= 1.5 ? 1.0 : 0.0);
+                    vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+                    vec3 lit, shadowed;
+                    h5_vertex_colors(vec3(0.0, 1.0, 0.0), lit, shadowed);
+                    v_lit = lit;
+                    v_fog = h5_fog_factor(-(VIEW_MATRIX * vec4(wp, 1.0)).z, wp.y);
+                    v_war = h5_warfog_at(wp);
+                }
+                void fragment() {
+                    vec4 t = texture(surf_tex, UV);
+                    vec3 c = clamp(v_lit * t.rgb, 0.0, 1.0) * v_war;
+                    c = mix(h5_fog_color, c, clamp(v_fog + 1.0 - v_war, 0.0, 1.0));
+                    vec4 b = h5_blend_mix(c, t.a * v_a, H5_SCREEN_DST);
+                    ALBEDO = b.rgb;
+                    ALPHA = b.a;
+                }
+                """,
+        };
+        var m = new ShaderMaterial { Shader = _surfShader, RenderPriority = 1 };
+        if (Game.Instance.LoadTexture("Textures/Test/Malkovsky/Surf.xdb") is { } tex) m.SetShaderParameter("surf_tex", tex);
+        return new MeshInstance3D
+        {
+            Name = "Surf", Mesh = mesh, MaterialOverride = m, Layers = SeaLayer, ExtraCullMargin = 4f,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
     }
 
     static ShaderMaterial Material()
