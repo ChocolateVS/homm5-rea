@@ -440,6 +440,10 @@ public sealed partial class Battle
         // the think: Battle.BeginTurn → AutoMachineTurn): the most valuable visible attacking stack.
         var target = TowerTargets(tower).OrderByDescending(o => (double)o.Count * o.Power).ThenBy(o => o.Id).FirstOrDefault();
         if (target != null) TowerShot(tower, target);
+        // No command (the think 00bbcb40, kind 4: 008d6a70 gave none) → the fallback 00bbcdb8 queues CDefendCreatureCmd
+        // (0054e750, vtable 00e17db8, execute 004e0280): the tower's vf 0x204 (00bff480 → the unit base 00a6b420, as a war
+        // machine's) and the log line (combat vf 0x164 → vf 0x44).
+        else Emit(new Defended(tower.Id));
         if (S.Phase != BattlePhase.Finished) FinishTurn(tower, 0, allowMorale: false);
     }
 
@@ -463,6 +467,7 @@ public sealed partial class Battle
             if (t == null) return "invalid target";
             TowerShot(tower, t);
         }
+        else Emit(new Defended(tower.Id));   // CDefendCreatureCmd 004e0280: vf 0x204 (00bff480 → 00a6b420) and the log line
         EndAction(tower.Id, 0, allowMorale: false);
         return null;
     }

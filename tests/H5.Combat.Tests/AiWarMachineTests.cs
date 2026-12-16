@@ -333,4 +333,21 @@ public class AiWarMachineTests(GameDataFixture f)
         Assert.True(events.Any(e => e is AttackStarted a && towers.Contains(a.Attacker)),
             $"tower turns {events.Count(e => e is TurnStarted t && towers.Contains(t.Actor))}, phase {s.Phase}");
     }
+    [Fact]
+    public void AComputerTowersDefendIsLogged()   // 00bbcdb8 / CDefendCreatureCmd 004e0280: tower vf 0x204 (00a6b420) + the log line
+    {
+        var attacker = ArmySetup.FromHero(f.Db.DuelPresets[0].Hero);
+        var defender = new ArmySetup { Army = { new ArmySlot("CREATURE_ARCHER", 30) } };
+        var s = BattleSetup.Create(f.Db, attacker, defender, 11, skipTactics: true,
+            siege: new SiegeSetup { Town = "TOWN_HEAVEN", FortLevel = 3, TownLevel = 10, TownMaxLevel = 10 });
+        s.AiControlled = new[] { true, true };
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        var tower = s.Units.First(u => u.Alive && Battle.IsSiegeTower(u) && u.Side == 1 && u.BaseInitiative > 0);
+        s.Active = tower.Id;
+        var r = b.Apply(new DefendCmd(tower.Id) { Side = 1 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Contains(r.Events, e => e is Defended d && d.Actor == tower.Id);
+        Assert.NotEqual(tower.Id, s.Active);
+    }
 }
