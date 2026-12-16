@@ -60,13 +60,13 @@ public static class AdvTerrain
     /// <summary>
     /// The land pieces' geometry (patch builder 00b6df40, piece P1; <see cref="RiverGeometry"/>): per tile four triangles
     /// around its centre, refined at half-tile points where chunk 10 is set (00b15090), heights from the record grid with
-    /// the river / lake beds carved by chunk 10 / 128 (00c0e5b0). Normals: our vertex normals read bilinearly (the exe's
-    /// f2 / f3 gradient normals are not ported).
+    /// the river / lake beds carved by chunk 10 / 128 (00c0e5b0). Normals: the record grid's f2 / f3 gradients read
+    /// bilinearly at the vertex, normalize(r3, r2, 1) (009da180 → 009d9bf0; <see cref="RiverGeometry.NormalAt"/>).
     /// </summary>
     static ArrayMesh BuildMesh(TerrainData t, bool[]? holes, Material material)
     {
         int vw = t.Heights.Width, vh = t.Heights.Height;
-        var normals = t.ComputeNormals();
+        var (f2, f3) = RiverGeometry.Gradients(t);
         var rec = RiverGeometry.Records(t);
         var marked = RiverGeometry.Marked(t);
         var verts = new List<Vector3>();
@@ -80,8 +80,8 @@ public static class AdvTerrain
             if (cache.TryGetValue(q, out int i)) return i;
             float x = q.X * 0.25f, y = q.Y * 0.25f; // tile units
             float h = RiverGeometry.HeightAt(rec, 2 * x, 2 * y);
-            float N(int c) => RiverGeometry.Bilerp(vw, vh, (a, b) => c == 0 ? normals[b * vw + a].X : c == 1 ? normals[b * vw + a].Y : normals[b * vw + a].Z, x, y);
-            var n = new Vector3(N(0), N(2), -N(1)).Normalized();
+            var (nx, ny, nz) = RiverGeometry.NormalAt(f2, f3, 2 * x, 2 * y);
+            var n = new Vector3(nx, nz, -ny);
             i = verts.Count; cache[q] = i;
             verts.Add(new Vector3(x * AdvWorld.Unit, h, -y * AdvWorld.Unit));
             norms.Add(n);
@@ -218,6 +218,10 @@ public static class AdvTerrain
         mat.SetShaderParameter("layer_count", count);
         mat.SetShaderParameter("tiles_per_texture", TerrainBuilder.TilesPerTexture);
 
+        // The land layers' vertex weights as the land piece P1's vertices carry them (009da180): 009da3e0 reads the four
+        // corner weights remapped by 009da4c0 (terra_quality row 0: min(255, 2w)) bilinearly; the texture's linear
+        // filter does that read here. (009da180 then scales by (0x18 − v) · 2 >> 4 with v = 0x10 unless the piece's
+        // +0x54 is set — ×1 — and keeps a non-zero weight at least 1: not reproduced.)
         // One array texture for the weights (four layers per slice), not one texture each: with eight more samplers
         // the shader reached the unit the Compatibility renderer keeps for its shadow map (16 units in WebGL 2; "two
         // textures of different types use the same sampler location", the map's ground stayed black in the browser).
@@ -235,7 +239,7 @@ public static class AdvTerrain
                 if (drawnAsWater.Contains(layer)) continue; // drawn by the water pieces (P2), not the land pieces (P1)
                 for (int y = 0; y < vh; y++)
                 for (int x = 0; x < vw; x++)
-                    data[(y * vw + x) * 4 + c] = x < src.Width && y < src.Height ? src[x, y] : (byte)0;
+                    data[(y * vw + x) * 4 + c] = x < src.Width && y < src.Height ? (byte)RiverGeometry.Remap(src[x, y]) : (byte)0;
             }
             slices.Add(Image.CreateFromData(vw, vh, false, Image.Format.Rgba8, data));
         }

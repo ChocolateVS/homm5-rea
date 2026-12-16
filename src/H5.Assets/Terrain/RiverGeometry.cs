@@ -49,14 +49,66 @@ public static class RiverGeometry
         t.HalfTileMap is { } m && m.Width == 2 * t.TilesX + 1 && m.Height == 2 * t.TilesY + 1 ? m : null;
 
     /// <summary>The record grid's f0: (2W+1)×(2H+1) heights, the beds carved by chunk 10.</summary>
-    public static Grid<float> Records(TerrainData t)
+    public static Grid<float> Records(TerrainData t) => Records(t, (x, y) => t.Heights[x, y]);
+
+    /// <summary>
+    /// The record grid's f1 (00c0e5b0): the vertex height minus chunk 7 · k (k = 1.125 when STerrainInfo +0x64 — chunk 14,
+    /// the floor flag — is set, else 0.125), its midpoints averaged and the beds carved as f0. Only its differences are
+    /// used here (the gradients f2 / f3), so the absent chunk 7 (a constant fill from the load 00c0faa0) is taken as 0.
+    /// </summary>
+    public static Grid<float> Records1(TerrainData t)
+    {
+        float k = t.Flags14 != 0 ? 1.125f : 0.125f;
+        var c7 = t.VertexFlags;
+        return Records(t, (x, y) =>
+        {
+            float b = c7 == null ? 0f : c7[Math.Min(x, c7.Width - 1), Math.Min(y, c7.Height - 1)];
+            return t.Heights[x, y] - b * k;
+        });
+    }
+
+    /// <summary>
+    /// The record grid's gradients (00c0e5b0, last loop): for the inner records (1 ≤ x &lt; 2W, 1 ≤ y &lt; 2H)
+    /// f2 = f1(x, y − 1) − f1(x, y + 1) and f3 = f1(x − 1, y) − f1(x + 1, y). The border records' f2 / f3 are not
+    /// written there (their initial value in the allocation 004f8210 is not traced; 0 here).
+    /// </summary>
+    public static (Grid<float> F2, Grid<float> F3) Gradients(TerrainData t)
+    {
+        var f1 = Records1(t);
+        int w = f1.Width, h = f1.Height;
+        var f2 = new float[w * h];
+        var f3 = new float[w * h];
+        for (int y = 1; y < h - 1; y++)
+        for (int x = 1; x < w - 1; x++)
+        {
+            f2[y * w + x] = f1[x, y - 1] - f1[x, y + 1];
+            f3[y * w + x] = f1[x - 1, y] - f1[x + 1, y];
+        }
+        return (new Grid<float>(w, h, f2), new Grid<float>(w, h, f3));
+    }
+
+    /// <summary>
+    /// The terrain vertex normal at a point in half-tile units, in map axes (x, y, z up): the tessellator's vertices
+    /// (00b15410) carry (0, 0, 1); 009d9bf0 adds the record grid's gradients read bilinearly (009d9f40, the same cell as
+    /// the height) as (r3, r2, 0) and normalizes (004737e0). (It then packs the normal into bytes, (n + 1) · 0x00e663bc;
+    /// not reproduced.)
+    /// </summary>
+    public static (float X, float Y, float Z) NormalAt(Grid<float> f2, Grid<float> f3, float x, float y)
+    {
+        float gx = Bilerp(f3.Width, f3.Height, (i, j) => f3[i, j], x, y);
+        float gy = Bilerp(f2.Width, f2.Height, (i, j) => f2[i, j], x, y);
+        float len = MathF.Sqrt(gx * gx + gy * gy + 1f);
+        return (gx / len, gy / len, 1f / len);
+    }
+
+    static Grid<float> Records(TerrainData t, Func<int, int, float> vertex)
     {
         int w = 2 * t.TilesX + 1, h = 2 * t.TilesY + 1;
         var f = new float[w * h];
         var hg = t.Heights;
         for (int y = 0; y < h; y += 2)
         for (int x = 0; x < w; x += 2)
-            f[y * w + x] = hg[Math.Min(x / 2, hg.Width - 1), Math.Min(y / 2, hg.Height - 1)];
+            f[y * w + x] = vertex(Math.Min(x / 2, hg.Width - 1), Math.Min(y / 2, hg.Height - 1));
         for (int y = 0; y < h; y += 2)
         for (int x = 1; x < w; x += 2)
             f[y * w + x] = (f[y * w + x - 1] + f[y * w + x + 1]) * 0.5f;
@@ -123,8 +175,19 @@ public static class RiverGeometry
         return m == null ? (_, _) => false : (x, y) => x >= 0 && y >= 0 && x < m.Width && y < m.Height && m[x, y] != 0;
     }
 
-    /// <summary>Remap of a layer weight by 009da4c0 with the terra_quality row (0, 16) (table 00f48348).</summary>
-    public static int Remap(byte b) => Math.Min(255, b * 16 >> 3);
+    /// <summary>
+    /// 009da4c0's (subtract, multiply) rows (table 00f48348), indexed by the console variable terra_quality
+    /// (DAT_010008bc, registered by 009d9360 with the default 0; both data sets' profiles/default_profile/user_a2.cfg
+    /// say <c>setvar terra_quality = 0</c>).
+    /// </summary>
+    public static readonly (int Sub, int Mul)[] TerraQualityRows = { (0, 16), (10, 20), (20, 24), (30, 28), (40, 32) };
+
+    /// <summary>Remap of a layer weight by 009da4c0: min(255, mul · max(0, b − sub) &gt;&gt; 3) with the terra_quality row (default 0: (0, 16), i.e. min(255, 2b)).</summary>
+    public static int Remap(byte b, int terraQuality = 0)
+    {
+        var (sub, mul) = TerraQualityRows[terraQuality];
+        return Math.Min(255, mul * Math.Max(0, b - sub) >> 3);
+    }
 
     /// <summary>
     /// The water pieces (P2) of every patch for the layers <paramref name="waterLayers"/> (kind 1), top layer first.

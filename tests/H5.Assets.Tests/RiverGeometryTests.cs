@@ -30,6 +30,53 @@ public class RiverGeometryTests
     }
 
     [Fact]
+    public void TheVertexNormalIsTheRecordGradientsAddedToUp()
+    {
+        // 2×2 tiles, a ramp of 1 per tile along x: f1 along x = 0, 0.5, 1, 1.5, 2 → f3 = f1(x − 1) − f1(x + 1) = −1 inside.
+        var t = new TerrainData { TilesX = 2, TilesY = 2, Heights = new Grid<float>(3, 3, new float[] { 0, 1, 2, 0, 1, 2, 0, 1, 2 }) };
+        var (f2, f3) = RiverGeometry.Gradients(t);
+        Assert.Equal(-1f, f3[2, 2]);
+        Assert.Equal(0f, f2[2, 2]);
+        Assert.Equal(0f, f3[0, 2]); // border records: not written by 00c0e5b0
+        var (x, y, z) = RiverGeometry.NormalAt(f2, f3, 2, 2);
+        Assert.Equal(-MathF.Sqrt(0.5f), x, 5);
+        Assert.Equal(0f, y, 5);
+        Assert.Equal(MathF.Sqrt(0.5f), z, 5);
+    }
+
+    [Fact]
+    public void TheGradientsComeFromF1WithChunk7AndTheCarvedBeds()
+    {
+        // Flat ground, chunk 7 = 16, 8, 0 along y on an underground floor (k = 1.125): f1 rows −18, −13.5, −9, −4.5, 0.
+        var t = new TerrainData
+        {
+            TilesX = 2, TilesY = 2, Flags14 = 1,
+            Heights = new Grid<float>(3, 3, new float[9]),
+            VertexFlags = new Grid<byte>(3, 3, new byte[] { 16, 16, 16, 8, 8, 8, 0, 0, 0 }),
+        };
+        var (f2, _) = RiverGeometry.Gradients(t);
+        Assert.Equal(-9f, f2[2, 2]);
+        Assert.Equal(-9f, f2[2, 1]);
+        // The river's bed (chunk 10 = 255 on half-tile row 8) is carved into f1 as into f0.
+        var (r2, r3) = RiverGeometry.Gradients(River());
+        Assert.Equal(255f / 128f, r2[3, 7]);
+        Assert.Equal(-255f / 128f, r2[3, 9]);
+        Assert.Equal(0f, r3[3, 8]);
+    }
+
+    [Fact]
+    public void TheLayerWeightRemapFollowsTheTerraQualityRow()
+    {
+        // Row 0 (the default): min(255, 2b); row 4 (40, 32): min(255, 4 · (b − 40)).
+        Assert.Equal(0, RiverGeometry.Remap(0));
+        Assert.Equal(200, RiverGeometry.Remap(100));
+        Assert.Equal(255, RiverGeometry.Remap(128));
+        Assert.Equal(0, RiverGeometry.Remap(30, 4));
+        Assert.Equal(40, RiverGeometry.Remap(50, 4));
+        Assert.Equal(37, RiverGeometry.Remap(25, 1)); // 20 · 15 >> 3
+    }
+
+    [Fact]
     public void AnUnmarkedTileIsFourTrianglesAroundItsCentre()
     {
         var tris = RiverGeometry.TileTriangles(0, 0, (_, _) => false).ToList();
