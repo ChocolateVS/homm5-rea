@@ -12,7 +12,7 @@ defaults worldid6). Every map-object class is traced; the replay `WorldIds.Compu
 takes the game's random picks (random towns, dwellings, monsters, artifacts, an abandoned mine's variant, a generated
 army's stacks) from the set-up and stops only at a construction whose count is still open: a count that hangs on a
 tracker draw (abandoned mine variant, generated army) AFTER an object whose visual starts are not replayed (a
-placeholder hero a campaign extra fills, a random monster of two group files — see "Render-side tracker draws"), a
+placeholder hero a campaign extra fills — see "Render-side tracker draws"), a
 HERO_CLASS_NONE placeholder hero a campaign extra fills (one no extra fills makes nothing, worldid7). A new game of a map traced to the end hands
 each object its id before the object's own set-up (`Adventure.SetupObjects`, `AdvState.WorldIds`), and every
 per-object hashed stream keys on it (`Adventure.WorldId`); other maps (and older saves) keep the map index.
@@ -22,7 +22,8 @@ whose visual starts are not replayed. Through the game start (worldid7): the tra
 the passes — the map heroes' ships (0041ad00), the reserve heroes' armies, the start heroes' draws, armies and map
 objects (008e3900) — on every one of those maps of both sets (`WorldIdsTests.EveryMapIsTracedThroughTheGameStart`,
 `Adventure.StartTrackerGap`); the ids of after-pass objects (regions, start heroes, objectives: hero income ids) are
-still not modelled, and the game-start scripts' random() source is a GAP (below). A map without
+still not modelled. The scripts' random() has its own generator seeded with the world seed, never the tracker
+(worldid8, below). A map without
 an active player (A2C3M5) is refused at the set-up (`MapNotPlayableException`; the exe's 00705de0 → 00705800 → 007c2ce0)
 instead of the index error it gave. No campaign lists A2C3M5 (campaign A2C3 ends at A2C3M4; the folder has no
 map-tag.xdb a MissionTag could name), so the refusal cuts off no campaign start (`MapStartTests.EveryCampaignMission…`).
@@ -160,9 +161,13 @@ Every reduction is an unsigned DIV of the raw draw (MS LCG twice, (s2 << 6) ^ (s
 5. after the passes: the reserve heroes' generated armies, the start-hero seeds and their armies, the town-less
    position draws, the Grail pick; then the game start's scripts. Render starts after the passes (worldid7): the map
    heroes' ships (0041ad00) before the reserve heroes, each start hero's map object after his army. The scripts' random()
-   (advmap 005dfc30 → IAdventureMap vf 0xc = CWorldScriptSystem 0098d090 → its +0x10 vf 0x10) draws from an object
-   the factory-made script system (0099ae60 → 0099a820, +0x10 = 0 in the constructor) gets later: not identified, GAP —
-   whether a map's start script draws on the tracker stays open (`Adventure.StartTrackerGap` covers the set-up only).
+   (advmap 005dfc30 → IAdventureMap vf 0xc = CWorldScriptSystem 0098d090 → its +0x10 vf 0x10 = 008c0470) is NOT on the
+   tracker (worldid8): the world's script system is made by the world ctor 009978d0 (00997e84: 009911d0, world +0x1d0;
+   the factory 0099ae60 → 0099a820 only serves loading), and its +0x10 (a CPtr<IRandomGenerator>, serializer 0099e240
+   field 4) is a fresh CRandomGenerator (008c06c0 → 008c05f0, ECX = 0: not registered with the tracker) that 00992d00
+   (world vf 0x200 = 009941a0, from 00c9fa80 at 00ca01c8, when it loads advmap-startup.lua and the map script) seeds
+   with the world seed (vf 4 = 008c07b0 ← world vf 0x124 = +0x50). Ours: `AdvState.ScriptRandom`. A start script's
+   random() therefore leaves the tracker stream alone.
 Not on the tracker: random artifacts (008e7a40 position hash), random dwellings' race (world-seed hash), hero set-up
 and the moons (world-seed hash).
 
@@ -256,7 +261,9 @@ Where the starts are (TRACED unless said):
   returns 0 before it makes anything and 0041ce20 makes no hero, no map object, no id and no draw (worldid7, TRACED;
   `WorldIds.IFacts.PlaceholderFilled`, in pass order as our `NextCampaignExtra`).
 - GAP (the replay marks the stream untraced from the first such object on, `Adventure.VisualGap`): a placeholder hero
-  a campaign extra fills, a random monster that may pick a creature of two group files.
+  a campaign extra fills. (A random monster that picks a creature of two group files is traced, worldid8: 0041ca20
+  hands 004effd0 the drawn entry's shared, so the visual takes the file of the group it was drawn from —
+  `AdventureDb.MonsterGroupFiles`; a GAP remains only for a MONSTER_* group with no entries.)
 A direct-call scan from 0041e600 finds no other start site (00a80000, 00ce1160, 008b2550 / 008b23e0, 00cd5be0,
 004ef190, 008df730, 00452930; virtual vf 0x110 sites 004ef3f2, 00ce12df, 00452a69, 00451d56, 009a7767).
 With the starts replayed, an abandoned mine's guard variant and a generated army's stack count are taken from the

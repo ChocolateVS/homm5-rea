@@ -63,9 +63,11 @@ public sealed partial class Adventure
         Core.Creatures.TryGetValue(creature, out var c) && c.MonsterSharedPath is { } p && Db.Catalog.Get(p) is { Raw: not null } sh ? sh : null;
 
     /// <summary>004effd0's base part: a placed monster is built on the map's shared, a random one on the picked group
-    /// entry (0041ca20 hands 004effd0 the SAdvMapMonsterShared it drew).</summary>
-    void MonsterBaseVisual(MapObject o, string creature) =>
-        BaseVisual(o.Creature != null ? o.Shared : Db.MonsterGroupShared.TryGetValue(creature, out var p) ? Db.Catalog.Get(p) : SharedDef.Empty);
+    /// entry (0041ca20 hands 004effd0 the SAdvMapMonsterShared it drew: that group's file, also for a creature that
+    /// another group gives through another file).</summary>
+    void MonsterBaseVisual(MapObject o, string creature, string? groupFile) =>
+        BaseVisual(o.Creature != null ? o.Shared : groupFile != null ? Db.Catalog.Get(groupFile)
+            : Db.MonsterGroupShared.TryGetValue(creature, out var p) ? Db.Catalog.Get(p) : SharedDef.Empty);
 
     /// <summary>
     /// 004ef190 (004f06c9, after the stacks): 00ce1160 → vf 0x110 (00ce08b0), then vf 0x110 again (004ef3f2), with the
@@ -255,24 +257,24 @@ public sealed partial class Adventure
     /// </summary>
     string? VisualGap(MapObject o) => o.Kind switch
     {
-        ObjectKind.Monster when o.Creature == null && !RandomMonsterVisualsTraced => "a random monster: a group creature of two group files may be picked",
+        ObjectKind.Monster when o.Creature == null && !RandomMonsterVisualsTraced => "a random monster: a group without entries",
         // A placeholder no campaign extra fills makes nothing (0041cc60 returns 0 first); a filled one is not followed.
         ObjectKind.Hero when PlayerByIndex(o.Owner) != null && (o.Hero == null || o.Hero.Class == ""
             || o.Hero.Class == "HERO_CLASS_NONE" && PlaceholderFilled(o)) => "a placeholder hero filled by a campaign extra hero (0041cc60)",
         _ => null,
     };
 
-    /// <summary>Every creature a random monster can be (the MONSTER_* groups) has one group file.</summary>
-    bool RandomMonsterVisualsTraced => _randomMonsterVisuals ??= Db.MonsterGroups.Count > 0 && Db.MonsterGroupSharedAmbiguous.Count == 0
-        && Db.MonsterGroups.Values.All(g => g.Count > 0);
+    /// <summary>Every MONSTER_* group has entries (each drawn entry brings its own file, so a creature of two group files
+    /// is traced too).</summary>
+    bool RandomMonsterVisualsTraced => _randomMonsterVisuals ??= Db.MonsterGroups.Count > 0 && Db.MonsterGroups.Values.All(g => g.Count > 0);
     bool? _randomMonsterVisuals;
 
     /// <summary>
     /// Why the new game's tracker stream is not the exe's up to the end of the start heroes (0041bf80, the last setup
     /// step before the moons, objectives and the Grail), null when every draw on the way is replayed: the passes' visual
     /// starts and gameplay draws, the map heroes' ships (0041ad00), the reserve and start heroes' armies and the start
-    /// heroes' map objects. Not covered: the game-start scripts (map Lua: random() → IAdventureMap vf 0xc = 0098d090 →
-    /// the script system's +0x10 vf 0x10, an object not identified: GAP).
+    /// heroes' map objects. The game-start scripts' random() is not on the tracker (0098d090 → the script system's own
+    /// generator, <see cref="State.AdvState.ScriptRandom"/>).
     /// </summary>
     public string? StartTrackerGap => FirstVisualGap == int.MaxValue ? null
         : $"object #{FirstVisualGap}: {VisualGap(Map.Objects.First(o => o.Index == FirstVisualGap))}";

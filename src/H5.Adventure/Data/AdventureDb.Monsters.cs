@@ -19,6 +19,10 @@ public sealed partial class AdventureDb
     /// <see cref="MonsterGroupSharedAmbiguous"/>.</summary>
     public Dictionary<string, string> MonsterGroupShared { get; } = new(StringComparer.Ordinal);
     public HashSet<string> MonsterGroupSharedAmbiguous { get; } = new(StringComparer.Ordinal);
+    /// <summary>Per group, the AdvMapMonsterShared file of each entry of <see cref="MonsterGroups"/> (same order): 0041ca20
+    /// builds the random monster on the entry it draws, so a creature two groups give through different files takes
+    /// the file of the group it was drawn from.</summary>
+    public Dictionary<string, List<string>> MonsterGroupFiles { get; } = new(StringComparer.Ordinal);
 
     const string RpgRoot = "GameMechanics/RPGStats/RPGRoot.xdb";
 
@@ -32,6 +36,7 @@ public sealed partial class AdventureDb
             var group = XdbRef.Parse((string?)item.Element("Group")?.Attribute("href"), RpgRoot).Path;
             if (group.Length == 0 || !x.FileSystem.Exists(group)) continue;
             var list = new List<string>();
+            var files = new List<string>();
             foreach (var link in x.Load(group).Root?.Element("links")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
             {
                 var shared = XdbRef.Parse((string?)link.Attribute("href"), group).Path;
@@ -40,10 +45,12 @@ public sealed partial class AdventureDb
                 if (creature is not { Length: > 0 } || creature == "CREATURE_UNKNOWN" || !Core.Creatures.TryGetValue(creature, out var cd)) continue;
                 if (!cd.Stock || !SubjectOfRandomGeneration(x, cd)) continue;
                 list.Add(creature);
+                files.Add(shared);
                 if (MonsterGroupShared.TryGetValue(creature, out var seen) && !string.Equals(seen, shared, StringComparison.OrdinalIgnoreCase)) MonsterGroupSharedAmbiguous.Add(creature);
                 else MonsterGroupShared[creature] = shared;
             }
             MonsterGroups[id] = list;
+            MonsterGroupFiles[id] = files;
         }
     }
 

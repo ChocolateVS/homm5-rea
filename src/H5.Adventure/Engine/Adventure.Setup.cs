@@ -23,6 +23,8 @@ public sealed partial class Adventure
         var s = new AdvState { MapId = map.Id, Rng = new Rng(setup.Seed), Tracker = unchecked((int)setup.Seed), Difficulty = Math.Clamp(setup.Difficulty, 0, 3), Campaign = setup.Campaign, Networked = setup.Networked };
         // 00c9faff..00c9fb12, 00997be9: the version tracker is seeded with the game seed; its first draw is the world seed.
         s.WorldSeed = unchecked((int)ExeHashRandom.TrackerNext(ref s.Tracker));
+        // 00992d00 (world vf 0x200 at 00ca01c8): the scripts' own generator, seeded with the world seed (+0x50).
+        s.ScriptRandom = s.WorldSeed;
         var g = new Adventure(db, map, s);
         g._ev = new List<AdvEvent>();
         g.GhostMode = setup.GhostMode;
@@ -165,7 +167,7 @@ public sealed partial class Adventure
             if (mp.MainTownUid != null && Map.Objects.Any(o => o.Kind == ObjectKind.Town && o.Uid == mp.MainTownUid)) continue;
             var cand = Map.Objects.Where(o => o.Kind == ObjectKind.Town && o.Owner == p.Index
                 && (o.PlacedTownType ?? o.TownType) is var t && (t == p.Race || t == RandomTownType)).ToList();
-            if (cand.Count > 0) p.DrawnStartTown = _drawnStartTowns[p.Index] = cand[(int)(TrackerDraw() % (uint)cand.Count)].Index;
+            if (cand.Count > 0) _drawnStartTowns[p.Index] = cand[(int)(TrackerDraw() % (uint)cand.Count)].Index;
         }
     }
 
@@ -384,11 +386,12 @@ public sealed partial class Adventure
                     // AdditionalStacks item (Creature, CustomAmount, Amount, Amount2) by 004ee750(..., 0).
                     var os = S.Obj(o.Index);
                     int mult = 0;
-                    var creature = o.Creature ?? RandomMonster(o.MonsterRandomLevel, o.RacesRandomGroupId, out mult);
+                    string? groupFile = null;
+                    var creature = o.Creature ?? RandomMonster(o.MonsterRandomLevel, o.RacesRandomGroupId, out mult, out groupFile);
                     // 0041ca20 returns 0 when the races filter leaves no candidate: no monster is created.
                     if (creature == null) { os.Removed = true; break; }
                     os.Creature = creature;
-                    if (_newGamePass) MonsterBaseVisual(o, creature);   // 004effd0's base part, before the stack sizes
+                    if (_newGamePass) MonsterBaseVisual(o, creature, groupFile);   // 004effd0's base part, before the stack sizes
                     os.Guards.Add(new Stack(creature, MonsterStackCount(creature, o.CustomAmount, o.Amount, o.Amount2, mult)));
                     for (int i = 0; i < o.AdditionalStacks.Count; i++)
                     {
@@ -956,24 +959,38 @@ public sealed partial class Adventure
     /// candidate left 0041ca20 returns 0 and no monster is made (null here).
     /// Both draws are the version tracker's (floor record [0] = world vf 0x94; 0041ca58, 0041cb63).
     /// </summary>
-    string? RandomMonster(int level, int racesGroup, out int mult)
+    string? RandomMonster(int level, int racesGroup, out int mult) => RandomMonster(level, racesGroup, out mult, out _);
+
+    /// <param name="file">The drawn group entry's AdvMapMonsterShared file (null without group data).</param>
+    string? RandomMonster(int level, int racesGroup, out int mult, out string? file)
     {
         mult = 1;
+        file = null;
         string primary = level is >= 1 and <= 7 ? $"MONSTER_{level}" : "MONSTER_ANY";
         string? lower = level is >= 2 and <= 7 ? $"MONSTER_{level - 1}" : null;
+        string group = primary;
         var pool = Db.MonsterGroups.GetValueOrDefault(primary);
         if (lower != null && Db.MonsterGroups.TryGetValue(lower, out var low) &&
             UnitDraw(TrackerDraw()) < (float)Db.Stats.Get("adventure/Respawn/MonsterDowngradeProb", 0.05))
         {
             pool = low;
+            group = lower;
             mult = 2;
         }
+        var files = pool == null ? null : Db.MonsterGroupFiles.GetValueOrDefault(group);
         if (pool != null && racesGroup >= 0 && racesGroup < Map.RacesRandomGroups.Count && Map.RacesRandomGroups[racesGroup] is { Count: > 0 } banned)
         {
-            pool = pool.Where(c => !banned.Contains(Core.Creatures[c].Town)).ToList();
-            if (pool.Count == 0) return null;
+            var keep = Enumerable.Range(0, pool.Count).Where(i => !banned.Contains(Core.Creatures[pool[i]].Town)).ToList();
+            if (keep.Count == 0) return null;
+            pool = keep.Select(i => pool[i]).ToList();
+            files = files == null ? null : keep.Select(i => files[i]).ToList();
         }
-        if (pool is { Count: > 0 }) return pool[(int)(TrackerDraw() % (uint)pool.Count)];
+        if (pool is { Count: > 0 })
+        {
+            int k = (int)(TrackerDraw() % (uint)pool.Count);
+            file = files?[k];
+            return pool[k];
+        }
         // No group data: any stock creature of the tier with a map model.
         var any = Core.Creatures.Values
             .Where(c => c.Stock && c.WeeklyGrowth > 0 && c.Id != "CREATURE_UNKNOWN" && c.MonsterSharedPath != null && (level is 0 or 8 || c.Tier == level))

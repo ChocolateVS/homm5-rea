@@ -1,3 +1,4 @@
+using H5.Adventure.Engine;
 using H5.Adventure.Map;
 using H5.Adventure.State;
 using H5.Scripting.Lua;
@@ -96,13 +97,20 @@ public sealed partial class AdventureScripting
 
     void RegisterAdventureApi()
     {
-        // advmap overrides the base random(): it uses the game's synchronised generator.
-        // 0x005dfc30: top < 1 is an error; otherwise IAdventureMap vf0xc(top).
+        // advmap overrides the base random(). 0x005dfc30: top < 1 is an error; otherwise IAdventureMap vf 0xc(top) =
+        // 0098d090 → the script system's own generator (+0x10) vf 0x10 = 008c0470: one MS-LCG double step, unsigned % top
+        // (AdvState.ScriptRandom; seeded with the world seed by 00992d00; not the tracker).
         Reg("random", c =>
         {
             int top = c.Int(0);
             if (top < 1) throw c.Error("Random`s top must be positive");
-            c.Return((double)(int)((uint)S.Rng.NextU64() % (uint)top));
+            if (S.ScriptRandom is int st)
+            {
+                uint r = ExeHashRandom.TrackerNext(ref st) % (uint)top;
+                S.ScriptRandom = st;
+                c.Return((double)(int)r);
+            }
+            else c.Return((double)(int)((uint)S.Rng.NextU64() % (uint)top));   // states saved before ScriptRandom
         });
 
         RegisterGameApi();

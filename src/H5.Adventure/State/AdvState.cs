@@ -99,9 +99,6 @@ public sealed class PlayerState
     public bool Human;
     public bool Alive = true;
     public Purse Purse = new();
-    /// <summary>The start town 00c9f7b0 drew for this player when the map sets no MainTown (it writes the pick into the map
-    /// player record's MainTown); −1 none or not drawn (also saves from before it was kept).</summary>
-    public int DrawnStartTown = -1;
     /// <summary>Explored tiles per floor (bit per tile, row-major).</summary>
     public List<bool[]> Explored = new();
     /// <summary>Hero definition ids offered in this player's taverns this week (2 slots).</summary>
@@ -858,6 +855,14 @@ public sealed class AdvState
     /// 0x98 continues it (docs/rules/WORLD_IDS.md "Tracker draws"). 0 in states saved before it existed.
     /// </summary>
     public int Tracker;
+    /// <summary>
+    /// The state of the adventure scripts' generator, CWorldScriptSystem +0x10 (a CRandomGenerator, 008c06c0 → 008c05f0,
+    /// not registered with the tracker): world vf 0x200 = 009941a0 → 00992d00 makes it when it loads the map scripts and
+    /// seeds it (vf 4 = 008c07b0) with <see cref="WorldSeed"/> (world vf 0x124 = +0x50); advmap random(top) (005dfc30 →
+    /// IAdventureMap vf 0xc = 0098d090 → its vf 0x10 = 008c0470) draws on it, never on the tracker. Null in states saved
+    /// before it existed (their random() keeps drawing on <see cref="Rng"/>).
+    /// </summary>
+    public int? ScriptRandom;
     /// <summary>
     /// The exe's world id (object +8) of each map object, by map index, as the new game gives them (docs/rules/WORLD_IDS.md,
     /// <see cref="Engine.WorldIds"/>); the key of the per-object hashed streams. Null when the map's ids are not traced to

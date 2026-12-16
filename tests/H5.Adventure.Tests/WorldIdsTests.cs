@@ -9,7 +9,7 @@ namespace H5.Adventure.Tests;
 /// object, no reuse before the first commit 0041f58a. The replay stops at the first count that is not traced.
 /// </summary>
 [Collection("adv")]
-public class WorldIdsTests(Fixture f)
+public class WorldIdsTests(Fixture f, Xunit.Abstractions.ITestOutputHelper output)
 {
     /// <summary>The world (id 1) and its constructor's 11 objects, 8 players x 5, then 0041ecd0's 40 before the floors.</summary>
     [Fact]
@@ -187,7 +187,7 @@ public class WorldIdsTests(Fixture f)
         var maps = MapCatalog.All(f.Fs, f.Install);
         Require.That(maps.Count > 0, "maps");
         var failed = new List<string>();
-        int n = 0;
+        int n = 0, ids = 0, tracker = 0, scripts = 0;
         foreach (var r in maps)
         {
             var m = f.Loader.Load(r);
@@ -196,9 +196,14 @@ public class WorldIdsTests(Fixture f)
             if (setup.Players.Count == 0) continue;   // refused at the set-up (MapNotPlayableException)
             var g = Engine.Adventure.NewGame(f.Db, m, setup).Game;
             n++;
-            if (g.WorldIdTrace?.Gap is { } gap) failed.Add($"{r.Id}: ids: {gap}");
-            if (g.StartTrackerGap is { } tg) failed.Add($"{r.Id}: tracker: {tg}");
+            if (g.WorldIdTrace?.Gap is { } gap) failed.Add($"{r.Id}: ids: {gap}"); else ids++;
+            if (g.StartTrackerGap is { } tg) failed.Add($"{r.Id}: tracker: {tg}"); else tracker++;
+            if (g.S.ScriptRandom == g.S.WorldSeed) scripts++;
         }
+        // Coverage per data set (run once per set): ids through the passes, the tracker through the start heroes, and the
+        // scripts' own generator seeded with the world seed (00992d00).
+        output.WriteLine($"{Environment.GetEnvironmentVariable("H5_GAME_DIR") ?? "default data"}: {n} maps start; ids traced {ids}, " +
+            $"tracker traced {tracker}, script generator seeded {scripts}");
         Assert.True(n > 0);
         Assert.True(failed.Count == 0, $"{failed.Count} of {n} maps not traced:\n" + string.Join("\n", failed));
     }
