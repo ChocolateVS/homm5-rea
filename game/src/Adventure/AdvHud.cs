@@ -48,7 +48,7 @@ public partial class AdvHud : Control
             Screen.SetVisible(hidden, false);
 
         var bus = Screen.Bus;
-        bus.On("JogDialButton", _screen.EndTurn);
+        bus.On("JogDialButton", _screen.JogDialButton);
         bus.On("MB_Next_Hero", _screen.NextHero);
         bus.On("MB_Move_Hero", _screen.MoveSelectedHero);
         bus.On("flip_floor", _screen.FlipFloor);
@@ -58,7 +58,7 @@ public partial class AdvHud : Control
         bus.On("input_adv_show_kingdom_overview", _screen.KingdomOverviewKey);
         bus.On("input_open_puzzle_map", _screen.PuzzleMapKey);
         bus.On("open_puzzle_map", _screen.ShowPuzzleMap);
-        bus.On("SpellBookWindow", () => _screen.OpenAdventureSpellbook());
+        bus.On("SpellBookWindow", _screen.SpellBookButton);
         bus.On("show_minimap", () => Toggle("Minimap"));
         bus.On("show_res_bar", () => Toggle("resource-bar"));
         bus.On("show_list_bar", () => Toggle("TownHeroPanel"));
@@ -69,6 +69,32 @@ public partial class AdvHud : Control
 
         BuildListDecorations();
         BuildMinimap();
+    }
+
+    static readonly string[] JogButtons = { "OnJog-Menu", "OnJog-MoveHero", "OnJog-NextHero", "OnJog-Scenario", "OnJog-Spellbook", "OnJog-Underground" };
+    bool _ghostLook;
+    string? _spellbookTip;
+
+    /// <summary>
+    /// The Ghost Mode look of the jog dial (00597d70 → 00595bb0 → 0058c1b0 whenever "the local player is a ghost" (00603560,
+    /// controller vf 0x44 == 2) changes): the six OnJog buttons take button state 1 (their Ghost_Normal / Ghost_Pushed /
+    /// GhostDisabled visuals), JogDialButton hides and GhostGuard (its spot, message JogDialButton with IntParam 1)
+    /// shows; the spell book window's tooltip becomes ghost_dispell_tooltip (Texts.(WindowRelatedTexts)) and is restored
+    /// after. OnJog-DigGrail is not touched.
+    /// </summary>
+    public void SetGhostLook(bool ghost)
+    {
+        if (ghost == _ghostLook) return;
+        _ghostLook = ghost;
+        foreach (var name in JogButtons)
+            Screen.Find(name)?.SetState(ghost ? 1 : 0);
+        Screen.SetVisible("JogDialButton", !ghost);
+        Screen.SetVisible("GhostGuard", ghost);
+        if (Screen.Find("OnJog-Spellbook") is { } book)
+        {
+            _spellbookTip ??= book.TooltipKey;
+            book.SetTooltip(ghost ? UiGameRoot.RelatedTextAt("UI/AdventureScreen-heavy/Texts.(WindowRelatedTexts).xdb", "ghost_dispell_tooltip") ?? _spellbookTip : _spellbookTip);
+        }
     }
 
     void Toggle(string window)
@@ -143,6 +169,9 @@ public partial class AdvHud : Control
     {
         var s = _screen.Session.S;
         var me = _screen.Session.Human;
+        // 0058ccb0: JogDialButton and GhostGuard both show the day of the week (world vf 0xa8 % 7; GhostGuard_Normal_i / _Pushed_i).
+        Screen.Find("JogDialButton")?.SetState(s.DayOfWeek - 1);
+        Screen.Find("GhostGuard")?.SetState(s.DayOfWeek - 1);
         for (int i = 0; i < 7; i++)
             Screen.Find($"resource-bar/{ResourceNames[i]}")?.SetText($"<center>{me.Purse[i]}");
 

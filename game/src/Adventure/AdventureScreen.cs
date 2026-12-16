@@ -506,6 +506,25 @@ public partial class AdventureScreen : Control
     /// <summary>The local player is in ghost mode (exe: player +0x3c vf 0x44 == 2, tested by 00603560 / 005b21d0).</summary>
     internal bool InGhostMode => GetNodeOrNull<AdvNet.GhostController>("GhostController")?.IsActive == true;
 
+    AdvNet.GhostController? Ghosts => GetNodeOrNull<AdvNet.GhostController>("GhostController");
+
+    /// <summary>
+    /// The JogDialButton message (0058fa20; GhostGuard sends it too, IntParam 1): in ghost mode the ghost guard (005a56a0:
+    /// targeting spell 0xF3 SPELL_GHOST_GUARD with the active ghost), else the end of the turn.
+    /// </summary>
+    public void JogDialButton()
+    {
+        if (InGhostMode) { Ghosts!.BeginCast(AdvNet.GhostController.SpellGuard); return; }
+        EndTurn();
+    }
+
+    /// <summary>The SpellBookWindow message (00597990): in ghost mode the dispel (00604e20 cancels, 00604f80 aims 0xF2), else the book.</summary>
+    public void SpellBookButton()
+    {
+        if (InGhostMode) { Ghosts!.CancelCast(); Ghosts.BeginCast(AdvNet.GhostController.SpellDispel); return; }
+        OpenAdventureSpellbook();
+    }
+
     /// <summary>input_adv_show_kingdom_overview (K, 0058c810): as "information" (0058c710) but not in ghost mode (005b21d0); tab 2.</summary>
     public void KingdomOverviewKey()
     {
@@ -809,6 +828,7 @@ public partial class AdventureScreen : Control
         _hover = tile;
         // 0059e1f0: input locked → CURSOR_WAIT (actions 1/2), spell aiming → CURSOR_CAST (action 9),
         // no pick (outside the map) → CURSOR_CANT_CAST.
+        if (InGhostMode) { Ghosts!.UpdateCursor(mouse, tile); return; }
         if (InputLocked) { AdvCursors.Set(AdvCursor.Wait); return; }
         if (_pendingSpell != null) { AdvCursors.Set(AdvCursor.Cast); return; }
         if (tile is not { } t || HiddenCell(mouse, t)) { AdvCursors.Set(AdvCursor.CantGo); return; }

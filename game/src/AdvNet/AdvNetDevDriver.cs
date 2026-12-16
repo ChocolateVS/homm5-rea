@@ -214,35 +214,84 @@ public partial class AdvNetDevDriver : Node
 
     int _ghostPhase;
 
-    /// <summary>Ghost Mode check: the waiting client moves its ghost and opens the GhostInfo screen.</summary>
+    double _hostEndAt = -1;
+
+    /// <summary>
+    /// Ghost Mode check. The waiting client: the begin banner and the ghost HUD, a move, a refused touch (sign), the
+    /// GhostInfo screen, the guard aim (CURSOR_CAST over a target), a far touch (walk + touch), then the end-of-turn
+    /// countdown banner. The active client ends its turn after a while and shows its own countdown banner.
+    /// </summary>
     void GhostStep()
     {
         var gc = GetTree().CurrentScene?.FindChild("GhostController", true, false) as GhostController;
-        if (gc == null || !gc.IsActive) { if (_stepT > 40 && _ghostPhase == 0) { Log($"ghost mode not active for this client ({_mode})"); Finish(); } return; }
-        var g = LobbyService.Instance.Adventure?.Replica.Ghosts;
+        var game = LobbyService.Instance.Adventure;
+        if (gc != null && !gc.IsActive && game != null && game.Replica.IsMyTurn)
+        {
+            // The active player: end the turn once the other side has done its checks, then show the countdown.
+            if (_hostEndAt < 0 && _stepT > 45) { game.Send(new EndTurnCmd { Player = game.Replica.MyPlayer }); _hostEndAt = _stepT; }
+            else if (_hostEndAt >= 0 && _stepT > _hostEndAt + 1.5) { Shot("ghost_countdown_active"); _hostEndAt = double.MaxValue; }
+            return;
+        }
+        if (_hostEndAt == double.MaxValue) { if (_stepT > 60) Finish(); return; }
+        if (gc == null || !gc.IsActive)
+        {
+            if (_ghostPhase >= 7) { Shot("ghost_after_handover"); Finish(); }
+            else if (_stepT > 70 && _ghostPhase == 0) { Log($"ghost mode not active for this client ({_mode})"); Finish(); }
+            return;
+        }
+        var g = game?.Replica.Ghosts;
+        var screen = GetTree().CurrentScene?.FindChild("AdventureScreen", true, false) as Adventure.AdventureScreen
+            ?? gc.GetParent() as Adventure.AdventureScreen;
         switch (_ghostPhase)
         {
-            case 0 when _stepT > 8:
+            case 0 when _stepT > 1.5:
+                Shot("ghost_begin_banner");
+                _ghostPhase = 1; _stepT = 0;
+                break;
+            case 1 when _stepT > 6:
                 Log($"ghosts: {g?["ghosts"]?.ToJsonString()}");
                 Shot("ghost_map");
                 gc.DevMove(-1, 0);
-                _ghostPhase = 1; _stepT = 0;
+                _ghostPhase = 2; _stepT = 0;
                 break;
-            case 1 when _stepT > 4:
+            case 2 when _stepT > 4:
                 Log($"after move: {g?["ghosts"]?.ToJsonString()}");
                 Shot("ghost_moved");
                 gc.DevTouchOwnHero();   // refused (own team): the GHOST_CANT_CURSE sign flies
-                _ghostPhase = 2; _stepT = 0;
+                _ghostPhase = 3; _stepT = 0;
                 break;
-            case 2 when _stepT > 1.5:
+            case 3 when _stepT > 1.5:
                 Log($"signs: {g?["signs"]?.ToJsonString()}");
                 Shot("ghost_sign");
                 gc.DevToggleInfo();
-                _ghostPhase = 3; _stepT = 0;
+                _ghostPhase = 4; _stepT = 0;
                 break;
-            case 3 when _stepT > 3:
+            case 4 when _stepT > 3:
                 Shot("ghost_info");
-                Finish();
+                gc.DevToggleInfo();
+                screen?.JogDialButton();   // GhostGuard: aim SPELL_GHOST_GUARD
+                gc.DevCenterOnEnemyHero();
+                _ghostPhase = 5; _stepT = 0;
+                break;
+            case 5 when _stepT > 1.5 && Adventure.AdventureScreen.FakeMouse == null:
+                Adventure.AdventureScreen.FakeMouse = gc.DevEnemyHeroScreenPos();
+                break;
+            case 5 when _stepT > 2.5:
+                Log($"aiming {gc.Casting:X}");
+                Shot("ghost_guard_aim");
+                gc.CancelCast();
+                gc.DevFarTouchEnemyHero();
+                _ghostPhase = 6; _stepT = 0;
+                break;
+            case 6 when _stepT > 3:
+                Adventure.AdventureScreen.FakeMouse = null;
+                Log($"after far touch: {g?["ghosts"]?.ToJsonString()} signs {g?["signs"]?.ToJsonString()}");
+                Shot("ghost_far_touch");
+                _ghostPhase = 7; _stepT = 0;
+                break;
+            case 7 when _stepT > 0.5 && g != null && g["countdownMs"] != null:
+                Shot("ghost_countdown_waiting");
+                _ghostPhase = 8; _stepT = 0;
                 break;
         }
     }

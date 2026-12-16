@@ -393,6 +393,20 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         return _humanPlayers.Contains(_g.Current.Index) && _g.Current.Index != mapPlayer;
     }
 
+    /// <summary>
+    /// World vf 0x1d0 = 0098e690 for the UI banners: for a human, active player in ghost mode, total = the active humans − 1
+    /// and phase = (index of the player not in ghost mode − own index + count) % count over the active humans; 0 / 0 otherwise.
+    /// (World +0x90 set → 1 / 1: not decoded, never taken here.)
+    /// </summary>
+    (int Phase, int Phases) GhostPhase(int mapPlayer)
+    {
+        if (!InGhostMode(mapPlayer)) return (0, 0);
+        var humans = _g.S.Players.Where(p => p.Alive && _humanPlayers.Contains(p.Index)).Select(p => p.Index).OrderBy(i => i).ToList();
+        int n = humans.Count, me = humans.IndexOf(mapPlayer), active = humans.FindIndex(p => !InGhostMode(p));
+        if (n < 2 || me < 0 || active < 0) return (0, 0);
+        return ((active - me + n) % n, n - 1);
+    }
+
     /// <summary>Whether the host runs the map's scripts (StartScripts: the MapScript rule, or ScriptsOnEveryMap).</summary>
     public bool ScriptsRunning => _scripts != null;
 
@@ -458,6 +472,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     /// <summary>A ghost command: a refused touch still sends its flying sign (GHOST_CANT_*), so the views go out either way.</summary>
     string? GhostCommand(int me, JsonObject c)
     {
+        if (GhostCountdown) return "the turn is ending";   // 00603980 / 006045f0: the screen is in state 8 meanwhile
         int signs = _ghosts!.Signs.Count == 0 ? 0 : _ghosts.Signs[^1].Seq;
         var err = _ghosts.Command(me, c);
         if (err == null || (_ghosts.Signs.Count > 0 && _ghosts.Signs[^1].Seq != signs)) _dirty = true;
@@ -506,6 +521,14 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             sim.Enter(me);
         }
         else if (_g.Current.Index != me || !_humanPlayers.Contains(me)) return "not your turn";
+        if (GhostCountdown) return "the turn is ending";
+        if (cmd is EndTurnCmd && GhostEndApplies)
+        {
+            if (_g.S.Choice != null || _choices.ContainsKey(me)) return "a choice must be answered first";
+            if (_g.S.Heroes.Any(h => h.Owner == me && h.Alive && h.PendingLevelUps.Count > 0)) return "a hero has a pending level-up";
+            StartGhostEnd();
+            return null;
+        }
         Unpark(me);
         var r = Send(cmd with { Player = me });
         if (_g.S.Battle == null) Park(me);
@@ -810,6 +833,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             }
         }
         _lastTickMs = nowMs;
+        if (StepGhostEnd()) changed = true;
 
         if (_set.DynamicBattles > 0)
             foreach (var rb in _battles.ToList())
@@ -825,7 +849,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
                 }
             }
 
-        if (_set.TimeLimitMinutes > 0 && _runner == null)
+        if (_set.TimeLimitMinutes > 0 && _runner == null && !GhostCountdown)
         {
             if (_simul is { InPhase: true } sim)
             {
@@ -851,8 +875,41 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         int me = _g.Current.Index;
         _events.Add((new H5.Adventure.Engine.Message("turn_time_out", "Time is up."), -1));
         AnswerDefaults(me);
+        if (GhostEndApplies) { StartGhostEnd(); return; }
         Send(new EndTurnCmd { Player = me });
         Continue();
+    }
+
+    // ------------------------------------------------------------------ Ghost Mode end-of-turn countdown
+
+    /// <summary>World +0x180 (the countdown's start, vf 0x9c time) while +0x184 is set; -1 = no countdown.</summary>
+    long _ghostEndAt = -1;
+    /// <summary>The countdown's length: vf 0x1cc (0098c4d0) returns 5000 − elapsed ms, or 0.</summary>
+    public const int GhostEndMs = 5000;
+    /// <summary>World vf 0x1c8 (0098c4c0): +0x184, the countdown runs.</summary>
+    public bool GhostCountdown => _ghostEndAt >= 0;
+    /// <summary>World vf 0x1cc (0098c4d0): the countdown's remaining milliseconds.</summary>
+    public int GhostCountdownLeft => GhostCountdown ? (int)Math.Max(0, GhostEndMs - (_clock() - _ghostEndAt)) : 0;
+    /// <summary>0098d5c0 at the end of a turn (00998520), taken as: some other player is in ghost mode (state 2).</summary>
+    bool GhostEndApplies => _ghosts != null && _simul is not { InPhase: true } && _humanPlayers.Any(p => p != _g.Current.Index && InGhostMode(p));
+
+    /// <summary>0098c510: +0x180 = now, +0x184 = 1. The handover waits for the countdown; ghosts keep their energy meanwhile.</summary>
+    void StartGhostEnd()
+    {
+        _ghostEndAt = _clock();
+        _dirty = true;
+    }
+
+    /// <summary>00998520 with the countdown running: vf 0x1cc == 0 → +0x184 = 0, then GiveTurnToNextPlayers (00998060).</summary>
+    bool StepGhostEnd()
+    {
+        if (!GhostCountdown || GhostCountdownLeft > 0) return false;
+        _ghostEndAt = -1;
+        int me = _g.Current.Index;
+        Unpark(me);
+        Send(new EndTurnCmd { Player = me });
+        Continue();
+        return true;
     }
 
     /// <summary>Humans of the simultaneous phase whose time ran out end their turns.</summary>
@@ -1006,7 +1063,15 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
             }
             if (chat.Count > 0) payload["chat"] = chat;
             if (_saveNotices.Count > 0) payload["save"] = new JsonArray(_saveNotices.Select(x => (JsonNode)x.DeepClone()).ToArray());
-            if (_ghosts != null) payload["ghosts"] = _ghosts.ViewFor(mp, _lm.Map);
+            if (_ghosts != null)
+            {
+                var gv = _ghosts.ViewFor(mp, _lm.Map);
+                if (GhostCountdown) gv["countdownMs"] = GhostCountdownLeft;
+                var (phase, phases) = GhostPhase(mp);
+                gv["phase"] = phase;
+                gv["phases"] = phases;
+                payload["ghosts"] = gv;
+            }
             if (_scripts != null && _dialogs.For(mp, _scripts, r => _lm.Files?.ReadText(r)) is { } dialogs) payload["scriptUi"] = dialogs;
             if (resync && _mapSync != null) payload["mapEdits"] = _mapSync.Full();
             else if (mapEdits != null) payload["mapEdits"] = mapEdits.DeepClone();

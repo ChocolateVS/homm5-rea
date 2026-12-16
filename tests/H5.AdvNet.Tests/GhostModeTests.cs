@@ -27,7 +27,12 @@ public class GhostModeTests
             return H.Rejections.Count > before ? H.Rejections[^1] : null;
         }
 
-        public void EndTurn() => Assert.True(H.Send(Active.MySide, AdvNetCommands.Adv(new EndTurnCmd())), string.Join("; ", H.Rejections));
+        /// <summary>Ends the active turn, through the 5 s Ghost Mode countdown (00998520 / 0098c510) when it runs.</summary>
+        public void EndTurn()
+        {
+            Assert.True(H.Send(Active.MySide, AdvNetCommands.Adv(new EndTurnCmd())), string.Join("; ", H.Rejections));
+            if (H.Session.GhostCountdown) H.Tick(AdventureNetSession.GhostEndMs);
+        }
 
         public string? LastSign(int player) => G.Signs.LastOrDefault(s => s.Player == player)?.Key;
     }
@@ -136,13 +141,18 @@ public class GhostModeTests
     }
 
     [Fact]
-    public void UnspentEnergyIsLostAtTheNextTurn() // 00ca1790 sets energy and the bar maximum to the revive amount
+    public void UnspentEnergyGoesIntoTheDefaultSkillAtTheHandover() // 0098d680 → 00ca18c0; 00ca1790 sets the new energy
     {
         var g = new Game();
         int me = g.Waiting.MyPlayer;
+        var gh = g.GhostOf(me);
+        string skill = gh.DefaultUpgrade;
+        int exp = gh.Experience[skill], left = gh.Available;
+        Assert.True(left > 0);
         g.EndTurn();
+        Assert.Equal(exp + left, gh.Experience[skill]);
         g.EndTurn();
-        Assert.Equal(GhostRules.Revive(g.G.Data, 0), g.GhostOf(me).Available);
+        Assert.Equal(GhostRules.Revive(g.G.Data, 0), gh.Available);
     }
 
     [Fact]
@@ -187,5 +197,47 @@ public class GhostModeTests
         }
         Assert.False(g.Engine.SoulstoneHook!(me, at));
         Assert.Equal("GHOST_CANT_TAKE_TOO_MANY", g.LastSign(me));
+    }
+
+    [Fact]
+    public void EndingATurnWithAGhostWaitingRunsTheFiveSecondCountdown() // 00998520 / 0098c510, vf 0x1c8 / 0x1cc, 0098e690
+    {
+        var g = new Game();
+        var active = g.Active;
+        var waiting = g.Waiting;
+        Assert.Equal(1, (int)waiting.Ghosts!["phase"]!);
+        Assert.Equal(1, (int)waiting.Ghosts!["phases"]!);
+        Assert.Equal(0, (int)active.Ghosts!["phases"]!);
+        Assert.True(g.H.Send(active.MySide, AdvNetCommands.Adv(new EndTurnCmd())));
+        Assert.True(g.H.Session.GhostCountdown);
+        Assert.Equal(AdventureNetSession.GhostEndMs, (int)waiting.Ghosts!["countdownMs"]!);
+        // The ghosts are blocked meanwhile (00603980), and the ending player can do nothing more.
+        var gh = g.GhostOf(waiting.MyPlayer);
+        Assert.False(g.H.Send(waiting.MySide, AdvNetCommands.GhostMove(gh.Id, gh.Pos.X, gh.Pos.Y + 1, gh.Pos.Floor)));
+        Assert.Contains("the turn is ending", g.H.Rejections[^1]);
+        g.H.Tick(AdventureNetSession.GhostEndMs - 1);
+        Assert.True(active.IsMyTurn);
+        g.H.Tick(1);
+        Assert.False(g.H.Session.GhostCountdown);
+        Assert.False(active.IsMyTurn);
+        Assert.True(waiting.IsMyTurn);
+        Assert.Null(waiting.Ghosts!["countdownMs"]);
+    }
+
+    [Fact]
+    public void AFarTouchWalksNextToTheTargetAndTouchesOnArrival() // 006007f0, 00bc7cb0 / 008dffd0 / 00bc7d20, 00bc8290
+    {
+        var g = new Game();
+        int me = g.Waiting.MyPlayer;
+        var hero = g.Engine.S.Heroes.First(h => h.Alive && h.Owner == g.Active.MyPlayer);
+        var gh = g.GhostOf(me);
+        gh.Pos = new Tile(hero.Pos.X > 5 ? hero.Pos.X - 4 : hero.Pos.X + 4, hero.Pos.Y, hero.Pos.Floor);
+        int before = gh.Available;
+        Assert.True(g.H.Send(g.Waiting.MySide, AdvNetCommands.GhostTouch(gh.Id, "touch", hero.Id, hero: true)));
+        Assert.Equal(1, Math.Abs(gh.Pos.X - hero.Pos.X));
+        Assert.Equal(hero.Pos.Y, gh.Pos.Y);
+        // Three steps paid, the last one into the hero's tile is never taken; then the touch.
+        Assert.Equal(before - 3 * GhostRules.MoveCost(g.G.Data, gh.Level(GhostSkills.Speed), false) - g.G.Data.TouchObjectCost, gh.Available);
+        Assert.Equal("GHOST_CURSE", g.LastSign(me));
     }
 }

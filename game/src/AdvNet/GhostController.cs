@@ -3,6 +3,7 @@ using Godot;
 using H5.Adventure.Map;
 using H5.Adventure.State;
 using H5.AdvNet;
+using H5Reborn.Adventure;
 using H5Reborn.Render;
 using H5Reborn.Ui;
 
@@ -11,10 +12,10 @@ namespace H5Reborn.AdvNet;
 /// <summary>
 /// Ghost Mode on a networked adventure map (client side). While another player takes their turn,
 /// this player's ghosts (one from the start, more from soulstones) are drawn on the map with the ghost
-/// class character, moved by clicking a tile, and touch an adjacent object or hero by clicking it: the
+/// class character, moved by clicking a tile, and walk to and touch an object or hero clicked at any distance: the
 /// target decides the enchantment (hero → curse, neutral stack → possess, anything else → haunt);
-/// Shift+click guards it, Ctrl+click dispels the enemy ghosts on it (our keys: the exe's mode buttons,
-/// SPELL_GHOST_GUARD / SPELL_GHOST_DISPELL, are not traced). The host's signs (GHOST_CURSE,
+/// the HUD's ghost buttons aim the ghost spells — the spell book dispels, GhostGuard (the jog dial's spot) guards —
+/// and a click on a valid target walks the ghost there in that mode. The host's signs (GHOST_CURSE,
 /// GHOST_CANT_HAUNT, GHOST_NOT_ENOUGH_ENERGY, …) fly over the target. The
 /// stock GhostInfo screen (UI/GhostInfo) shows energy and skills; EnergyUP invests energy in a
 /// skill, clicking a skill makes it the default upgrade. Tab selects the next ghost, G opens the
@@ -52,7 +53,72 @@ public partial class GhostController : Node
     public override void _Process(double delta)
     {
         if (!ReferenceEquals(_shown, Ghosts)) { _shown = Ghosts; Sync(); }
+        _screen.Hud.SetGhostLook(Active);
+        if (!Active) _cast = 0;
+        UpdateBanner();
     }
+
+    // ---------------------------------------------------------------- EOTNotify banners (006082f0)
+
+    const string BannerTexts = "UI/GhostInfo/EndOfTurnNotify.(WindowRelatedTexts).xdb";
+    JsonObject? _countdownFrom;
+    ulong _countdownEnd, _bannerAt;
+    int _lastPhase;
+    bool _beginShown;
+
+    /// <summary>
+    /// The HUD's EOTNotify window (UI/GhostInfo/EndOfTurnNotify), every frame from 006082f0 with the Ghost Mode option on.
+    /// With the end-of-turn countdown running, 0060dcf0(remaining, ghost, phase, total): ENEMY_GHOST_TURN for the player not in
+    /// ghost mode, MY_GHOST_TURN for a ghost with fewer than 2 phases, else GHOST_TURN_END_PHASE. Without it, phase / total
+    /// (world vf 0x1d0 = 0098e690): a new phase (≠ +0xd8) shows GHOST_TURN_BEGIN (total &lt; 2) or GHOST_TURN_BEGIN_PHASE
+    /// (0060dde0, phase &gt; 0 only), the same phase hides it after 5000 ms (0060de90), and 0060ddb0 hides any other banner.
+    /// </summary>
+    void UpdateBanner()
+    {
+        if (_screen.Hud.Screen.Find("EOTNotify") is not { } win || Ghosts is not { } gs) return;
+        ulong now = Time.GetTicksMsec();
+        if (!ReferenceEquals(_countdownFrom, gs))
+        {
+            _countdownFrom = gs;
+            int left = (int?)gs["countdownMs"] ?? 0;
+            _countdownEnd = left > 0 ? now + (ulong)left : 0;
+        }
+        int phase = (int?)gs["phase"] ?? 0, phases = (int?)gs["phases"] ?? 0;
+        if (_countdownEnd > now)
+        {
+            string key = phases == 0 ? "ENEMY_GHOST_TURN" : phases < 2 ? "MY_GHOST_TURN" : "GHOST_TURN_END_PHASE";
+            ShowBanner(win, key, phase, phases, (int)(_countdownEnd - now));
+            _beginShown = false;
+            return;
+        }
+        if (phase != _lastPhase)
+        {
+            _lastPhase = phase;
+            if (phase > 0)
+            {
+                if (phases < 2) ShowBanner(win, "GHOST_TURN_BEGIN", 1, 1, 0);
+                else ShowBanner(win, "GHOST_TURN_BEGIN_PHASE", phase, phases, 0);
+                _beginShown = true;
+                _bannerAt = now;
+                return;
+            }
+        }
+        if (_beginShown && now - _bannerAt < 5000) return;
+        _beginShown = false;
+        win.Visible = false;
+    }
+
+    static void ShowBanner(UiNode win, string key, int phase, int phases, int ms)
+    {
+        win.SetText(UiGameRoot.RelatedTextAt(BannerTexts, key) ?? key);
+        win.SetValue("current_phase", phase.ToString());
+        win.SetValue("total_phases", phases.ToString());
+        win.SetValue("time", BannerSeconds(ms).ToString());
+        win.Visible = true;
+    }
+
+    /// <summary>The &lt;value=time&gt; of the remaining milliseconds (0060dbb0: ms / 1000, unsigned, truncated).</summary>
+    static int BannerSeconds(int ms) => ms / 1000;
 
     /// <summary>Places ghost characters for every visible ghost and refreshes the info screen.</summary>
     void Sync()
@@ -111,9 +177,26 @@ public partial class GhostController : Node
         catch (Exception) { return CharacterBuilder.Build(GenericCharacter, adventureMap: true); }
     }
 
-    public override void _Input(InputEvent e)
+    public const int SpellDispel = 0xF2, SpellGuard = 0xF3;
+    /// <summary>The aimed ghost spell (screen +0x5c / +0x60, state 5), 0 when not targeting; one click uses it up (00604c90).</summary>
+    int _cast;
+    public int Casting => _cast;
+    /// <summary>00603980: the end-of-turn countdown (world vf 0x1c8) blocks both ghost buttons.</summary>
+    bool Blocked => ((int?)Ghosts?["countdownMs"] ?? 0) > 0;
+
+    /// <summary>00604f80 {target 0, spell}: the active ghost aims SPELL_GHOST_DISPELL (0xF2) or SPELL_GHOST_GUARD (0xF3).</summary>
+    public void BeginCast(int spell)
     {
-        if (!Active) return;
+        if (!Active || Blocked || Selected == null) return;
+        _cast = spell;
+    }
+
+    /// <summary>00604e20: the targeting ends.</summary>
+    public void CancelCast() => _cast = 0;
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (!Active) { _cast = 0; return; }
         switch (e)
         {
             case InputEventKey { Pressed: true, Keycode: Key.Tab }:
@@ -127,11 +210,70 @@ public partial class GhostController : Node
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mb when _info == null:
                 if (_screen.World.TileAtRay(_screen.World.Camera.ProjectRayOrigin(mb.Position), _screen.World.Camera.ProjectRayNormal(mb.Position)) is { } tile)
                 {
-                    ClickTile(tile, mb.ShiftPressed ? "guard" : mb.CtrlPressed ? "dispel" : "touch");
+                    Click(mb.Position, tile);
                     GetViewport().SetInputAsHandled();
                 }
                 break;
         }
+    }
+
+    /// <summary>The hero or object picked under the mouse (the hero pick 005913b0), or null.</summary>
+    (bool Hero, int Id)? TargetAt(Vector2 mouse, Tile tile)
+    {
+        var (obj, hero) = _screen.PickFull(mouse, tile);
+        if (hero is { Alive: true }) return (true, hero.Id);
+        if (obj != null) return (false, obj.Index);
+        return null;
+    }
+
+    JsonObject? Effect((bool Hero, int Id) t) =>
+        Ghosts?["effects"]?.AsArray().Select(n => n!.AsObject()).FirstOrDefault(e => (int?)e[t.Hero ? "hero" : "object"] == t.Id);
+
+    /// <summary>0044d4a0: 0xF2 needs an enemy active enchanter on the target (vf 0x10), 0xF3 the ghost not guarding it yet (vf 0xc).</summary>
+    bool CastValid(int spell, (bool Hero, int Id) t, int ghost)
+    {
+        var e = Effect(t);
+        return spell == SpellDispel ? ((int?)e?["enemyEnchanters"] ?? 0) > 0
+            : !(e?["guards"]?.AsArray().Any(n => (int)n! == ghost) ?? false);
+    }
+
+    /// <summary>
+    /// The cursor in ghost mode. Aiming (state 5, 00600e70): CURSOR_CAST on a valid target (action 9), else CURSOR_CANT_CAST
+    /// (action 8). Otherwise 005ffe90: action 7 (ATTACK_RED family) on a target whose enchant interface vf 8 (0044d890: an enemy
+    /// active guard) holds for the ghost's owner, else 5 (the USE family); 4 (CANT_CAST) outside the map.
+    /// </summary>
+    public void UpdateCursor(Vector2 mouse, Tile? tile)
+    {
+        if (tile is not { } t) { AdvCursors.Set(AdvCursor.CantGo); return; }
+        var target = TargetAt(mouse, t);
+        if (_cast != 0)
+        {
+            AdvCursors.Set(target is { } c && Selected is { } g && CastValid(_cast, c, (int)g["ghost"]!) ? AdvCursor.Cast : AdvCursor.CantGo);
+            return;
+        }
+        bool guarded = target is { } tg && ((int?)Effect(tg)?["enemyGuards"] ?? 0) > 0;
+        AdvCursors.Set(guarded ? AdvCursor.Attack : AdvCursor.Use, 1, red: guarded);
+    }
+
+    /// <summary>
+    /// A click: aiming → on a valid target CGhostCastSpell (00601820; execute 004282e0 sets the ghost's mode and walks it
+    /// there), an invalid one does nothing and the aim stays; otherwise a picked hero / object at any distance is walked to and
+    /// touched on arrival (the hero walk commands from 006007f0), any other tile is walked to.
+    /// </summary>
+    void Click(Vector2 mouse, Tile tile)
+    {
+        if (Selected is not { } g) return;
+        int id = (int)g["ghost"]!;
+        var target = TargetAt(mouse, tile);
+        if (_cast != 0)
+        {
+            if (target is not { } c || !CastValid(_cast, c, id)) return;
+            _net.Ghost(AdvNetCommands.GhostTouch(id, _cast == SpellDispel ? "dispel" : "guard", c.Id, c.Hero));
+            _cast = 0;
+            return;
+        }
+        if (target is { } t) _net.Ghost(AdvNetCommands.GhostTouch(id, "touch", t.Id, t.Hero));
+        else _net.Ghost(AdvNetCommands.GhostMove(id, tile.X, tile.Y, tile.Floor));
     }
 
     /// <summary>Test hook: moves the selected ghost by an offset (a move command, never a touch).</summary>
@@ -150,6 +292,20 @@ public partial class GhostController : Node
             ClickTile(hero.Pos);
     }
 
+    H5.Adventure.State.HeroState? EnemyHero() => _net.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Owner != Me && !h.Garrisoned);
+
+    /// <summary>Test hook: centres the camera on a visible enemy hero.</summary>
+    public void DevCenterOnEnemyHero() { if (EnemyHero() is { } h) _screen.World.Camera.CenterOn(h.Pos); }
+
+    /// <summary>Test hook: the screen position of a visible enemy hero's tile.</summary>
+    public Vector2? DevEnemyHeroScreenPos() => EnemyHero() is { } h ? _screen.World.Camera.UnprojectPosition(_screen.World.TileCenter(h.Pos)) : null;
+
+    /// <summary>Test hook: a plain click's touch on a visible enemy hero at any distance (walk + curse on arrival).</summary>
+    public void DevFarTouchEnemyHero()
+    {
+        if (Selected is { } g && EnemyHero() is { } h) _net.Ghost(AdvNetCommands.GhostTouch((int)g["ghost"]!, "touch", h.Id, hero: true));
+    }
+
     /// <summary>Test hook: opens/closes the GhostInfo screen.</summary>
     public void DevToggleInfo() => ToggleInfo();
 
@@ -164,35 +320,12 @@ public partial class GhostController : Node
         if (Selected is { } g) _screen.World.Camera.CenterOn(new Tile((int)g["x"]!, (int)g["y"]!, (int)g["floor"]!));
     }
 
-    /// <summary>Touches an adjacent hero / object at the tile with the selected ghost, or moves it there.</summary>
-    void ClickTile(Tile tile, string mode = "touch")
+    void ClickTile(Tile tile)
     {
         if (Selected is not { } g) return;
         int id = (int)g["ghost"]!;
-        var at = new Tile((int)g["x"]!, (int)g["y"]!, (int)g["floor"]!);
-        bool adjacent = at.Floor == tile.Floor && Math.Abs(at.X - tile.X) <= 1 && Math.Abs(at.Y - tile.Y) <= 1 && at != tile;
-        if (adjacent)
-        {
-            if (_net.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Pos == tile) is { } h)
-            {
-                _net.Ghost(AdvNetCommands.GhostTouch(id, mode, h.Id, hero: true));
-                return;
-            }
-            if (ObjectAt(tile) is { } obj)
-            {
-                _net.Ghost(AdvNetCommands.GhostTouch(id, mode, obj, hero: false));
-                return;
-            }
-        }
-        _net.Ghost(AdvNetCommands.GhostMove(id, tile.X, tile.Y, tile.Floor));
-    }
-
-    int? ObjectAt(Tile t)
-    {
-        var objs = _net.Replica.Map.Map.Objects;
-        for (int i = 0; i < objs.Count; i++)
-            if (objs[i].Pos == t || objs[i].ActiveTiles.Contains(t) || objs[i].BlockedTiles.Contains(t)) return i;
-        return null;
+        if (_net.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Pos == tile) is { } h) _net.Ghost(AdvNetCommands.GhostTouch(id, "touch", h.Id, hero: true));
+        else _net.Ghost(AdvNetCommands.GhostMove(id, tile.X, tile.Y, tile.Floor));
     }
 
     // ---------------------------------------------------------------- GhostInfo screen

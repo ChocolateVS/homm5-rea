@@ -368,6 +368,12 @@ public sealed class GhostMode
     {
         bool first = !_started;
         if (first) { _started = true; StartGhosts(humanPlayers); }
+        // 0098d680 (00998060 with Ghost Mode on, before the states change): every ghost of a player in state 2 (a human
+        // waiting through the turn that ended) puts ALL its energy into its default skill (IGhost vf 0x24 → vf 0x54 =
+        // 00ca18c0, capped at the experience still missing to the maximum level).
+        if (!first && ActiveFor >= 0 && humanPlayers.Contains(ActiveFor))
+            foreach (var gh in Ghosts.Where(x => x.Owner != ActiveFor && humanPlayers.Contains(x.Owner)))
+                Improve(gh, gh.DefaultUpgrade, gh.Available);
         foreach (var t in Targets.ToList()) Process(t);
         Targets.RemoveAll(t => t.Empty);
         int previous = ActiveFor;
@@ -522,13 +528,44 @@ public sealed class GhostMode
                     kind = _g.Map.Objects[id].Kind == ObjectKind.Monster ? "possess" : "haunt";
                 }
                 var t = TargetOf(hero, id) ?? new GhostTarget { IsHero = hero, Id = id, Kind = kind };
-                if (!Near(gh.Pos, PosOf(t))) return "too far";   // GAP: the touch trigger (CEventGhostCollision) not traced
+                if (WalkTo(gh, PosOf(t)) is { } walk) return walk.Length == 0 ? null : walk;
+                // 00bc8290 (CAdvMapGhost vf 0x28, the arrival): enchant vf 0x1c = 0044ed60 in the ghost's mode, then IGhost
+                // vf 0x3c(0) — the mode (set by CGhostCastSpell 004282e0) lasts for this one touch.
                 var err = Touch(gh, t, (string)c["action"]! switch { "dispel" => 0xf2, "guard" => 0xf3, _ => 0 });
                 if (err == null && !Targets.Contains(t)) Targets.Add(t);
                 return err;
             }
             default: return "unknown ghost action";
         }
+    }
+
+    /// <summary>
+    /// The walk to a touched target (006007f0 / CGhostCastSpell send the hero walk commands; CAdvMapGhost moves as a
+    /// CAdvMapMovable): the path ends on the target's tile and, as an object is at its last node (00bc7cb0 → 008d9d80), the
+    /// ghost stops on the node before it (008dffd0) and touches on arrival. Every step costs MoveCost through IGhost vf 0x50
+    /// (00bc7d20; the last step into the target is free and never taken), as far as the energy goes (00bc7e00); a walk cut
+    /// short ends without a touch (returns ""). Nothing to walk → null. Can't move at all → 00bc7f50's sign.
+    /// Our path: straight / diagonal steps (the ghost path search is the client's, not traced).
+    /// </summary>
+    string? WalkTo(Ghost gh, Tile target)
+    {
+        if (Near(gh.Pos, target)) return null;
+        if (gh.Pos.Floor != target.Floor) return "another floor";
+        if (gh.Attacking) return Refuse(gh, "GHOST_CANNOT_MOVE_ATTACKING", gh.Pos, 0);
+        var cur = gh.Pos;
+        bool moved = false;
+        while (true)
+        {
+            int dx = Math.Sign(target.X - cur.X), dy = Math.Sign(target.Y - cur.Y);
+            var next = new Tile(cur.X + dx, cur.Y + dy, target.Floor);
+            if (next == target) break;
+            if (!Spend(gh, GhostRules.MoveCost(_d, gh.Level(GhostSkills.Speed), dx != 0 && dy != 0))) break;
+            cur = next;
+            moved = true;
+        }
+        if (!moved) return Refuse(gh, "HERO_NO_MOVEPOINTS", gh.Pos, 0);
+        gh.Pos = cur;
+        return Near(cur, target) ? null : "";
     }
 
     string Refuse(Ghost gh, string key, Tile at, int type)
@@ -756,8 +793,14 @@ public sealed class GhostMode
                 ["enchanters"] = enchanters, ["pending"] = Mine(t.PendingEnchanters), ["guards"] = Mine(t.Guards.Concat(t.PendingGuards)),
                 ["dispelling"] = Mine(t.PendingDispellers),
             };
-            if (ownTarget) o["enemyEnchanters"] = t.Enchanters.Count(e => Find(e.Ghost) is { } x && Enemies(x.Owner, me));
-            if (enchanters.Count + ((JsonArray)o["pending"]!).Count + ((JsonArray)o["guards"]!).Count + ((JsonArray)o["dispelling"]!).Count > 0 || ownTarget)
+            // For the client's aim (0044d4a0: an enemy active enchanter for a dispel) and cursor (005ffe90 action 7: an
+            // enemy active guard, enchant vf 8 = 0044d890), as the exe's client reads its own copy of the world.
+            int enemyEnchanters = t.Enchanters.Count(e => Find(e.Ghost) is { } x && Enemies(x.Owner, me));
+            int enemyGuards = t.Guards.Count(id => Find(id) is { } x && Enemies(x.Owner, me));
+            o["enemyEnchanters"] = enemyEnchanters;
+            o["enemyGuards"] = enemyGuards;
+            if (enchanters.Count + ((JsonArray)o["pending"]!).Count + ((JsonArray)o["guards"]!).Count + ((JsonArray)o["dispelling"]!).Count
+                + enemyEnchanters + enemyGuards > 0 || ownTarget)
                 effects.Add(o);
         }
         var signs = new JsonArray();

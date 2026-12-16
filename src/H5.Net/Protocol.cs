@@ -85,8 +85,11 @@ public static class ProtocolInfo
     /// (<c>SideBonus.BlazingAnvil</c>), clamped grail / Unholy Temple values; Infernal Looms in the gating portion and
     /// Avengers' Brotherhoods in the Avenger critical chance (combat hero <c>InfernalLooms</c> / <c>AvengerBrotherhoods</c>).
     /// 41: a heroless town garrison keeps its stored morale base across a tavern change until its next slot change
-    /// (TownState.GarrisonAtTavernChange / TavernBeforeChange, 00cd04c0); map monsters' stacks take the race-mix base (004ef890).</summary>
-    public const int Version = 41;
+    /// (TownState.GarrisonAtTavernChange / TavernBeforeChange, 00cd04c0); map monsters' stacks take the race-mix base (004ef890).
+    /// 42: Ghost Mode controls: the ghost view carries <c>countdownMs</c> (the 5 s end-of-turn countdown), <c>phase</c> /
+    /// <c>phases</c> (0098e690) and every target's <c>enemyEnchanters</c> / <c>enemyGuards</c>; a touch / dispel / guard walks
+    /// the ghost from any distance; unspent energy goes into the default skill at the handover.</summary>
+    public const int Version = 42;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
