@@ -11,8 +11,8 @@ using HeroState = H5.Adventure.State.HeroState;
 namespace H5Reborn.Hero;
 
 /// <summary>
-/// The hero screen (UI/HeroScreen3) over the 3D stand Arenas/Interface/Hero_screen (the hero's adventure
-/// character at ph_hero). Per H5_Game.exe 006ca4e0 / 006c8330 / 006c2710: single mode shows HeroPage_Self,
+/// The hero screen (UI/HeroScreen3) over the 3D stand: the hero's adventure character in the UIGameRoot interface
+/// map of the hero's tile or town (006c5190 / 006c7030, <see cref="Add3DStand"/>). Per H5_Game.exe 006ca4e0 / 006c8330 / 006c2710: single mode shows HeroPage_Self,
 /// Bookmarks_HeroSingle and the Back_Single backdrop; meeting mode (two own heroes meet on the map) shows
 /// HeroPage_Self2 (visiting hero, left), HeroPage_Meet (met hero, right), Bookmarks_HeroMeet only and the
 /// Back_Meet backdrop. The backdrop's Layer1..Layer5 and both heroes' pages follow one page index (Army,
@@ -199,7 +199,6 @@ public partial class HeroScreen : Control
 
     void Add3DStand()
     {
-        const string stand = "Arenas/Interface/Hero_screen/Hero_screen.(ArenaDesc).xdb";
         // 006ca4e0: only the single-hero modes (006c05e0: +0x7dc 0 or 5) build the stand scene (006c72e0). The others
         // — the meeting — have none: the screen below stays drawn and is darkened by the partial fade (00795450,
         // vf 0x1c = 00795380(duration, from 1.0, to dark value); 007953a0 goes linearly from 1 to the dark value and
@@ -211,47 +210,104 @@ public partial class HeroScreen : Control
             fade.CreateTween().TweenProperty(fade, "color:a", 1f - 0.5f, 0.1);
             return;
         }
-        if (!Game.Instance.Fs.Exists(stand)) return;
+        // 006cb700: a hero that is not in its player's hero list (a tavern offer) puts the screen in mode 1, which builds
+        // no stand either (006ca5b9: the N_HERO_SCREEN3_ID 3D screen over an empty scene).
+        if (_preview) return;
+        // 006cb700 (modes 0 / 5) picks the screen's interface map with 006c5190 (kept at +0x7a8, resolved +0x7c8).
+        var mapPath = InterfaceMapPath();
+        if (mapPath == null || !Game.Instance.Fs.Exists(mapPath)) return;
         var vpc = new SubViewportContainer { Name = "Hero3D", AnchorRight = 1, AnchorBottom = 1, Stretch = true, MouseFilter = MouseFilterEnum.Ignore };
         var vp = new SubViewport { OwnWorld3D = true, HandleInputLocally = false };
         vpc.AddChild(vp);
         AddChild(vpc);
-        var scene = new TownScene3D(stand);
-        vp.AddChild(scene);
-        scene.HeroScreenFov = true;
+        // 006c7030 → 0081e700 → 0081e2e0: the interface map's world (the small special arena: its terrain, objects and
+        // ambient light), in which the object named "herotoremove" (floor 0, then 1) is replaced (00434bf0 command) by
+        // the hero's adventure model (008bae00) playing its AnimSet (00680240 → 00453980 / 008b95e0) at the centre of
+        // the placeholder's tile on the terrain (00420480: 2x + 1, 2y + 1, height 00420360).
+        var def = Arena.ArenaDefinition.FromScenery(mapPath, 0, 0, Arena.ArenaGrid.Width, Arena.ArenaGrid.Height);
+        var spot = def.Statics.FirstOrDefault(st => st.Name == "herotoremove");
+        if (spot != null) def.Statics.Remove(spot);
+        var arena = Arena.ArenaScene.Create(def);
+        vp.AddChild(arena);
+        H5Reborn.Adventure.Water.SeaReflection.Suspend(true);
+        arena.TreeExiting += () => H5Reborn.Adventure.Water.SeaReflection.Suspend(false);
+        // Not part of this view: the combat grid, combat camera and the occluder fade of a battlefield.
+        arena.Overlay.Visible = false;
+        arena.Camera.Current = false;
+        float sx = (spot?.X ?? 0) + 0.5f, sy = (spot?.Y ?? 0) + 0.5f;
+        // 006c7030: the placed position is the camera offset (0066f260 returns 1), the zero vector without a placeholder.
+        var offset = spot == null ? System.Numerics.Vector3.Zero
+            : new System.Numerics.Vector3(sx * Arena.ArenaGrid.TileSize, sy * Arena.ArenaGrid.TileSize, def.Terrain.SampleHeight(sx, sy));
+        if (arena.GetNodeOrNull<Node3D>("SkyDome") is { } dome) dome.Position = ModelBuilder.ToGodot(offset) with { Y = 0 };
+        var cam = new Camera3D { Name = "HeroCamera", Near = 1, Far = 1000 };
+        arena.AddChild(cam);
         Callable.From(() =>
         {
-            Game.Instance.Heroes.TryGetValue(_hero.DefId, out var def);
-            var root = def != null && Game.Instance.Fs.Exists(def.SourcePath) ? Game.Instance.Xdb.Load(def.SourcePath).Root : null;
+            ResetFades(arena);
+            cam.MakeCurrent();
+            Game.Instance.Heroes.TryGetValue(_hero.DefId, out var def0);
+            var root = def0 != null && Game.Instance.Fs.Exists(def0.SourcePath) ? Game.Instance.Xdb.Load(def0.SourcePath).Root : null;
             // 006c72e0: the camera record is the hero's HeroIndividualCamera (shared +0x154, reader 00a0c3b0), else the
             // class camera of UIGameRoot (007c5100 over the hero's class, vf 0x258). 007ce030 reads only Pos (+0x4c), Rot
-            // x / y (+0x58), Rod (+0x64) and FOV (+0x68) — the same pose as the arena's initialCamPos (Pos = eye, anchor =
-            // eye + Rod · forward); near 1 / far 1000 are 006c72e0's constants. The anchor's turn about Z by 00e0be18 is 0.0.
+            // x / y (+0x58), Rod (+0x64) and FOV (+0x68): Pos is the eye, looking along qZ(Rot y)·qX(Rot x)·(+Y); near 1 /
+            // far 1000 are 006c72e0's constants. The anchor's turn about Z by 00e0be18 is 0.0; then the offset is added.
             var camHref = (string?)root?.Element("HeroIndividualCamera")?.Attribute("href");
-            var camPath = !string.IsNullOrEmpty(camHref) ? XdbRef.Parse(camHref, def!.SourcePath).Path : UiGameRoot.HeroScreenCamera(_hero.Class);
-            if (camPath != null && Game.Instance.Fs.Exists(camPath) && Game.Instance.Xdb.Load(camPath).Root is { } cam)
+            var camPath = !string.IsNullOrEmpty(camHref) ? XdbRef.Parse(camHref, def0!.SourcePath).Path : UiGameRoot.HeroScreenCamera(_hero.Class);
+            if (camPath != null && Game.Instance.Fs.Exists(camPath) && Game.Instance.Xdb.Load(camPath).Root is { } rec)
             {
-                scene.SetCamera(cam);
-                scene.Camera.Near = 1;
-                scene.Camera.Far = 1000;
+                float F(string a, string b) => XmlHelpers.FloatValue(rec.Element(a)?.Element(b), 0);
+                float pitch = Mathf.DegToRad(F("Rot", "x")), yaw = Mathf.DegToRad(F("Rot", "y"));
+                var eye = new System.Numerics.Vector3(F("Pos", "x"), F("Pos", "y"), F("Pos", "z")) + offset;
+                var fwd = ModelBuilder.ToGodot(new System.Numerics.Vector3(-MathF.Sin(yaw) * MathF.Cos(pitch), MathF.Cos(yaw) * MathF.Cos(pitch), MathF.Sin(pitch)));
+                cam.GlobalTransform = new Transform3D(Basis.LookingAt(fwd, Mathf.Abs(fwd.Y) > 0.999f ? Vector3.Forward : Vector3.Up), ModelBuilder.ToGodot(eye));
+                float fov = XmlHelpers.FloatValue(rec.Element("FOV"), 35f);
+                void Project() => TownScene3D.HeroScreenProjection(cam, fov, vp.Size);
+                Project();
+                vp.SizeChanged += Project;
             }
-            if (root == null) return;
+            if (root == null || spot == null) return;
             var href = (string?)root.Element("HeroCharacterAdventure")?.Attribute("href");
             if (string.IsNullOrEmpty(href)) return;
             try
             {
-                // 006c72e0 shows the adventure visual: the owner's ColourModels variant, as AdvWorld.BuildHero.
-                var charPath = XdbRef.Parse(href, def.SourcePath).Path;
+                // The adventure visual: the owner's ColourModels variant, as AdvWorld.BuildHero.
+                var charPath = XdbRef.Parse(href, def0!.SourcePath).Path;
                 if (!Game.Instance.Fs.Exists(charPath) || Game.Instance.Xdb.Load(charPath).Root is not { } character) return;
                 var colour = _adv.Session.S.Players.FirstOrDefault(p => p.Index == _hero.Owner)?.Colour ?? "";
                 var (model, set) = AdvWorld.HeroVisual(character, charPath, colour);
                 if (model == null) return;
                 var c = CharacterBuilder.BuildFromModel(model, set, System.IO.Path.GetFileNameWithoutExtension(charPath));
-                if (scene.Locators.TryGetValue("ph_hero", out var at)) c.Transform = at;
-                scene.AddChild(c);
+                // 00453980 gets the position only: the model keeps rotation 0.
+                c.Position = ModelBuilder.ToGodot(offset);
+                arena.AddChild(c);
             }
             catch (Exception e) { GD.PushWarning($"[H5] hero stand: {e.Message}"); }
         }).CallDeferred();
+    }
+
+    /// <summary>
+    /// 006c5190: the hero's adventure-map object (+0x1a4 vf 0x100) → the tile type of its tile (passability tile +0,
+    /// 00bcc310 on vf 0x160) → UIGameRoot byTileMaps (0081e1e0); a hero with no map object in a town (vf 0x54, a
+    /// garrison) → the town's type (vf 0xd4) → byTownMaps (0081e160). The third case (vf 0 → vf 0x8c) is not traced:
+    /// no map (no stand).
+    /// </summary>
+    string? InterfaceMapPath()
+    {
+        if (_hero.Garrisoned && _hero.InTown >= 0)
+            return _adv.Session.S.Town(_hero.InTown) is { } town ? UiGameRoot.InterfaceMap(true, town.Type) : null;
+        var f = _adv.Session.Map.Floor(_hero.Pos.Floor);
+        if (f == null || _hero.Pos.X < 0 || _hero.Pos.Y < 0 || _hero.Pos.X >= f.Width || _hero.Pos.Y >= f.Height || f.Ground.Length == 0) return null;
+        int g = f.Ground[_hero.Pos.Y * f.Width + _hero.Pos.X];
+        return UiGameRoot.InterfaceMap(false, g < H5.Adventure.Map.TerrainPassability.TypeNames.Length ? H5.Adventure.Map.TerrainPassability.TypeNames[g] : "");
+    }
+
+    static void ResetFades(Node root)
+    {
+        foreach (var child in root.GetChildren())
+        {
+            if (child is GeometryInstance3D g) g.Transparency = 0;
+            ResetFades(child);
+        }
     }
 
     static UiNode? Find(Panel p, string path) => p.Page.FindChild(path.Split('/')[0], true, false) is UiNode first

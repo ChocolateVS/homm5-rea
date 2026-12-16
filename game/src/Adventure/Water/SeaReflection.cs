@@ -24,7 +24,21 @@ public partial class SeaReflection : Node3D
     SubViewport? _vp;
     Camera3D? _cam;
     VisibleOnScreenNotifier3D? _vis;
-    static int _active;
+    static int _active, _suspended;
+    static float _clip = -1e9f;
+
+    /// <summary>
+    /// The clip height is a process-wide shader global: a 3D view of another world drawn over the adventure map (the
+    /// hero screen's interface map) suspends it while it is open, or its models are cut at the map's sea level.
+    /// </summary>
+    public static void Suspend(bool on)
+    {
+        _suspended += on ? 1 : -1;
+        PushClip();
+    }
+
+    static void PushClip() =>
+        RenderingServer.GlobalShaderParameterSet("h5_reflect_clip", _active > 0 && _suspended == 0 ? _clip : -1e9f);
 
     public SeaReflection(ShaderMaterial mat, float height, Aabb box) { _mat = mat; _height = height; _box = box; }
     public SeaReflection() : this(new ShaderMaterial(), 0f, default) { }
@@ -43,12 +57,14 @@ public partial class SeaReflection : Node3D
         AddChild(_vis);
         _mat.SetShaderParameter("reflection", _vp.GetTexture());
         _mat.SetShaderParameter("has_reflection", true);
-        if (_active++ == 0) RenderingServer.GlobalShaderParameterSet("h5_reflect_clip", _height);
+        if (_active++ == 0) _clip = _height;
+        PushClip();
     }
 
     public override void _ExitTree()
     {
-        if (--_active == 0) RenderingServer.GlobalShaderParameterSet("h5_reflect_clip", -1e9f);
+        --_active;
+        PushClip();
     }
 
     Godot.Environment? _envSrc, _env;

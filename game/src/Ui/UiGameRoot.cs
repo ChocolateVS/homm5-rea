@@ -60,6 +60,20 @@ public static class UiGameRoot
         return cam;
     }
 
+    /// <summary>
+    /// The hero screen's interface map (UIGameRoot interfaceMaps): 0081e160 searches byTownMaps for the town type,
+    /// 0081e1e0 byTileMaps for the tile type; the first item whose type equals it wins, else the FIRST item of the list,
+    /// null only for an empty list.
+    /// </summary>
+    public static string? InterfaceMap(bool byTown, string type)
+    {
+        var list = Game.Instance.Xdb.Load(Path).Root?.Element("interfaceMaps")?.Element(byTown ? "byTownMaps" : "byTileMaps")?.Elements("Item").ToList();
+        if (list == null || list.Count == 0) return null;
+        var item = list.FirstOrDefault(i => (string?)i.Element(byTown ? "TownType" : "TileType") == type) ?? list[0];
+        var href = (string?)item.Element("Map")?.Attribute("href");
+        return string.IsNullOrEmpty(href) ? null : XdbRef.Parse(href, Path).Path;
+    }
+
     static string? Resolve(string kind, string id) =>
         Items.TryGetValue((kind, id), out var href) && href.Length > 0 ? XdbRef.Parse(href, Path).Path : null;
 

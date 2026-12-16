@@ -7,7 +7,8 @@ using H5.Core.Xdb;
 namespace H5Reborn.Arena;
 
 /// <summary>A scenery object placed on an arena map (tile coordinates, radians about +Z).</summary>
-public sealed record ArenaStatic(string ModelPath, float X, float Y, float Z, float Rot, bool TerrainAligned);
+/// <param name="Name">The map object's Name (e.g. "herotoremove", the hero screen arenas' stand placeholder).</param>
+public sealed record ArenaStatic(string ModelPath, float X, float Y, float Z, float Rot, bool TerrainAligned, string Name = "");
 
 /// <summary>
 /// A "pointLights" entry of a map object: the object's origin (map tiles; Z above the terrain) and the light's Pos relative
@@ -168,7 +169,7 @@ public sealed class ArenaDefinition
             var model = Href(shared.Element("Model"), sharedPath);
             if (model == null) continue;
             def.Statics.Add(new ArenaStatic(model, F(pos.Element("x")), F(pos.Element("y")), F(pos.Element("z")),
-                F(o.Element("Rot")), (string?)shared.Element("TerrainAligned") == "true"));
+                F(o.Element("Rot")), (string?)shared.Element("TerrainAligned") == "true", (string?)o.Element("Name") ?? ""));
         }
     }
 
