@@ -202,6 +202,32 @@ public class WitchHutAndTreeTests(Fixture f)
     }
 
     [Fact]
+    public void LootSitesMarkThePlayersVisitedSetOnEveryVisit()
+    {
+        // 00b02740 cases 10 / 0xd / 0xe / 0x67: lean-to, wagon, skeleton and tomb record the object in the hero's
+        // player's visited set (player vf 0x100, read by the tooltip marker through vf 0xfc) — looted or not.
+        string[] types = { "BUILDING_LEAN_TO", "BUILDING_WAGON", "BUILDING_SKELETON", "BUILDING_TOMB_OF_THE_WARRIOR" };
+        var seen = new HashSet<string>();
+        foreach (var map in new[] { "A2M1", "A2M13", "A2M11", "A1M4", "A2M7", "A2M2", "A1M7", "A2M4", "A1M2", "A2S4", "A1L10", "A2C1M2", "A2C1M1", "A2S3", "A2S1", "A2M5", "A2C3M2", "A1S1" })
+        {
+            if (seen.Count == types.Length) break;
+            if (!f.HasMap(map)) continue;
+            var g = f.NewGame(map);
+            var p = g.Current;
+            var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+            foreach (var o in g.Map.Objects.Where(o => types.Contains(o.Shared.Type) && !seen.Contains(o.Shared.Type)))
+            {
+                seen.Add(o.Shared.Type);
+                g.S.Obj(o.Index).TimesLooted = 1; // already looted: the [3] path still marks
+                g.InteractWithObject(h, o.Index);
+                Assert.Contains(o.Index, p.VisitedObjects);
+                Assert.Equal("TT_VISITED", g.ObjectTooltip(p.Index, h, o)!.Mark);
+            }
+        }
+        Assert.True(seen.Count >= 3, string.Join(",", seen)); // neither data set's sample maps carry all four
+    }
+
+    [Fact]
     public void WitchHutTeachesItsSkillOnce()
     {
         var g = f.NewGame("A2M1");

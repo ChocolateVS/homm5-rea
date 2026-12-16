@@ -385,8 +385,11 @@ public sealed partial class Adventure
 
             // One-off loot.
             // One-off loot (00b02740 cases 10 / 0xd / 0xe): a looted flag on the object, which stays; once set every
-            // visit shows [3]. Rolls on world streams with inclusive bounds (FUN_008e7840).
+            // visit shows [3]. Rolls on world streams with inclusive bounds (FUN_008e7840). Every visit also records the
+            // object in the hero's player's visited set (player vf 0x100 = 004fdd50, set +0x84; the looted path only when
+            // vf 0xfc = 004fd1c0 says it is not there yet), which the tooltip marker reads (00b01470).
             case "BUILDING_LEAN_TO":
+                p.VisitedObjects.Add(o.Index);
                 if (Looted(h, o, os)) break;
                 // Resource 0..5 (wood … gems), 1..4 of it, through Fortunate Adventurer (vcall 0x178); then [2].
                 GiveOne(p, S.Rng.Range(0, 5), FortunateAdventurer(h, S.Rng.Range(1, 4)));
@@ -394,6 +397,7 @@ public sealed partial class Adventure
                 break;
             case "BUILDING_WAGON":
             {
+                p.VisitedObjects.Add(o.Index);
                 if (Looted(h, o, os)) break;
                 // r 1..10: 1 → [3]; 2..5 → resource 0..5, 2..5 of it (vcall 0x178), [2]; 6..10 → an artifact.
                 int r = S.Rng.Range(1, 10);
@@ -408,6 +412,7 @@ public sealed partial class Adventure
                 break;
             }
             case "BUILDING_SKELETON":
+                p.VisitedObjects.Add(o.Index);
                 if (Looted(h, o, os)) break;
                 // r 1..10: up to 8 → [3]; 9..10 → an artifact (00b04113: FUN_00afa7a0 with classes 0..1, minor or major).
                 if (S.Rng.Range(1, 10) <= 8) Emit(new ObjectVisited(h.Id, o.Index, "msg:3"));
@@ -420,6 +425,7 @@ public sealed partial class Adventure
                 // looted: the penalty, then an artifact (00afa990 → 00afa7a0) shown with [2]; the tomb stays unlooted
                 // only when the hero cannot take it (00afa610 result 1).
                 // 00b05d3e: FUN_00afa990 with class 1 → a major artifact from the generator (1, 1).
+                p.VisitedObjects.Add(o.Index); // every path ends at 00b05bf0: player vf 0x100
                 bool penalty = h.VisitedSinceBattle.Add(o.Index);
                 if (penalty) h.NextBattleMorale -= 3;
                 if (os.TimesLooted > 0) { Emit(new ObjectVisited(h.Id, o.Index, penalty ? "msg:3" : "msg:4")); break; }
@@ -546,7 +552,8 @@ public sealed partial class Adventure
     /// Sets the object's weekly flag (+0xe8) and the visiting player's mark for it: 00b02740 cases 8, 9, 0x14 and 0x44
     /// (water wheel, windmill, spring, garden) call player vf 0x108 = 004fdd80, which adds the object to the player's
     /// set +0xa4 (007177f0); the building tooltip asks vf 0x104 = 004fd200 for it. The set is emptied by the player's
-    /// 004fbe90 (vf 0x10c = 004fde80 → 007c39d0) — UNVERIFIED: taken as the new week, with the objects' weekly flags.
+    /// vf 0x214 = 004fbe90 (→ vf 0x10c = 004fde80 → 007c39d0), called per player only by the new week 00993cd0 (009949d0
+    /// when day % 7 == 0; a bought mid-week week runs 00993bf0(0) alone) and the world start 00997f60.
     /// Kept in <see cref="ObjState.VisitedBy"/>, valid while the flag is of this week.
     /// </summary>
     void WeekMark(ObjState os, int player)
