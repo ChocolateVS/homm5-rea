@@ -629,7 +629,9 @@ public sealed class MissionDriver
         foreach (Match m in Regex.Matches(_src, @"GetTownBuildingLevel\s*\(\s*[""'](\w+)[""']\s*,\s*(TOWN_BUILDING_\w+)\s*\)\s*(?:==|>=)\s*(\d+)"))
         {
             if (G.ObjectByName(m.Groups[1].Value) is not { } to || G.S.Town(to.Index) is not { } town || town.Owner != Me || town.BuiltToday) continue;
-            string b = m.Groups[2].Value;
+            // The script's TOWN_BUILDING_X is the town's TB_X (TownBuildingType); the raw constant name is no building
+            // (the build was refused cant_build: MMH C1M5's TOWN_BUILDING_GRAIL in Dummar, C6M2's magic guild).
+            string b = "TB_" + m.Groups[2].Value["TOWN_BUILDING_".Length..];
             if (town.Level(b) >= int.Parse(m.Groups[3].Value)) continue;
             H.Apply(new AddPlayerMoneyCmd(new[] { 500, 500, 500, 500, 500, 500, 200000 }) { Player = Me });
             var r = H.Apply(new BuildCmd(town.Object, b) { Player = Me });
