@@ -304,7 +304,7 @@ public sealed partial class Adventure
 
     /// <summary>
     /// The summon screen's town row (00785530): the town's hero slot 1 holder's army (town vf 0x18(1) → vf 0x48) when it
-    /// has one, else the town's own army (vf 0x2c). UNVERIFIED: slot 1 taken as the garrison hero.
+    /// has one, else the town's own army (vf 0x2c); slot 1 is the garrison (004f58e0: slot 0 the visitor).
     /// </summary>
     public Stack?[]? SummonSourceArmy(TownState t) =>
         S.Heroes.Find(x => x.Alive && x.Garrisoned && x.InTown == t.Object)?.Army ?? t.Garrison;

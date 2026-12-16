@@ -662,9 +662,7 @@ public partial class AdventureScreen : Control
     void CastAdventureSpell(HeroState h, string spell, Tile? target)
     {
         var r = Session.Apply(new CastAdventureSpellCmd(h.Id, spell, target) { Player = Session.Human.Index });
-        // The cast's dialog log entry (00866260) → the owner's interface opens the summon screen (005a5d90 case 0x31).
-        if (r.Ok && r.Events.OfType<H5.Adventure.Engine.SummonCreaturesScreen>().FirstOrDefault() is { } sum)
-            _dialogLayer.AddChild(new SummonCreatureScreen(this, sum.HeroId, sum.TownObject));
+        // The summon screen opens from the event queue (SummonCreaturesScreen), in turn with the other dialog log entries.
         if (!r.Ok)
         {
             var cant = spell switch
@@ -1322,6 +1320,20 @@ public partial class AdventureScreen : Control
                 var text = AdvTexts.Rpg(found ? "GRAAL_CONGRATULATIONS" : dg.What[4..]);
                 var face = found ? ArtifactIcon(H5.Adventure.Engine.Adventure.GrailArtifact) : null;
                 await Dialog(done => AdvDialogs.Message(_dialogLayer, title, text, face, done));
+                Hud.Refresh();
+                break;
+            }
+            // The cast's dialog log entry (00866260) → the owner's interface (005a5d90 case 0x31 → 00784ff0 posts
+            // CSummonCreatureScreenCommand 00785530). The interface's dialog log loop (0059db0d) handles entries one at a
+            // time and stops at one that opens a modal window, so the screen comes after any box queued before it.
+            case H5.Adventure.Engine.SummonCreaturesScreen sum when HumanCaused(player) && !Autoplay && s.Hero(sum.HeroId) is { Alive: true }:
+            {
+                // A screen, not a box: the dev runs' box closer leaves it open (as the town screen).
+                var closed = new TaskCompletionSource();
+                var scr = new SummonCreatureScreen(this, sum.HeroId, sum.TownObject);
+                scr.TreeExiting += () => closed.TrySetResult();
+                _dialogLayer.AddChild(scr);
+                await closed.Task;
                 Hud.Refresh();
                 break;
             }

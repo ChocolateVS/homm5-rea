@@ -231,7 +231,8 @@ public static class ArmyMove
     /// typed text is clamped to the range (00587060); Split applies (00587140), split_close closes. Nothing opens when
     /// the controller refuses (00587cf0 returns 0: <see cref="H5.Adventure.Engine.ArmySplit.CanSplit"/>).
     /// </summary>
-    public static void OpenSplit(Control parent, Side from, Side to, Func<H5.Adventure.Engine.AdvCommand, bool> sink, Action? done)
+    public static void OpenSplit(Control parent, Side from, Side to, Func<H5.Adventure.Engine.AdvCommand, bool> sink, Action? done,
+        Func<int, int, (int Lo, int Hi)>? range = null, Action<int>? apply = null)
     {
         var a = from;
         var b = to;
@@ -239,6 +240,13 @@ public static class ArmyMove
         var src = a.Stack!;
         int total = src.Count + (b.Stack?.Count ?? 0);
         int value = H5.Adventure.Engine.ArmySplit.StartValue(a, b, out int lo, out int hi);
+        // A controller with its own side minimums (vf 0x2c; the summon screen's 00784760): the start value is clamped
+        // again as 007869a0 does — the target's count (half the total onto an empty slot) within [lo, hi].
+        if (range != null)
+        {
+            (lo, hi) = range(lo, hi);
+            value = Math.Max(Math.Min(b.Stack == null ? (total + 1) / 2 : b.Stack.Count, hi), lo);
+        }
         var dim = new ColorRect { Color = new Color(0, 0, 0, 0), AnchorRight = 1, AnchorBottom = 1, MouseFilter = Control.MouseFilterEnum.Stop };
         var ui = new UiScreen("UI/SplitStack/SplitStack.(WindowSimple).xdb");
         var size = new Vector2(ui.Root.Rect.W, ui.Root.Rect.H);
@@ -277,8 +285,8 @@ public static class ArmyMove
         void Close() { if (closed) return; closed = true; dim.QueueFree(); done?.Invoke(); }
         ui.Bus.On("split", () =>
         {
-            var cmds = H5.Adventure.Engine.ArmySplit.SplitCommands(a, b, value);
-            foreach (var c in cmds) sink(c);
+            if (apply != null) apply(value);
+            else foreach (var c in H5.Adventure.Engine.ArmySplit.SplitCommands(a, b, value)) sink(c);
             Close();
         });
         ui.Bus.On("split_close", Close);
