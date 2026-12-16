@@ -337,6 +337,9 @@ public partial class CombatScreen : Control
             return;
         }
 
+        // A siege's obstacle cells are its fortifications' blocked tiles (Siege.RebuildObstacles), drawn by SiegeView:
+        // no rocks there (they piled up along the walls at every fortification level).
+        if (s.Siege != null) return;
         // States without placements (fixed cell lists): show the original grass 1x1 rocks.
         var rocks = new[] { "Rock1x1_1", "Rock1x1_2", "Rock1x1_3", "Rock1x1_4" };
         foreach (var c in s.Obstacles)

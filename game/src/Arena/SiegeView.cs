@@ -75,6 +75,12 @@ public partial class SiegeView : Node3D
         }
 
         foreach (var b in siege.Buildings) UpdateBuilding(b, effects: false);
+        // The moat is not a building of the rules state (Siege.Moat cells), only present from the Citadel on
+        // (SiegeBuilder.Present): its ArenaModObject model (Haven: the stakes of s_moat, upgrade 1) at the fortification level.
+        if (SiegeBuilder.Present("MOAT", siege.FortLevel))
+            foreach (var def in _layout.Buildings.Where(d => d.Type == "MOAT"))
+                if (RuinModels(def.Object, siege.FortLevel).FirstOrDefault(m => m != null) is { } moatPath && Mesh(moatPath) is { } moatMesh)
+                    AddChild(new MeshInstance3D { Name = "MOAT", Mesh = moatMesh, Position = _offset });
         PlaceShooters();
     }
 
