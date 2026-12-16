@@ -35,8 +35,8 @@ public static class DuelPresetList
             {
                 var hero = xdb.Load(heroRef.Path).Root!;
                 heroName = ((string?)hero.Element("Name") ?? "").Split(" - ")[0].Trim();
-                level = exp.LevelFor((long?)hero.Element("Experience") ?? 0);
-                stacks = hero.Element("armySlots")?.Elements("Item").Count(i => (int?)i.Element("Count") > 0) ?? 0;
+                level = exp.LevelFor(hero.Int("Experience"));
+                stacks = hero.Element("armySlots")?.Elements("Item").Count(i => i.Int("Count") > 0) ?? 0;
             }
             list.Add(new DuelPresetInfo(index++, name, heroName, level, stacks,
                 Tex(Href("LeftFace")), Tex(Href("RightFace")), Tex(Href("RoundedFace"))));

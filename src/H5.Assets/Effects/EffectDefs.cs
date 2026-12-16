@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Globalization;
 using System.Numerics;
 using System.Xml.Linq;
@@ -148,7 +149,7 @@ public sealed class EffectLoader(XdbLoader xdb)
     static float Fl(XElement? e, float def = 0f) =>
         H5.Core.Data.XmlHelpers.FloatValue(e, def);
     static int In(XElement? e, int def = 0) =>
-        e != null && int.TryParse(e.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : def;
+        XmlHelpers.IntValue(e, def);
     static bool Bo(XElement? e) => string.Equals(e?.Value, "true", StringComparison.OrdinalIgnoreCase);
     static Vector3 V3(XElement? e) => e == null ? Vector3.Zero : new(Fl(e.Element("x")), Fl(e.Element("y")), Fl(e.Element("z")));
     static Vector2 V2(XElement? e) => e == null ? Vector2.Zero : new(Fl(e.Element("x")), Fl(e.Element("y")));

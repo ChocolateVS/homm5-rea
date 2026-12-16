@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Globalization;
 using System.Xml.Linq;
 using Godot;
@@ -118,7 +119,7 @@ public partial class TownScene3D : Node3D
         var b = new Building
         {
             Name = (string?)obj.Element("Name") ?? System.IO.Path.GetFileNameWithoutExtension(objPath),
-            DefLevel = (int?)obj.Element("DefUpgLevel") ?? 0,
+            DefLevel = obj.Int("DefUpgLevel", 0),
             Root = new Node3D { Name = System.IO.Path.GetFileNameWithoutExtension(objPath) },
         };
         b.Root.Transform = ParsePlacement(obj.Element("placement")?.Value);

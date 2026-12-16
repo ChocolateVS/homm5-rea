@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using H5.Core.IO;
@@ -54,7 +55,7 @@ public static class StockTables
         {
             var map = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var en in t.Element("Entries")?.Elements("Item") ?? Enumerable.Empty<XElement>())
-                if (int.TryParse(en.Element("Value")?.Value, out int v) && en.Element("Name")?.Value is { Length: > 0 } n) map.TryAdd(n, v);
+                if (en.Element("Value") is { } ve && en.Element("Name")?.Value is { Length: > 0 } n) map.TryAdd(n, XmlHelpers.IntValue(ve));
             e.ByType.TryAdd(t.Element("TypeName")?.Value ?? "", map);
         }
         return e;

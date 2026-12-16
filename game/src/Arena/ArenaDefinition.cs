@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Globalization;
 using System.Xml.Linq;
 using H5.Assets.Terrain;
@@ -132,7 +133,7 @@ public sealed class ArenaDefinition
         var map = xdb.Load(def.MapPath).Root!;
         // Subterranean arenas play on the map's underground floor (InitialFloor 1, objects on
         // Floor 1, UndergroundTerrain.bin); the surface terrain there is an unused grass plane.
-        def.Floor = int.TryParse((string?)map.Element("InitialFloor"), out var floor) ? floor : 0;
+        def.Floor = map.Int("InitialFloor", 0);
         var terrainElement = def.Floor == 1 && (string?)map.Element("UndergroundTerrainFileName")?.Attribute("href") is { Length: > 0 }
             ? "UndergroundTerrainFileName" : "GroundTerrainFileName";
         var terrainPath = XdbRef.Parse((string?)map.Element(terrainElement)?.Attribute("href"), def.MapPath).Path;
@@ -156,7 +157,7 @@ public sealed class ArenaDefinition
         {
             var o = obj.Elements().FirstOrDefault();
             if (o?.Element("Pos") is not { } pos) continue;
-            if (int.TryParse((string?)o.Element("Floor"), out var objFloor) && objFloor != def.Floor) continue;
+            if (o.Element("Floor") is { } fl && XmlHelpers.IntValue(fl) != def.Floor) continue;
             foreach (var l in o.Element("pointLights")?.Elements("Item") ?? Enumerable.Empty<XElement>())
                 if (l.Element("Radius") is { } radius && F(radius) > 0)
                     def.PointLights.Add(new ArenaPointLight(F(pos.Element("x")), F(pos.Element("y")), F(pos.Element("z")),

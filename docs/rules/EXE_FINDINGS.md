@@ -312,7 +312,9 @@ Tests: `tests/H5.Combat.Tests/DeploymentAxisTests.cs`.
   1 / 10 chopped (0.099999994), not 0.1f.
 * 0x00a48100: "0x" + hex digits (lower-case 'x' only, either case digits, no sign) when at least two characters, else
   optional '-' and decimal digits in wrapping int arithmetic; the first other character ends it. Ours: `X87.ParseInt`
-  (not yet routed: XmlHelpers.Int still uses int.TryParse, which differs only for hex, '+', whitespace and "1.5"-style
-  texts; not yet measured over the data: GAP).
+  (routed: `XmlHelpers.Int` / `IntValue` / `ParseInt` and every XML int read of src/ and game/src, XElement's `(int?)` casts
+  included; tests/H5.Tests/XmlIntScanTests.cs forbids raw int parsing on XML-reading lines outside its non-data files.
+  Both data sets load unchanged (determinism goldens identical). Still on int.TryParse: objective / seer hut parameter
+  strings (Adventure.Objectives.cs, Adventure.SeerHut.cs), whose exe conversion is not traced: GAP).
 * Ours: `XmlHelpers.Flt` / `FloatValue` / `ParseFloat` / `Dbl` / `ParseDouble` and `GameDatabase.Get` all go through
   `X87.ParseFloat`; tests/H5.Tests/XmlFloatScanTests.cs forbids raw float parsing outside the non-data files it lists.

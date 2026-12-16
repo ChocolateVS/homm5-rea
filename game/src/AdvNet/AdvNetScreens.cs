@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Godot;
@@ -200,7 +201,7 @@ public partial class AdvSetupScreen : UiScreen
             {
                 using var files = r.Open(Game.Instance.Fs);
                 var x = files.LoadXml(files.MapXdbPath).Root!;
-                int size = (int?)x.Element("TileX") ?? 0;
+                int size = x.Int("TileX", 0);
                 int humans = x.Element("players")?.Elements("Item").Count(p => (string?)p.Element("ActivePlayer") == "true" && (string?)p.Element("CanBeHumanPlayer") == "true") ?? 0;
                 var name = files.ReadText((string?)x.Element("NameFileRef")?.Attribute("href"), files.MapXdbPath)?.Trim();
                 var desc = files.ReadText((string?)x.Element("DescriptionFileRef")?.Attribute("href"), files.MapXdbPath)?.Trim() ?? "";

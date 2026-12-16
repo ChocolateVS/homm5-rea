@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Globalization;
 using System.Xml.Linq;
 using H5.Core.Ui.Binary;
@@ -167,7 +168,7 @@ public sealed class ArenaTerrainSampler
             if (mapRef.IsEmpty || !x.FileSystem.Exists(mapRef.Path)) return null;
             var map = x.Load(mapRef.Path).Root;
             if (map == null) return null;
-            int floor = int.TryParse((string?)map.Element("InitialFloor"), out var f) ? f : 0;
+            int floor = map.Int("InitialFloor", 0);
             var element = floor == 1 && (string?)map.Element("UndergroundTerrainFileName")?.Attribute("href") is { Length: > 0 }
                 ? "UndergroundTerrainFileName" : "GroundTerrainFileName";
             var bin = XdbRef.Parse((string?)map.Element(element)?.Attribute("href"), mapRef.Path);

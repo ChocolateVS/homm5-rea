@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using Godot;
 using H5.AdvNet;
 using H5.Adventure.Map;
@@ -152,12 +153,12 @@ public partial class CustomGameScreen : UiScreen
         var root = files.LoadXml(files.MapXdbPath).Root!;
         string? Text(string element) =>
             (string?)root.Element(element)?.Attribute("href") is { Length: > 0 } href ? files.ReadText(href, files.MapXdbPath)?.Trim() : null;
-        int size = (int?)root.Element("TileX") ?? 0;
+        int size = root.Int("TileX", 0);
         // 00ca0240: without CustomTeams every active player is a team of its own.
         bool customTeams = (string?)root.Element("CustomTeams") == "true";
         var teams = new List<int>();
         foreach (var p in root.Element("players")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-            if ((string?)p.Element("ActivePlayer") == "true") teams.Add(customTeams ? (int?)p.Element("Team") ?? teams.Count : teams.Count);
+            if ((string?)p.Element("ActivePlayer") == "true") teams.Add(customTeams ? p.Int("Team", teams.Count) : teams.Count);
         var custom = Text("CustomGoal");
         var kind = root.Element("Objectives")?.Element("Primary")?.Descendants("Kind").Select(k => k.Value.Trim()).FirstOrDefault();
         // No name text: an empty name (00704f00 returns its static empty string when the entry has no tag name).

@@ -52,7 +52,7 @@ public sealed class CustomPresetsPanel
         var list = new List<(int, int)>();
         if (!Game.Instance.Fs.Exists(PricesFile) || Game.Instance.Xdb.Load(PricesFile).Root is not { } root) return list;
         foreach (var item in root.Element("prices")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-            list.Add(((int?)item.Element("MinPrice") ?? 0, (int?)item.Element("MaxPrice") ?? 0));
+            list.Add((item.Int("MinPrice", 0), item.Int("MaxPrice", 0)));
         return list;
     }
 

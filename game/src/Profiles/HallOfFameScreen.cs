@@ -57,7 +57,7 @@ public sealed class HallOfFame
         var root = xdb.Load(RootPath).Root?.Element("HallOfFame");
         if (root == null) return h;
         string Text(XElement? e) => xdb.ReadText((string?)e?.Attribute("href"), RootPath)?.Trim() ?? "";
-        static int I(XElement? e) => int.TryParse(e?.Value, out var v) ? v : 0;
+        static int I(XElement? e) => H5.Core.Data.XmlHelpers.IntValue(e);
         static float F(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e, 1);
         foreach (var it in root.Element("SingleDefaultResults")?.Elements("Item") ?? Enumerable.Empty<XElement>())
             h.SingleDefaults.Add((Text(it.Element("NameFileRef")), I(it.Element("PointCount"))));

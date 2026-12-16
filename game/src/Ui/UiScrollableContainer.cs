@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using Godot;
 using H5.Core.Ui;
 
@@ -36,7 +37,7 @@ public partial class UiScrollableContainer : UiNode
 
     public UiScrollableContainer(UiWindow window) : base(window)
     {
-        _interval = (int?)window.RawShared?.Element("Interval") ?? 0;
+        _interval = window.RawShared.Int("Interval", 0);
         MouseFilter = MouseFilterEnum.Pass;
         ClipContents = true;
         Content.TextureFilter = TextureFilterEnum.ParentNode;

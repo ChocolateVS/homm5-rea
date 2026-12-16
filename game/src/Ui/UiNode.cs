@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using Godot;
 using H5.Core.Ui;
 
@@ -36,7 +37,7 @@ public partial class UiNode : Control
         TextureFilter = TextureFilterEnum.ParentNode;
         MouseFilter = IsButton ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
         if (window.ButtonStates.Count > 0)
-            State = Math.Clamp((int?)window.RawInstance?.Element("State") ?? 0, 0, window.ButtonStates.Count - 1);
+            State = Math.Clamp(window.RawInstance.Int("State", 0), 0, window.ButtonStates.Count - 1);
         if (window.TooltipPath != null && UiResources.Instance.Text(window.TooltipPath) is { Length: > 0 } tip)
         {
             TooltipText = UiResources.StripMarkup(tip);

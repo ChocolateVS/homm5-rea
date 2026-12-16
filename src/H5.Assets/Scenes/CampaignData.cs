@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Globalization;
 using System.Xml.Linq;
 using H5.Core.IO;
@@ -91,7 +92,7 @@ public static class CampaignLoader
         var fs = xdb.FileSystem;
         var sets = fs.Enumerate("Campaigns/CampaignsSets/").Where(p => p.EndsWith(".xdb", StringComparison.OrdinalIgnoreCase))
             .Select(p => (Path: p, Root: xdb.Load(p).Root!))
-            .OrderBy(s => int.TryParse((string?)s.Root.Element("Order"), out var o) ? o : 0)
+            .OrderBy(s => s.Root.Int("Order", 0))
             .ToList();
         var result = new List<CampaignDef>();
         foreach (var (path, root) in sets)
@@ -142,7 +143,7 @@ public static class CampaignLoader
             UseCustomHallOfFameResults = (string?)r.Element("UseCustomHallOfFameResults") == "true",
         };
         foreach (var it in r.Element("CustomHallOfFameResults")?.Elements("Item") ?? Enumerable.Empty<XElement>())
-            c.CustomHallOfFameResults.Add((T(it.Element("NameFileRef")), int.TryParse((string?)it.Element("PointCount"), out var pc) ? pc : 0));
+            c.CustomHallOfFameResults.Add((T(it.Element("NameFileRef")), it.Int("PointCount", 0)));
         foreach (var d in r.Element("DependentCampaigns")?.Elements("Item") ?? Enumerable.Empty<XElement>())
             if (Href(d, path) is { } dp) c.DependentCampaigns.Add(dp);
         int index = 0;
@@ -163,11 +164,11 @@ public static class CampaignLoader
             foreach (var b in m.Element("Bonuses")?.Elements("Item") ?? Enumerable.Empty<XElement>())
                 mission.Bonuses.Add(ReadBonus(b, path));
             var pool = m.Element("HeroesPool");
-            mission.HeroesPoolCount = int.TryParse((string?)pool?.Element("Count"), out var cnt) ? cnt : 0;
+            mission.HeroesPoolCount = pool.Int("Count", 0);
             foreach (var h in pool?.Element("Heroes")?.Elements("Item") ?? Enumerable.Empty<XElement>())
                 mission.HeroesPool.Add(new CarryOverHero((string?)h.Element("HeroScriptName") ?? "",
                     Href(h.Element("TargetCampaign"), path),
-                    int.TryParse((string?)h.Element("TargetMission"), out var tm) ? tm : -1));
+                    h.Int("TargetMission", -1)));
             foreach (var s in m.Element("startMusics")?.Elements("Item") ?? Enumerable.Empty<XElement>())
                 if (Href(s, path) is { } sp) mission.StartMusic.Add(sp);
             c.Missions.Add(mission);
@@ -182,14 +183,14 @@ public static class CampaignLoader
             Type = (string?)b.Element("Type") ?? "E_BONUS_NONE",
             TargetHero = Href(b.Element("Target")?.Element("Hero"), path) ?? "",
             Creature = (string?)b.Element("BonusArmy")?.Element("Creature") ?? "CREATURE_UNKNOWN",
-            Count = int.TryParse((string?)b.Element("BonusArmy")?.Element("Count"), out var n) ? n : 0,
+            Count = b.Element("BonusArmy").Int("Count", 0),
             Artifact = (string?)b.Element("BonusArtifactID") ?? "ARTIFACT_NONE",
             Spell = (string?)b.Element("BonusSpellID") ?? "SPELL_NONE",
             Building = (string?)b.Element("Building") ?? "TB_TOWN_HALL",
         };
         var res = b.Element("BonusResources");
         for (int i = 0; i < 7; i++)
-            bonus.Resources[i] = int.TryParse((string?)res?.Element(CampaignBonus.ResourceNames[i]), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            bonus.Resources[i] = res.Int(CampaignBonus.ResourceNames[i]);
         return bonus;
     }
 

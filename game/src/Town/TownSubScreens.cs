@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Xml.Linq;
 using Godot;
 using H5.Adventure.Data;
@@ -135,13 +136,13 @@ public sealed partial class TownBuildScreen : TownSubScreen
             var type = (string?)slot.Element("BuildingType") ?? "";
             foreach (var b in slot.Element("buildings")?.Elements("Item") ?? Enumerable.Empty<XElement>())
             {
-                var key = ((int?)b.Element("XSlotPos") ?? 0, (int?)b.Element("YSlotPos") ?? 0);
+                var key = (b.Int("XSlotPos", 0), b.Int("YSlotPos", 0));
                 if (!_cells.TryGetValue(key, out var list)) _cells[key] = list = new();
                 list.Add((type, H5.Adventure.Map.MapLoader.UpgradeLevel((string?)b.Element("Upgrade") ?? "")));
             }
         }
         foreach (var a in root.Element("arrows")?.Elements("Item") ?? Enumerable.Empty<XElement>())
-            _arrows.Add(((int?)a.Element("XSlotPos") ?? 0, (int?)a.Element("YSlotPos") ?? 0, (int?)a.Element("Length") ?? 1));
+            _arrows.Add((a.Int("XSlotPos", 0), a.Int("YSlotPos", 0), a.Int("Length", 1)));
     }
 
     /// <summary>Arrows (TownBuildNew/BuildingsHolder/Arrows/Arrow_1..3, TOWN_BUILD_ARROW_%d) run down from a cell.</summary>

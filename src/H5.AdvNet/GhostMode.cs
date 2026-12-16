@@ -105,7 +105,7 @@ public sealed class GhostData
                     Selection = Href(obj.Element("Art")?.Element("Selection"), dir),
                 };
                 foreach (var s in obj.Element("skills")?.Elements("Item") ?? Enumerable.Empty<XElement>())
-                    c.StartLevels[(string?)s.Element("Skill") ?? ""] = (int?)s.Element("StartLevel") ?? 1;
+                    c.StartLevels[(string?)s.Element("Skill") ?? ""] = s.Int("StartLevel", 1);
                 d.Classes.Add(c);
             }
         if (fs.Exists(dir + "Skills.xdb"))

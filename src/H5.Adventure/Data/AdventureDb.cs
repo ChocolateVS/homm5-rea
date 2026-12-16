@@ -328,7 +328,7 @@ public sealed partial class AdventureDb
                     var name = t.Element("TypeName")?.Value ?? "";
                     var map = new Dictionary<int, string>();
                     foreach (var en in t.Element("Entries")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-                        if (int.TryParse(en.Element("Value")?.Value, out int v)) map.TryAdd(v, en.Element("Name")?.Value ?? "");
+                        if (en.Element("Value") is { } ve && XmlHelpers.IntValue(ve) is var v) map.TryAdd(v, en.Element("Name")?.Value ?? "");
                     _enums.TryAdd(name, map);
                 }
             }

@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using H5.Adventure.Data;
 using H5.Adventure.Engine;
 using H5.Adventure.State;
@@ -55,7 +56,7 @@ public static class TownData
             Def = def,
             ModObjectName = (string?)root.Element("ModObjectName") ?? "",
             UIObjectName = (string?)root.Element("UIObjectName") ?? "",
-            UIStackPosition = (int?)root.Element("UIStackPosition") ?? 0,
+            UIStackPosition = root.Int("UIStackPosition", 0),
             Name = def.Name,
             Description = x.ReadText((string?)root.Element("DescriptionFileRef")?.Attribute("href"), def.Path)?.Trim() ?? "",
         };

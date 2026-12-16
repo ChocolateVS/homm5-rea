@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Xml.Linq;
 using H5.Core.Numerics;
 
@@ -10,8 +9,19 @@ public static class XmlHelpers
     public static string Str(this XElement? e, string name, string def = "") =>
         e?.Element(name)?.Value.Trim() ?? def;
 
-    public static int Int(this XElement? e, string name, int def = 0) =>
-        int.TryParse(e?.Element(name)?.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : def;
+    /// <summary>
+    /// An int field of game data as the exe's XML reader takes it (0x009e27d0 → 0x00a48100, <see cref="X87.ParseInt"/>): "0x" hex
+    /// or an optional '-' and decimal digits in wrapping arithmetic, ending at the first other character (no whitespace skipping,
+    /// "1.5" is 1, "true" is 0); <paramref name="def"/> only when the element is absent or a container. Every int of game data
+    /// goes through here, <see cref="IntValue"/> or <see cref="ParseInt(string?, int)"/>: XmlIntScanTests.
+    /// </summary>
+    public static int Int(this XElement? e, string name, int def = 0) => IntValue(e?.Element(name), def);
+
+    /// <inheritdoc cref="Int"/>
+    public static int IntValue(XElement? e, int def = 0) => e == null || e.HasElements ? def : X87.ParseInt(e.Value);
+
+    /// <summary>An int text of game data (an Item, a parameter) through <see cref="X87.ParseInt"/>; <paramref name="def"/> when null.</summary>
+    public static int ParseInt(string? s, int def = 0) => s == null ? def : X87.ParseInt(s);
 
     /// <summary>A float field read as the exe reads it (<see cref="X87.ParseFloat(string?)"/>), widened to double.</summary>
     public static double Dbl(this XElement? e, string name, double def = 0) => e?.Element(name) is { HasElements: false } x ? X87.ParseFloat(x.Value) : def;

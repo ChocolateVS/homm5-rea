@@ -1,3 +1,4 @@
+using H5.Core.Data;
 namespace H5.Core.Ui;
 
 /// <summary>
@@ -67,8 +68,8 @@ public static class UiLayout
     {
         var inst = w.RawInstance;
         var m = inst?.Element("sMargins");
-        int left = (int?)m?.Element("Left") ?? 0, right = (int?)m?.Element("Right") ?? 0;
-        int top = (int?)m?.Element("Top") ?? 0, bottom = (int?)m?.Element("Bottom") ?? 0, delta = (int?)m?.Element("Delta") ?? 0;
+        int left = m.Int("Left", 0), right = m.Int("Right", 0);
+        int top = m.Int("Top", 0), bottom = m.Int("Bottom", 0), delta = m.Int("Delta", 0);
         bool horizontal = ((string?)inst?.Element("Orientation"))?.Trim() == "ECHO_HORISONTAL";
         bool fit = H5.Core.Data.XmlHelpers.BoolValue(inst?.Element("ChangePosSize"));
         int x0 = w.Rect.X, y0 = w.Rect.Y;

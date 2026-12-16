@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using Godot;
 using H5.Core.Ui;
 
@@ -27,13 +28,13 @@ public static class StockTooltip
         try
         {
             var root = Game.Instance.Xdb.Load(Context).Root;
-            if (int.TryParse((string?)root?.Element("AppearDelay"), out var ms))
+            if (root?.Element("AppearDelay") is { } md && H5.Core.Data.XmlHelpers.IntValue(md) is var ms)
             {
                 ProjectSettings.SetSetting("gui/timers/tooltip_delay_sec", ms / 1000.0);   // plain Godot controls
                 TooltipManager.AppearDelayMs = ms;
             }
-            if (int.TryParse((string?)root?.Element("MouseMaxOffsetToAppear"), out var off)) TooltipManager.MouseMaxOffsetToAppear = off;
-            if (int.TryParse((string?)root?.Element("SingleLineWidth"), out var w) && w > 0) _width = w;
+            if (root?.Element("MouseMaxOffsetToAppear") is { } mo && H5.Core.Data.XmlHelpers.IntValue(mo) is var off) TooltipManager.MouseMaxOffsetToAppear = off;
+            if (H5.Core.Data.XmlHelpers.Int(root, "SingleLineWidth") is var w && w > 0) _width = w;
             var shared = Game.Instance.Xdb.Load(Shared).Root;
             static Vector2 V(System.Xml.Linq.XElement? e, Vector2 d) =>
                 e?.Element("x") is { } x && e.Element("y") is { } y ? new Vector2(H5.Core.Data.XmlHelpers.FloatValue(x), H5.Core.Data.XmlHelpers.FloatValue(y)) : d;

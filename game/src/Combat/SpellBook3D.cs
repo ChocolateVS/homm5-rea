@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Globalization;
 using System.Xml.Linq;
 using Godot;
@@ -289,8 +290,8 @@ public partial class SpellBook3D : Control
     {
         var r = Game.Instance.Xdb.Load(path).Root!;
         string H(string n) => XdbRef.Parse((string?)r.Element(n)?.Attribute("href"), path).Path;
-        int[] L(string n) => r.Element(n)?.Elements("Item").Select(i => int.Parse(i.Value, CultureInfo.InvariantCulture)).ToArray() ?? Array.Empty<int>();
-        int I(string n) => int.TryParse(r.Element(n)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : -1;
+        int[] L(string n) => r.Element(n)?.Elements("Item").Select(i => XmlHelpers.IntValue(i)).ToArray() ?? Array.Empty<int>();
+        int I(string n) => r.Int(n, -1);
         float F(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
         Color C(string n) => new(F(r.Element(n)?.Element("x")), F(r.Element(n)?.Element("y")), F(r.Element(n)?.Element("z")));
         var icon = r.Element("SpellIcon");

@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using H5.Core.IO;
 using H5.Core.Ui.Binary;
 using H5.Core.Xdb;
@@ -56,7 +57,7 @@ public sealed class UiFont
         {
             Name = (string?)e.Element("Name") ?? "",
             FaceName = (string?)e.Element("FaceName") ?? "",
-            Height = (int?)e.Element("Height") ?? 0,
+            Height = e.Int("Height", 0),
             Uid = (string?)e.Element("uid") ?? "",
         };
         var tex = XdbRef.Parse((string?)e.Element("Texture")?.Attribute("href"), fontXdbPath);

@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Xml.Linq;
 
 namespace H5.Core.Ui;
@@ -73,7 +74,7 @@ public sealed class UiPlacement
     {
         if (e == null) return (Int2.Zero, false);
         var f = e.Element("First");
-        return (new Int2((int?)f?.Element("x") ?? 0, (int?)f?.Element("y") ?? 0), H5.Core.Data.XmlHelpers.BoolValue(e.Element("Second")));
+        return (new Int2(f.Int("x", 0), f.Int("y", 0)), H5.Core.Data.XmlHelpers.BoolValue(e.Element("Second")));
     }
 
     static (UiAlign, bool) Align(XElement? e)

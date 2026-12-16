@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using Godot;
 
 namespace H5Reborn.Arena;
@@ -175,7 +176,7 @@ public partial class GridOverlay : Node3D
                     // generic material (00898e10 → vfunc 0x84 = 0089b130, byte +0x69), and 00899720 queues blended modes 1..3
                     // in layer 0x1f + priority. Select.xdb / select_2.xdb carry 1, every other grid material 0, so the
                     // select marks are always drawn after (over) the movement / target / affected quads they overlap.
-                    sm.RenderPriority = Math.Clamp((int?)matRoot.Element("Priority") ?? 0, -128, 127);
+                    sm.RenderPriority = Math.Clamp(matRoot.Int("Priority", 0), -128, 127);
                     result = sm;
                 }
             }

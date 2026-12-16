@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Runtime.CompilerServices;
 using Godot;
 using H5.AdvNet;
@@ -213,7 +214,7 @@ static class MapDescriptionPanel
     {
         const string root = "UI/UIGameRoot.(UIGameRoot).xdb";
         var r = Game.Instance.Xdb.Load(root).Root;
-        var bands = r?.Element("MapSizeTable")?.Element("Items")?.Elements("Item").Select(i => (int?)i.Element("MaxSize") ?? 0).ToList() ?? new();
+        var bands = r?.Element("MapSizeTable")?.Element("Items")?.Elements("Item").Select(i => i.Int("MaxSize", 0)).ToList() ?? new();
         int index = bands.FindIndex(b => tiles * tiles <= b * b);
         if (index < 0) index = 6;
         var item = r?.Element("relatedTexts")?.Elements("Item").FirstOrDefault(i => (string?)i.Element("ID") == "map_sizes");

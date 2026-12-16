@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Xml.Linq;
 using H5.Core.Xdb;
 
@@ -106,7 +107,7 @@ internal static class SiegeLoader
             {
                 Type = id,
                 BaseHealth = obj.Int("BaseHealth"),
-                HealthFortBonuses = obj.Items("HealthFortBonuses").Select(i => int.TryParse(i.Value.Trim(), out var v) ? v : 0).ToArray(),
+                HealthFortBonuses = obj.Items("HealthFortBonuses").Select(i => XmlHelpers.IntValue(i)).ToArray(),
             };
         }
         return result;

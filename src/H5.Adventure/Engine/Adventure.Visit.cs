@@ -492,7 +492,7 @@ public sealed partial class Adventure
         var item = Core.Stats.Node("RaiseAttributesBuildings")?.Elements("Item").FirstOrDefault(i => i.Element("BuildingType")?.Value.Trim() == type);
         foreach (var a in item?.Element("Attributes")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
         {
-            int v = int.TryParse(a.Element("Value")?.Value, out var n) ? n : 0;
+            int v = a.Int("Value");
             switch (a.Element("HeroAttribute")?.Value.Trim())
             {
                 case "HERO_ATTRIB_OFFENCE": AddStat(h, "Attack", v); break;

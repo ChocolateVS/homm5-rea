@@ -411,7 +411,7 @@ public sealed class MapLoader
             Rot = (float)e.Dbl("Rot"),
             Owner = PlayerIndex(e.Str("PlayerID")),
         };
-        if (e.Element("ScalePercent") is { } scale && int.TryParse(scale.Value.Trim(), out var scalePct)) o.ScalePercent = scalePct;
+        if (e.Element("ScalePercent") is { } scale) o.ScalePercent = XmlHelpers.IntValue(scale);
         var sharedHref = e.Href("Shared");
         if (sharedHref != null)
         {
@@ -499,7 +499,7 @@ public sealed class MapLoader
             case ObjectKind.AbandonedMine:
                 // <AvailableResources>: one weight per resource (wood, ore, mercury, crystal, sulfur, gems, gold); stock
                 // maps mostly 0 0 1 1 1 1 1 (the income table 008b54a0 covers mercury .. gold).
-                o.AbanMineWeights = e.StrItems("AvailableResources").Select(v => int.TryParse(v, out var w) ? w : 0).ToArray();
+                o.AbanMineWeights = e.StrItems("AvailableResources").Select(v => XmlHelpers.ParseInt(v)).ToArray();
                 break;
             case ObjectKind.HillFort when e.Element("CreaturesUpgradesFilter") is { } f:
                 o.HillFortFilter = ReadUpgradesFilter(f);
@@ -564,7 +564,7 @@ public sealed class MapLoader
     /// </summary>
     public static UpgradesFilter ReadUpgradesFilter(XElement f)
     {
-        HashSet<int> Tiers(string n) => f.Items(n).Select(i => int.TryParse(i.Value.Trim(), out var t) ? t : 0).Where(t => t > 0).ToHashSet();
+        HashSet<int> Tiers(string n) => f.Items(n).Select(i => XmlHelpers.IntValue(i)).Where(t => t > 0).ToHashSet();
         HashSet<string> Ids(string n) => f.Items(n).Select(i => i.Value.Trim()).Where(v => v.Length > 0).ToHashSet(StringComparer.Ordinal);
         return new UpgradesFilter(Tiers("ForbiddenBasicUpgradeTiers"), Tiers("ForbiddenAlterUpgradeTiers"), Ids("NotUpgradeable"), Ids("ForbiddenUpgrades"));
     }

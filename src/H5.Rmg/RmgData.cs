@@ -250,12 +250,12 @@ public sealed class RmgDatabase
     }
 
     static int I(XElement? e, string n) =>
-        int.TryParse(e?.Element(n)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
+        e.Int(n);
     static bool B(XElement? e, string n) => string.Equals(e?.Element(n)?.Value?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
     static string S(XElement? e, string n) => e?.Element(n)?.Value?.Trim() ?? "";
     /// <summary>A field the file may leave out: the reader (0x004149b0 / 0x004a3d50) then keeps the constructor's value.</summary>
     static int I(XElement? e, string n, int missing) =>
-        e?.Element(n) is { } x ? (int.TryParse(x.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0) : missing;
+        e?.Element(n) is { } x ? XmlHelpers.IntValue(x) : missing;
     static bool B(XElement? e, string n, bool missing) => e?.Element(n) is null ? missing : B(e, n);
     static string Ref(XElement? e, string current) =>
         XdbRef.Parse((string?)e?.Attribute("href"), current).Path ?? "";
@@ -270,7 +270,7 @@ public sealed class RmgDatabase
         foreach (var it in list?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {
             if (i >= n) break;
-            int.TryParse(it.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out v[i++]);
+            v[i++] = XmlHelpers.IntValue(it);
         }
         return v;
     }

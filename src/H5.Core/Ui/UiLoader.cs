@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Xml.Linq;
 using H5.Core.IO;
 using H5.Core.Xdb;
@@ -32,9 +33,9 @@ public sealed class UiLoader
             RawInstance = inst,
             Visible = H5.Core.Data.XmlHelpers.BoolValue(inst.Element("Visible"), true),
             Enabled = H5.Core.Data.XmlHelpers.BoolValue(inst.Element("Enabled"), true),
-            Priority = (int?)inst.Element("Priority") ?? 0,
+            Priority = inst.Int("Priority", 0),
             TooltipPath = Path(inst.Element("TooltipFileRef"), file),
-            ButtonGroupId = (int?)inst.Element("ButtonGroupID") ?? 0,
+            ButtonGroupId = inst.Int("ButtonGroupID", 0),
             AutoChangeState = H5.Core.Data.XmlHelpers.BoolValue(inst.Element("AutoChangeState")),
         };
 
@@ -146,37 +147,37 @@ public sealed class UiLoader
                 "BackgroundFrameSequence" => UiDrawableKind.FrameSequence,
                 _ => UiDrawableKind.Unknown,
             },
-            Color = unchecked((uint)((int?)e.Element("Color") ?? -1)),
+            Color = unchecked((uint)(e.Int("Color", -1))),
         };
         d.TexturePath = Path(e.Element("Texture"), f);
         if (d.TexturePath != null && _fs.Exists(d.TexturePath))
         {
             var tex = _xdb.Load(d.TexturePath).Root!;
-            d.TextureSize = new Int2((int?)tex.Element("Width") ?? 0, (int?)tex.Element("Height") ?? 0);
+            d.TextureSize = new Int2(tex.Int("Width", 0), tex.Int("Height", 0));
             d.DdsPath = Path(tex.Element("DestName"), d.TexturePath);
         }
         d.TextureAlignX = AlignOf((string?)e.Element("TextureX"));
         d.TextureAlignY = AlignOf((string?)e.Element("TextureY"));
-        if (e.Element("Size") is { } sz) d.ScaleSourceSize = new Int2((int?)sz.Element("x") ?? 0, (int?)sz.Element("y") ?? 0);
+        if (e.Element("Size") is { } sz) d.ScaleSourceSize = new Int2(sz.Int("x", 0), sz.Int("y", 0));
         foreach (var part in new[] { "LT", "RT", "LB", "RB", "T", "L", "R", "B", "F" })
         {
             var pe = e.Element("r" + part);
             if (pe == null) continue;
-            var size = new Int2((int?)pe.Element("Size")?.Element("x") ?? 0, (int?)pe.Element("Size")?.Element("y") ?? 0);
+            var size = new Int2(pe.Element("Size").Int("x", 0), pe.Element("Size").Int("y", 0));
             var m = pe.Element("Maps");
-            int x1 = (int?)m?.Element("x1") ?? 0, y1 = (int?)m?.Element("y1") ?? 0, x2 = (int?)m?.Element("x2") ?? 0, y2 = (int?)m?.Element("y2") ?? 0;
+            int x1 = m.Int("x1", 0), y1 = m.Int("y1", 0), x2 = m.Int("x2", 0), y2 = m.Int("y2", 0);
             if (size.X == 0 && size.Y == 0 && x2 == x1 && y2 == y1) continue;
-            d.Tiles[part] = new UiTilePart(size, new UiRect(x1, y1, x2 - x1, y2 - y1), (int?)pe.Element("Rotate") ?? 0);
+            d.Tiles[part] = new UiTilePart(size, new UiRect(x1, y1, x2 - x1, y2 - y1), pe.Int("Rotate", 0));
         }
         if (d.Kind == UiDrawableKind.FrameSequence)
         {
-            d.FrameSize = new Int2((int?)e.Element("FrameSize")?.Element("x") ?? 0, (int?)e.Element("FrameSize")?.Element("y") ?? 0);
-            d.FrameCountX = (int?)e.Element("FrameCountX") ?? 1;
-            d.FrameCountY = (int?)e.Element("FrameCountY") ?? 1;
-            d.FrameCount = (int?)e.Element("FrameCount") ?? 1;
-            d.FrameTimeMs = (int?)e.Element("Time") ?? 0;
-            d.FadeInMs = (int?)e.Element("TimeFadeIn") ?? 0;
-            d.FadeOutMs = (int?)e.Element("TimeFadeOut") ?? 0;
+            d.FrameSize = new Int2(e.Element("FrameSize").Int("x", 0), e.Element("FrameSize").Int("y", 0));
+            d.FrameCountX = e.Int("FrameCountX", 1);
+            d.FrameCountY = e.Int("FrameCountY", 1);
+            d.FrameCount = e.Int("FrameCount", 1);
+            d.FrameTimeMs = e.Int("Time", 0);
+            d.FadeInMs = e.Int("TimeFadeIn", 0);
+            d.FadeOutMs = e.Int("TimeFadeOut", 0);
         }
         return d;
     }
@@ -291,7 +292,7 @@ public sealed class UiLoader
                 foreach (var c in Reaction(e.Element("ReactionForward")!, f, depth + 1)) yield return c;
                 break;
             case "ARSendGameMessage":
-                yield return new UiCommand("GameMessage", (string?)e.Element("EventName") ?? "", (int?)e.Element("IntParam") ?? 0, f);
+                yield return new UiCommand("GameMessage", (string?)e.Element("EventName") ?? "", e.Int("IntParam", 0), f);
                 break;
             case "UISRunReaction":
                 yield return new UiCommand("RunReaction", (string?)e.Element("szReactionForward")?.Element("First") ?? "", 0, f);
@@ -299,7 +300,7 @@ public sealed class UiLoader
             case "UISSendUIMessage" when (string?)e.Element("szMessageID")?.Element("First") == "UI_SHOW_WINDOW":
                 // H5_Game.exe 00a51170: UI_SHOW_WINDOW shows (forward param 1) or hides the named window.
                 yield return new UiCommand("ShowWindow", (string?)e.Element("szParam")?.Element("First") ?? "",
-                    (int?)e.Element("nForwardParam")?.Element("First") ?? 0, f);
+                    e.Element("nForwardParam").Int("First", 0), f);
                 break;
             case "UISSendGameMessage":
             case "UISSendUIMessage":

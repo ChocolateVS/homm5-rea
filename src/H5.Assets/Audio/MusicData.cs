@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Globalization;
 using System.Xml.Linq;
 using H5.Core.IO;
@@ -45,7 +46,7 @@ public sealed class MusicData(XdbLoader xdb)
     public XdbLoader Xdb => xdb;
 
     static string? Href(XElement? e) => e?.Attribute("href")?.Value is { Length: > 0 } h ? h : null;
-    static int Int(XElement? e) => int.TryParse(e?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
+    static int Int(XElement? e) => XmlHelpers.IntValue(e);
     static float Float(XElement? e) => H5.Core.Data.XmlHelpers.FloatValue(e);
 
     string? Resolve(string? href, string current)

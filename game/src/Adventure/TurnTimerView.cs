@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using Godot;
 using H5.AdvNet;
 using H5.Core.Xdb;
@@ -45,9 +46,9 @@ public partial class TurnTimerView : Control
             var fadeHref = (string?)it.Element("FadeParams")?.Attribute("href");
             if (!string.IsNullOrEmpty(fadeHref) && Game.Instance.Xdb.Load(XdbRef.Parse(fadeHref, Consts).Path).Root is { } f)
             {
-                fin = (int?)f.Element("FadeInTime") ?? 0;
-                stable = (int?)f.Element("StableTime") ?? 0;
-                fout = (int?)f.Element("FadeOutTime") ?? 0;
+                fin = f.Int("FadeInTime", 0);
+                stable = f.Int("StableTime", 0);
+                fout = f.Int("FadeOutTime", 0);
             }
             _msgs.Add((time, text, fin, stable, fout));
             _times.Add(time);

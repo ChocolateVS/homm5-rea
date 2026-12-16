@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Xml.Linq;
 using H5.Core.IO;
 using H5.Core.Xdb;
@@ -122,7 +123,7 @@ public static class MapTagScan
             var r = XdbRef.Parse((string?)root.Element(element)?.Attribute("href"), tagPath);
             return !r.IsEmpty && fs.TryRead(r.Path, out var b) ? TextDecoding.Decode(b).Trim() : null;
         }
-        var teams = root.Element("teams")?.Elements("Item").Select(i => int.TryParse(i.Value.Trim(), out var n) ? n : 0).ToList() ?? new();
+        var teams = root.Element("teams")?.Elements("Item").Select(i => XmlHelpers.IntValue(i)).ToList() ?? new();
         var goal = Text("MapGoal");
         bool customFlag = (string?)root.Element("CustomMapGoal") == "true";
         var goalKey = CustomMapList.GoalKey(folder, goal, customFlag);
@@ -134,5 +135,5 @@ public static class MapTagScan
     }
 
     static int? Int(XElement root, string name) =>
-        int.TryParse(root.Element(name)?.Value.Trim(), out var v) ? v : null;
+        root.Element(name) is { } x ? XmlHelpers.IntValue(x) : null;
 }

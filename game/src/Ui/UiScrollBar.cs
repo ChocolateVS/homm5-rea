@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using Godot;
 using H5.Core.Ui;
 
@@ -56,16 +57,16 @@ public partial class UiScrollBar : UiNode
         // 00c40ee0: an instance ClickScrollDist whose flag is unset takes the shared value; 00c40e80: at least 1.
         var inst = window.RawInstance?.Element("ClickScrollDist");
         bool instSet = H5.Core.Data.XmlHelpers.BoolValue(inst?.Element("Second"));
-        int dist = instSet ? (int?)inst!.Element("First") ?? 0 : (int?)shared?.Element("ClickScrollDist")?.Element("First") ?? 0;
+        int dist = instSet ? inst!.Int("First", 0) : H5.Core.Data.XmlHelpers.IntValue(shared?.Element("ClickScrollDist")?.Element("First"));
         _clickDist = Math.Max(1, dist);
         _hideDisabled = H5.Core.Data.XmlHelpers.BoolValue(window.RawInstance?.Element("HideDisabled"));
         var slider = window.Children.FirstOrDefault(c => c.Part == "Slider");
         if (slider != null)
         {
             _horizontal = H5.Core.Data.XmlHelpers.BoolValue(slider.RawShared?.Element("Horisontal"));
-            _minLever = (int?)slider.RawShared?.Element("MinLeverSize") ?? 0;
-            _maxLever = (int?)slider.RawShared?.Element("MaxLeverSize") ?? 0;
-            Model.SetSpecialPositions((int?)slider.RawInstance?.Element("SpecialPositions") ?? 0);
+            _minLever = slider.RawShared.Int("MinLeverSize", 0);
+            _maxLever = slider.RawShared.Int("MaxLeverSize", 0);
+            Model.SetSpecialPositions(slider.RawInstance.Int("SpecialPositions", 0));
         }
         // The children are built by the screen; parts are looked up once they exist.
         MouseFilter = MouseFilterEnum.Pass;

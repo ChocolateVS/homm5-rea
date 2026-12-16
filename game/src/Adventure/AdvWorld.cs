@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using System.Globalization;
 using System.Xml.Linq;
 using Godot;
@@ -1159,7 +1160,7 @@ public partial class AdvWorld : Node3D
         }
         if (href == null || node == null) return;
         var tile = o.Shared.Raw?.Element("PossessionMarkerTile");
-        int mx = (int?)tile?.Element("x") ?? 0, my = (int?)tile?.Element("y") ?? 0;
+        int mx = tile.Int("x", 0), my = tile.Int("y", 0);
         var at = H5.Adventure.Map.Footprint.Place(o.Pos, (mx, my), o.Rot);
         var origin = node.Position;
         var pos = new Vector3(origin.X + (at.X - o.Pos.X) * Unit, origin.Y, origin.Z - (at.Y - o.Pos.Y) * Unit);

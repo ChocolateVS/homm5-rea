@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using Godot;
 using H5.Adventure.Engine;
 using H5.Adventure.Map;
@@ -688,7 +689,7 @@ public partial class AdvTooltip : Control
         if (!Game.Instance.Fs.Exists(path)) return list;
         foreach (var item in Game.Instance.Xdb.Load(path).Root?.Element("amounts")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
         {
-            int.TryParse((string?)item.Element("MaxAmount"), out var max);
+            int max = H5.Core.Data.XmlHelpers.Int(item, "MaxAmount");
             var href = (string?)item.Element("text")?.Attribute("href");
             list.Add((max, UiResources.Instance.Text(H5.Core.Xdb.XdbRef.Parse(href, path).Path)?.Trim() ?? ""));
         }

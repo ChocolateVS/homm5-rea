@@ -19,7 +19,7 @@ public static class RmgReference
         var props = Regex.Match(xml, "<sRMGProps>(.*?)</sRMGProps>", RegexOptions.Singleline).Groups[1].Value;
         if (!props.Contains("<RMGmap>true<")) return null;
         string V(string key) => Regex.Match(props, "<" + key + ">([^<]*)<").Groups[1].Value;
-        int tiles = int.Parse(Regex.Match(xml, @"<TileX>(\d+)").Groups[1].Value);
+        int tiles = H5.Core.Numerics.X87.ParseInt(Regex.Match(xml, @"<TileX>(\d+)").Groups[1].Value);
         int size = Array.IndexOf(RmgSizes.Tiles, tiles);
         if (size < 0 || !uint.TryParse(V("RMGstartseed"), out var seed)) return null;
         int Level(string key, string prefix) => Array.IndexOf(Levels, V(key).Replace(prefix, "")) is var l and >= 0 ? l : 2;

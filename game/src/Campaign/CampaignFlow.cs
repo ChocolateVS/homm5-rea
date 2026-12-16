@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using Godot;
 using H5.Adventure.State;
 using H5.Assets.Scenes;
@@ -244,7 +245,7 @@ public static class CampaignFlow
         {
             if (!p.IsCompleted(c.InternalName, m.Index) || m.MapTag.Length == 0 || !Game.Instance.Fs.Exists(m.MapTag)) return false;
             var tag = Game.Instance.Xdb.Load(m.MapTag).Root;
-            int tx = int.TryParse((string?)tag?.Element("TileX"), out var x) ? x : 0, ty = int.TryParse((string?)tag?.Element("TileY"), out var y) ? y : 0;
+            int tx = tag.Int("TileX", 0), ty = tag.Int("TileY", 0);
             // A missing record reads as 0 days, world difficulty 0 (00a33780: UI normal).
             var r = p.MissionRecords.GetValueOrDefault(CampaignProfile.CarryKey(c.InternalName, m.Index)) ?? new CampaignProfile.MissionRecord { Difficulty = 1 };
             sizes.Add(hof.SizeOf(tx, ty));

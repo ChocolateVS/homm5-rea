@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using H5.Adventure.Map;
 
 using H5.Core.Numerics;
@@ -63,8 +64,8 @@ public sealed partial class RmgGenerator
     {
         var m = d.Raw?.Element("PossessionMarkerTile");
         if (m == null) return (0, 0);
-        int.TryParse((string?)m.Element("x"), out int x);
-        int.TryParse((string?)m.Element("y"), out int y);
+        int x = m.Int("x");
+        int y = m.Int("y");
         return (x, y);
     }
 
