@@ -499,6 +499,17 @@ public class AiCombatGapTests(GameDataFixture f)
     }
 
     [Fact]
+    public void AShortCombatGivesNoShotAtACopyEvenNextToIt()   // FUN_008d3950 0x008d39c7 (think +0x1b7, FUN_008d0440)
+    {
+        var b = f.Duel("CREATURE_ARCHER", 10, "CREATURE_PEASANT", 10, 1, new Cell(2, 5), new Cell(3, 5));
+        var e = b.State.Units[1];
+        Assert.False(OriginalBattleAI.ShotSkip(e, true));    // a plain creature
+        e.IsClone = e.CopyFlag = true;
+        Assert.True(OriginalBattleAI.ShotSkip(e, true));     // adjacent or not: no exemption in the shot loop
+        Assert.False(OriginalBattleAI.ShotSkip(e, false));   // only while the combat is short
+    }
+
+    [Fact]
     public void BonusFactorFollowsTheExeTerms()   // FUN_00bfb4b0 (00e12f10 0.1, 00e12f18 0.05, 00e87cf4 1/6, 00e2f798 5, 00e87cf0 13)
     {
         var b = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(2, 5), new Cell(9, 5));

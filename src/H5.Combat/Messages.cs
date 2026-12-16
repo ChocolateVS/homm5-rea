@@ -24,6 +24,7 @@ namespace H5.Combat;
 [JsonDerivedType(typeof(SurrenderCmd), "surrender")]
 [JsonDerivedType(typeof(SetDuelArmyCmd), "set_duel_army")]
 [JsonDerivedType(typeof(AcceptDuelArmyCmd), "accept_duel_army")]
+[JsonDerivedType(typeof(AutoCombatCmd), "auto_combat")]
 public abstract record BattleCommand
 {
     /// <summary>Side issuing the command; the session layer fills it from the connection, never trusting the client.</summary>
@@ -33,6 +34,11 @@ public abstract record BattleCommand
 /// <summary>Tactics phase: place a unit (top-left cell for large creatures) inside the deployment zone.</summary>
 public sealed record DeployCmd(int UnitId, Cell Cell) : BattleCommand;
 public sealed record EndTacticsCmd : BattleCommand;
+/// <summary>
+/// The side's player turns auto combat on or off (exe FUN_0054b930 on the combat screen). While it is on, the side's war
+/// machines and towers take their turn from the combat AI as a computer side's do (FUN_0053f400 → FUN_0056fef0(unit, 1)).
+/// </summary>
+public sealed record AutoCombatCmd(bool On) : BattleCommand;
 /// <summary>Tactics: take a stack off the field back to the army bar (exe FUN_005779d0 drop on the bar, FUN_005784c0 double click).</summary>
 public sealed record ReserveCmd(int UnitId) : BattleCommand;
 /// <summary>

@@ -53,6 +53,7 @@ public sealed partial class Battle
             SurrenderCmd c => DoSurrender(c),
             SetDuelArmyCmd c => DoSetDuelArmy(c),
             AcceptDuelArmyCmd c => DoAcceptDuelArmy(c),
+            AutoCombatCmd c => DoAutoCombat(c),
             _ when S.Phase != BattlePhase.Combat => "not in combat phase",
             MoveCmd c => DoMove(c),
             AttackCmd c => DoAttack(c),
@@ -110,6 +111,24 @@ public sealed partial class Battle
         u.Pos = u.StartPos = c.Cell;
         Emit(new Deployed(u.Id, u.Pos));
         foreach (var o in others) { o.Reserve = true; Emit(new Reserved(o.Id)); }
+        return null;
+    }
+
+    string? DoAutoCombat(AutoCombatCmd c)
+    {
+        if (c.Side is not (0 or 1)) return "bad side";
+        if ((S.AutoCombat?[c.Side] ?? false) == c.On) return null;
+        S.AutoCombat ??= new[] { false, false };
+        S.AutoCombat[c.Side] = c.On;
+        // Auto combat off while a machine or tower of the side waits for the AI only because of it: the turn goes on as
+        // it would have without auto combat (the engine's own choice, Battle.AiDrivesMachine).
+        if (!c.On && S.Phase == BattlePhase.Combat && S.Active is int a && !Actor.IsHero(a) && S.Unit(a) is { } u
+            && u.Side == c.Side && u.Alive && !AiDrivesMachine(u))
+        {
+            bool waits = u.IsWarMachine ? WarMachineTurn(u) : !u.IsObject || TowerAwaitsAi(u);
+            if (!waits && u.IsObject) ObjectTurn(u);
+            if (!waits && S.Phase == BattlePhase.Combat) AdvanceUntilDecision();
+        }
         return null;
     }
 

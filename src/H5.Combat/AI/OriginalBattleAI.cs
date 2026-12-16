@@ -417,7 +417,8 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         bool catapultAttacking = CatapultAttacking(b, u, start);
         if (la.Shoot.Count > 0)
         {
-            foreach (var t in la.Shoot.Where(t => s.Unit(t) is not { } tu0 || !SkipCatapult(tu0, catapultAttacking)))
+            bool shortShots = ShortCombat(b, side, start);
+            foreach (var t in la.Shoot.Where(t => s.Unit(t) is not { } tu0 || !SkipCatapult(tu0, catapultAttacking) && !ShotSkip(tu0, shortShots)))
                 list.Add(new Candidate
                 {
                     Command = new ShootCmd(u.Id, t) { Side = side }, Label = $"shoot->{t}",
@@ -585,11 +586,12 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         bool tower = Battle.IsSiegeTower(u);
         if (u.CreatureId == "WAR_MACHINE_BALLISTA" || tower)
         {
+            bool shortShots = ShortCombat(b, side, start);
             foreach (bool skipHelpless in tower ? new[] { false } : new[] { true, false })
             {
                 foreach (var t in la.Shoot)
                 {
-                    if (s.Unit(t) is not { } tu || SkipCatapult(tu, catapultAttacking)
+                    if (s.Unit(t) is not { } tu || SkipCatapult(tu, catapultAttacking) || ShotSkip(tu, shortShots)
                         || skipHelpless && (tu.HasEffect("SPELL_BLIND") || tu.HasEffect(Fx.Sleep))) continue;
                     list.Add(new Candidate
                     {
@@ -639,6 +641,13 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
     }
 
     /// <summary>The think +0x1b6 target skip: an enemy catapult while catapult attacking is not enabled.</summary>
+    /// <summary>
+    /// FUN_008d3950's think +0x1b7 gate (0x008d39c7): while the combat is short (<see cref="ShortCombat"/>) a target for
+    /// which FUN_008d0440 holds — a war machine or a copy-flagged stack (<see cref="ShortCombatSkip"/>) — gets no shot
+    /// record; unlike FUN_008d4330's skip there is no adjacency or shooter exemption.
+    /// </summary>
+    internal static bool ShotSkip(Unit t, bool shortCombat) => shortCombat && (t.IsWarMachine || t.CopyFlag);
+
     static bool SkipCatapult(Unit t, bool catapultAttacking) => !catapultAttacking && t.CreatureId == "WAR_MACHINE_CATAPULT";
 
     static IReadOnlyList<Unit> Hit(BattleState s, int target) => s.Unit(target) is { } t ? new[] { t } : Array.Empty<Unit>();

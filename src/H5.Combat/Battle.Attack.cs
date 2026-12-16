@@ -1428,11 +1428,14 @@ public sealed partial class Battle
     /// A computer side's Ballista, Catapult and First Aid Tent take their turn from the side's combat AI: the combat screen
     /// (FUN_0053f400) hands every unit of a computer army to the army's NWorld::CCombatAI (FUN_0056fef0 → FUN_0054b650),
     /// whose generator FUN_008d6940 has a war-machine branch (OriginalBattleAI.MachineRecords). The engine's own choice
-    /// below stays for a human side's machine without the perk (GAP: the exe hands those to the human army's combat AI too)
-    /// and for the Ammo Cart (the exe AI generates nothing for it and defends). A combat nobody plays (quick combat, the
-    /// exe's simulated combat) is played by the combat AI for both armies, so every machine there goes to it.
+    /// below stays for a human side's machine without the perk outside auto combat (the screen waits for the player's input
+    /// there: FUN_0053f400 hands a human army's unit to the AI only in auto combat or when the army's vf 0x30 = FUN_004d9000
+    /// holds; how the exe then plays a machine without its perk is not traced) and for the Ammo Cart (the exe AI generates
+    /// nothing for it and defends). A side in auto combat (<see cref="AutoCombatCmd"/>: FUN_0053ee80, the screen byte set by
+    /// FUN_0054b930) is handed to the AI like a computer side. A combat nobody plays (quick combat, the exe's simulated
+    /// combat) is played by the combat AI for both armies, so every machine there goes to it.
     /// </summary>
-    bool AiDrivesMachine(Unit u) => S.AiControlled[u.Side] || S.Simulated;
+    bool AiDrivesMachine(Unit u) => S.AiControlled[u.Side] || S.Simulated || (S.AutoCombat?[u.Side] ?? false);
 
     Unit? BestTentTarget(Unit tent) =>
         S.LivingOf(tent.Side).Where(o => o.Kind == UnitKind.Creature && IsLiving(o) && (o.TopHealth < o.MaxHealthCache || HeroOf(tent).HasPerk(Sk.FirstAid) && o.Count < o.InitialCount))

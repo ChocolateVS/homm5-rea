@@ -349,6 +349,14 @@ public sealed class BattleState
     /// <summary>Which sides are controlled by the built-in AI (server sets this for vs-AI games).</summary>
     public bool[] AiControlled = { false, false };
     /// <summary>
+    /// Sides whose player has auto combat on (<see cref="AutoCombatCmd"/>; exe: the combat screen's per-player byte
+    /// +0x2c8[id·3], set by FUN_0054b930 and read by FUN_0053ee80). The screen FUN_0053f400 then hands every unit of that
+    /// army to the combat AI, war machines and towers included. Null until a side turns it on (other battles' state and
+    /// hashes are unchanged).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool[]? AutoCombat;
+    /// <summary>
     /// What the original AI's flee decision (exe FUN_00c972d0) reads from a side's adventure hero and player; set by the
     /// adventure host for hero sides, null otherwise (duels, garrisons, neutrals: no decision).
     /// </summary>

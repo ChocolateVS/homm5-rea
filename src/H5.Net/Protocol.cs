@@ -41,8 +41,10 @@ public static class ProtocolInfo
     /// counts inside the speed clamp (004bc0b0).
     /// 21: every CombatArenaTypes entry is an arena (the orc ground's Orkish_Medium* scenes, keyed by pak path); the arena
     /// ground and water kind are read at the battle object's tile, deep water (tile byte +0x1c, 00c0ec20) gives kind 2.
-    /// 22: the event <c>team_creatures</c> (TEAM_RECEIVE_CREATURES, 00431ab0).</summary>
-    public const int Version = 22;
+    /// 22: the event <c>team_creatures</c> (TEAM_RECEIVE_CREATURES, 00431ab0).
+    /// 23: a side's auto combat is battle state (AutoCombatCmd): its war machines and towers then take the combat AI's turn
+    /// (0053f400); the AI's shot records skip war machines and copies in a short combat (008d3950, think +0x1b7).</summary>
+    public const int Version = 23;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

@@ -52,6 +52,38 @@ public class AiWarMachineTests(GameDataFixture f)
     }
 
     [Fact]
+    public void AHumanSidesBallistaGoesToTheAiInAutoCombat()   // FUN_0053f400 with FUN_0053ee80 (screen byte set by FUN_0054b930)
+    {
+        foreach (bool off in new[] { false, true })
+        {
+            var (b, s, ballista) = Duel(computer: false);
+            Assert.True(b.Apply(new AutoCombatCmd(true) { Side = 0 }).Ok);
+            var ai = new OriginalBattleAI();
+            bool waited = false;
+            for (int i = 0; i < 60 && s.Phase != BattlePhase.Finished; i++)
+            {
+                var la = b.GetLegalActions();
+                int side = b.SideToAct ?? 0;
+                if (la != null && la.Actor == ballista.Id)
+                {
+                    waited = true;
+                    if (off)
+                    {
+                        // Auto combat off while it waits: the engine's own turn, and the Ballista is no longer the actor.
+                        Assert.True(b.Apply(new AutoCombatCmd(false) { Side = 0 }).Ok);
+                        Assert.NotEqual(ballista.Id, b.GetLegalActions()?.Actor);
+                    }
+                    else Assert.IsType<ShootCmd>(ai.Decide(b, side));
+                    break;
+                }
+                var r = b.Apply(ai.Decide(b, side));
+                Assert.True(r.Ok, r.Error);
+            }
+            Assert.True(waited);
+        }
+    }
+
+    [Fact]
     public void TheBallistaSparesBlindAndSleepingStacksWhileOthersAreLeft()   // FUN_008d3950(1), then FUN_008d3950(0)
     {
         var (b, s, ballista) = Duel(true);

@@ -39,6 +39,7 @@ public static class BattleStateCopy
         c.NoTavernTown = A(s.NoTavernTown);
         c.PileOfSkulls = A(s.PileOfSkulls);
         c.AiControlled = A(s.AiControlled);
+        c.AutoCombat = s.AutoCombat == null ? null : A(s.AutoCombat);
         c.AiRetreat = Arr(s.AiRetreat, M);
         return c;
     }

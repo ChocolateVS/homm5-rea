@@ -263,6 +263,7 @@ static class AiArgs
         var h = Opt(args, "--human");
         s.AiControlled[0] = h != "0";
         s.AiControlled[1] = h != "1";
+        if (h is "0" or "1") s.AutoCombat = new[] { h == "0", h == "1" };   // the human side plays in auto combat
     }
 
     public static (H5.Combat.IBattleAI, H5.Combat.IBattleAI) Create(string[] args)
