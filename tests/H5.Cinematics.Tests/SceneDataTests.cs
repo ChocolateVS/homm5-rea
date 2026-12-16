@@ -45,15 +45,28 @@ public class CameraPosTests
     }
 
     [Fact]
-    public void LerpTakesShortestYawUnlessDirected()
+    public void DialogCameraFollowsTheExe()
     {
+        // 0076c8a3..: Direction 0 turns towards decreasing yaw, Direction 1 towards increasing, Circles adds turns.
         var a = CameraPos.Default with { Yaw = 0.1f };
         var b = CameraPos.Default with { Yaw = 6.2f };
-        Assert.True(CameraPos.Lerp(a, b, 0.5f).Yaw < 0.1f);              // wraps backwards through 0
-        Assert.True(CameraPos.Lerp(a, b, 0.5f, direction: 1).Yaw > 3f);   // forced increasing
-        var full = CameraPos.Lerp(a, b, 1f, direction: 1, circles: 1).Yaw;
-        Assert.InRange(full, 6.2f + MathF.Tau - 1e-3f, 6.2f + MathF.Tau + 1e-3f);
+        Near(CameraPos.DialogLerp(a, b, 1f, false, 0, 0).Yaw, 6.2f);
+        Near(CameraPos.DialogLerp(a, b, 0f, false, 0, 0).Yaw, 0.1f + 6.2831855f);
+        Near(CameraPos.DialogLerp(a, b, 0.5f, false, 1, 0).Yaw, 3.15f);
+        Near(CameraPos.DialogLerp(a, b, 1f, false, 1, 1).Yaw, 6.2f + 6.2831855f);
+        Near(CameraPos.DialogLerp(a, b, 1f, true, 0, 0).Yaw, 0.1f);
+        // 0076c4f0 ease: 0 -> 0, 0.5 -> 0.5, 1 -> 1, symmetric.
+        Near(CameraPos.DialogEase(0f), 0f); Near(CameraPos.DialogEase(0.5f), 0.5f); Near(CameraPos.DialogEase(1f), 1f);
+        // 0076c6d0 with MMH C6/M1/D1's Zehir camera: Diff (73,73,0) is the speaker's spot, CorrectionRot cancels Rot.
+        var z = CameraPos.Default with { Rod = 7.46678f, Pitch = 0.0808397f, Yaw = 1.93426f, Anchor = new Vector3(0, 0, 4.5f) };
+        var r = CameraPos.DialogResolve(z, 1.5708f, new Vector3(73, 73, 0), 1.5708f, 0.1f);
+        Near(r.Anchor, new Vector3(73, 73, 4.4f));
+        Near(r.Yaw, 1.93426f);
+        var t = CameraPos.DialogResolve(z with { Anchor = new Vector3(1, 0, 0) }, 0, Vector3.Zero, MathF.PI / 2, 0);
+        Near(t.Anchor, new Vector3(0, 1, 0));
     }
+
+    static void Near(float a, float b) => Assert.InRange(a, b - 1e-3f, b + 1e-3f);
 }
 
 public class CampaignTests(GameFixture g) : IClassFixture<GameFixture>

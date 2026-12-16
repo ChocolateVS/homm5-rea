@@ -47,25 +47,36 @@ public readonly record struct CameraPos(float Rod, float Pitch, float Yaw, float
     }
 
     /// <summary>
-    /// Interpolates between two cameras the way a dialog camera set moves from its start
-    /// to its finish camera. Yaw takes the shortest way unless a direction is forced
-    /// (<paramref name="direction"/> 1 = increasing yaw, −1 = decreasing) and adds
-    /// <paramref name="circles"/> full turns.
+    /// A dialog camera set's start or finish camera (0076c6d0): d = <paramref name="correctionRot"/> − the camera's
+    /// <paramref name="cameraRot"/>; the anchor's x, y are turned by d about Z and moved by <paramref name="diff"/>
+    /// (z: + diff.z − <paramref name="shiftZ"/>, the scene's CameraShiftZ); yaw + d; Rod, Pitch, Roll, FOV as recorded.
     /// </summary>
-    public static CameraPos Lerp(in CameraPos a, in CameraPos b, float t, int direction = 0, int circles = 0)
+    public static CameraPos DialogResolve(in CameraPos p, float cameraRot, Vector3 diff, float correctionRot, float shiftZ)
     {
-        float dy = b.Yaw - a.Yaw;
-        const float Tau = MathF.PI * 2;
-        dy %= Tau;
-        if (direction == 0)
-        {
-            if (dy > MathF.PI) dy -= Tau;
-            else if (dy < -MathF.PI) dy += Tau;
-        }
-        else if (direction > 0) { if (dy < 0) dy += Tau; dy += circles * Tau; }
-        else { if (dy > 0) dy -= Tau; dy -= circles * Tau; }
+        float d = correctionRot - cameraRot, c = MathF.Cos(d), s = MathF.Sin(d);
+        var a = p.Anchor;
+        var anchor = new Vector3(c * a.X - s * a.Y + diff.X, s * a.X + c * a.Y + diff.Y, a.Z + diff.Z - shiftZ);
+        return p with { Anchor = anchor, Yaw = p.Yaw + d };
+    }
+
+    /// <summary>0076c4f0, UniformCameraMovement 0: (atan((t − 0.5)·10) / atan(5.0) + 1)·0.5 (10.0f 00e22820, 5.0 00e21c18).</summary>
+    public static float DialogEase(float t) => (float)((Math.Atan((t - 0.5f) * 10f) / Math.Atan(5.0) + 1.0) * 0.5);
+
+    /// <summary>
+    /// The dialog camera between a set's start and finish (0076c8a3..0076c90d, then 0076cd40 / 0076ce00 / 0076cc80):
+    /// IgnoreYawDiff keeps the start yaw; Direction 0 turns towards decreasing yaw (start + 2π when start &lt; finish,
+    /// then + Circles·2π on the start), otherwise towards increasing yaw (finish + 2π when start &gt; finish, then
+    /// + Circles·2π on the finish); every field then moves linearly by <paramref name="t"/>.
+    /// </summary>
+    public static CameraPos DialogLerp(in CameraPos a, in CameraPos b, float t, bool ignoreYawDiff, int direction, int circles)
+    {
+        const float Tau = 6.2831855f; // 00e155a8
+        float y0 = a.Yaw, y1 = b.Yaw;
+        if (ignoreYawDiff) y1 = y0;
+        else if (direction == 0) { if (y0 < y1) y0 += Tau; y0 += circles * Tau; }
+        else { if (y0 > y1) y1 += Tau; y1 += circles * Tau; }
         float L(float x, float y) => x + (y - x) * t;
-        return new CameraPos(L(a.Rod, b.Rod), L(a.Pitch, b.Pitch), a.Yaw + dy * t, L(a.Roll, b.Roll), L(a.Fov, b.Fov),
+        return new CameraPos(L(a.Rod, b.Rod), L(a.Pitch, b.Pitch), L(y0, y1), L(a.Roll, b.Roll), L(a.Fov, b.Fov),
             L(a.ClipMin, b.ClipMin), L(a.ClipMax, b.ClipMax), Vector3.Lerp(a.Anchor, b.Anchor, t));
     }
 }

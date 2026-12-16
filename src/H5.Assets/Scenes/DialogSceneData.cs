@@ -54,6 +54,11 @@ public sealed class SceneSentence
     /// <summary>MonsterCustomName text, shown instead of the speaker's own name.</summary>
     public string CustomName = "";
     public SceneCameraSet? Camera;
+    /// <summary>
+    /// AdditionalCameras (sentence +0xac, entries NewCameraSet +0x4 / StartDelay +0xc): the camera moves through
+    /// <see cref="Camera"/> and then each of these in turn; entry k's StartDelay (s) is how long the segment before it lasts.
+    /// </summary>
+    public List<(SceneCameraSet? Set, float StartDelay)> AdditionalCameras = new();
     public bool DynamicCamera = true, StopAmbient, StopMusic;
     /// <summary>Scene music volume from this line on, percent of full (0 = unchanged).</summary>
     public float MusicVolumePercent;
@@ -207,6 +212,11 @@ public static class DialogSceneLoader
             };
             var camHref = CampaignLoader.Href(s.Element("NewCameraSet"), path) ?? CampaignLoader.Href(s.Element("cameraSet"), path);
             if (camHref != null && xdb.FileSystem.Exists(camHref)) sentence.Camera = LoadCameraSet(xdb, camHref);
+            foreach (var ac in s.Element("AdditionalCameras")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+            {
+                var h = CampaignLoader.Href(ac.Element("NewCameraSet"), path);
+                sentence.AdditionalCameras.Add((h != null && xdb.FileSystem.Exists(h) ? LoadCameraSet(xdb, h) : null, F(ac.Element("StartDelay"), 0)));
+            }
             foreach (var cs in s.Element("CustomSounds")?.Elements("Item") ?? Enumerable.Empty<XElement>())
                 if (CampaignLoader.Href(cs.Element("sound"), path) is { } sh)
                     sentence.Sounds.Add(new SceneSound(F(cs.Element("Delay"), 0), sh, F(cs.Element("Duration"), 0)));

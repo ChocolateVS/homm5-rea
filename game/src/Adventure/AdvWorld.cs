@@ -629,7 +629,7 @@ public partial class AdvWorld : Node3D
     /// no depth write, behind the scene. Other effects (M_GENERIC in the Fortress domes) keep the
     /// regular model material.
     /// </summary>
-    MeshInstance3D BuildSkyDome(ArrayMesh source, ModelAsset model)
+    internal static MeshInstance3D BuildSkyDome(ArrayMesh source, ModelAsset model)
     {
         var mesh = (ArrayMesh)source.Duplicate();
         // Effect and FloatParam per material, in the model's Materials order (part.MaterialIndex).

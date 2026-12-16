@@ -88,6 +88,8 @@ public partial class DialogScenePlayer : Control
         public float FinalYaw;
         public bool Walking;
         public string AfterWalk = "idle00";
+        /// <summary>The Kind of every animations/Item of the actor's anim set, in file order (gesture by index).</summary>
+        public List<string> AnimKinds = new();
     }
 
     public override void _Ready()
@@ -123,6 +125,7 @@ public partial class DialogScenePlayer : Control
     // ---- set ---------------------------------------------------------------------------
 
     ArenaDefinition _set = null!;
+    MeshInstance3D? _skyDome;
 
     void BuildSet()
     {
@@ -144,6 +147,21 @@ public partial class DialogScenePlayer : Control
         // The combat-only parts of the arena builder are not part of a dialog set.
         arena.Overlay.Visible = false;
         arena.Camera.Current = false;
+        // The set is an adventure map drawn by the scene renderer: its light's SkyDome is a CSkyDome (scene light
+        // setup 00b77910) that every render (00b74540) re-centres on the camera eye over the ground plane and draws
+        // behind the scene in its own pass. The arena builder's fixed dome left the sky uncovered (black) from
+        // dialog cameras far from the arena centre; use the adventure map's dome instead.
+        if (arena.GetNodeOrNull<Node3D>("SkyDome") is { } fixedDome) { arena.RemoveChild(fixedDome); fixedDome.QueueFree(); }
+        if (_set.Light.SkyDomeModel is { } sky && Game.Instance.Fs.Exists(sky))
+        {
+            try
+            {
+                var model = new ModelLoader(Game.Instance.Xdb).Load(sky);
+                _skyDome = Adventure.AdvWorld.BuildSkyDome(ModelBuilder.BuildMesh(model, skinned: false), model);
+                _world.AddChild(_skyDome);
+            }
+            catch (Exception e) { GD.PushWarning($"[H5] dialog sky dome {sky}: {e.Message}"); }
+        }
         // ArenaScene fades scenery between its combat camera and the grid; undo that here.
         Callable.From(() => Callable.From(() => ResetFades(arena)).CallDeferred()).CallDeferred();
     }
@@ -227,7 +245,12 @@ public partial class DialogScenePlayer : Control
             else return null;
             var view = new ActorView { Def = a, Node = c, Character = c, DisplayName = name };
             var anims = new AnimSetLoader(xdb);
-            var set = characterPath != null ? anims.ReadCharacter(characterPath).ArenaAnimSet : null;
+            var set = characterPath != null ? anims.ReadCharacter(characterPath).ArenaAnimSet : Href(shared.Element("AnimSet"), a.SharedPath);
+            // 00768ef0 indexes the anim set the actor's character names at +0x4c (ArenaAnimSet), or the model-based
+            // monster's own AnimSet (SAdvMapMonsterShared +0x4c).
+            if (set != null && Game.Instance.Fs.Exists(set))
+                view.AnimKinds = xdb.Load(set).Root?.Element("animations")?.Elements("Item")
+                    .Select(i => (string?)i.Element("Kind") ?? "").ToList() ?? new();
             if (set != null && anims.ReadAnimSet(set).FirstOrDefault(e => e.Kind == "move") is { MovementSpeed: > 0.1f } mv)
                 view.MoveSpeed = mv.MovementSpeed;
             if (c.Has("idle00")) c.Play("idle00", loop: true);
@@ -264,13 +287,18 @@ public partial class DialogScenePlayer : Control
             voiceLength = VoiceLength.Of(s.VoiceHref);
             _voice = SoundLibrary.Play(s.VoiceHref, this);
         }
-        _length = voiceLength + Math.Max(0, s.Duration);
-        if (_length <= 0) _length = 3; // nothing to time the line by: keep it readable
+        // 0076a6b0 / 0076a0f0: the line lasts duration·1000 + the voice's length in ms (added, not maxed;
+        // soundDuration is not read), truncated to whole ms (_ftol). A line with neither ends on the next tick.
+        _length = Math.Truncate(s.Duration * 1000.0 + voiceLength * 1000.0) / 1000.0;
 
         ApplySentenceAudio(s);
 
-        if (speaker?.Character is { } sc && s.AnimName.Length > 0)
-            _cues.Add((s.AnimationDelay, () => PlayOnce(speaker, s.AnimName)));
+        // 00768ef0: AnimName, or when it is empty and ActorAnimationIndex ≥ 0 the Kind of that item of the speaker's
+        // anim set (out of range: none); played AnimationDelay s into the line (00766418, 00769350).
+        var gesture = s.AnimName.Length > 0 ? s.AnimName
+            : speaker != null && s.ActorAnimationIndex >= 0 && s.ActorAnimationIndex < speaker.AnimKinds.Count ? speaker.AnimKinds[s.ActorAnimationIndex] : "";
+        if (speaker?.Character is { } sc && gesture.Length > 0)
+            _cues.Add((s.AnimationDelay, () => PlayOnce(speaker, gesture)));
         foreach (var snd in s.Sounds)
             _cues.Add((snd.Delay, () => SoundLibrary.Play(snd.SoundHref, this)));
         foreach (var fx in s.Effects)
@@ -280,17 +308,34 @@ public partial class DialogScenePlayer : Control
                 _cues.Add((an.Delay, () => StartAnimation(actor, an)));
         _cues.Sort((a, b) => a.At.CompareTo(b.At));
 
-        UpdateCamera(0);
+        UpdateCamera();
+    }
+
+    static readonly string[] BaseAnimNames =
+        { "idle00", "idle01", "idle02", "spidle00", "spneutral", "spsad", "spbellicose", "sphaughtiness", "sporator", "spmockery" };
+
+    /// <summary>
+    /// 00767080: how the dialog screen plays an actor anim (008b8e40). Names with "move": moveStart 2, moveEnd 3,
+    /// others 4; the idle / speech set (or containing "idle" / "speech") 1 = the looping base anim; "death" 2 = once,
+    /// held; anything else 3 = once, then the model's default anim (idle) loops again.
+    /// </summary>
+    internal static int AnimMode(string name)
+    {
+        if (name.Contains("move")) return name == "moveStart" ? 2 : name == "moveEnd" ? 3 : 4;
+        if (Array.IndexOf(BaseAnimNames, name) >= 0 || name.Contains("idle") || name.Contains("speech")) return 1;
+        return name == "death" ? 2 : 3;
     }
 
     void PlayOnce(ActorView actor, string kind)
     {
         if (actor.Character is not { } c || !c.Has(kind)) return;
         actor.Node.Visible = true;
+        int mode = AnimMode(kind);
+        // Mode 1 sets the looping base anim (008b8710; its random start phase is not reproduced).
+        if (mode == 1) { c.Play(kind, loop: true); return; }
         c.Play(kind);
-        bool stays = kind.StartsWith("death", StringComparison.OrdinalIgnoreCase);
-        if (!stays)
-            c.Player.AnimationFinished += Back;
+        if (mode == 2) return; // mode 4 (move, 008b9fc0) is not traced: played like 3
+        c.Player.AnimationFinished += Back;
         void Back(StringName _)
         {
             c.Player.AnimationFinished -= Back;
@@ -318,7 +363,8 @@ public partial class DialogScenePlayer : Control
     {
         if (_finished || _sentence < 0 || _sentence >= Def.Sentences.Count) return;
         // The first frame after building the set can be seconds long; don't let it skip lines.
-        delta = Math.Min(delta, 0.1);
+        // 007647a0: the screen clock advances by at most 150 ms a frame.
+        delta = Math.Min(delta, 0.15);
         _time += delta;
         while (_cues.Count > 0 && _cues[0].At <= _time)
         {
@@ -327,7 +373,8 @@ public partial class DialogScenePlayer : Control
             cue.Fire();
         }
         foreach (var a in _actors.Values) StepWalk(a, (float)delta);
-        UpdateCamera((float)Math.Clamp(_time / _length, 0, 1));
+        UpdateCamera();
+        // Tick 00769450: once the line's time has run, the next line starts at the current clock.
         if (_time >= _length) NextSentence();
     }
 
@@ -355,34 +402,47 @@ public partial class DialogScenePlayer : Control
 
     // ---- camera ------------------------------------------------------------------------
 
-    void UpdateCamera(float t)
+    /// <summary>
+    /// 0076cab0 / 0076cba0: the line's NewCameraSet runs from the line start for AdditionalCameras[0].StartDelay s
+    /// (the whole line without entries); then entry k's set from there for entry k+1's StartDelay, the last to the
+    /// line's end. Each segment has its own t over its own span.
+    /// </summary>
+    void UpdateCamera()
     {
         var s = Def.Sentences[_sentence];
-        if (s.Camera is not { } set) return;
-        var a = Resolve(set.Start, set.StartDiff, set.StartCorrectionRot, s);
-        var b = s.DynamicCamera ? Resolve(set.Finish, set.FinishDiff, set.FinishCorrectionRot, s) : a;
-        // Non-uniform sets ease in and out; uniform ones move at constant speed.
-        float k = set.UniformMovement ? t : t * t * (3 - 2 * t);
-        var c = set.IgnoreYawDiff ? CameraPos.Lerp(a, b with { Yaw = a.Yaw }, k) : CameraPos.Lerp(a, b, k, set.Direction, set.Circles);
-        Apply(c);
+        var set = s.Camera;
+        double start = 0, end = _length;
+        if (s.AdditionalCameras.Count > 0)
+        {
+            end = s.AdditionalCameras[0].StartDelay;
+            for (int k = 0; k < s.AdditionalCameras.Count && _time > end; k++)
+            {
+                set = s.AdditionalCameras[k].Set;
+                start = end;
+                end = k + 1 < s.AdditionalCameras.Count ? end + s.AdditionalCameras[k + 1].StartDelay : _length;
+            }
+        }
+        float t = end > start ? (float)Math.Clamp((_time - start) / (end - start), 0, 1) : 1f;
+        UpdateCamera(set, t);
     }
 
-    /// <summary>Absolute cameras are in world units; relative ones follow the speaker's position and facing.</summary>
-    CameraPos Resolve(SceneCamera cam, SN.Vector3 diff, float correctionRot, SceneSentence s)
+    void UpdateCamera(SceneCameraSet? set, float t)
     {
-        var p = cam.Pos;
-        var anchor = p.Anchor + diff + new SN.Vector3(0, 0, Def.CameraShiftZ);
-        float yaw = p.Yaw + correctionRot;
-        if (!cam.Absolute && _actors.TryGetValue(s.SpeakerId, out var spk))
-        {
-            var origin = spk.Node.Position;
-            float rot = spk.Node.Rotation.Y;
-            var rotated = SN.Vector2.Transform(new SN.Vector2(p.Anchor.X, p.Anchor.Y), SN.Matrix3x2.CreateRotation(rot));
-            anchor = new SN.Vector3(origin.X + rotated.X, -origin.Z + rotated.Y, origin.Y + p.Anchor.Z) + diff;
-            yaw += rot + cam.Rot;
-        }
-        return p with { Anchor = anchor, Yaw = yaw };
+        var s = Def.Sentences[_sentence];
+        if (set == null) return;
+        var a = Resolve(set.Start, set.StartDiff, set.StartCorrectionRot);
+        var b = s.DynamicCamera ? Resolve(set.Finish, set.FinishDiff, set.FinishCorrectionRot) : a;
+        // 0076c4f0: UniformCameraMovement 0 eases by (atan((t − 0.5)·10) / atan(5) + 1) / 2; otherwise linear.
+        float k = set.UniformMovement ? t : CameraPos.DialogEase(t);
+        Apply(CameraPos.DialogLerp(a, b, k, set.IgnoreYawDiff, set.Direction, set.Circles));
     }
+
+    /// <summary>
+    /// 0076c6d0: a set's camera, turned by d = CorrectionRot − camera Rot about Z and moved by the set's Diff
+    /// (the editor stores the speaker's world position and facing there); the speaker actor and Absolute are not read.
+    /// </summary>
+    CameraPos Resolve(SceneCamera cam, SN.Vector3 diff, float correctionRot) =>
+        CameraPos.DialogResolve(cam.Pos, cam.Rot, diff, correctionRot, Def.CameraShiftZ);
 
     void Apply(in CameraPos c)
     {
@@ -390,10 +450,14 @@ public partial class DialogScenePlayer : Control
         var target = WorldPoint(c.Anchor);
         var up = WorldPoint(c.Up);
         if ((target - eye).LengthSquared() < 1e-6f) target = eye + WorldPoint(c.Forward);
-        _camera.Fov = c.Fov;
-        _camera.Near = Math.Max(0.05f, c.ClipMin);
-        _camera.Far = Math.Max(_camera.Near + 1, c.ClipMax);
+        // 00b29090 → 00cf6490: the record's FOV through the screen's H/W (as the hero screen's stand camera).
+        Town.TownScene3D.HeroScreenProjection(_camera, c.Fov, _viewport.Size);
+        // 0076cd40 / 0076ce00 / 0076cc80: the moving dialog camera always clips at 1 .. 1000.
+        _camera.Near = 1f;
+        _camera.Far = 1000f;
         _camera.LookAtFromPosition(eye, target, up.LengthSquared() > 1e-6f ? up : Vector3.Up);
+        // CSkyDome::SetPosition (00b24720) with the eye each render: (eye.x, eye.y, 0) in map axes.
+        if (_skyDome != null) _skyDome.Position = new Vector3(eye.X, 0, eye.Z);
     }
 
     // ---- input / end -------------------------------------------------------------------

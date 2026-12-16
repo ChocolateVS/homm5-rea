@@ -19,7 +19,7 @@ Loader: `src/H5.Assets/Scenes/DialogSceneData.cs` (`DialogSceneLoader`). Player:
 | `CustomSceneAmbientLight` | `Lights/_(AmbientLight)` replacing the map's light. |
 | `sentences/Item` | The lines, in order (below). |
 | `objects/Item` | Actors present from the start: `#xpointer(id(item_…)/AdvMapHero|AdvMapMonster)` references to actors declared inline anywhere in the file, or inline `AdvMapMonster`s. |
-| `CameraShiftZ` | Added to every camera anchor's height (0.1 in all stock scenes). |
+| `CameraShiftZ` | Subtracted from every dialog camera anchor's height (0.1 in all stock scenes; `0076c879`, the player's init flag +0xb4 is always 0: `0076a0a0` ← `007655a8`). |
 | `Anim3DSoundVolume` | Volume of animation sounds. |
 
 Actors: `AdvMapHero` (`Shared` → `AdvMapHeroShared`; dialog scenes use its `HeroCharacterArena`, which has
@@ -49,9 +49,8 @@ are written differently from the A2 scenes:
 - Gestures are written as `ActorAnimationIndex` / `AnimationIndex` only (`AnimName` empty). Where both are
   written (C1–C6, `Single`, index > 0) the index is the kind's position in the hero's arena anim set
   (`animations/Item` order) in 539 of 622 lines; the misses are heroes whose anim sets changed later
-  (`MapObjects/DialogScenes/Freyda.xdb`, `Godrik_ds`). **GAP:** how the exe plays a line with an index and no
-  `AnimName` is not traced (the runtime reader of the sentence fields was not found from the serializer
-  00b31280); such gestures are not played.
+  (`MapObjects/DialogScenes/Freyda.xdb`, `Godrik_ds`). The exe (sentence player 00768ef0, below) plays the
+  `Kind` of that item of the speaker's anim set when `AnimName` is empty.
 
 ## Sentence
 
@@ -63,7 +62,7 @@ are written differently from the A2 scenes:
 | `MonsterCustomName` | Text shown instead of the speaker's name. |
 | `NewCameraSet` (`cameraSet` in old files) | `DSceneCameraSet` (below). |
 | `DynamicCamera` | true (all stock sentences): the camera moves from the set's start to finish camera. |
-| `duration` | Seconds. 346 of 400 voiced lines have 0, the rest small values (0.5–8) → read as time added after the voice. Unvoiced lines last `duration`. *Inferred from the data, not traced in the exe.* |
+| `duration` | Seconds added to the voice (below). 346 of 400 voiced lines have 0. |
 | `soundDuration` | Always 0 in the stock data. |
 | `StopAmbient`, `StopMusic` | Stop the ambient set / music at this line. |
 | `CustomAmbientLight` | Light override for the line (13 lines). |
@@ -75,11 +74,11 @@ are written differently from the A2 scenes:
 ## Cameras
 
 `DSceneCameraSet`: `StartCamera`/`FinishCamera` (`DSceneCamera` files), `StartCameraDiff`/`FinishCameraDiff`
-(added to the anchor), `StartCorrectionRot`/`FinishCorrectionRot` (added to yaw), `UniformCameraMovement`
+(the editor's speaker position), `StartCorrectionRot`/`FinishCorrectionRot` (its facing), `UniformCameraMovement`
 (0 in 885 sets, 1 in 318), `IgnoreYawDiff` (2 sets), `Direction` (0/1), `Circles` (22 sets with 1).
 
-`DSceneCamera`: `Pos` (the camera record below), `Absolute` (false in 39 cameras: relative to the speaker),
-`Rot` (extra yaw for relative cameras).
+`DSceneCamera`: `Pos` (the camera record below), `Absolute` (false in 39 cameras; never read by the
+player), `Rot`.
 
 ### Camera record (also map dialogs and `MoveCamera`)
 
@@ -100,8 +99,46 @@ positions ×2 at head height (e.g. Giovanni after walking to tile (29,13) → an
 over-the-shoulder shot of Ornella's line looks from behind Giovanni towards Ornella. Implemented in
 `src/H5.Assets/Scenes/CameraPos.cs` (tested).
 
-Interpolation used by the player (*not traced in the exe*): linear in all parameters, yaw the short way
-unless `Direction` forces a way and `Circles` adds turns; non-uniform sets ease in/out (smoothstep).
+## Sentence player (exe)
+
+The dialog screen (`007648c0` → ctor `00767700`) runs a sentence player (vtable `00e3de94`: init `00768af0`,
+tick `00769450`, next line `0076a6b0`, gesture `00768ef0`) and a camera mover (vtable `00e3df24`, `0076c5a0`).
+Field offsets of the sentence (serializer `00b31280`, 0xbc bytes): sound +0x10, DynamicCamera +0x46,
+duration +0x48, soundDuration +0x4c, ActorAnimationIndex +0x58, AnimName +0x5c, AnimationDelay +0x68.
+
+- **Clock**: the screen clock advances by min(frame time, 150 ms) (`007647a0`).
+- **Line length** (`0076a6b0`, `0076a0f0`): `_ftol(duration·1000 + voice ms)`; `soundDuration` is not read. The
+  tick moves to the next line when (clock − line start) ≥ length, and the next line starts at the current clock;
+  a line with no voice and duration 0 ends on the next tick. No pause or fade between lines. Implemented.
+- **Gesture** (`00768ef0`): `AnimName`, else, when `ActorAnimationIndex` ≥ 0, `animations[index].Kind` of the
+  speaker's anim set (character +0x4c = `ArenaAnimSet`; a model-only monster's own `AnimSet`); out of range: none.
+  Started `AnimationDelay`·1000 ms into the line (`00769350`, played at `00766418` via `008b8e40`). The play mode
+  (`00767080`): names containing `move` → `moveStart` 2, `moveEnd` 3, else 4; `idle00/01/02`, `spidle00`,
+  `spneutral`, `spsad`, `spbellicose`, `sphaughtiness`, `sporator`, `spmockery` or containing `idle`/`speech` → 1
+  (becomes the looping base anim, `008b8710`, random start phase `rand % min(len, 10 s)` — phase not reproduced);
+  `death` → 2 (once, held); else 3 (once, then the model's default anim loops). Mode 4 (`008b9fc0`) is not
+  traced (played like 3). Implemented (`DialogScenePlayer.AnimMode`).
+- **AdditionalCameras** (+0xac; entries `NewCameraSet` +0x4, `StartDelay` +0xc; `0076cab0` / `0076cba0` /
+  `0076ca40`): the line's `NewCameraSet` (never the old `cameraSet` +0x34) runs for entry 0's `StartDelay` s
+  (the whole line without entries), then entry k's set for entry k+1's `StartDelay`, the last to the line end;
+  each segment eases over its own span. Implemented. Our loader still falls back to `cameraSet` when a line has
+  no `NewCameraSet` (what the exe does then is not traced).
+- **Camera** (`0076c6d0`): per start / finish camera, d = CorrectionRot − camera `Rot`;
+  anchor.xy = rotate(Anchor.xy, d) + Diff.xy, anchor.z = Anchor.z + Diff.z − `CameraShiftZ`;
+  yaw = Yaw + d. The speaker actor's position is not used (the Diff carries it). Yaw path (`0076c8a3`):
+  `IgnoreYawDiff` → finish yaw = start yaw; `Direction` 0 → if start < finish, start += 2π, then start += Circles·2π
+  (yaw decreases); otherwise if start > finish, finish += 2π, then finish += Circles·2π. Each frame (`0076c4f0`)
+  t = (clock − start) / line length, eased when `UniformCameraMovement` is 0 by (atan((t − 0.5)·10) / atan 5 + 1)/2,
+  then every field moves linearly; the moving camera always clips at 1 … 1000 (`0076cd40`). FOV through
+  `00cf6490` (screen H/W, as the hero screen). `DynamicCamera` false: a static camera from `00b33bb0`+0x44's
+  first entry. Implemented: `CameraPos.DialogResolve` / `DialogEase` / `DialogLerp`.
+- **Sky**: the set's light `SkyDome` is drawn as on the adventure map (camera-centred CSkyDome, behind
+  everything; `AdvWorld.BuildSkyDome`). UNVERIFIED for the dialog path: that the dialog screen renders through the
+  same scene renderer (`00b77910` / `00b74540`) is assumed, not traced; the arena builder's fixed dome left
+  large black areas. Clear colour / fog: not traced.
+- **GAP**: `DynamicCamera` false uses the first camera of `00b33bb0`+0x44 as a static camera (not decoded; ours
+  holds the set's start camera); the camera class's eye from the record (`007cd3c0` copies it; the update is
+  not traced; ours uses `CameraPos.Eye`).
 
 ## Map dialogs (`StartAdvMapDialog(index)`)
 
