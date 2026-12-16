@@ -52,7 +52,15 @@ public partial class ListRowsView : Control
     public event Action<int>? RowActivated;
     /// <summary>A header cell clicked: its column index (the header buttons trigger on release, BCST_ON_RELEASE).</summary>
     public event Action<int>? HeaderClicked;
-    int _headerPressed = -1;
+    int _headerPressed = -1, _headerHover = -1;
+    // The header buttons' look (WindowListHeader, see SetHeaderLook): each button's rectangle (local), its MouseOver /
+    // Pushed foreground (ColumnHeaderHighlight_i), and the sort icon of the sorted button (00cb9c00).
+    Rect2[]? _headerButtons;
+    UiDrawable?[]? _headerHighlights;
+    (UiDrawable? Look, UiWindow Window)? _iconDescending, _iconAscending;
+    int _sortedButton = -1;
+    bool _sortedDescending;
+    readonly AdditiveLayer _additive = new();
     public int Selected => _selected;
     public int RowCount => _rows.Count;
     public IReadOnlyList<string> RowCells(int row) => _rows[row];
@@ -119,6 +127,7 @@ public partial class ListRowsView : Control
     public override void _Notification(int what)
     {
         if (what == NotificationResized) SetTop(_top);
+        if (what == NotificationMouseExit && _headerHover >= 0) { _headerHover = -1; QueueRedraw(); _additive.QueueRedraw(); }
     }
 
     public ListRowsView(Column[] columns, float headerY, float headerH, float rowsY, float rowH)
@@ -129,6 +138,89 @@ public partial class ListRowsView : Control
         AnchorBottom = 1;
         MouseFilter = MouseFilterEnum.Stop;
         TextureFilter = TextureFilterEnum.ParentNode;
+        // CONVERT_TRANSPARENT_ADD textures (the header highlights) are added to what is under them.
+        _additive.DrawCallback = _ => DrawHeaderDecor(additive: true);
+        AddChild(_additive);
+    }
+
+    /// <summary>
+    /// The header as the data draws it (a WindowListHeader's SubHeaderSamples buttons and its SortIconDown / SortIconUp):
+    /// <paramref name="buttons"/> are the ColumnHeader_i windows (their placement gives each button's x and size, the
+    /// header row's y is this view's), whose MouseOver / Pushed foreground is drawn while the mouse is on / presses the
+    /// button; the sort icons go on the sorted button (00cb9c00, see <see cref="SetSortMark"/>).
+    /// </summary>
+    public void SetHeaderLook(IReadOnlyList<UiWindow?> buttons, UiWindow? sortIconDown, UiWindow? sortIconUp)
+    {
+        _headerButtons = new Rect2[buttons.Count];
+        _headerHighlights = new UiDrawable?[buttons.Count];
+        for (int i = 0; i < buttons.Count; i++)
+        {
+            var b = buttons[i];
+            var pos = b?.Placement.Position.Value ?? new Int2((int)_columns[i].X, 0);
+            var size = b?.Placement.Size.Value ?? new Int2((int)_columns[i].Width, (int)_headerH);
+            _headerButtons[i] = new Rect2(pos.X, _headerY, size.X, size.Y);
+            var visual = b?.ButtonStates.FirstOrDefault()?.Visuals;
+            _headerHighlights[i] = visual != null && visual.TryGetValue("MouseOver", out var mo) ? mo.Foreground : null;
+        }
+        _iconDescending = IconOf(sortIconDown);
+        _iconAscending = IconOf(sortIconUp);
+        QueueRedraw();
+        _additive.QueueRedraw();
+    }
+
+    /// <summary>A sort icon window: the Normal background of the button state its instance's State field selects.</summary>
+    static (UiDrawable?, UiWindow)? IconOf(UiWindow? w)
+    {
+        if (w == null) return null;
+        int state = (int?)w.RawInstance?.Element("State") ?? 0;
+        var st = state >= 0 && state < w.ButtonStates.Count ? w.ButtonStates[state] : w.ButtonStates.FirstOrDefault();
+        return (st != null && st.Visuals.TryGetValue("Normal", out var v) ? v.Background ?? v.Foreground : null, w);
+    }
+
+    /// <summary>
+    /// 00cb9c00: both icons hidden, then on the sorted button (header +0x118, −1 none) the icon of its sorter's direction
+    /// (vf 0x28): set (high to low) → header +0x124, clear → +0x128, attached to the button at the icon's own placement.
+    /// </summary>
+    public void SetSortMark(int button, bool descending)
+    {
+        _sortedButton = button;
+        _sortedDescending = descending;
+        QueueRedraw();
+        _additive.QueueRedraw();
+    }
+
+    void DrawHeaderDecor(bool additive)
+    {
+        if (_headerButtons == null) return;
+        var canvas = additive ? _additive : (CanvasItem)this;
+        int lit = _headerPressed >= 0 ? _headerPressed : _headerHover;
+        if (lit >= 0 && lit < _headerButtons.Length) DrawSimple(canvas, _headerHighlights![lit], _headerButtons[lit], additive);
+        if (_sortedButton >= 0 && _sortedButton < _headerButtons.Length && (_sortedDescending ? _iconDescending : _iconAscending) is { } icon)
+        {
+            var r = _headerButtons[_sortedButton];
+            var p = icon.Window.Placement;
+            var tex = UiResources.Instance.Texture(icon.Look?.DdsPath);
+            var size = p.Size.Value is { X: > 0 } s ? new Vector2(s.X, s.Y)
+                : icon.Look is { TextureSize.X: > 0 } l ? new Vector2(l.TextureSize.X, l.TextureSize.Y) : tex?.GetSize() ?? Vector2.Zero;
+            float x = p.HorAlign.Value switch { UiAlign.HighEnd => r.End.X - size.X, UiAlign.Center => r.Position.X + (r.Size.X - size.X) / 2, _ => r.Position.X }
+                      + p.Position.Value.X;
+            float y = p.VerAlign.Value switch { UiAlign.HighEnd => r.End.Y - size.Y, UiAlign.Center => r.Position.Y + (r.Size.Y - size.Y) / 2, _ => r.Position.Y }
+                      + p.Position.Value.Y;
+            DrawSimple(canvas, icon.Look, new Rect2(MathF.Floor(x), MathF.Floor(y), size), additive);
+        }
+    }
+
+    /// <summary>A BackgroundSimpleTexture: unscaled, aligned in the rectangle and clipped to it (only on the canvas of its blend).</summary>
+    static void DrawSimple(CanvasItem canvas, UiDrawable? d, Rect2 r, bool additive)
+    {
+        if (d == null || UiResources.Instance.IsAdditive(d.TexturePath) != additive) return;
+        var tex = UiResources.Instance.Texture(d.DdsPath);
+        if (tex == null) return;
+        int tw = d.TextureSize.X > 0 ? d.TextureSize.X : tex.GetWidth(), th = d.TextureSize.Y > 0 ? d.TextureSize.Y : tex.GetHeight();
+        float x = r.Position.X + d.TextureAlignX switch { UiAlign.HighEnd => r.Size.X - tw, UiAlign.Center => (r.Size.X - tw) / 2, _ => 0 };
+        float y = r.Position.Y + d.TextureAlignY switch { UiAlign.HighEnd => r.Size.Y - th, UiAlign.Center => (r.Size.Y - th) / 2, _ => 0 };
+        float cw = Math.Min(tw, r.End.X - x), ch = Math.Min(th, r.End.Y - y);
+        if (cw > 0 && ch > 0) canvas.DrawTextureRectRegion(tex, new Rect2(x, y, cw, ch), new Rect2(0, 0, cw, ch), UiResources.ToColor(d.Color));
     }
 
     /// <summary>Selects a row from code (no event).</summary>
@@ -143,6 +235,7 @@ public partial class ListRowsView : Control
 
     public override void _Draw()
     {
+        DrawHeaderDecor(additive: false);
         foreach (var c in _columns)
             BitmapTextLayout.Build(c.HeaderMarkup, null, new Rect2(c.X, _headerY, c.Width, _headerH), UiAlign.Center, wrap: false).Draw(this);
         for (int r = _top; r < _rows.Count; r++)
@@ -158,6 +251,12 @@ public partial class ListRowsView : Control
 
     int HeaderColumn(Vector2 p)
     {
+        if (_headerButtons != null)
+        {
+            for (int b = 0; b < _headerButtons.Length; b++)
+                if (_headerButtons[b].HasPoint(p)) return b;
+            return -1;
+        }
         if (p.Y < _headerY || p.Y >= _headerY + _headerH) return -1;
         for (int c = 0; c < _columns.Length; c++)
             if (p.X >= _columns[c].X && p.X < _columns[c].X + _columns[c].Width) return c;
@@ -166,6 +265,12 @@ public partial class ListRowsView : Control
 
     public override void _GuiInput(InputEvent e)
     {
+        if (e is InputEventMouseMotion mm && HeaderClicked != null && HeaderColumn(mm.Position) is var hover && hover != _headerHover)
+        {
+            _headerHover = hover;
+            QueueRedraw();
+            _additive.QueueRedraw();
+        }
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown or MouseButton.WheelUp } w)
         {
             // one row a notch (the bar's index is the top row; SetTop moves the bar with it)
@@ -177,6 +282,8 @@ public partial class ListRowsView : Control
             && (hb.Pressed ? HeaderColumn(hb.Position) : _headerPressed) is var hc and >= 0)
         {
             // pressed on a header cell; released on the same one clicks it
+            QueueRedraw();
+            _additive.QueueRedraw();
             if (hb.Pressed) _headerPressed = hc;
             else
             {

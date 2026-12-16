@@ -1,4 +1,6 @@
 using Godot;
+using H5.Core.Ui;
+using H5.Core.Xdb;
 using H5.Net;
 using H5.Net.Discovery;
 using H5.Net.Master;
@@ -45,7 +47,14 @@ public partial class DuelLobbyScreen : UiScreen
     double _refresh;
     string _lastKey = "";
 
-    static string H(int i) => UiResources.Instance.Text($"UI/Lobby/Texts/Games/GameColumnHeader_{i}.txt") ?? "";
+    /// <summary>
+    /// 006fc330: header button i is named by its sorter's column id (006fb360: Name, NumberOfPlayers, Map, MapSize,
+    /// Version, Mode, Level, Arena) and gets the list control's related text of that name (UI/Lobby/Main/Games.(WindowListCtrl)
+    /// → GamesView.(WindowRelatedTexts)) as its text, and "&lt;name&gt;_Tooltip" as its tooltip.
+    /// </summary>
+    static string H(LobbyGameSort.Column column) => UiGameRoot.RelatedTextAt(GamesTexts, column.ToString()) ?? "";
+    const string GamesTexts = "UI/Lobby/Main/GamesView.(WindowRelatedTexts).xdb";
+    const string GamesHeader = "UI/Lobby/Main/Games.(WindowListHeaderShared).xdb";
 
     readonly bool _online;
     bool _connecting;
@@ -63,16 +72,19 @@ public partial class DuelLobbyScreen : UiScreen
         SetVisible("Menu", online);
         SetVisible("MenuLan", !online);
 
+        // UI/Lobby's buttons sort by the column ids 0..4, UI/MPDMLobby's by 0, 6, 7, 5, 4 (006fd940 / 0072d1d0).
+        _sortColumns = ScreenFor(online).StartsWith("UI/Lobby.") ? LobbyGameSort.LobbyColumns : LobbyGameSort.DuelLobbyColumns;
         // Column cells of the stock Games panel background (local to the 'Games' window).
         _games = new ListRowsView(new ListRowsView.Column[]
         {
-            new(12, 144, H(0)), new(158, 74, H(1)), new(234, 186, H(2)), new(422, 104, H(3)), new(528, 76, H(4)),
+            new(12, 144, H(_sortColumns[0])), new(158, 74, H(_sortColumns[1])), new(234, 186, H(_sortColumns[2])),
+            new(422, 104, H(_sortColumns[3])), new(528, 76, H(_sortColumns[4])),
         }, headerY: 33, headerH: 22, rowsY: 57, rowH: 20);
         Find("Games")?.AddChild(_games);
         _games.Bar = ListRowsView.FindBar(Find("Games"));
         _games.RowActivated += _ => Join();
-        // UI/Lobby's buttons sort by the column ids 0..4, UI/MPDMLobby's by 0, 6, 7, 5, 4 (006fd940 / 0072d1d0).
-        _sortColumns = ScreenFor(online).StartsWith("UI/Lobby.") ? LobbyGameSort.LobbyColumns : LobbyGameSort.DuelLobbyColumns;
+        _games.SetHeaderLook(HeaderWindows("SubHeaderSamples"), HeaderWindows("SortIconDown").FirstOrDefault(),
+            HeaderWindows("SortIconUp").FirstOrDefault());
         _games.HeaderClicked += SortBy;
         Find("MPCommonChatLog")?.AddChild(_log);
         // The Players panel (UI/Lobby/Main/Players, NUI::NLobbyPlayers 006fec30): the PlayersList list control with the
@@ -89,8 +101,10 @@ public partial class DuelLobbyScreen : UiScreen
             pl.AddChild(_playerRows);
             _playerRows.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             pl.AddChild(_players);
-            _players.Position = new Vector2(4, 30);
-            _players.Size = new Vector2(200, 280);
+            // Ours (no exe counterpart): the connection lines go where the list's items start (below the 17 px header
+            // at y 34), inside the two columns (130 + 48), as a name row's text would.
+            _players.Position = new Vector2(4, 51);
+            _players.Size = new Vector2(130 + 48 - 8, 260);
         }
         foreach (var tab in new[] { "Tab_0", "Tab_1" })
             if (Find(tab) is { } t) t.Clicked += _ => SwitchTab();
@@ -285,6 +299,20 @@ public partial class DuelLobbyScreen : UiScreen
         if (_games.Selected >= 0) _games.ScrollTo(_games.Selected);
     }
 
+    /// <summary>The windows a field of the games list's header (WindowListHeaderShared) refers to, in order.</summary>
+    static List<UiWindow?> HeaderWindows(string field)
+    {
+        var list = new List<UiWindow?>();
+        var path = "/" + GamesHeader;
+        if (!Game.Instance.Fs.Exists(path) || Game.Instance.Xdb.Load(path).Root?.Element(field) is not { } e) return list;
+        foreach (var r in e.Attribute("href") != null ? new[] { e } : e.Elements("Item"))
+        {
+            var xref = XdbRef.Parse((string?)r.Attribute("href") ?? "", path);
+            list.Add(!xref.IsEmpty && Game.Instance.Fs.Exists(xref.Path) ? UiResources.Instance.LoadWindow(xref.Path) : null);
+        }
+        return list;
+    }
+
     /// <summary>A row's identity (the selection stays on it when the list is rebuilt or re-sorted).</summary>
     static string RowId(Row row) => row switch
     {
@@ -337,6 +365,7 @@ public partial class DuelLobbyScreen : UiScreen
         // 006fc6f0: every game added re-sorts the list by the current column (vf 0xc = 00cba0a0).
         var indexed = _shown.Select((row, i) => (row, entry: SortEntry(row, i))).ToList();
         _shown = LobbyGameSort.Sort(indexed, x => x.entry, _sortColumns[_sort.Sorted], _sort.SortedDirection).Select(x => x.row).ToList();
+        _games.SetSortMark(_sort.Sorted, _sort.SortedDirection);
         _games.Select(selectedId == null ? -1 : _shown.FindIndex(r => RowId(r) == selectedId));
         _games.SetRows(_shown.Select(row => row switch
         {
