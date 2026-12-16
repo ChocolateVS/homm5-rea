@@ -27,7 +27,12 @@ public partial class CombatHud : Control
     bool _logVisible;
     int _activeActor = int.MinValue;
 
-    const int IconCount = 9, IconStep = 61;
+    const int IconStep = 61;
+    /// <summary>
+    /// Whole icons the strip's clip window (ATBBar/IconView) holds: its width over the icon pitch — stock 592 / 61 → 9,
+    /// MMH 5.5's 1062-wide IconView → 17 (uiM5 sweep: the MMH strip showed 9 icons and an empty dark band).
+    /// </summary>
+    int IconCount = 9;
 
     static readonly string[] TacticsButtons = { "OnJog-StartCombat", "OnJog-NextCreature" };
 
@@ -492,6 +497,7 @@ public partial class CombatHud : Control
         // The strip (IconContainer) slides inside the IconView window, which clips it (FUN_0055df40 binds
         // "IconView"/"IconContainer"; the scroll buttons draw over its ends at Priority 2).
         var view = Screen.Find("IconView")?.Window.Rect ?? containerRect;
+        if (view.W >= IconStep) IconCount = (int)(view.W / IconStep);
         _atbClip = new Control
         {
             Name = "AtbClip", ClipContents = true, MouseFilter = MouseFilterEnum.Ignore,
@@ -950,7 +956,7 @@ public partial class CombatHud : Control
         {
             idef.SetValue("name", CombatLogText.Escape(def?.Name is { Length: > 0 } n ? n : CombatLogText.WarMachineName(u.CreatureId) ?? u.Name));
             idef.SetValue("tier", u.Tier.ToString());
-            idef.SetValue("town", TownName(u.Town));
+            idef.SetValue("town", Interaction.CreatureInfoWindow.TownName(u.Town));
         }
         info.Find("quantity")?.SetValue("value", u.Count.ToString());
 
@@ -1020,13 +1026,6 @@ public partial class CombatHud : Control
         foreach (var (k, v) in values) t = t.Replace($"<value={k}>", v);
         return t;
     }
-
-    static string TownName(string town) => town switch
-    {
-        "TOWN_HEAVEN" => "Haven", "TOWN_PRESERVE" => "Sylvan", "TOWN_ACADEMY" => "Academy", "TOWN_FORTRESS" => "Fortress",
-        "TOWN_DUNGEON" => "Dungeon", "TOWN_INFERNO" => "Inferno", "TOWN_NECROMANCY" => "Necropolis", "TOWN_STRONGHOLD" => "Stronghold",
-        _ => "Neutral",
-    };
 
     static string? SpellEffectIcon(string spellId)
     {

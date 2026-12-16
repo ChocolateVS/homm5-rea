@@ -430,10 +430,22 @@ public static class CreatureInfoWindow
         });
     }
 
-    static string TownName(string town) => town switch
+    static readonly Dictionary<string, string> _townNames = new();
+
+    /// <summary>
+    /// &lt;value=town&gt; of icon_definition: 0078d940 writes the text of TownTypesInfo[creature town] (00413550: record
+    /// DAT_00f912a0 + 8 + town * 0x10c, its first field textType; town from 004ba910 = creature record +0x98) through
+    /// 004c7430. Neutral creatures (TOWN_NO_TYPE) read no_type.txt.
+    /// </summary>
+    internal static string TownName(string town)
     {
-        "TOWN_HEAVEN" => "Haven", "TOWN_PRESERVE" => "Sylvan", "TOWN_ACADEMY" => "Academy", "TOWN_FORTRESS" => "Fortress",
-        "TOWN_DUNGEON" => "Dungeon", "TOWN_INFERNO" => "Inferno", "TOWN_NECROMANCY" => "Necropolis", "TOWN_STRONGHOLD" => "Stronghold",
-        _ => "Neutral",
-    };
+        if (_townNames.TryGetValue(town, out var n)) return n;
+        const string table = "GameMechanics/RefTables/TownTypesInfo.xdb";
+        string name = "";
+        var key = string.IsNullOrEmpty(town) ? "TOWN_NO_TYPE" : town;
+        foreach (var item in Game.Instance.Xdb.Load(table).Root?.Element("objects")?.Elements("Item") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
+            if ((string?)item.Element("ID") == key)
+                name = Game.Instance.Xdb.ReadText((string?)item.Element("obj")?.Element("textType")?.Attribute("href"), table)?.Trim() ?? "";
+        return _townNames[town] = name;
+    }
 }
