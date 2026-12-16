@@ -534,7 +534,7 @@ public partial class TownScreen : Control
         "TOWN_INFERNO" => new SacrificeScreen(this, growth: false),
         "TOWN_DUNGEON" => new SacrificeScreen(this, growth: true),
         "TOWN_STRONGHOLD" => SlaveMarketScreen.CanOpen(this) ? new SlaveMarketScreen(this) : null,
-        // FUN_00618c10 → FUN_00640850 (UI/AcademyCreatureArtifacts) with the town's hero; nothing without one.
+        // FUN_00618c10 → FUN_00640850 (UI/AcademyCreatureArtifacts) with the visiting hero (slot 0); nothing without him.
         "TOWN_ACADEMY" => ArcaneForgeScreen.HeroFor(this) is { } forgeHero ? new ArcaneForgeScreen(this, forgeHero) : null,
         // FUN_00618d10: ability 0x20 (Runic Shrine) → FUN_00630450 = the magic guild screen (N_MAGIC_GUILD_SCREEN_ID)
         // with "Button07" (the rune page of FUN_006309d0).

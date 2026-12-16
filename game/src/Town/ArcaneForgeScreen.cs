@@ -82,10 +82,13 @@ public sealed partial class ArcaneForgeScreen : TownSubScreen
         _choice[0] = FirstValid(0);
     }
 
-    /// <summary>The screen needs the Arcane Forge and a hero in the town (FUN_00618c10 passes the town's hero).</summary>
+    /// <summary>
+    /// The screen needs the Arcane Forge and the visiting hero: FUN_00618c10 passes the town's hero slot 0 (town vf 0(0),
+    /// the visiting hero; slot 1 is the garrison one) and opens nothing without him.
+    /// </summary>
     public static HeroState? HeroFor(TownScreen owner) =>
         owner.Town.Type == "TOWN_ACADEMY" && owner.Town.Level(H5.Adventure.Engine.Adventure.ArcaneForgeBuilding) > 0
-            ? owner.VisitingHero() ?? owner.GarrisonHero() : null;
+            ? owner.VisitingHero() : null;
 
     H5.Adventure.Engine.Adventure Adv => Owner.Session.Game;
 
