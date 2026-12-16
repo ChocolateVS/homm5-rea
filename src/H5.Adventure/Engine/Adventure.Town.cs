@@ -85,6 +85,7 @@ public sealed partial class Adventure
         Give(p, Purse.Scale(def.Cost, -1));
         int trainingBefore = TrainingPointsMax(t);
         TownSpellsOnBuild(t, c.Building, next - 1);
+        NoteTavernChange(t, c.Building, next);
         t.Built[c.Building] = next;
         if (HasTradeGuild(t) && c.Building == "TB_SPECIAL_4") RollTradeGuild(t);   // 00cd4a40 at 00cd4d89: ability 0x1d
         TrainingPointsAfterBuild(t, trainingBefore);

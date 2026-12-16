@@ -596,7 +596,10 @@ public sealed partial class OriginalAdventureAI
     /// an ownable object not ours there gets the capture bonus value · (T · StrategicCaptureDistance / n + 1); every
     /// other destination the flood reaches inherits merge(state) and the value, damped by 3T / (3T + cost − limit)
     /// beyond the limit.
-    /// GAP-details: the capture bonus needs ownable vf 0x38 (n, unidentified) and vf 0x3c: not applied; the flood is
+    /// The bonus (0x00a79965..0x00a79a03): a flagged object (interface COL offset 0xc8) not ours, linked to a town (vf 0x3c(world)
+    /// = 00452200) at cost n = vf 0x38 (+0x2c) &gt; 0, with an income (vf 0x18) or virtual-base vf 0x40 ≠ 0; T = SearchAverageTerrainCost
+    /// (+0x210). The link is the nearest town by a map-start flood (0041e600, 00c076d0 mode 7, limit 32000).
+    /// GAP-details: the capture bonus is not applied (the mode-7 flood that sets n is not decoded); the flood is
     /// the engine's path cost from the destination with the searching hero's movement; beyond-limit costs do not occur
     /// with our flood (it stops at the limit).
     /// </summary>

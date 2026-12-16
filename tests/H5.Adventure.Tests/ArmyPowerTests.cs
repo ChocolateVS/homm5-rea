@@ -130,6 +130,48 @@ public class ArmyPowerTests(Fixture f)
         Assert.Equal(410000, g.StackPower(new Stack("CREATURE_PEASANT", 100), h));
     }
 
+    /// <summary>
+    /// A map monster's slot set (CAdvMapMonster army vf 0x10 = 004ef890, 0x004ef8fd) calls 0045b7a0(army, 0): the
+    /// race-mix steps on base 0, so peasants split into two slots get +1, as an army holder's stacks do.
+    /// </summary>
+    [StockFact]
+    public void A_map_monsters_stacks_take_the_race_mix_morale_base()
+    {
+        var g = f.NewGame();
+        g.S.MoonWeek = MoonWeek.Nothing;
+        int idx = g.S.Objects.Keys.First(k => g.Map.Objects[k].Kind == H5.Adventure.Map.ObjectKind.Monster);
+        var os = g.S.Obj(idx);
+        os.Guards.Clear();
+        os.Guards.Add(new Stack("CREATURE_PEASANT", 100));
+        Assert.Equal(410000, g.StackPower(os.Guards[0], null));
+        os.Guards.Add(new Stack("CREATURE_PEASANT", 1));
+        Assert.Equal(417000, g.StackPower(os.Guards[0], null));
+    }
+
+    /// <summary>
+    /// A heroless garrison's base holds the tavern's +1 as it stood at the garrison's last slot change (00cd04c0 runs only
+    /// from the slot set / add 00cd6270 / 00cd6310): a tavern built later is seen after the next change.
+    /// </summary>
+    [StockFact]
+    public void A_tavern_built_after_the_garrisons_last_change_is_seen_at_the_next_one()
+    {
+        var g = f.NewGame();
+        g.S.MoonWeek = MoonWeek.Nothing;
+        var t = g.S.Towns[0];
+        t.Built.Remove("TB_TAVERN");
+        t.GarrisonAtTavernChange = null;
+        t.Garrison = Army.Empty();
+        t.Garrison[0] = new Stack("CREATURE_PEASANT", 100) { Id = 900001 };
+        Assert.Equal(410000, g.StackPower(t.Garrison[0]!, null));
+        g.ScriptUpgradeBuilding(t, "TB_TAVERN");
+        Assert.False(g.GarrisonTavernMorale(t));
+        Assert.Equal(410000, g.StackPower(t.Garrison[0]!, null));
+        // a slot change (a count added) recomputes the base with the tavern: +1 → ftol(4100 · chop(1 + 0.0173f)) = 4170
+        t.Garrison[0]!.Count = 101;
+        Assert.True(g.GarrisonTavernMorale(t));
+        Assert.Equal(417000 + 4170, g.StackPower(t.Garrison[0]!, null));
+    }
+
     [StockFact]
     public void The_join_ratio_divides_the_sums_and_a_courtier_scales_it()
     {

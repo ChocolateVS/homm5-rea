@@ -83,8 +83,10 @@ public static class ProtocolInfo
     /// 40: town siege effects as 00c54880 / 00c54a80 / 00c55450 map them: the specialisations' attack-only and defence-only
     /// bonuses / penalties and the Elven Capital (+2 luck and morale), Blazing Anvil's hero defence and free runes
     /// (<c>SideBonus.BlazingAnvil</c>), clamped grail / Unholy Temple values; Infernal Looms in the gating portion and
-    /// Avengers' Brotherhoods in the Avenger critical chance (combat hero <c>InfernalLooms</c> / <c>AvengerBrotherhoods</c>).</summary>
-    public const int Version = 40;
+    /// Avengers' Brotherhoods in the Avenger critical chance (combat hero <c>InfernalLooms</c> / <c>AvengerBrotherhoods</c>).
+    /// 41: a heroless town garrison keeps its stored morale base across a tavern change until its next slot change
+    /// (TownState.GarrisonAtTavernChange / TavernBeforeChange, 00cd04c0); map monsters' stacks take the race-mix base (004ef890).</summary>
+    public const int Version = 41;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

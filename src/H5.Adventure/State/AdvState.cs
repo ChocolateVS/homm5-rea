@@ -562,6 +562,12 @@ public sealed class TownState
     /// <summary>Recruitable creatures per dwelling tier (index 0 = tier 1). Base and upgrades share the pool.</summary>
     public int[] Available = new int[7];
     public Stack?[] Garrison = Army.Empty();
+    /// <summary>The garrison as it was (slot stack id and count) when the tavern was last built or removed, and whether a
+    /// tavern stood before that change; null = no change seen. The exe stores each garrison stack's morale base (+0x28)
+    /// only when a slot is set / added (00cd6270 / 00cd6310 → 00cd04c0), so a tavern change is seen by the garrison's
+    /// stacks only after its next slot change (<c>Adventure.GarrisonTavernMorale</c>).</summary>
+    public int[]? GarrisonAtTavernChange;
+    public bool TavernBeforeChange;
     /// <summary>CTown +0x180: the garrison's saved tactics arrangements (as <see cref="HeroState.Placements"/>), used when no hero leads the defence.</summary>
     public List<ArmyPlacement> Placements = new();
     /// <summary>Mage guild spells per circle (index 0 = level 1).</summary>

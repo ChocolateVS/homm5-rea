@@ -289,7 +289,7 @@ public sealed partial class Adventure
         int m;
         if (hero != null)
             m = HeroMoraleStat(hero) + (hero.InTown != -1 && S.Town(hero.InTown) is { } ht && ht.Level("TB_TAVERN") > 0 ? 1 : 0);
-        else m = town != null && town.Level("TB_TAVERN") > 0 ? 1 : 0;
+        else m = town != null && GarrisonTavernMorale(town) ? 1 : 0;
         int g = MoonWeek.Group(c.Town), hg = MoonWeek.Group(heroRace);
         if (heroRace != Towns.Neutral && c.Town == heroRace) m += 1;
         else if (g != 0 && hg != 0 && g != hg) m -= 2;
@@ -319,10 +319,51 @@ public sealed partial class Adventure
     /// A map object's army (a flagged garrison / mine holder, <see cref="ObjectState.Army"/>): its slot set (vf 0x10, the
     /// 00b08560 family) calls 0045b7a0(army, 0) = 0045b4d0(army, race 2, base 0), the race-mix adjustments only. A stack
     /// in no army keeps 0 (the constructor 004bd2f0).
-    /// GAP-detail: a town tavern built after the garrison's last slot change is seen at once (the exe keeps the old base
-    /// until the next 00cd04c0, whose only callers are the garrison's slot set / add 00cd6270 / 00cd6310 = town army
-    /// vtable slots 00e95808 / 00e95804).
+    /// A map monster's stacks (<see cref="ObjState.Guards"/>): CAdvMapMonster's slot set (army interface vf 0x10 =
+    /// 004ef890, vtable 00e190e0; its add vf 0xc = 004ef7c0 merges into a same-creature slot or calls vf 0x10) calls
+    /// 0045b7a0(army, 0) at 0x004ef8fd, as the army holders' second slot setter vf 0x10 = 00b086b0 (0x00b0871c) does —
+    /// so a monster split into several stacks of one race has base +1. The guards of an army holder (mine, abandoned mine,
+    /// dwarven warren, garrison) are that object's army in the exe, same rule. Other guards (creature banks) keep 0.
+    /// A town tavern built after the garrison's last slot change is not seen until the next one (the exe keeps the old
+    /// base until the next 00cd04c0, whose only callers are the garrison's slot set / add 00cd6270 / 00cd6310 = town army
+    /// vtable slots 00e95808 / 00e95804): <see cref="GarrisonTavernMorale"/>.
+    /// GAP-detail: a slot change is taken as any change of a slot's stack id or count; whether the battle write-back
+    /// (004dc920) goes through the slot setters is not traced.
     /// </summary>
+    /// <summary>
+    /// Whether a heroless garrison's stored morale base holds the tavern's +1 (00cd04c0 → 0045b7a0(army, town vf 0x34(4)
+    /// &gt; 0)): the tavern as it stood at the garrison's last slot change. The tavern's own change is noted with the
+    /// garrison then (<see cref="NoteTavernChange"/>); while the garrison's slots (stack id, count) are as they were then,
+    /// the stacks keep the base from before the change.
+    /// </summary>
+    public bool GarrisonTavernMorale(TownState t)
+    {
+        bool now = t.Level("TB_TAVERN") > 0;
+        if (t.GarrisonAtTavernChange is not { } sig || now == t.TavernBeforeChange) return now;
+        return GarrisonSignature(t).AsSpan().SequenceEqual(sig) ? t.TavernBeforeChange : now;
+    }
+
+    static int[] GarrisonSignature(TownState t)
+    {
+        var r = new int[t.Garrison.Length * 2];
+        for (int i = 0; i < t.Garrison.Length; i++) { r[2 * i] = t.Garrison[i]?.Id ?? -1; r[2 * i + 1] = t.Garrison[i]?.Count ?? 0; }
+        return r;
+    }
+
+    /// <summary>Called before a building level changes: a tavern built or removed leaves the garrison's stored bases as they are.</summary>
+    internal void NoteTavernChange(TownState t, string building, int after)
+    {
+        if (building != "TB_TAVERN") return;
+        bool before = t.Level("TB_TAVERN") > 0;
+        if (before == (after > 0)) return;
+        // a garrison already holding the other base keeps it (the stacks did not change since the earlier change)
+        bool stored = GarrisonTavernMorale(t);
+        t.GarrisonAtTavernChange = GarrisonSignature(t);
+        t.TavernBeforeChange = stored;
+    }
+
+    static bool GuardsAreArmy(H5.Adventure.Map.MapObject o) => o.Kind == H5.Adventure.Map.ObjectKind.Monster || IsArmyHolder(o);
+
     int StackMoraleBase(Stack s, CreatureDef c, HeroState? hint)
     {
         if (hint != null && Array.IndexOf(hint.Army, s) >= 0) return ArmyMoraleBase(hint.Army, c, hint, null);
@@ -334,8 +375,12 @@ public sealed partial class Adventure
         if (S.UnplacedTowns != null)
             foreach (var t in S.UnplacedTowns)
                 if (Array.IndexOf(t.Garrison, s) >= 0) return ArmyMoraleBase(t.Garrison, c, null, t);
-        foreach (var o in S.Objects.Values)
+        foreach (var (idx, o) in S.Objects)
+        {
             if (Array.IndexOf(o.Army, s) >= 0) return ArmyMoraleBase(o.Army, c, null, null);
+            if (o.Guards.Count > 0 && o.Guards.IndexOf(s) >= 0 && GuardsAreArmy(O(idx)))
+                return ArmyMoraleBase(o.Guards.ToArray(), c, null, null);
+        }
         return 0;
     }
 

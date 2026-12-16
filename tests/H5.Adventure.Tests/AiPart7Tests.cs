@@ -107,6 +107,27 @@ public class AiPart7AttractorTests(Fixture f)
         Assert.Equal(before.State, after.State);
         Assert.Equal(before.Value + st.SearchPositiveAttractorValue, after.Value);
     }
+
+    [Fact]
+    public void A_refused_fight_with_a_priority_2_attractor_is_state_3_with_value_0()
+    {
+        // 00bc5740: the refused fight (004eee00 → 00bc3af0: (−1, 0)) then priority 2 sets state 3, the value stays 0.
+        var g = f.NewGame();
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == g.Current.Index && !x.Garrisoned);
+        var o = g.Map.Objects.First(x => x.Kind == H5.Adventure.Map.ObjectKind.Monster
+                                         && g.S.Objects.TryGetValue(x.Index, out var s) && !s.Removed);
+        var os = g.S.Obj(o.Index);
+        os.Guards.Clear();
+        os.Guards.Add(new Stack("CREATURE_PEASANT", 100000));
+        string name = o.Name;
+        if (o.Name.Length == 0) o.Name = "ai7_monster2";
+        var ai = new OriginalAdventureAI();
+        Assert.Equal((-1, 0L), ai.ValueForTest(g, h, o));
+        AiAttractor.Set(h.AiAttractors, o.Name, 2);
+        var after = ai.ValueForTest(g, h, o);
+        o.Name = name;
+        Assert.Equal((3, 0L), after);
+    }
 }
 
 [Collection("adv")]

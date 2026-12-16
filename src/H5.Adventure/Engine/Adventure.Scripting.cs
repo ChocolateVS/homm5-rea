@@ -429,6 +429,7 @@ public sealed partial class Adventure
     {
         int next = t.Level(building) + 1;
         TownSpellsOnBuild(t, building, next - 1);   // the free path of 00cd4a40 runs the same effects
+        NoteTavernChange(t, building, next);
         t.Built[building] = next;
         if (HasTradeGuild(t) && building == "TB_SPECIAL_4") RollTradeGuild(t);
         if (building.StartsWith("TB_DWELLING_") && next == 1 && int.TryParse(building[^1..], out var tier))
@@ -443,6 +444,7 @@ public sealed partial class Adventure
     public void ScriptSetBuildingLevel(TownState t, string building, int level)
     {
         int before = t.Level(building);
+        NoteTavernChange(t, building, level);
         if (level <= 0) t.Built.Remove(building); else t.Built[building] = level;
         Emit(new BuildingBuilt(t.Object, building, level));
         if (level != before) ObjEventBuilding(t.Owner, built: level > before);
