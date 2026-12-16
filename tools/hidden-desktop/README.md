@@ -27,9 +27,12 @@ tools/hidden-desktop/run.sh [--desktop NAME] [--timeout SECONDS] [--] COMMAND [A
 Godot run (agent rules, Machine):
 
 ```sh
-tools/hidden-desktop/run.sh "$GODOT" --path game --position -32000,-32000 --window-size=1920x1080 \
-  --audio-driver Dummy -- --combat-vs-ai=0,3 --screenshot=out.png --screenshot-after=10
+tools/hidden-desktop/run.sh "$GODOT" --path game --position -32000,-32000 --audio-driver Dummy \
+  -- --window-size=1920x1080 --combat-vs-ai=0,3 --screenshot=out.png --screenshot-after=10
 ```
+
+`--window-size=WxH` is the game's own user argument (game/src/Settings/VideoSettings.cs reads it from
+`OS.GetCmdlineUserArgs()`), so it goes after `--`; before `--` Godot does not know it and the window keeps its default size.
 
 Headless Chromium (tools/web/harness) shows no window on its own; it can run through the launcher too
 (`run.sh node smoke.mjs …`), GPU mode included.
