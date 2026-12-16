@@ -131,7 +131,7 @@ public class AiSimulationTests(Fixture f)
         Assert.Equal(3, OriginalAdventureAI.MergeState(0, 3));
     }
 
-    [Fact]
+    [SkippableFact]
     public void Capture_bonus_and_town_links_follow_the_exe()
     {
         // 0x00a799db..0x00a79a03: ftol(chop(chop(a·b / n) + 1.0) · value).
@@ -147,6 +147,38 @@ public class AiSimulationTests(Fixture f)
             Assert.InRange(l[1], 0, H5.Adventure.Engine.Adventure.TownLinkLimit);
             if (g.Map.Objects[obj].Kind == H5.Adventure.Map.ObjectKind.Town) Assert.Equal((obj, 0), (l[0], l[1]));
         }
+        // Without an income the second virtual base's vf 0x40 decides: a dwelling (009a8100) takes the bonus, a garrison,
+        // lighthouse, ship or army holder (00c98940 = 0) does not.
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == g.Current.Index);
+        int dwellings = 0;
+        foreach (var o in g.Map.Objects)
+        {
+            if (g.TownLink(o.Index) is not { Cost: > 0 } link) continue;
+            if (g.S.Objects.ReadOnly.TryGetValue(o.Index, out var os) && os.Owner == h.Owner) continue;
+            if (o.Kind == H5.Adventure.Map.ObjectKind.Dwelling) { dwellings++; Assert.Equal(link.Cost, OriginalAdventureAI.CaptureLink(g, h, o)); }
+            if (o.Kind is H5.Adventure.Map.ObjectKind.Garrison or H5.Adventure.Map.ObjectKind.Building) Assert.Null(OriginalAdventureAI.CaptureLink(g, h, o));
+        }
+        Require.That(dwellings > 0, "a linked dwelling on A2M1");
+    }
+
+    [SkippableFact]
+    public void Danger_map_leaves_out_a_sanctuary_tile()
+    {
+        // 00872330 0x0087259c..0x008725ab: a node whose cell object's hero holder (vf 0x54) answers vf 0xc false — the
+        // Sanctuary's (00412b40) — gets no danger value.
+        var g = f.NewGame("A2M1", 5);
+        var st = AdventureAiStats.Load(f.Core);
+        var diff = st.Difficulty[0];
+        var me = g.S.Heroes.First(x => x.Alive && x.Owner == g.Current.Index && !x.Garrisoned);
+        var foe = g.S.Heroes.First(x => x.Alive && x.Owner >= 0 && x.Owner != me.Owner && !x.Garrisoned);
+        foe.Pos = new H5.Adventure.Map.Tile(me.Pos.X, me.Pos.Y, me.Pos.Floor);
+        var o = g.Map.Objects.FirstOrDefault(x => x.Kind == H5.Adventure.Map.ObjectKind.Building && x.ActiveTiles.Any()
+            && x.Pos.Floor == me.Pos.Floor && OriginalAdventureAI.DangerMap(g, me, st, diff).ContainsKey(x.ActiveTiles.First()));
+        Require.That(o != null, "a building inside the enemy's danger flood on A2M1");
+        var t = o!.ActiveTiles.First();
+        var old = o.Shared;
+        o.Shared = new H5.Adventure.Map.SharedDef { Type = "BUILDING_SANCTUARY", Messages = old.Messages, Active = old.Active, Blocked = old.Blocked, Passable = old.Passable, Path = old.Path };
+        Assert.False(OriginalAdventureAI.DangerMap(g, me, st, diff).ContainsKey(t));
     }
 
     [Fact]

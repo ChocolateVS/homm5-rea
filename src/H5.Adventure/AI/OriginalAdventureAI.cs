@@ -856,18 +856,22 @@ public sealed partial class OriginalAdventureAI
     /// 00ceb190(hero, 2), limit trunc(chop(chop(move points (vf 0xfc) · +0x220) + +0x224)) under a chop control word);
     /// every node adds X − (its cost w2 &gt;&gt; 5) to its tile (vf 0 read, vf 4 write; 0x008725a7..0x008725d3), X = the
     /// enemy's 004ea5c0(enemy, 0) — on a tile whose cell object (+0x10 = 2 / 3) is a town (vf 0x3c) of our player (vf 0xbc)
-    /// max(0, 004ea5c0(enemy, 1) − t). No power filter: every enemy hero counts. GAP-details: a cell object whose
-    /// vf 0x54 answers vf 0xc false is skipped (not identified; not skipped here); the flood is
+    /// max(0, 004ea5c0(enemy, 1) − t). No power filter: every enemy hero counts. A node whose cell object has a hero
+    /// holder (IAdvMapObject vf 0x54) answering vf 0xc false gets nothing (0x0087259c..0x008725ab → 0x008725dc): the
+    /// Sanctuary's holder (vtable 00e7d6d8, vf 0xc = 00412b40 = false); the map garrison's (00e93008, 00412bd0) is true,
+    /// other objects have none. GAP-details: the flood is
     /// <see cref="Engine.Adventure.ReachableCosts"/> (mode 2's guard stops as our guard rule); a hero standing in a
     /// town (00872330's start from vf 0x54 → vf 0xc4) is skipped as garrisoned; heroes on another floor are skipped
     /// (the map is per floor of the search).
     /// </summary>
-    internal static Dictionary<Tile, int> DangerMap(Engine.Adventure g, HeroState h, AdventureAiStats st, AdventureDifficulty diff)
+    public static Dictionary<Tile, int> DangerMap(Engine.Adventure g, HeroState h, AdventureAiStats st, AdventureDifficulty diff)
     {
         // Owners are map player numbers; the state's player list holds only the players in the game.
         var team = g.Player(h.Owner)?.Team;
         var map = new Dictionary<Tile, int>();
         long t = Math.Max(0, AiArmyPower(g, st, diff, h.Army.Live(), h, 2) - AiArmyPower(g, st, diff, h.Army.Live(), h, 0));
+        var sanctuary = g.Map.Objects.Where(o => o.Kind == ObjectKind.Building && o.Shared.Type == "BUILDING_SANCTUARY")
+            .SelectMany(o => o.ActiveTiles.DefaultIfEmpty(o.Pos)).ToHashSet();
         foreach (var x in g.S.Heroes)
         {
             if (!x.Alive || x.Owner < 0 || x.Owner == h.Owner || g.Player(x.Owner)?.Team == team || x.Pos.Floor != h.Pos.Floor || x.Garrisoned) continue;
@@ -878,6 +882,7 @@ public sealed partial class OriginalAdventureAI
             int reach = (int)X87.Add(X87.Mul(x.MaxMovePoints, (float)st.SearchDangerEnemyMobilityMultiplier), (float)st.SearchDangerEnemyMobilityBonus);
             foreach (var (tile, cost) in g.ReachableCosts(x, reach))
             {
+                if (sanctuary.Contains(tile)) continue;
                 bool ourTown = g.TownAt(tile) is { } tn && tn.Owner == h.Owner;
                 map[tile] = unchecked(map.GetValueOrDefault(tile) + ((ourTown ? e : est0) - (int)((uint)cost >> 5)));
             }

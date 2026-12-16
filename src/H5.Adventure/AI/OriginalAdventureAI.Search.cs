@@ -660,9 +660,13 @@ public sealed partial class OriginalAdventureAI
     /// <summary>
     /// 0x00a79940..0x00a799d9: the n of a destination object that takes the capture bonus — a flagged object (vf 4) not
     /// the searching player's (vf 4 → +8 vs player vf 0x2c), linked to a town (vf 0x3c(world)) at a cost n = vf 0x38 &gt; 0,
-    /// with an income (vf 0x18 → 009d0770 → not 009d04a0); else null.
+    /// with an income (vf 0x18(vector, 1, 0, 0, player vf 0xb0) = the daily yield × 1 with no statistics record, e.g.
+    /// mine 00b08b20 → 009d0770 → not 009d04a0), or without one when the second virtual base (flagged interface +4 →
+    /// vbtable +8) answers vf 0x40 ≠ 0: CAdvMapDwelling 009a8100 (an interface pointer, never null for a placed object);
+    /// CAdvMapShip / CAdvMapArmyHolder 004584f0, CAdvMapBuildingFlagged 00bcad80 and CAdvMapGarrison 00ca58c0 all return
+    /// 00c98940 = 0; else null.
     /// </summary>
-    static int? CaptureLink(Engine.Adventure g, HeroState h, MapObject o)
+    public static int? CaptureLink(Engine.Adventure g, HeroState h, MapObject o)
     {
         if (o == null || o.Index < 0 || !Engine.Adventure.IsFlagged(o)) return null;
         int owner;
@@ -682,6 +686,7 @@ public sealed partial class OriginalAdventureAI
             ObjectKind.Mine => Engine.Adventure.MineYield(o.Shared.Type).Kind >= 0,
             ObjectKind.AbandonedMine => g.S.Objects.ReadOnly.TryGetValue(o.Index, out var am) && Engine.Adventure.AbandonedMineYield(am.ResourceKind).Kind >= 0,
             ObjectKind.DwarvenWarren => g.S.Objects.ReadOnly.TryGetValue(o.Index, out var dw) && dw.ResourceKind is >= 1 and <= 5,
+            ObjectKind.Dwelling => true,
             _ => false,
         };
         return income ? link.Cost : null;
