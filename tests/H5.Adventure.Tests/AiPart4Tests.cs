@@ -298,6 +298,42 @@ public class AiPart4Tests(Fixture f)
     }
 
     [Fact]
+    public void A_hunter_against_a_victims_goal_hero_gets_state_3()
+    {
+        // 0x00bc3d94..0x00bc3df0: PB_HUNTER attacker, PB_VICTIM owner, the hero in the owner's strategic goals
+        // (00c214d0: group +0x28 objects = its primary HERO_MUST_SURVIVE heroes, 00b41a90) → 009d1250 merge (3, 0).
+        var (g, att, def) = TwoHeroes(f);
+        var st = Stats(g);
+        var diff = st.Difficulty[1];
+        string c = att.Army.Live().First().Creature;
+        for (int i = 0; i < 7; i++) { att.Army[i] = null; def.Army[i] = null; }
+        att.Army[0] = new Stack(c, 12);
+        def.Army[0] = new Stack(c, 10);
+        def.Owner = g.S.Players.First(p => p.Index != att.Owner && p.Team != g.S.Players[att.Owner].Team).Index;
+        var victim = g.S.Players.First(p => p.Index == def.Owner);
+        var saved = (g.Map.Players[att.Owner].Behaviour, g.Map.Players[def.Owner].Behaviour);
+        (int, long) Est() => OriginalAdventureAI.BattleEstimate(g, st, diff, att.Army.Live(), att, def.Army.Live(), def, def.Owner, true, false, false);
+        try
+        {
+            var (s0, v0) = Est();
+            Assert.Equal(0, s0);
+            g.Map.Players[att.Owner].Behaviour = "PB_HUNTER";
+            g.Map.Players[def.Owner].Behaviour = "PB_VICTIM";
+            Assert.Equal((0, v0), Est());
+            victim.GoalHeroes.Add(def.Id);
+            Assert.Equal((3, v0), Est());
+            g.Map.Players[def.Owner].Behaviour = "PB_RANDOM";
+            Assert.Equal((0, v0), Est());
+        }
+        finally
+        {
+            victim.GoalHeroes.Remove(def.Id);
+            g.Map.Players[att.Owner].Behaviour = saved.Item1;
+            g.Map.Players[def.Owner].Behaviour = saved.Item2;
+        }
+    }
+
+    [Fact]
     public void Siege_estimate_weighs_defending_shooters()
     {
         // FUN_00bc3af0 arg 6 (the threat defence test): defender sum in mode 2 (shooters × SiegeShootersCoef).

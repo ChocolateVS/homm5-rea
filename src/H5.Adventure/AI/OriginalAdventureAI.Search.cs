@@ -506,11 +506,11 @@ public sealed partial class OriginalAdventureAI
     /// 0x218 from the map player record +0x20 in 00c9fa80) is 4 (PB_HUNTER) and some player still playing (vf 0x6c = 1)
     /// has 5 (PB_VICTIM).
     /// </summary>
-    public static bool HunterWithVictim(Engine.Adventure g, int me)
-    {
-        string Beh(int i) => i >= 0 && i < g.Map.Players.Count ? g.Map.Players[i].Behaviour : "";
-        return Beh(me) == "PB_HUNTER" && g.S.Players.Any(p => p.Alive && Beh(p.Index) == "PB_VICTIM");
-    }
+    public static bool HunterWithVictim(Engine.Adventure g, int me) =>
+        Behaviour(g, me) == "PB_HUNTER" && g.S.Players.Any(p => p.Alive && Behaviour(g, p.Index) == "PB_VICTIM");
+
+    /// <summary>Player vf 0x21c (00500e50): the map player record's Behaviour.</summary>
+    public static string Behaviour(Engine.Adventure g, int i) => i >= 0 && i < g.Map.Players.Count ? g.Map.Players[i].Behaviour : "";
 
     /// <summary>Attractor priority for the hero (own entry first, then its player's; FUN_00b4d5c0 / player vf 0x1e8).</summary>
     static int AttractorPriority(Engine.Adventure g, HeroState h, MapObject o)

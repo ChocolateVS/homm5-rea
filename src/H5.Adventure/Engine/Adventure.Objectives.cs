@@ -108,6 +108,28 @@ public sealed partial class Adventure
         }
         // The ctor leaves an active objective's condition initialised as the setter would (state 2 → vf 8).
         foreach (var o in list) if (o.State == ObjActive) InitCondition(o);
+        InitStrategicGoals(list);
+    }
+
+    /// <summary>
+    /// CCreateObjectiveStrategicGoalsOperation (00afeb40, last step of the objectives init 00aff210): for each player
+    /// (00afe230: vf 0x6c not 0 / 4) every objective's vf 0x94 (00c5fac0: primary only, +0x7c = secondary) hands the
+    /// player's goals group to its condition's vf 0x1c. Only HERO_MUST_SURVIVE (00b41a90) adds objects (set vf 0x18) — its
+    /// heroes into group +0x28 (vf 0x38); the others add tiles / flags (vf 0x1c / 0x20 / 0x24: CAPTURE_OBJECT, DEFEND_OBJECT,
+    /// CAPTURE_ANY_TOWN, BUILD_GRAAL), and the cross copy 00afe570 (player i's +0x24 ∪= j's +0x28, i's +0x28 ∪= j's +0x24)
+    /// brings no object into +0x28. The condition's hero list is made in its constructor (vf 8 = 004f11a0 does nothing):
+    /// every listed hero found then, whatever the objective's state.
+    /// </summary>
+    void InitStrategicGoals(List<ObjectiveRt> list)
+    {
+        foreach (var p in S.Players)
+        {
+            p.GoalHeroes.Clear();
+            foreach (var o in list)
+                if (o.Player == p.Index && !o.Secondary && o.Kind == KindHeroMustSurvive)
+                    foreach (var n in o.Params)
+                        if (n.Length > 0 && HeroByName(n) is { } h && !p.GoalHeroes.Contains(h.Id)) p.GoalHeroes.Add(h.Id);
+        }
     }
 
     ObjectiveRt FromMap(MapObjective d, int index, int player)

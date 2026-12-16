@@ -165,6 +165,11 @@ public sealed class PlayerState
     // ---- map-script AI directives (CPlayerAIInformation; set by the AI natives, see AdvApi.Ai.cs) ----
     /// <summary>SetAIPlayerAttractor: object priorities for all this AI player's heroes (vf 0x1e4/0x1e8).</summary>
     public List<AiAttractor> AiAttractors = new();
+    /// <summary>The object list of this player's CStrategicGoals at group +0x28 (world vf 0x130 → objectives interface vf 0x10 =
+    /// 00affeb0 → CStrategicGoalsTable vf 8 = 00c21400 → CStrategicGoalsGroup vf 0x3c = 00ce6760; membership vf 0 = 00c21480):
+    /// hero ids, filled once by the objectives system's init (00aff210 → 00afeb40) from the player's primary HERO_MUST_SURVIVE
+    /// objectives (condition vf 0x1c = 00b41a90: the heroes the condition found at creation).</summary>
+    public List<int> GoalHeroes = new();
     /// <summary>DenyAIHeroesFlee: enemy hero names ("" = any enemy) this player's AI heroes never flee from.</summary>
     public List<string> AiNoFleeFrom = new();
     /// <summary>EnableAIHeroHiring(…, false): towns (map object index) whose tavern the AI does not hire from.</summary>

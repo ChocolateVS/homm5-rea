@@ -121,8 +121,9 @@ public sealed partial class OriginalAdventureAI
     /// as its war machine (<see cref="AiArmyPower"/>).
     /// The war machine part's level factor comes from the same defender object as the stacks' (004ea5c0 passes its
     /// object to both 004ea520 and 004ea220, which read its vf 0x20), as here.
-    /// GAP-details: the state change of 009d1250 (attacker hero vf 0x21c == 4 against an owner whose vf 0x21c == 5, FUN_00c214d0) is not
-    /// identified; the defender's estimate uses this AI's role table (an enemy hero counts as a freelancer).
+    /// A PB_HUNTER attacker against a hero of a PB_VICTIM owner listed in the owner's strategic goals
+    /// (<see cref="PlayerState.GoalHeroes"/>, FUN_00c214d0) gets state 3 (009d1250 merge of (3, 0)).
+    /// GAP-details: the defender's estimate uses this AI's role table (an enemy hero counts as a freelancer).
     /// </summary>
     public static (int State, long Value) BattleEstimate(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff,
         IEnumerable<Stack> att, HeroState? attHero, IEnumerable<Stack> def, HeroState? defHero, int defOwner,
@@ -154,7 +155,13 @@ public sealed partial class OriginalAdventureAI
         {
             int n = attHero == null ? 1 : Math.Max(1, g.S.Players.Count(p => !SameTeam(g, attHero.Owner, p.Index)));
             long est = new OriginalAdventureAI().HeroEstimate(g, st, defHero, HeroRole.Freelancer) / n;
-            return (0, (long)X87.AddExact(X87.Mul(gain, c), est));   // 00bc3d73..00bc3d81: FILD qword est, G · c, FADDP
+            long v = (long)X87.AddExact(X87.Mul(gain, c), est);      // 00bc3d73..00bc3d81: FILD qword est, G · c, FADDP
+            // 0x00bc3d94..0x00bc3df0: a PB_HUNTER attacker against a hero of a PB_VICTIM player that is in that player's
+            // strategic goals (00c214d0(defender, 1, owner): group +0x28's object list) merges (3, 0) by 009d1250 → state 3.
+            if (attHero != null && Behaviour(g, attHero.Owner) == "PB_HUNTER" && Behaviour(g, defHero.Owner) == "PB_VICTIM"
+                && g.Player(defHero.Owner) is { } victim && victim.GoalHeroes.Contains(defHero.Id))
+                return (3, v);
+            return (0, v);
         }
         if (!noMinimum && attHero != null)
         {
