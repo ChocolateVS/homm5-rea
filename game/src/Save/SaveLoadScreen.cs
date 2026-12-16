@@ -19,7 +19,8 @@ public partial class SaveLoadScreen : UiScreen
 {
     /// <summary>Save / Load (UI/Save, UI/Load) and LoadCampaign (UI/LoadCampaign, CLoadScreen&lt;SCampaignHeaderInfo&gt;, 007f9480 type 6).</summary>
     /// <summary>LoadCombatReplay: the combat replay list (ID_LOADCOMBATREPLAYSCREEN 007fa140, list kind 5).</summary>
-    public enum Mode { Save, Load, LoadCampaign, LoadCombatReplay }
+    /// <summary>LoadDialogScene: the Dialog Replay list (ID_LOADDIALOGSCENESCREEN 007f9990, list kind 7, <see cref="Cinematics.DialogReplays"/>).</summary>
+    public enum Mode { Save, Load, LoadCampaign, LoadCombatReplay, LoadDialogScene }
 
     readonly Mode _mode;
     readonly AdventureScreen? _game;
@@ -59,7 +60,7 @@ public partial class SaveLoadScreen : UiScreen
     }
 
     public SaveLoadScreen(Mode mode, AdventureScreen? game, byte[]? thumbnail, Action close, bool network = false, Action<SaveEntry>? onLoad = null, bool hotSeat = false)
-        : base(mode switch { Mode.Save => "UI/Save.(WindowScreen).xdb", Mode.LoadCampaign => "UI/LoadCampaign.(WindowScreen).xdb", Mode.LoadCombatReplay => "UI/LoadCombatReplay.(WindowScreen).xdb", _ => "UI/Load.(WindowScreen).xdb" })
+        : base(mode switch { Mode.Save => "UI/Save.(WindowScreen).xdb", Mode.LoadCampaign => "UI/LoadCampaign.(WindowScreen).xdb", Mode.LoadCombatReplay => "UI/LoadCombatReplay.(WindowScreen).xdb", Mode.LoadDialogScene => "UI/LoadDialogScene.(WindowScreen).xdb", _ => "UI/Load.(WindowScreen).xdb" })
     {
         _network = network || game?.Session.IsRemote == true;
         _hotSeat = hotSeat || game?.Session.IsHotSeat == true;
@@ -71,7 +72,7 @@ public partial class SaveLoadScreen : UiScreen
         // 007fecd0: the saves are items of the saveslist container (cleared, one row each, scrolled by its bar);
         // our rows are drawn by code in its content with the data's Selection / PreSelection markers.
         // Campaign rows (007f6dd0): only the name text; the row's second text is hidden.
-        _list = new SavesListView(Find("saveslist") as UiScrollableContainer) { NameOnly = mode == Mode.LoadCampaign };
+        _list = new SavesListView(Find("saveslist") as UiScrollableContainer) { NameOnly = mode is Mode.LoadCampaign or Mode.LoadDialogScene };
         if (_list.Container is { } box) box.Content.AddChild(_list); else Find("saveslist")?.AddChild(_list);
         Find("screenshoot")?.AddChild(_shot);
         _edit = Find("edit") as UiEditLine;
@@ -104,7 +105,7 @@ public partial class SaveLoadScreen : UiScreen
             (_network || (e.Header.Kind == SaveKind.HotSeat) == _hotSeat)).ToList();
         _list.SetEntries(_entries);
         int index = select != null ? _entries.FindIndex(e => e.FileName == select) : -1;
-        _list.Select(index >= 0 ? index : _mode is Mode.Load or Mode.LoadCombatReplay && _entries.Count > 0 ? 0 : -1);
+        _list.Select(index >= 0 ? index : _mode is Mode.Load or Mode.LoadCombatReplay or Mode.LoadDialogScene && _entries.Count > 0 ? 0 : -1);
         if (_mode == Mode.Save && _edit != null && _edit.Value.Length == 0 && _game != null)
             _edit.Value = _game.Session.Map.Name;
         ShowInfo();
@@ -173,6 +174,8 @@ public partial class SaveLoadScreen : UiScreen
             catch (Exception ex) when (ex is SaveCorruptException or IOException) { }
         }
         else if (e == null && _thumbnail != null) _shot.Texture = Png(_thumbnail);
+        // Dialog scenes: every header has the source's thumbnail, UIGameRoot ID_DIALOG_SCENE_THUMBNAIL (007e5d80 → header +0x28).
+        if (e != null && _mode == Mode.LoadDialogScene) _shot.Texture = UiResources.Instance.Texture(UiGameRoot.Texture("ID_DIALOG_SCENE_THUMBNAIL"));
         ShowDefinition(h);
         // Load Campaign: Delete stays disabled (00803060 enables it only with the screen's +0x270, which 007f9480 → 007ffa10 →
         // 008061a0 → 007f9bb0 leave 0 for this screen; its tooltip TTDelete: "User campaigns can't be deleted").

@@ -108,8 +108,26 @@ Exe (traces in docs/rules/AUDIT_FRONTEND.md "Replays / movie maker"):
   Restart hidden, Surrender (Restart's place) shown off, Main Menu, Quit, Return to Replay; the xdb places stay.
 - **Movie Maker** (00692200 → replay screen mode 1, 007afe50): camera segments edited on the replay (camera1add /
   camera2add / remove / left / right / ways → player vf 8c..b0), MovieATBBar; no video export: the output is the replay
-  saved again. **Dialog Replay** (00691fa0, list kind 7): the profile's seen dialog scenes (DB scene list 007c5270,
-  007e5d80), a pick plays it on the dialog-scene screen (007648c0). Both are enabled in the retail menu.
+  saved again. Traced (replay3): the screen's messages (007ae030) camera1add → 007accf0 (player vf 0x8c), camera2add
+  → 007ad170 (player vf 0x90 with vf 0x80(0), or -1 when the screen's list +0x1f8 is empty), camera1remove / camera2remove
+  → 007ad1d0 / 007ad230, camera_left / camera_right → 007acdb0 (vf 0xa4) / 007acd80, camera_ways; each acts once a frame
+  (screen +0x1e2); OnJog-Camera1 / Camera2 / CameraLeft / CameraRight / CameraWays / LoadReplay and MovieATBBar
+  (AtbMovieBack* textures, 007ad620) are bound by 007afe50 / 007af660. The player (007aae40 → 007a9e60) is one class for
+  both modes and its vtable 00e41e24 as read holds only `purecall` entries, so where the segments are kept and how
+  they drive the camera and reach the saved file is not traced: Movie Maker stays a GAP (button disabled).
+- **Dialog Replay** (00691fa0 → 007f9480 kind 7 → screen 007f9990, UI/LoadDialogScene; ledger row "Dialog Replay"):
+  UIGameRoot AllDialogScenes items (Name, Scene, Map, CutScene) in data order, listed when the Map is a completed
+  mission's map tag of the standard campaigns or of the User Campaign menu's nine (0076e7d0 over 0076f380 /
+  0076f3f0(9)), or a map whose Hall of Fame entry's first result is the profile's (0076f780 → 0068d560). Name: the
+  item's Name, else `dialog_scene_name_format` "<map name> - Dialog <n>" (n counts the listed items of that map,
+  007e62a0); panel: the load-game panel with the tag's name, description, size and Σ teams players (007f7380); the
+  thumbnail ID_DIALOG_SCENE_THUMBNAIL. Load (00803fa0 → 007f8c80): the list closes and the Scene plays on the
+  dialog-scene screen (007648c0(scene, 0, 1, 0)), a CutScene-only item on the cutscene screen (006a2140).
+- **Saver clock, traced further** (replay3): +0xdc (the factor) is written only by the ctor 00c59390 (1.0): no setter.
+  +0xe4 is written only by the ctor (0) and EndAction, so the first BeginAction marks 0, +800 (within 300 ms of
+  Start's 10000) = 800. Player names (00c57660): side 1 → +0x80, side 0 → +0x8c from the side's player object's name
+  (combat vf 0x84(side) → vf 4 → vf 0x38); empty → 00c57060: side vf 0x10 → vf 4, the first entry's definition name
+  (004bcbc0 → 004c7430), i.e. the side's hero.
 
 ### This port
 
@@ -140,9 +158,19 @@ Game runs (seed-42 duel 0 vs 3, autoplay; `replay_save console test` from the co
 played from the main menu list): the replay ended at the battle's own end hash on the replay clock, MMH 57b1c8f51277b289
 (127 steps, clock 354535), stock f3ac1e13cb72c233 (52 steps, clock 170637) (main 2ebbdff7).
 
+Player names: the side's hero's name (the 00c57060 fallback); our combat sessions have no player objects, so the
+player name the exe tries first is not taken. Dialog Replay: `game/src/Cinematics/DialogReplays.cs` (SaveLoadScreen mode
+LoadDialogScene), enabled in the LoadReplay menu; the scene plays over the menu with DialogScenePlayer.
+Game runs (replay3, profile with A2C1 missions 1-2 done (stock) / C1 missions 1-2 done (MMH 5.5, whose
+MMH55-Cam-Maps.h5u replaces the list: 191 items over the C* / A1C* maps) and a Hall of Fame win on The Cup of Thunder):
+stock lists Last Soul Standing - Dialog 1, 2, The Grim Crusade - Dialog 1, The Cup of Thunder - Dialog 1, 2; MMH The
+Queen - Dialog 1..3, Rebellion - Dialog 1..3; Load played The Queen - Dialog 1 and its end showed the menu again.
+
 Gaps: the exe's file contents (serializer, thumbnail) are not ported, so the files are not interchangeable; the arena
-size row (what the combat passes to Start is not traced; hidden); the player names (the player object's name and the
-00c57060 fallback: the defaults show); the factor +0xdc (its setter not traced: 1); +0xe4 starts at 0 in the exe and
-what ends an action before the first is not traced (the Start mark here); pausing stops the clock but an action already
-playing finishes (the exe freezes the scene); a step press rebuilds the combat screen; Movie Maker and Dialog Replay are
-not built (their buttons disabled): the camera segments' storage and the dialog scenes' unlock sets are not traced.
+size row (Start's arena-size argument: the combat's call of saver vf 4 was not traced; hidden); the player object's
+name (above); the first action's mark (800 in the exe, see above; how the player's clock starts against marks below
+Start's 10000 is not traced, so the port keeps the Start mark); pausing stops the clock but an action already playing
+finishes (the exe freezes the scene; how the paused player stops the scene's animations was not traced); a step press
+rebuilds the combat screen (the exe's 007a8550 rebuild of the state was not traced in enough detail to apply a step in
+place); Movie Maker (above); Dialog Replay: the Hall of Fame maps are matched by our entry label, the 007648c0 flags,
+the cutscene branch (no data item uses it).

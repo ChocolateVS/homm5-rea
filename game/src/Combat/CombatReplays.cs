@@ -31,10 +31,13 @@ public static class CombatReplays
         H5.Scripting.Runtime.GameConsole.CombatCommand = ConsoleCommand;
         Current = new CombatReplayRecorder(session.Battle.State, session.Opening);
         _startTicks = Time.GetTicksMsec();
-        // CReplayBattleSaver vf 0x0c (00c57660): the two sides' player names (+0x8c side 0, +0x80 side 1). GAP: the
-        // player object's name (combat vf 0x84 → vf 4 → vf 0x38) and its fallback 00c57060 (a name from the side's
-        // first army entry) are not ported: the names stay empty and the header takes the defaults (007f88e0).
-        Current.Replay.Players = new[] { "", "" };
+        // CReplayBattleSaver vf 0x0c (00c57660): the two sides' player names (+0x8c side 0, +0x80 side 1): the side's
+        // player object's name (combat vf 0x84(side) → vf 4 → vf 0x38), and when that is empty 00c57060: the side's
+        // vf 0x10 → vf 4 list, its first entry's definition (004bcbc0) name text (004c7430) — the side's hero's name.
+        // GAP: our combat sessions carry no player objects (their names untraced), so the fallback names the sides;
+        // a side without a hero stays empty and the header takes the defaults (007f88e0).
+        var heroes = session.Battle.State.Heroes;
+        Current.Replay.Players = new[] { HeroName(heroes[0]), HeroName(heroes[1]) };
         // The arena name (00c57660: the DuelArenasTable entry whose scene is the battle's, saver +0x74).
         var scene = session.Battle.State.Arena;
         Current.Replay.ArenaName = HotseatDuelScreen.LoadArenas().FirstOrDefault(a => a.Scene != null && string.Equals(a.Scene, scene, StringComparison.OrdinalIgnoreCase))?.Name ?? "";
@@ -66,6 +69,9 @@ public static class CombatReplays
     static string DefaultName(int slot) =>
         UiResources.StripMarkup(UiGameRoot.Text($"default_player{slot}_name")
             ?? UiResources.Instance.Text($"UI/default_player{slot}_name.txt") ?? $"Player{slot}").Trim();
+
+    static string HeroName(H5.Combat.HeroState h) =>
+        h.Present && Game.Instance.Heroes.TryGetValue(h.HeroId, out var def) ? def.Name.Trim() : "";
 
     /// <summary><c>replay_shortname_format</c> "&lt;player1&gt; vs &lt;player2&gt;" (007f88e0): player1 is side 1's name
     /// (battle info +0x70 = saver +0x80), player2 side 0's (+0x7c = +0x8c). The list and the info panel show it.</summary>

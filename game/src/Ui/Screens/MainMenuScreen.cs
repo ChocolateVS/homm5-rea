@@ -119,15 +119,15 @@ public partial class MainMenuScreen : UiScreen
 
     /// <summary>
     /// The LoadReplay submenu (006924b0): Back (load_replay_back → state 3, Options again), Combat Replay
-    /// (replay_combat, 00692150 → the combat replay list, kind 5, mode 0). GAP: Movie Maker (start_movie_maker,
-    /// 00692200: the same list opening the replay screen in mode 1, the camera editor) and Dialog Replay
-    /// (replay_dialog, 00691fa0: the dialog scene list, kind 7) are not built; their buttons are disabled.
+    /// (replay_combat, 00692150 → the combat replay list, kind 5, mode 0), Dialog Replay (replay_dialog, 00691fa0 → the
+    /// dialog scene list, kind 7, <see cref="Cinematics.DialogReplays"/>). GAP: Movie Maker (start_movie_maker, 00692200:
+    /// the same list opening the replay screen in mode 1, the camera editor) is not built; its button is disabled.
     /// </summary>
     void AttachLoadReplay()
     {
         Bus.On("load_replay_back", () => UiNavigator.Goto("options"));
         Bus.On("replay_combat", () => Combat.CombatReplays.OpenList(this));
-        foreach (var off in new[] { "MovieMakerBtn", "LoadDialogBtn" })
-            if (Find(off) is { } b) b.Enabled = false;
+        Bus.On("replay_dialog", () => Cinematics.DialogReplays.OpenList(this));
+        if (Find("MovieMakerBtn") is { } b) b.Enabled = false;
     }
 }
