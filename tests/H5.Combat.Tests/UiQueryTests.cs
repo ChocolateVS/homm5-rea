@@ -72,4 +72,20 @@ public class UiQueryTests(GameDataFixture f)
         b.PredictWarcry(0, "SPELL_WARCRY_FEAR_MY_ROAR", b.State.Units[1].Id);
         Assert.Equal(before, b.State.Serialize());
     }
+
+    /// <summary>00982010: an area spell (IsAreaAttack, 00a34670) goes to 00981650 before the damage-over-time branch, so
+    /// Firewall on a stack gets no COMBAT_PREDICTION_DOT_SPELL; Plague (not an area spell) does.</summary>
+    [Fact]
+    public void FirewallHasNoDotPrediction()
+    {
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new() { new ArmySlot("CREATURE_FOOTMAN", 10) } },
+            new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot("CREATURE_PEASANT", 30) } },
+            7, skipTactics: true, arena: "Grass_Big_01");
+        var b = new Battle(f.Db, s);
+        int t = s.Units.Single(u => u.Side == 1 && u.CreatureId == "CREATURE_PEASANT").Id;
+        Assert.True(f.Db.Spell("SPELL_FIREWALL")!.IsAreaAttack);
+        Assert.Null(b.PredictDotSpell(0, "SPELL_FIREWALL", t));
+        Assert.Equal("DOT", b.PredictDotSpell(0, "SPELL_PLAGUE", t)?.Kind);
+    }
 }

@@ -48,13 +48,15 @@ public sealed partial class Battle
     /// (00a5bbf0); nothing when d ≤ 0. Kills 00a6bd90(target, d, 1). Turns = 004e57d0 / 00a2d700: the duration table at the
     /// mastery (00a34cd0 → 00a34c40: Base + PerPower · power, single precision, ≤ 0 → 0) times the turn length,
     /// truncated, divided by the turn length again (ATBBaseTime / SpellInitiative). Null for other spells, for a target
-    /// with Enchanted Obsidian (0x99, the 009776e0 branch is not traced) or when the spell would not damage it.
+    /// with Enchanted Obsidian (0x99, the 009776e0 branch is not traced) or when the spell would not damage it. An area
+    /// spell (IsAreaAttack, record +0xcd, 00a34670) never gets here: 00982010 hands it to 00981650 and returns before the
+    /// stack branch — Firewall (IsAreaAttack in both data sets) has no DoT prediction; the branch's 0xec test is unreachable.
     /// </summary>
     public SpecialPrediction? PredictDotSpell(int side, string spellId, int targetId)
     {
         if (spellId is not ("SPELL_PLAGUE" or "SPELL_FIREWALL")) return null;
         if (side is < 0 or > 1 || S.Heroes[side] is not { Present: true } hero || S.Unit(targetId) is not { Alive: true } t) return null;
-        if (Db.Spell(spellId) is not { } sp || t.Has(Ab.EnchantedObsidian)) return null;
+        if (Db.Spell(spellId) is not { } sp || sp.IsAreaAttack || t.Has(Ab.EnchantedObsidian)) return null;
         var m = HeroMastery(hero, sp);
         double power = HeroSpellPower(hero, sp);
         int dmg;

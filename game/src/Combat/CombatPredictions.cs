@@ -116,7 +116,7 @@ public static class CombatPredictions
     static string Float2(double v) => v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// Warcries (exe 009be2a0) and Plague / Firewall (00982010 @ 00982759) on a stack. The box keeps the values set before
+    /// Warcries (exe 009be2a0) and Plague (00982010 @ 00982759; Firewall, an area spell, goes to 00981650 instead) on a stack. The box keeps the values set before
     /// (COMBAT_CAST_SPELL_TARGETED's spell and target), so Call of Blood's &lt;value=target&gt; and the immunity text's
     /// &lt;value=target&gt; / &lt;value=spell&gt; are filled. Values set with the int setter (vf 0x28, "%d") are plain numbers;
     /// the duration uses the float setter ("%.2f"). Null when the spell has no such format.
