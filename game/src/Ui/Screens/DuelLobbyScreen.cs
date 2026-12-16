@@ -33,6 +33,10 @@ public partial class DuelLobbyScreen : UiScreen
     readonly ListRowsView _games;
     readonly ChatLogView _log = new();
     readonly BitmapText _players = new();
+    readonly ListRowsView _playerRows;
+    List<string> _playerNames = new();
+    // 006fec30 / 006fe9d0: view +0x28 — 0 = Player List (the lobby's players), 1 = Friend List.
+    int _tab;
     List<Row> _shown = new();
     bool _showRunning = true, _showFull = true;
     double _refresh;
@@ -65,7 +69,26 @@ public partial class DuelLobbyScreen : UiScreen
         _games.Bar = ListRowsView.FindBar(Find("Games"));
         _games.RowActivated += _ => Join();
         Find("MPCommonChatLog")?.AddChild(_log);
-        if (Find("PlayersList") is { } pl) { pl.AddChild(_players); _players.Position = new Vector2(4, 30); _players.Size = new Vector2(200, 280); }
+        // The Players panel (UI/Lobby/Main/Players, NUI::NLobbyPlayers 006fec30): the PlayersList list control with the
+        // columns PlayerNames (130) / PlayerRatings (48) (header at y 34, 17 high; items 21 high), Tab_0 / Tab_1 with
+        // their headers PlayerListView / FriendListView.
+        _playerRows = new ListRowsView(new ListRowsView.Column[]
+        {
+            new(0, 130, UiResources.Instance.Text("UI/Lobby/Main/Name.txt") ?? ""),
+            new(130, 48, UiResources.Instance.Text("UI/Lobby/Main/PlayerRatings.txt") ?? ""),
+        }, headerY: 34, headerH: 17, rowsY: 51, rowH: 21);
+        _playerRows.RowActivated += ModifyFriend;
+        if (Find("PlayersList") is { } pl)
+        {
+            pl.AddChild(_playerRows);
+            _playerRows.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            pl.AddChild(_players);
+            _players.Position = new Vector2(4, 30);
+            _players.Size = new Vector2(200, 280);
+        }
+        foreach (var tab in new[] { "Tab_0", "Tab_1" })
+            if (Find(tab) is { } t) t.Clicked += _ => SwitchTab();
+        ShowTab();
 
         if (Find("EditLine") is UiEditLine chat)
             chat.Submitted += text =>
@@ -186,6 +209,7 @@ public partial class DuelLobbyScreen : UiScreen
         {
             _refresh = 0;
             lobby.Send(new ListRooms());
+            AskPlayers();
         }
         if (!lobby.Connected && !_online)
         {
@@ -216,12 +240,16 @@ public partial class DuelLobbyScreen : UiScreen
         {
             case Welcome:
                 Refresh();
+                AskPlayers();
                 if (DevArgs.CreateRoom is { } room)
                 {
                     DevArgs.CreateRoom = null;
                     var mode = _online && LobbyService.Instance.OnlineChannel == ChannelDialog.Triple ? "triple" : "duel";
                     LobbyService.Instance.Send(new CreateRoom(room, mode, 2, null, null));
                 }
+                break;
+            case PlayerList:
+                Refresh();
                 break;
             case RoomList:
                 Refresh();
@@ -293,6 +321,76 @@ public partial class DuelLobbyScreen : UiScreen
                    + (lobby.OnlineError != null ? $"<br><color=FFFF6040>{ChatLogView.Escape(lobby.OnlineError)}" : "");
         }
         _players.Markup = info;
+        FillPlayers();
+    }
+
+    /// <summary>The server's players of this channel (a LAN lobby: everyone), when the server answers ListPlayers.</summary>
+    void AskPlayers()
+    {
+        var lobby = LobbyService.Instance;
+        if (lobby.Connected && lobby.ServerListsPlayers) lobby.Send(new ListPlayers(_online ? lobby.OnlineChannel : null));
+    }
+
+    /// <summary>
+    /// 006fe9d0: a click on either tab button flips the shown list (+0x28 = +0x28 != 1), refills it (006ffe30) and
+    /// shows only the chosen pair (006ff840: tab i's button and header text vf 0x44(i == chosen)) — Tab_0 ("Select
+    /// Friend List") and the Player List header for the players, Tab_1 and the Friend List header for the friends.
+    /// </summary>
+    void SwitchTab()
+    {
+        _tab = _tab != 1 ? 1 : 0;
+        ShowTab();
+        FillPlayers();
+    }
+
+    void ShowTab()
+    {
+        SetVisible("Tab_0", _tab == 0);
+        SetVisible("PlayerListView", _tab == 0);
+        SetVisible("Tab_1", _tab == 1);
+        SetVisible("FriendListView", _tab == 1);
+    }
+
+    /// <summary>
+    /// 006ffe30: the Player List gets the lobby's players (ours: the server's PlayerList answer), the Friend List the
+    /// friends (ours: <see cref="FriendList"/>). A row (006ffc40): column 0 the player's name; column 1 the rating
+    /// (PlayerRatingItem `value` = the rating, getting_rating "..." while asked, no_rating "N/A") only for entries the
+    /// ubi.com ladder rated — none on our servers, so it stays empty. Sorted by the name column (sorter 0, ascending).
+    /// </summary>
+    void FillPlayers()
+    {
+        var lobby = LobbyService.Instance;
+        _playerNames = _tab == 0
+            ? (lobby.Connected ? lobby.Players?.Players.Select(p => p.Name).ToList() ?? new() : new())
+            : FriendList.Load();
+        _playerNames.Sort(StringComparer.OrdinalIgnoreCase);
+        _playerRows.SetRows(_playerNames.Select(n => new[] { "<body>" + ChatLogView.Escape(n), "" }).ToList());
+        // Our connection line (name, server, ping, join code, channel) only while no list is shown.
+        _players.Visible = _playerNames.Count == 0 && _tab == 0;
+    }
+
+    /// <summary>
+    /// 00700110 (the list's item listener, CWindowListCtrl +0x1b4 vf 4, called by 00cba310): on the Player List a
+    /// player not yet a friend (00700310's is-friend check) gets the question add_player_to_friends_header /
+    /// add_player_to_friends_text (`name`); on the Friend List remove_player_from_friends_header / _text. Yes →
+    /// 00700310 adds / removes; a refused change shows cant_add_player_to_friends / cant_remove_player_from_friends
+    /// (006ffa70).
+    /// </summary>
+    void ModifyFriend(int row)
+    {
+        if (row < 0 || row >= _playerNames.Count) return;
+        var who = _playerNames[row];
+        bool add = _tab == 0;
+        if (add && FriendList.Contains(who)) return;
+        string T(string id) => (UiGameRoot.Text(id) ?? "").Replace("<value=name>", ChatLogView.Escape(who));
+        Options.MessageBoxes.YesNo(this, T(add ? "add_player_to_friends_header" : "remove_player_from_friends_header"),
+            T(add ? "add_player_to_friends_text" : "remove_player_from_friends_text"), yes =>
+            {
+                if (!yes) return;
+                if (!FriendList.Set(who, add))
+                    Options.MessageBoxes.Message(this, "", T(add ? "cant_add_player_to_friends" : "cant_remove_player_from_friends"));
+                FillPlayers();
+            });
     }
 
     async void Join()

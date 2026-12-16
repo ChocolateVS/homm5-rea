@@ -185,6 +185,36 @@ public class LobbyServerTests
         Assert.Equal((1, 1, 1), server.Stats());
     }
 
+    [Fact]
+    public async Task PlayerListAnswersTheChannelsPlayers()
+    {
+        // The lobby's Player List (NUI::NLobbyPlayers): the server says it answers, lists the lobby members of the asked
+        // channel and the players in rooms of that mode; a null channel lists everyone.
+        await using var server = new LobbyServer(new IGameSessionFactory[] { new CountingFactory() });
+        server.Start(0, IPAddress.Loopback);
+        var a = new NetClient(); var aLog = new List<Message>(); a.MessageReceived += aLog.Add;
+        await a.ConnectAsync("127.0.0.1", server.Port, "Alice", "");
+        Assert.True((await WaitFor<Welcome>(a, aLog)).PlayerList);
+        var (b, bLog) = await Join(server.Port, "Bob", "");
+        var (c, cLog) = await Join(server.Port, "Carol", "");
+        await using var _a = a; await using var _b = b; await using var _c = c;
+        b.Send(new ListPlayers("other"));
+        await WaitFor<PlayerList>(b, bLog);
+        a.Send(new CreateRoom("", "count", 2, null, null));
+        var room = await WaitFor<RoomState>(a, aLog);
+        c.Send(new ListPlayers("count"));
+        var count = await WaitFor<PlayerList>(c, cLog);
+        Assert.Equal(new[] { "Alice", "Carol" }, count.Players.Select(p => p.Name));
+        Assert.Equal(room.RoomId, count.Players[0].RoomId);
+        Assert.Null(count.Players[1].RoomId);
+        c.Send(new ListPlayers(null));
+        Assert.Equal(new[] { "Alice", "Bob", "Carol" }, (await WaitFor<PlayerList>(c, cLog)).Players.Select(p => p.Name));
+        c.Send(new ListPlayers("count"));
+        await WaitFor<PlayerList>(c, cLog);
+        b.Send(new ListPlayers("other"));
+        Assert.Equal(new[] { "Bob" }, (await WaitFor<PlayerList>(b, bLog)).Players.Select(p => p.Name));
+    }
+
     async Task<(NetClient A, List<Message> ALog, NetClient B, List<Message> BLog)> StartedGame(LobbyServer server)
     {
         var (a, aLog) = await Join(server.Port, "Alice", "");

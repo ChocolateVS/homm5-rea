@@ -29,6 +29,8 @@ public sealed class LobbyServer : IAsyncDisposable
         public Room? Room;
         public bool Ready;
         public JsonObject? Options;
+        /// <summary>The lobby channel it last listed players for (<see cref="ListPlayers"/>).</summary>
+        public string? LobbyMode;
         public DateTime? DroppedAt;
         // Idle detection (SweepLoop): the connection and receive time last seen, and silent server-available time since.
         public Connection? SeenConn;
@@ -204,7 +206,7 @@ public sealed class LobbyServer : IAsyncDisposable
             p.Name = name[..Math.Min(name.Length, 32)];
             p.Authenticated = true;
             _byToken[p.Token] = p;
-            p.Send(new Welcome(p.Id, ServerName, p.Token));
+            p.Send(new Welcome(p.Id, ServerName, p.Token, PlayerList: true));
             return;
         }
 
@@ -213,6 +215,7 @@ public sealed class LobbyServer : IAsyncDisposable
             case Ping ping: p.Send(new Pong(ping.Ticks)); break;
             case Pong: break;
             case ListRooms: p.Send(BuildRoomList()); break;
+            case ListPlayers lp: p.LobbyMode = lp.Mode; p.Send(BuildPlayerList(lp.Mode)); break;
             case CreateRoom cr: CreateRoomFor(p, cr); break;
             case JoinRoom jr: JoinRoomFor(p, jr); break;
             case LeaveRoom: LeaveCurrentRoom(p); break;
@@ -289,7 +292,7 @@ public sealed class LobbyServer : IAsyncDisposable
         Hook(seat, conn);
         if (old != null && old != conn) _ = old.DisposeAsync();
 
-        seat.Send(new Welcome(seat.Id, ServerName, seat.Token));
+        seat.Send(new Welcome(seat.Id, ServerName, seat.Token, PlayerList: true));
         _log($"player {seat.Id} ({seat.Name}) resumed from {conn.RemoteEndPoint}");
         // Always answered with Resumed (room 0 = in no room), so the client knows its seat was taken back.
         if (seat.Room is not { } room) { seat.Send(new Resumed(0, 0)); return; }
@@ -303,6 +306,16 @@ public sealed class LobbyServer : IAsyncDisposable
         BroadcastRoom(room);
         seat.Send(new Resumed(room.Id, room.Seq));
     }
+
+    /// <summary>
+    /// The connected players of a channel: authenticated, not dropped, in a room of that mode or in the lobby on that
+    /// channel (or with none given); every connected player for a null mode. By id (join order).
+    /// </summary>
+    PlayerList BuildPlayerList(string? mode) => new(mode, _players.Values
+        .Where(q => q.Authenticated && q.DroppedAt == null && q.Conn != null)
+        .Where(q => mode == null || (q.Room != null ? q.Room.Factory.Mode == mode : q.LobbyMode == null || q.LobbyMode == mode))
+        .OrderBy(q => q.Id)
+        .Select(q => new LobbyPlayer(q.Id, q.Name, q.Room?.Factory.Mode ?? q.LobbyMode, q.Room?.Id)).ToList());
 
     RoomList BuildRoomList() => new(_rooms.Values.Select(r =>
         new RoomSummary(r.Id, r.Name, r.Factory.Mode, r.Players.Count, r.MaxPlayers, r.Password != null, r.Session != null)).ToList());

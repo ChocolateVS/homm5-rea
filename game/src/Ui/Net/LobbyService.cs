@@ -54,6 +54,10 @@ public partial class LobbyService : Node
     public string PlayerName { get; set; }
     public string? ServerAddress { get; private set; }
     public RoomList? Rooms { get; private set; }
+    /// <summary>The server answers <see cref="ListPlayers"/> (its Welcome said so; older servers do not).</summary>
+    public bool ServerListsPlayers { get; private set; }
+    /// <summary>The last <see cref="PlayerList"/> answer (null before one, or after leaving the server).</summary>
+    public PlayerList? Players { get; private set; }
     public RoomState? Room { get; private set; }
     public GameStarted? Started { get; private set; }
     /// <summary>The online join code while this client hosts a published game.</summary>
@@ -421,14 +425,15 @@ public partial class LobbyService : Node
         if (_client != null) { await _client.DisposeAsync(); _client = null; }
         if (_host != null) { await _host.DisposeAsync(); _host = null; }
         if (_udp != null) { await _udp.DisposeAsync(); _udp = null; }
-        Room = null; Rooms = null; Started = null; ServerAddress = null;
+        Room = null; Rooms = null; Players = null; ServerListsPlayers = false; Started = null; ServerAddress = null;
     }
 
     void OnMessage(Message m)
     {
         switch (m)
         {
-            case Welcome w: StatusChanged?.Invoke($"Connected to {w.ServerName}"); Send(new ListRooms()); break;
+            case Welcome w: ServerListsPlayers = w.PlayerList; StatusChanged?.Invoke($"Connected to {w.ServerName}"); Send(new ListRooms()); break;
+            case PlayerList pl: Players = pl; break;
             case RoomList rl: Rooms = rl; break;
             case RoomState rs:
                 // A state of the room this player has just left, sent before the server took the leave (the other player's

@@ -83,6 +83,8 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(GetSave), "get_save")]
 [JsonDerivedType(typeof(SaveData), "save_data")]
 [JsonDerivedType(typeof(DeleteSave), "delete_save")]
+[JsonDerivedType(typeof(ListPlayers), "list_players")]
+[JsonDerivedType(typeof(PlayerList), "player_list")]
 public abstract record Message;
 
 /// <summary>
@@ -92,8 +94,9 @@ public abstract record Message;
 /// </summary>
 public sealed record Hello(int ProtocolVersion, string PlayerName, string DataFingerprint,
     string? ResumeToken = null, int? LastSeq = null) : Message;
-/// <summary>Server → client. Keep ResumeToken to reconnect after a dropped connection.</summary>
-public sealed record Welcome(int PlayerId, string ServerName, string? ResumeToken = null) : Message;
+/// <summary>Server → client. Keep ResumeToken to reconnect after a dropped connection. PlayerList: the server answers
+/// <see cref="ListPlayers"/> (absent from older servers, which do not know the message: the client then never sends it).</summary>
+public sealed record Welcome(int PlayerId, string ServerName, string? ResumeToken = null, bool PlayerList = false) : Message;
 /// <summary>Sent after a reconnect replay; the client's game is current again.</summary>
 public sealed record Resumed(int RoomId, int Seq) : Message;
 public sealed record ErrorMsg(string Code, string Text) : Message;
@@ -149,6 +152,18 @@ public sealed record GetSave(string Mode, string Id) : Message;
 public sealed record SaveData(string Mode, string Id, string? Data, string? Error = null) : Message;
 /// <summary>Client → server: deletes a saved game (only one of its players may); answered with a fresh SaveList or an ErrorMsg("save").</summary>
 public sealed record DeleteSave(string Mode, string Id) : Message;
+
+/// <summary>
+/// Client → server: the lobby's Player List (UI/Lobby Players panel, NUI::NLobbyPlayers 006fec30: the lobby members of
+/// the channel). Mode = the client's channel (the room mode it lists), also kept as the player's lobby channel; null =
+/// every channel (a LAN lobby). Sent only to a server whose <see cref="Welcome"/> has PlayerList set. Answered with
+/// <see cref="PlayerList"/>.
+/// </summary>
+public sealed record ListPlayers(string? Mode) : Message;
+/// <summary>One connected player: its lobby channel (null = not given) and the room it is in (null = in the lobby).</summary>
+public sealed record LobbyPlayer(int PlayerId, string Name, string? Mode, int? RoomId);
+/// <summary>Server → client: the connected players of the asked channel (in the lobby on that channel, or in a room of that mode).</summary>
+public sealed record PlayerList(string? Mode, IReadOnlyList<LobbyPlayer> Players) : Message;
 
 public static class MessageCodec
 {
