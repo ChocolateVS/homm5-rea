@@ -471,6 +471,16 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         try { cmd = AdvJson.DeserializeCommand(cmdNode!.ToJsonString()); }
         catch (Exception e) when (e is JsonException or NotSupportedException or NullReferenceException) { return "malformed command"; }
         if (cmd is ResolveBattleCmd) return "battles are resolved by the host";
+        // A level-up gained outside the owner's turn (its hero won a defence, an ally's or a script's gift): the exe opens
+        // the box on the owner's machine at once (00597d70 -> 006aa110), whoever is on turn, and the engine takes the
+        // owner's answer at any time (Adventure.Apply).
+        if (cmd is ChooseLevelUpCmd && _g.Current.Index != me)
+        {
+            var lr = Send(cmd with { Player = me });
+            if (!lr.Ok) return lr.Error ?? "rejected";
+            Continue();
+            return null;
+        }
         if (_simul is { InPhase: true } sim)
         {
             if (!sim.Playing(me)) return IsHuman(me) ? "wait for other players" : "not your turn";

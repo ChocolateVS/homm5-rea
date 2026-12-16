@@ -247,8 +247,40 @@ around it), so the two players' heroes meet on day 1; `duel` / `triple` cover th
 | `adventure3` | `adventure` on a map with a third player slot: the host turns that row to a computer player (its state arrow) before readying |
 | `load` | `adventure` (by days, no chase) until day 2; A orders a save (Esc → Save) and both play to day 3 and leave (Esc → Main Menu); A: Create → Load → the server's list → the save; B joins (its saved seat by name); the resumed state is the saved one (`loaded=`) on both |
 | `pvp` | `adventure` with `--dev-start-adjacent` (run with `--map '^2 player hard'` or another two-player map): both chase, the battle between the two players on auto combat on both sides, its result and the map afterwards equal on both (hash lines, no desync); then `load`'s save on day 2 (`@A@ pvp`), both to day 3, leave, A resumes it and B takes its seat: the resumed state equal on both. E.g. `tools/online-e2e/e2e.sh --server local --map '^2 player hard' pvp OUT` |
-| `ally` | (MMH 5.5, `--map '^The Suspicion'`: Maps/Scenario/A1C1M2, two allied humans) A turns the third row to a computer and starts; A walks Freyda onto B's allied Laszlo: the meeting (side-by-side hero screen) opens for A, is closed; both play to day 2 without desync |
+| `ally` | (MMH 5.5, `--map '^The Suspicion'`: Maps/Scenario/A1C1M2, two allied humans) A turns the third row to a computer and starts; A walks Freyda onto B's allied Laszlo: the meeting (side-by-side hero screen) opens for A, is closed;; A gives one creature to Laszlo (`trade`: a split onto the ally, through the session), the update shows it; both play to day 2 without desync |
 | `login401` | one instance against `tools/online-e2e/auth401.py PORT LOG` (`--server http://127.0.0.1:PORT`): the login dialog comes up, takes a user name and password, retries (the endpoint logs the user name it got), is refused, asks again |
+
+`e2e.sh` runs as many instances as the case has scripts (`CASE.C.txt` / `CASE.D.txt`: a third / fourth player, `@C@` /
+`@D@` in the scripts); the hash lines of a player that leaves early must be a prefix of the others'.
+
+### Netplay soak (many days, 2 and 3 real clients)
+`tools/dev/netplay.sh [--target stock|mmh55|both] [--cases LIST] [--days N] OUT` plays network adventure games for many
+days with real game clients (each through the hidden-desktop launcher) against this checkout's own `h5server`
+(`--server local:PORT`), one heavy.sh slot per case, on both data sets by default, and prints a PASS/FAIL line per case.
+A case passes when every client's script ran to its end, the clients' `hash` lines agree, no client desynced (each
+client's view is checked against the server's hash of it on every update; a mismatch fails the soak at once) and no
+client or server log has an exception or an engine `ERROR:` line.
+
+The clients play with the UI script command `soak DAY [T] [STALL]` (game/src/Dev/UiScript.cs): on each of its turns the
+player's bot (`SimpleAdventureBot.PlayNetworkTurnSteps`: builds, hires, picks up the garrison, walks at treasures, mines,
+dwellings, weak neutrals and enemy towns) sends one command at a time through the screen's own session (the host's answer
+arrives and plays before the next), boxes are answered with their OK / Yes (level-ups, also ones gained in another
+player's turn, questions, notices), End Turn is the E key, and every battle the player is in (neutrals, the other player,
+a defence in another player's turn) is fought on auto combat. It fails when a day lasts longer than STALL seconds
+(default 600), when End Turn is refused six times in a row (the refusal is named), or on a desync. Other commands used:
+`chat TEXT` (enter_chat, the text, Enter; the others `wait` for it), `netdrop` (the client's transport is closed as a
+network failure would: it must redial and resume its seat within 120 s, `NetClient.DropTransportForTest`).
+
+| Case | Flow |
+|---|---|
+| `soak2` (`H5_NETPLAY_MAP2`, default `^Duel`) | 2 players: soak to day 3, chat both ways, B's connection dropped on its turn and resumed, soak to day 4, A orders a save, soak to day N, both leave, A resumes the save from the server's list, B takes its seat, soak 2 more days |
+| `soak3` (`H5_NETPLAY_MAP3`, default `^Trefoil`) | 3 players: soak to day 2, chat, C leaves the running game on day 3, A and B soak to day N |
+| `pvp`, `ally` | the e2e cases above (the battle between the two players with save + resume; allied heroes meeting, MMH 5.5 only) |
+
+Logs and screenshots per case in `OUT/<target>-<case>/` (`e2e.out`, one log per client, `server.log`). A full run (both
+data sets, 8 days) takes a few hours; `--cases soak2 --days 4 --target mmh55` is a quick check. The headless soak
+(tests/H5.AdvNet.Tests/Soak, `SoakTests`: the same server code, bots on bare replicas, drops, resyncs, saves, server
+restarts) is the automated variant in the test suite.
 
 ### Deployment (operators)
 * **Where**: `ssh server`, `/opt/containers/config/apps/h5reborn-web` (docker compose project of the web build, its own

@@ -311,6 +311,57 @@ public partial class UiScript : Node
                 }
                 return $"no battle ({HashLine()})";
             }
+            case "soak":
+                return await Soak(rest);
+            case "netdrop":
+            {
+                // drops this client's connection as a network failure would; the client must redial and resume its seat
+                var (_, t) = Arg0();
+                if (t == 60) t = 120;
+                var lobby = LobbyService.Instance;
+                Say($"netdrop: dropping the connection ({HashLine()})");
+                lobby.DevDropConnection();
+                if (!await Until(15, () => lobby.Reconnecting || !lobby.Connected)) return "the drop was not noticed";
+                Say("netdrop: reconnecting");
+                return await Until(t, () => lobby.Connected && !lobby.Reconnecting) ? "" : $"no reconnect within {t}s";
+            }
+            case "chat":
+            {
+                // a chat line as a player types it: enter_chat (Backspace), the text, Enter
+                if (All<Adventure.AdventureScreen>().FirstOrDefault() is not { } scr || scr.Chat is not { } chat) return "no map chat";
+                PressKey(Key.Backspace);
+                if (!await Until(5, () => chat.InputActive)) return "the chat input did not open";
+                await Wait(0.3);
+                foreach (var ch in rest) Type(Key.None, ch);
+                await Wait(0.3);
+                PressKey(Key.Enter);
+                return await Until(5, () => !chat.InputActive) ? "" : "the chat input stayed open";
+            }
+            case "trade":
+            {
+                // allied heroes side by side (after their meeting): one creature of my hero's largest stack goes to the
+                // ally's hero, as a split dragged on the meeting screen, through the screen's session; the host's update
+                // must show it on my copy
+                var (_, t) = Arg0();
+                if (LobbyService.Instance.Adventure is not { } g || All<Adventure.AdventureScreen>().FirstOrDefault() is not { } scr) return "no network adventure game";
+                var v = g.Replica.View; int me = g.Replica.MyPlayer;
+                var pair = v.Heroes.Where(h => h.Alive && h.Owner == me && !h.Garrisoned)
+                    .SelectMany(h => v.Heroes.Where(o => o.Alive && o.Owner >= 0 && o.Owner != me && !o.Garrisoned && o.Pos.Floor == h.Pos.Floor
+                        && Math.Max(Math.Abs(o.Pos.X - h.Pos.X), Math.Abs(o.Pos.Y - h.Pos.Y)) <= 1).Select(o => (Mine: h, Ally: o)))
+                    .FirstOrDefault();
+                if (pair.Mine == null) return "no allied hero next to mine";
+                int from = Enumerable.Range(0, pair.Mine.Army.Length).Where(i => pair.Mine.Army[i] is { Count: > 1 }).OrderByDescending(i => pair.Mine.Army[i]!.Count).DefaultIfEmpty(-1).First();
+                if (from < 0) return "no stack to split";
+                var creature = pair.Mine.Army[from]!.Creature;
+                int to = Array.FindIndex(pair.Ally.Army, a => a is { Count: > 0 } && a.Creature == creature);
+                if (to < 0) to = Array.FindIndex(pair.Ally.Army, a => a is not { Count: > 0 });
+                if (to < 0) return "the ally's army is full";
+                int before = pair.Ally.Army.Where(a => a?.Creature == creature).Sum(a => a!.Count);
+                Say($"trade: 1 {creature} from hero {pair.Mine.Id} slot {from} to the ally's hero {pair.Ally.Id} slot {to}");
+                if (!scr.Session.Apply(new H5.Adventure.Engine.TransferStackCmd(pair.Mine.Id, -1, from, pair.Ally.Id, -1, to, 1) { Split = true }).Ok) return "the trade was refused here";
+                return await Until(t, () => LobbyService.Instance.Adventure?.Replica.View.Hero(pair.Ally.Id)?.Army.Where(a => a?.Creature == creature).Sum(a => a!.Count) == before + 1)
+                    ? "" : "the ally's hero did not get the creature";
+            }
             case "passdays":
             {
                 // Adventure: ends each of my turns (E) until the day is DAY.
@@ -500,6 +551,127 @@ public partial class UiScript : Node
             }
         }
         return $"unknown command {cmd}";
+    }
+
+    /// <summary>
+    /// `soak DAY [T] [STALL]`: a network adventure game played by a bot on this client until the day is DAY (or the game
+    /// ends), every action through the client's own paths: the bot's moves, builds, hires and garrison pick-ups go
+    /// through the screen's session (one command per host round trip, SimpleAdventureBot.PlayNetworkTurnSteps); boxes
+    /// (level-ups, questions, notices) are answered with their OK / Yes button; End Turn is the E key; every battle the
+    /// player is in (neutrals, the other players, defending in their turn) is fought on auto combat. Fails on a desync,
+    /// on a day that lasts longer than STALL seconds (default 600) and on a turn of mine that does not end.
+    /// Prints `hash adventure day=D desync=False` once per day (equal on every client) and this player's view hash.
+    /// </summary>
+    async Task<string> Soak(string rest)
+    {
+        var parts = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int day = int.Parse(parts[0]);
+        double t = parts.Length > 1 ? double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture) : 3600;
+        double stall = parts.Length > 2 ? double.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture) : 600;
+        var until = Time.GetTicksMsec() + (ulong)(t * 1000);
+        var bot = new H5.Adventure.Engine.SimpleAdventureBot();
+        IEnumerator<bool>? turn = null;
+        int lastDay = -1, turnDay = -1, ends = 0, battles = 0, commands = 0;
+        ulong dayStart = Time.GetTicksMsec(), turnStart = 0, lastNote = Time.GetTicksMsec(), windowSince = 0;
+        string? refused = null;
+        Action<string> onRejected = r => refused = r;
+        AdvNet.AdvNetGame? hooked = null;
+        try
+        {
+            while (Time.GetTicksMsec() < until)
+            {
+                if (LobbyService.Instance.Adventure is not { } g) return "no network adventure game";
+                if (hooked != g) { if (hooked != null) hooked.Rejected -= onRejected; g.Rejected += onRejected; hooked = g; }
+                if (g.Desynced) return $"desync ({HashLine()})";
+                var v = g.Replica.View;
+                if (v.Finished) { Say($"soak: the game ended on day {v.Day}"); return ""; }
+                var now = Time.GetTicksMsec();
+                if (v.Day != lastDay)
+                {
+                    lastDay = v.Day; dayStart = now;
+                    Say($"hash adventure day={v.Day} desync={g.Desynced}");
+                    Say($"view day={v.Day} {g.Replica.ViewHash}");
+                }
+                if (v.Day >= day)
+                {
+                    Say($"soak: day {v.Day} reached ({commands} commands, {battles} battles)");
+                    // leave the map as a player finds it: boxes answered, a visit's window closed
+                    for (int i = 0; i < 40 && All<Adventure.AdventureScreen>().FirstOrDefault() is { } open && !CombatScreenUp() && !open.DevIdle; i++)
+                    {
+                        if (open.DevModal) { if (await DismissNotice()) continue; }
+                        else if (open.DevWindowOpen) { Say("soak: closing a window (Escape)"); PressKey(Key.Escape); }
+                        await Wait(1.5);
+                    }
+                    return "";
+                }
+                if (now - dayStart > stall * 1000)
+                    return $"stall: day {v.Day} has lasted {stall}s (my turn {g.Replica.IsMyTurn}, busy {g.Busy}, choice {v.Choice?.Kind ?? "none"} hero {v.Choice?.Hero}, last refusal '{refused}', {HashLine()})";
+                if (CombatScreenUp())
+                {
+                    battles++;
+                    Say($"soak: battle {battles} on day {v.Day}");
+                    foreach (var step in new[] { "autocombat 900", "combatend 2400", "click =\\s*OK$ 120", "screen AdventureScreen|Adventure 180" })
+                        if (await Step(step) is { Length: > 0 } err) return $"battle on day {v.Day}: {step}: {err}";
+                    await Wait(1);
+                    continue;
+                }
+                if (All<Adventure.AdventureScreen>().FirstOrDefault() is not { } screen || !screen.IsLoaded) { await Wait(0.5); continue; }
+                if (screen.DevModal)
+                {
+                    // a box over the map: a level-up (also one gained in another player's turn), a question, a notice
+                    await Wait(0.5);
+                    if (!screen.DevModal) continue;
+                    var yes = Buttons().Where(b => !b.Key.Contains("EscMenu")).FirstOrDefault(b => Regex.IsMatch(b.Key, @"/(ButtonOk|ButtonYes|OkButton|YesButton)$", RegexOptions.IgnoreCase)
+                                                            || Regex.IsMatch(b.Label, @"(^|\s)(OK|Yes|Accept)\s*$", RegexOptions.IgnoreCase));
+                    // else a box of choices (a chest's gold or experience, join or flee): its first choice
+                    if (yes.Control == null)
+                        yes = Buttons().Where(b => b.Key.Contains("/Dialogs/") && !b.Key.Contains("EscMenu") && !Regex.IsMatch(b.Key + " " + b.Label, @"cancel|close|\bno\b|tooltip|help", RegexOptions.IgnoreCase)).FirstOrDefault();
+                    if (yes.Control != null) { Say($"soak: box answered ({yes.Key}={yes.Label.Trim()})"); ClickAt(yes.Control.GetGlobalRect().GetCenter()); }
+                    else { Say($"soak: box without a button found, Enter ({screen.DevState})"); PressKey(Key.Enter); }
+                    await Wait(0.8);
+                    continue;
+                }
+                if (!(g.Replica.IsMyTurn && !g.Busy && screen.DevIdle))
+                {
+                    if (now - lastNote > 60000) { lastNote = now; Say($"soak: waiting on day {v.Day} (my turn {g.Replica.IsMyTurn}, busy {g.Busy}, {screen.DevState})"); }
+                    // a visit's own window (a dwelling's Hire Creatures, a market, ...) stays until the player closes it: Escape
+                    if (screen.DevWindowOpen && !g.Busy) { if (windowSince == 0) windowSince = now; else if (now - windowSince > 15000) { Say($"soak: closing a window (Escape) on day {v.Day}"); PressKey(Key.Escape); windowSince = 0; await Wait(1); } }
+                    else windowSince = 0;
+                    await Wait(0.25);
+                    continue;
+                }
+                lastNote = now;
+                if (turnDay != v.Day)
+                {
+                    turnDay = v.Day; ends = 0; turnStart = now; refused = null;
+                    turn = bot.PlayNetworkTurnSteps(() => g.Replica.Game, g.Replica.MyPlayer).GetEnumerator();
+                    var mine = v.Heroes.Where(h => h.Alive && h.Owner == g.Replica.MyPlayer).ToList();
+                    Say($"soak: day {v.Day}, my turn: {mine.Count} heroes (levels {string.Join(",", mine.Select(h => h.Level))}), gold {v.Players.FirstOrDefault(p => p.Index == g.Replica.MyPlayer)?.Purse[H5.Adventure.State.Purse.Gold]}");
+                }
+                if (now - turnStart > stall * 1000) return $"my turn on day {v.Day} did not end in {stall}s (last refusal '{refused}')";
+                if (turn != null)
+                {
+                    var game = g.Replica.Game;
+                    var sink = game.CommandSink;
+                    int before = commands;
+                    game.CommandSink = c => { commands++; Say($"soak: send {c}"); return screen.Session.Apply(c); };
+                    bool more;
+                    try { more = turn.MoveNext(); }
+                    finally { game.CommandSink = sink; }
+                    if (!more) turn = null;
+                    await Wait(commands > before ? 0.3 : 0.05);
+                    continue;
+                }
+                // End Turn as a player: E; the turn must pass (a refusal, e.g. an unanswered level-up, would hold it for good)
+                ends++;
+                if (ends > 6) return $"End Turn refused on day {v.Day}: '{refused}' ({HashLine()})";
+                Say($"soak: day {v.Day}, end turn" + (ends > 1 ? $" (again: {ends}, last refusal '{refused}')" : ""));
+                PressKey(Key.E);
+                await Until(20, () => !g.Replica.IsMyTurn || All<Adventure.AdventureScreen>().FirstOrDefault()?.DevModal == true || CombatScreenUp());
+            }
+            return $"timeout ({t}s), {HashLine()}";
+        }
+        finally { if (hooked != null) hooked.Rejected -= onRejected; }
     }
 
     static void PressKey(Key k)

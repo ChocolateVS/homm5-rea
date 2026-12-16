@@ -1,0 +1,69 @@
+# Netplay soak, the creating player (tools/dev/netplay.sh, docs/MULTIPLAYER.md "Netplay soak"): a two-player game on
+# @MAP@ played by the soak bot on both sides (moves, fights with neutrals, builds, hires, level-ups, End Turn) for
+# @DAYS@ days with chat both ways, B's connection dropped mid-turn, a save ordered on day 4, both leaving and the save
+# resumed for two more days.
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to 60
+click /Menu/[^=]*=\s*Create$ 20
+screen AdvSetupScreen 30
+sleep 2
+row @MAP@ 30
+sleep 1
+click /create[^/=]*=|=\s*Create$ 10
+screen AdvWaitScreen 120
+log room .*@B@ ready 600
+sleep 2
+click open_close_right 10
+sleep 2
+click creategamebutton 30
+screen AdventureScreen|Adventure 600
+sleep 5
+hash
+soak 3 3600
+chat hello from @A@
+log \[chat\] .*hello from @B@ 600
+soak 4 3600
+click OnJog-Menu 60
+sleep 1
+click SaveBtn 10
+sleep 1
+edit /edit$ @A@ soak
+key Enter
+sleep 2
+soak @DAYS@ 14400
+nodesync
+click OnJog-Menu 60
+sleep 1
+click main_menu|MainMenuBtn 10
+sleep 1
+click /ButtonOk=|=\s*(Yes|OK)$ 10
+screen MainMenu 60
+log left the running game 10
+sleep 30
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen DuelLobbyScreen 60
+click /Menu/[^=]*=\s*Create$ 20
+screen AdvSetupScreen 30
+click /load[^/=]*= 10
+screen SaveLoadScreen 30
+wait @A@ soak 60
+sleep 1
+clicktext @A@ soak 10
+sleep 1
+click Load_\(WindowScreen\)/load/load= 10
+screen AdvWaitScreen 120
+lognew room .*@B@ ready 900
+sleep 2
+click creategamebutton 30
+screen AdventureScreen|Adventure 600
+sleep 8
+nodesync
+hash
+soak 6 3600
+nodesync

@@ -35,6 +35,13 @@ public partial class AdventureScreen : Control
     Tile? _hover;
     bool _playing;                // an event is being animated
     int _modal;                   // open dialogs
+    /// <summary>Dev scripts (UiScript `soak`): a box or dialog is open over the map.</summary>
+    internal bool DevModal => _modal > 0;
+    /// <summary>Dev scripts: nothing plays and no box is open (a player's input would be taken now).</summary>
+    /// <summary>Dev scripts: an event's play waits on a window of its own in place of the HUD (a dwelling's hire window, a market).</summary>
+    internal bool DevWindowOpen => IsLoaded && _playing && _modal == 0 && Session.PendingEvents == 0 && !Hud.Visible;
+    internal string DevState => $"loaded={IsLoaded} playing={_playing} modal={_modal} pending={Session.PendingEvents} choice={Session.S.Choice?.Kind ?? "none"}";
+    internal bool DevIdle => IsLoaded && !_playing && _modal == 0 && Session.PendingEvents == 0;
     Control _dialogLayer = null!;
     /// <summary>Layer for modal screens (town, hero); anything in it locks map input.</summary>
     public Control DialogLayer => _dialogLayer;
@@ -869,6 +876,9 @@ public partial class AdventureScreen : Control
         if (Session.S.Finished) return;
         if (Session.S.Battle != null && (Session.Game.Current.Human || Session.AiWaitingBattle) && !Session.IsRemote) { StartBattle(); return; }
         if (Session.AiWaitingBattle) return;
+        // Network game: a level gained in another player's turn (the hero won its defence) has its box opened at once, as
+        // in the exe (00597d70 -> 006aa110 for the local player's heroes, whoever is on turn); the host takes the answer.
+        if (Session.IsRemote && !Session.IsHumanTurn && OwedLevelUp() is { } owedNow) { AnswerOwedLevelUp(owedNow); return; }
         if (!Session.IsHumanTurn) { if (!Session.IsRemote) RunComputerTurns(); return; }
         // 00998520: a current human whose time left (0098e4e0) is 0 has the turn ended (CWorld slot 52).
         if (_turnTimer is { Expired: true } && Session.PendingEvents == 0) { EndTurn(); return; }
@@ -878,20 +888,32 @@ public partial class AdventureScreen : Control
     }
 
     /// <summary>
-    /// A hero of the player to move who still owes a level-up choice: the level was gained outside the owner's turn
-    /// (the hero defended against a computer player, an ally's or a script's gift), when the engine takes no command
-    /// of his. The exe opens the box as the level is gained (00b4c6b0); ours follows at the owner's next idle moment —
-    /// without it the hero could not move and the turn could not end ("a hero has a pending level-up").
+    /// A hero of this player who still owes a level-up choice: the level was gained outside the owner's turn (the hero
+    /// defended, an ally's or a script's gift). The exe's adventure screen update (00597d70) opens the box (006aa110) for
+    /// each of the local player's heroes with a level pending, whoever is on turn. A network game does the same (the
+    /// host takes the owner's answer out of turn); a local game (single player, hot seat) still asks at the owner's next
+    /// idle moment of its own turn. Without it the hero could not move and the turn could not end ("a hero has a pending
+    /// level-up").
     /// </summary>
     HeroState? OwedLevelUp()
     {
-        if (!Session.IsHumanTurn || Session.PendingEvents > 0 || Session.S.Battle != null || Session.S.Choice != null) return null;
+        if (Session.PendingEvents > 0 || Session.S.Battle != null) return null;
+        if (Session.IsRemote)
+        {
+            // out of turn too (the host takes the owner's answer at any time); not while an answer is on its way
+            if (Session.Remote!.Net.Busy || Session.Remote.Net.Replica.Battle != null || (Session.IsHumanTurn && Session.S.Choice != null)) return null;
+            // a refusal (e.g. while another player's battle runs) is asked again once the turn has moved on
+            var turnKey = (Session.S.Day, Session.S.CurrentPlayer);
+            if (turnKey != _levelUpRefusedTurn) { _levelUpRefusedTurn = turnKey; _levelUpRefused.Clear(); }
+        }
+        else if (!Session.IsHumanTurn || Session.S.Choice != null) return null;
         int me = Session.IsRemote ? Session.Human.Index : Session.Game.Current.Index;
         return Session.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner == me && h.PendingLevelUps.Count > 0 && !_levelUpRefused.Contains(h.Id));
     }
 
     /// <summary>Heroes whose owed level-up choice the engine refused (not asked again every frame).</summary>
     readonly HashSet<int> _levelUpRefused = new();
+    (int Day, int Player) _levelUpRefusedTurn = (-1, -1);
 
     /// <summary>The host refused this client's level-up choice for the hero (network game): not asked again every frame.</summary>
     internal void OnLevelUpRefused(int heroId) => _levelUpRefused.Add(heroId);

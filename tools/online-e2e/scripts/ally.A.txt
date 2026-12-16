@@ -36,6 +36,8 @@ shot @OUT@/ally-A-meeting.png
 key Escape
 screen ^(?!.*HeroScreen) 30
 nodesync
+trade 60
+nodesync
 passdays 2 900
 sleep 5
 nodesync

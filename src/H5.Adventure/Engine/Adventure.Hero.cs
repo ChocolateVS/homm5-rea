@@ -290,7 +290,7 @@ public sealed partial class Adventure
     string? DoChooseLevelUp(ChooseLevelUpCmd c)
     {
         var h = S.Hero(c.HeroId);
-        if (h == null || h.Owner != Current.Index) return "not your hero";
+        if (h == null || h.Owner != c.Player) return "not your hero";
         if (h.PendingLevelUps.Count == 0) return "no pending level-up";
         var offer = h.PendingLevelUps[0];
         int n = offer.Skills.Count + offer.Perks.Count;

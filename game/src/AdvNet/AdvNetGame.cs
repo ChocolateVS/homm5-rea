@@ -150,7 +150,9 @@ public sealed class RemoteAdventure(AdvNetGame net)
     /// <summary>Sends the command; returns an accepted placeholder (the host's answer arrives as an update).</summary>
     public AdvResult Apply(AdvCommand cmd)
     {
-        if (!IsMyTurn) return AdvResult.Reject("not your turn");
+        // A level-up box is answered whenever it is open: the host takes the hero owner's answer out of turn too.
+        bool ownersLevelUp = cmd is ChooseLevelUpCmd lu && Game.S.Hero(lu.HeroId)?.Owner == MyPlayer && !net.Busy;
+        if (!IsMyTurn && !ownersLevelUp) return AdvResult.Reject("not your turn");
         net.Send(cmd);
         return new AdvResult { Ok = true };
     }

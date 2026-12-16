@@ -1,0 +1,21 @@
+# Netplay soak with three players, the second player (see soak3.A.txt).
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to 60
+row @A@'s game 900
+click MenuJoin 10
+screen AdvWaitScreen 120
+sleep 3
+click creategamebutton 10
+log room .*@B@ ready 60
+screen AdventureScreen|Adventure 600
+sleep 5
+hash
+soak 2 3600
+log \[chat\] .*hello from @A@ 600
+soak @DAYS@ 14400
+nodesync

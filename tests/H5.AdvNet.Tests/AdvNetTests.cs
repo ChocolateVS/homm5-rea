@@ -206,6 +206,33 @@ public class SessionTests
     }
 
     [Fact]
+    public void LevelUpGainedInAnotherPlayersTurnIsAnsweredAtOnce()
+    {
+        // The exe opens the box on the owner's machine as the level is gained, whoever is on turn (00597d70 -> 006aa110):
+        // the host takes the owner's answer out of turn, and nobody else's.
+        var h = new Harness(2);
+        var g = h.Session.Game;
+        int p1 = h.Session.MapPlayerOf(1);
+        var hero = g.S.Heroes.First(x => x.Owner == p1 && x.Alive);
+        Assert.NotEqual(p1, g.Current.Index);
+        g.GainExperience(hero, g.Core.Experience.For(hero.Level + 1) - hero.Experience, modifiersApplied: true);
+        int level = hero.PendingLevelUps.Single().NewLevel;
+        h.Tick(1000);
+        Assert.False(h.Clients[1].IsMyTurn);
+        Assert.False(h.Send(0, AdvNetCommands.Adv(new ChooseLevelUpCmd(hero.Id, 0))));
+        Assert.True(h.Send(1, AdvNetCommands.Adv(new ChooseLevelUpCmd(hero.Id, 0))), string.Join("; ", h.Rejections));
+        Assert.Empty(hero.PendingLevelUps);
+        Assert.Equal(level, hero.Level);
+        Assert.Equal(level, h.Clients[1].View.Heroes.First(x => x.Id == hero.Id).Level);
+        Assert.False(h.Clients[0].Desynced);
+        Assert.False(h.Clients[1].Desynced);
+        // the turn goes on as before: player 0 ends it, player 1's end of turn is taken
+        Assert.True(h.Send(0, AdvNetCommands.Adv(new EndTurnCmd())), string.Join("; ", h.Rejections));
+        for (int i = 0; i < 20 && !h.Clients[1].IsMyTurn; i++) h.Tick(1000);
+        Assert.True(h.Send(1, AdvNetCommands.Adv(new EndTurnCmd())), string.Join("; ", h.Rejections));
+    }
+
+    [Fact]
     public void HumanVersusHumanBattleIsFoughtByBothClients()
     {
         var h = new Harness(2);

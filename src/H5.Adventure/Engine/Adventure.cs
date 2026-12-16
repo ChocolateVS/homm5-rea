@@ -149,7 +149,11 @@ public sealed partial class Adventure
     {
         if (S.Finished) return AdvResult.Reject("game is over");
         _ev = new List<AdvEvent>();
-        if (cmd.Player != Current.Index) return AdvResult.Reject("not your turn");
+        // The answer to a level-up box is the hero owner's at any time: the exe opens the box on the owner's machine as
+        // the level is gained, whoever is on turn (the adventure screen's update 00597d70 opens 006aa110 for each of the
+        // local player's heroes with a level pending), e.g. a hero that won its defence in another player's turn.
+        bool ownersLevelUp = cmd is ChooseLevelUpCmd lu && S.Hero(lu.HeroId) is { } luHero && luHero.Owner == cmd.Player;
+        if (cmd.Player != Current.Index && !ownersLevelUp) return AdvResult.Reject("not your turn");
         HeroQuestEventsBegin();
         string? err;
         // The book page (CSetHeroPageCmd) is posted by the combat book during the battle and changes nothing in play.
@@ -158,7 +162,7 @@ public sealed partial class Adventure
         // A script's StartCombat (005d3b90) posts its combat command while a visit's box may still be open (A2C1M2: a
         // sanctuary's box at the arrival, then the region trigger's StartCombat 2.5 s later); the box is only a dialog
         // entry and does not hold the command, so the combat is fought first and the box answered after it.
-        else if (S.Choice != null && cmd is not AnswerChoiceCmd && !(cmd is ResolveBattleCmd && S.Battle != null)) err = "a choice must be answered first";
+        else if (S.Choice != null && !(ownersLevelUp && cmd.Player != Current.Index) && cmd is not AnswerChoiceCmd && !(cmd is ResolveBattleCmd && S.Battle != null)) err = "a choice must be answered first";
         else err = cmd switch
         {
             MoveHeroCmd c => DoMove(c),

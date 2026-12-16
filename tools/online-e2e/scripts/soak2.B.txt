@@ -1,0 +1,49 @@
+# Netplay soak, the joining player (see soak2.A.txt).
+screen MainMenu 180
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen ChannelDialog 60
+row ^Standard 30
+click ButtonJoin 10
+wait Connected to 60
+row @A@'s game 900
+click MenuJoin 10
+screen AdvWaitScreen 120
+sleep 3
+click creategamebutton 10
+log room .*@B@ ready 60
+screen AdventureScreen|Adventure 600
+sleep 5
+hash
+soak 3 3600
+chat hello from @B@
+log \[chat\] .*hello from @A@ 600
+myturn 1200
+netdrop
+nodesync
+soak 4 3600
+soak @DAYS@ 14400
+nodesync
+click OnJog-Menu 60
+sleep 1
+click main_menu|MainMenuBtn 10
+sleep 1
+click /ButtonOk=|=\s*(Yes|OK)$ 10
+screen MainMenu 60
+log left the running game 10
+click MultiPlayerBtn 30
+click OnlineBtn 30
+screen DuelLobbyScreen 60
+# (the left game's row can still be listed for a moment: A's new room comes after its 30 s pause)
+sleep 60
+row @A@'s game 1200
+click MenuJoin 10
+screen AdvWaitScreen 120
+sleep 3
+click creategamebutton 10
+screen AdventureScreen|Adventure 600
+sleep 8
+nodesync
+hash
+soak 6 3600
+nodesync

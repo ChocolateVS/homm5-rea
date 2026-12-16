@@ -130,6 +130,15 @@ public sealed class NetClient : IAsyncDisposable
         _disconnectReason = reason;
     }
 
+    /// <summary>
+    /// Test hook (dev soak runs, tools/dev/netplay.sh): closes the transport as a network failure would. A client in a
+    /// game then redials and resumes its seat (ReconnectLoop), exactly as after a real drop.
+    /// </summary>
+    public void DropTransportForTest()
+    {
+        if (_conn is { } c) _ = c.DisposeAsync().AsTask();
+    }
+
     /// <summary>How long one redial may wait for the server's answer before it is abandoned and tried again.</summary>
     public TimeSpan ResumeAnswerTimeout { get; set; } = TimeSpan.FromSeconds(10);
 

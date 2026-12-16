@@ -48,6 +48,8 @@ public partial class LobbyService : Node
 
     public bool Connected => _client?.Connected ?? false;
     public bool Reconnecting => _client?.Reconnecting ?? false;
+    /// <summary>Dev scripts (UiScript `netdrop`): drops the connection as a network failure would (the client redials).</summary>
+    internal void DevDropConnection() => _client?.DropTransportForTest();
     public bool IsHosting => _host != null;
     public int PlayerId => _client?.PlayerId ?? 0;
     public int PingMs => _client?.PingMs ?? -1;
@@ -440,6 +442,10 @@ public partial class LobbyService : Node
                 // update in between): not a room to be in again. It put the player back into the left game's room, so the
                 // lobby showed nothing of the games created since (the e2e `pvp` case: the player whose hero died left first).
                 if (Room == null && rs.RoomId == _leftRoomId) break;
+                // A running game this player left stays left: a late state of it (still queued when the lobby opened, or
+                // answering a join from a stale row of the list) is not a room to wait in (netplay soak: the player went
+                // to that game's wait screen and was stuck there after "That game no longer exists").
+                if (Room == null && rs.InProgress && _leftRunningRooms.Contains(rs.RoomId)) break;
                 if (HostLeft(Room, rs)) { HostCanceled(); break; }
                 Room = rs;
                 // (one line per room change: who is in, ready, host; test scripts and bug reports read it)
@@ -484,6 +490,7 @@ public partial class LobbyService : Node
 
     /// <summary>The room <see cref="LeaveRoom"/> left last (until the next join / create): its late states are ignored.</summary>
     int _leftRoomId = -1;
+    readonly HashSet<int> _leftRunningRooms = new();
 
     /// <summary>
     /// A message box owed to the player once the lobby screen is up (title, text): the room's host canceled the game.
@@ -547,7 +554,7 @@ public partial class LobbyService : Node
     {
         if (Room == null && Adventure == null && Combat == null) return;
         GD.Print("[net] left the running game");
-        if (Room != null) LeaveRoom();
+        if (Room != null) { _leftRunningRooms.Add(Room.RoomId); LeaveRoom(); }
         Adventure = null;
         Combat = null;
     }

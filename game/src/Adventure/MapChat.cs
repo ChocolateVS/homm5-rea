@@ -281,6 +281,8 @@ public partial class MapChat : Control
     /// minimised, the toggle blinks for chat_in_game_blink_duration).</summary>
     public void Push(string from, string text)
     {
+        // (logged: dev scripts wait for a received line with `log`, the shown line fades out after a while)
+        GD.Print($"[chat] {from}: {text}");
         if (_output == null || _output.Window.Find("ChatItemTemplateView") is not { } template) return;
         var node = _ui.Instantiate(template, _output.Window, Int2.Zero);
         node.SetValue("from", Esc(from));

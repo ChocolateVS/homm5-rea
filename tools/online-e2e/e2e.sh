@@ -4,7 +4,8 @@
 # the online server, side by side; then the `hash` lines both printed at the end must be equal and no script may fail.
 #
 # Usage: tools/online-e2e/e2e.sh [--target stock|mmh55] [--server URL] [--timeout S] [--map REGEX] CASE OUT [extra game switches...]
-#   CASE: duel | triple | adventure | adventure-rmg | adventure-user | load | pvp | ally  (scripts/CASE.A.txt, scripts/CASE.B.txt)
+#   CASE: duel | triple | adventure | adventure-rmg | adventure-user | load | pvp | ally | soak2 | soak3  (scripts/CASE.A.txt,
+#     CASE.B.txt, and CASE.C.txt / CASE.D.txt for a third / fourth player; @DAYS@ in a script = $H5_E2E_DAYS, default 8)
 #   --map: the adventure cases' map row on the set-up screen (a regex on the row's cells, @MAP@ in the scripts).
 #   --server: the online server (default the hosted LAN one; the instance matching the target's data is used);
 #     `local[:PORT]` starts this checkout's dedicated server (src/H5.Server, built if needed; default port 27745) on
@@ -43,34 +44,54 @@ if [[ "$SERVER" == local* ]]; then
   echo "[e2e] local server $SERVER (pid $SERVER_PID, log $OUT/server.log)"
 fi
 TAG=$$
-A=e2eA$TAG; B=e2eB$TAG
-# The scripts name the other player through @A@ / @B@: substituted here.
+A=e2eA$TAG; B=e2eB$TAG; C=e2eC$TAG; D=e2eD$TAG
+# The scripts name the other players through @A@ / @B@ / @C@ / @D@: substituted here.
 OUTW=$(cd "$OUT" && (pwd -W 2>/dev/null || pwd))
-for s in A B; do
-  [ -f "$HERE/scripts/$CASE.$s.txt" ] && sed -e "s/@A@/$A/g" -e "s/@B@/$B/g" -e "s|@OUT@|$OUTW|g" -e "s|@MAP@|$MAP|g" "$HERE/scripts/$CASE.$s.txt" > "$OUT/$CASE.$s.txt"
+SIDES=()
+for s in A B C D; do
+  [ -f "$HERE/scripts/$CASE.$s.txt" ] || continue
+  SIDES+=("$s")
+  sed -e "s/@A@/$A/g" -e "s/@B@/$B/g" -e "s/@C@/$C/g" -e "s/@D@/$D/g" -e "s|@OUT@|$OUTW|g" -e "s|@MAP@|$MAP|g" \
+      -e "s|@DAYS@|${H5_E2E_DAYS:-8}|g" "$HERE/scripts/$CASE.$s.txt" > "$OUT/$CASE.$s.txt"
 done
 COMMON=("--online-server=$SERVER" "$@")
 case "$CASE" in pvp*) COMMON+=("--dev-start-adjacent") ;; esac
-if [ ! -f "$OUT/$CASE.B.txt" ]; then
+if [ ${#SIDES[@]} -eq 1 ]; then
   # a one-instance case (e.g. login401)
   "$HERE/run.sh" --timeout "$TIMEOUT" --target "$TARGET" "$OUT" "$A" "$OUT/$CASE.A.txt" "${COMMON[@]}"; RA=$?
   [ $RA -eq 0 ] && { echo "[e2e] $CASE PASS"; exit 0; }; echo "[e2e] $CASE FAIL"; exit 1
 fi
-"$HERE/run.sh" --timeout "$TIMEOUT" --target "$TARGET" "$OUT" "$A" "$OUT/$CASE.A.txt" "${COMMON[@]}" & PA=$!
-sleep 5
-"$HERE/run.sh" --timeout "$TIMEOUT" --target "$TARGET" "$OUT" "$B" "$OUT/$CASE.B.txt" "${COMMON[@]}" & PB=$!
-# one side failing stops the other (it would only wait for the failed side until its own timeouts)
+# Instance A first (it creates the room), the others after it, side by side (C, D: three- and four-player cases).
+declare -A PID RC NAME
+for s in "${SIDES[@]}"; do
+  NAME[$s]=e2e$s$TAG
+  "$HERE/run.sh" --timeout "$TIMEOUT" --target "$TARGET" "$OUT" "${NAME[$s]}" "$OUT/$CASE.$s.txt" "${COMMON[@]}" & PID[$s]=$!
+  sleep 5
+done
+# one side failing stops the others (they would only wait for the failed side until their own timeouts)
 stop() { powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.CommandLine -match '--name=$1([^0-9]|\$)' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" >/dev/null 2>&1; }
-RA=; RB=
-while [ -z "$RA" ] || [ -z "$RB" ]; do
-  if [ -z "$RA" ] && ! kill -0 $PA 2>/dev/null; then wait $PA; RA=$?; [ $RA -ne 0 ] && [ -z "$RB" ] && { echo "[e2e] $A failed: stopping $B"; stop "$B"; }; fi
-  if [ -z "$RB" ] && ! kill -0 $PB 2>/dev/null; then wait $PB; RB=$?; [ $RB -ne 0 ] && [ -z "$RA" ] && { echo "[e2e] $B failed: stopping $A"; stop "$A"; }; fi
+left=${#SIDES[@]}
+while [ $left -gt 0 ]; do
+  for s in "${SIDES[@]}"; do
+    [ -n "${RC[$s]:-}" ] && continue
+    kill -0 ${PID[$s]} 2>/dev/null && continue
+    wait ${PID[$s]}; RC[$s]=$?; left=$((left - 1))
+    if [ ${RC[$s]} -ne 0 ]; then
+      for o in "${SIDES[@]}"; do [ -z "${RC[$o]:-}" ] && { echo "[e2e] ${NAME[$s]} failed: stopping ${NAME[$o]}"; stop "${NAME[$o]}"; }; done
+    fi
+  done
   sleep 2
 done
-# every `hash` line, in order: the shared state at each check point (a duel's end; an adventure's start, battle and end)
-HA=$(grep -o "\[UISCRIPT\] hash .*" "$OUT/$A.log" | tr -d '\r'); HB=$(grep -o "\[UISCRIPT\] hash .*" "$OUT/$B.log" | tr -d '\r')
-echo "[e2e] $CASE: A exit $RA, B exit $RB"
-echo "[e2e] A:"; echo "$HA"; echo "[e2e] B:"; echo "$HB"
-# The state part of the hash lines (side-specific words such as "desync=False" are the same on both when it works).
-if [ $RA -eq 0 ] && [ $RB -eq 0 ] && [ -n "$HA" ] && [ "$HA" = "$HB" ]; then echo "[e2e] $CASE PASS"; exit 0; fi
+# every `hash` line, in order: the shared state at each check point (a duel's end; an adventure's start, battle and end).
+# A side that left the game early (its script says so) is compared on the lines it has: a prefix of the others'.
+FIRST=${SIDES[0]}; H1=$(grep -o "\[UISCRIPT\] hash .*" "$OUT/${NAME[$FIRST]}.log" | tr -d '\r')
+OK=1
+for s in "${SIDES[@]}"; do
+  echo "[e2e] $CASE: $s (${NAME[$s]}) exit ${RC[$s]}"
+  [ ${RC[$s]} -eq 0 ] || OK=0
+  H=$(grep -o "\[UISCRIPT\] hash .*" "$OUT/${NAME[$s]}.log" | tr -d '\r')
+  [ -n "$H" ] || { OK=0; echo "[e2e] $s printed no hash lines"; continue; }
+  case "$H1" in "$H"*) ;; *) case "$H" in "$H1"*) ;; *) OK=0; echo "[e2e] $s's hash lines differ from $FIRST's:"; diff <(echo "$H1") <(echo "$H") | head -10 ;; esac ;; esac
+done
+[ $OK -eq 1 ] && { echo "[e2e] $CASE PASS"; exit 0; }
 echo "[e2e] $CASE FAIL"; exit 1

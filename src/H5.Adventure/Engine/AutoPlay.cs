@@ -129,6 +129,76 @@ public sealed class SimpleAdventureBot
         if (!g.S.Finished) Send(g, new EndTurnCmd { Player = me });
     }
 
+    /// <summary>
+    /// The bot's turn on a network client's copy (dev soak runs: tools/dev/netplay.sh). Each step sends ONE command through
+    /// the game's command sink (the host answers later); the caller steps on only once that answer has arrived and played,
+    /// so every choice reads the answered state, re-read from <paramref name="game"/> (an update replaces heroes and towns,
+    /// a resync the whole copy). Battles, choices, level-ups and the end of the turn are left to the caller (the client's
+    /// own screens and keys). Also used by the network soak test without a screen.
+    /// </summary>
+    public IEnumerable<bool> PlayNetworkTurnSteps(Func<Adventure> game, int me)
+    {
+        Adventure g = game();
+        int actions = 0;
+        foreach (var townId in g.S.Towns.Where(t => t.Owner == me).Select(t => t.Object).ToList())
+        {
+            g = game();
+            if (g.S.Town(townId) is { BuiltToday: false } t && g.Player(me) is { } p)
+            {
+                var order = new List<string> { "TB_TOWN_HALL" };
+                for (int i = 1; i <= 7; i++) order.Add($"TB_DWELLING_{i}");
+                order.AddRange(new[] { "TB_FORT", "TB_MAGIC_GUILD", "TB_TAVERN", "TB_MARKETPLACE", "TB_BLACKSMITH" });
+                var build = order.Concat(t.MaxLevel.Keys.Except(order).OrderBy(k => k, StringComparer.Ordinal))
+                    .FirstOrDefault(b => g.BuildCheck(t, b, p.Purse) == BuildDenial.CanBuild);
+                if (build != null) { Send(g, new BuildCmd(townId, build) { Player = me }); yield return true; }
+            }
+            for (int tier = 7; tier >= 1; tier--)
+            {
+                g = game();
+                if (g.S.Town(townId) is not { } tt || g.Player(me) is not { } pp || tt.Available[tier - 1] <= 0) continue;
+                int variant = g.DwellingCreature(tt, tier, 1) != null ? 1 : 0;
+                var cr = g.DwellingCreature(tt, tier, variant);
+                if (cr == null || !g.Core.Creatures.TryGetValue(cr, out var cd)) continue;
+                int n = Math.Min(tt.Available[tier - 1], Adventure.Affordable(pp.Purse, cd.Cost));
+                var army = g.TownRecruitArmy(tt);
+                if (n <= 0 || !army.Any(s => s is not { Count: > 0 } || s.Creature == cr)) continue;
+                Send(g, new RecruitCmd(townId, tier, n, variant) { Player = me });
+                yield return true;
+            }
+        }
+        // No hero on the map (the last one fell): hire one in a town with nobody in it (its tavern).
+        g = game();
+        if (!g.S.Heroes.Any(h => h.Alive && h.Owner == me && !h.Garrisoned) && g.Player(me) is { } payer && payer.Purse[Purse.Gold] >= 2500
+            && g.S.Towns.FirstOrDefault(t => t.Owner == me && !g.S.Heroes.Any(h => h.Alive && h.InTown == t.Object)) is { } tavern)
+        {
+            Send(g, new HireHeroCmd(tavern.Object, 0) { Player = me });
+            yield return true;
+            g = game();
+        }
+        foreach (var heroId in g.S.Heroes.Where(h => h.Alive && h.Owner == me).Select(h => h.Id).ToList())
+        {
+            for (int step = 0; step < 6 + Army.Slots && actions < MaxActionsPerTurn; step++)
+            {
+                g = game();
+                if (g.S.Finished || g.S.Hero(heroId) is not { Alive: true } h || h.Owner != me || h.PendingLevelUps.Count > 0) break;
+                if (h.InTown != -1 && g.S.Town(h.InTown) is { } home && home.Owner == me
+                    && home.Garrison.Select((s, i) => (s, i)).FirstOrDefault(x => x.s is { Count: > 0 } s && Array.FindIndex(h.Army, a => a is not { Count: > 0 } || a.Creature == s.Creature) >= 0) is { s: { } take } pick)
+                {
+                    int to = Array.FindIndex(h.Army, a => a is { Count: > 0 } && a.Creature == take.Creature);
+                    if (to < 0) to = Array.FindIndex(h.Army, a => a is not { Count: > 0 });
+                    Send(g, new TransferStackCmd(-1, home.Object, pick.i, h.Id, -1, to, take.Count) { Player = me });
+                    actions++;
+                    yield return true;
+                    continue;
+                }
+                if (h.MovePoints < 100 || PickTarget(g, h) is not { } target) break;
+                Send(g, new MoveHeroCmd(h.Id, target) { Player = me });
+                actions++;
+                yield return true;
+            }
+        }
+    }
+
     static void TakeGarrison(Adventure g, HeroState h, TownState t)
     {
         for (int from = 0; from < Army.Slots; from++)

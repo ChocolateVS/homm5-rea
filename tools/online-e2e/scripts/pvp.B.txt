@@ -44,6 +44,8 @@ log left the running game 10
 click MultiPlayerBtn 30
 click OnlineBtn 30
 screen DuelLobbyScreen 60
+# (the left game's row can still be listed for a moment: A's new room comes after its 30 s pause)
+sleep 60
 row @A@'s game 1200
 click MenuJoin 10
 screen AdvWaitScreen 120
