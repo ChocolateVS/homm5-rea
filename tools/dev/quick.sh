@@ -129,7 +129,11 @@ report() { # status assembly set secs failed passed skipped total logs...
   if [ $st = FAIL ]; then for l in "$@"; do grep -E '^\s+Failed ' "$l" | head -15; done; echo "     log: $*"; fi
 }
 FAILS=0; running=0
-start() { while [ "$running" -ge "$JOBS" ]; do wait -n || FAILS=$((FAILS+1)); running=$((running-1)); done; run_one "$@" & running=$((running+1)); }
+# RAM gate: with other runs on the PC, a new testhost (1-2 GB each) waits for one of ours to end while free RAM is under
+# H5_QUICK_MIN_GB (default 3); with none of ours running it starts anyway so the run always progresses.
+freegb() { powershell.exe -NoProfile -Command '[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB)' 2>/dev/null | tr -d '\r'; }
+lowram() { [ "$running" -gt 0 ] || return 1; local f; f=$(freegb); [ -n "$f" ] && [ "$f" -lt "${H5_QUICK_MIN_GB:-3}" ]; }
+start() { while [ "$running" -ge "$JOBS" ] || lowram; do wait -n || FAILS=$((FAILS+1)); running=$((running-1)); done; run_one "$@" & running=$((running+1)); }
 for t in "${ORDERED[@]}"; do for s in $SETS; do
   if [ -n "${SHARDS[$t]:-}" ]; then
     rest=""; k=0
