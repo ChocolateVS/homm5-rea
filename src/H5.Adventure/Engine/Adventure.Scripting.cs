@@ -645,6 +645,9 @@ public sealed partial class Adventure
         bool joins = h.Owner != player;
         h.Owner = player;
         if (joins) RejoinHeroList(h);
+        // CSetObjectOwnerCmd execute (vtable 00e0d8bc slot 7 = 00426fe0): for a hero the new owner's player vf 0xb8
+        // (004ff8b0 → 004fea50) runs whenever the new owner is a player: checker slot 2 checks its kinds 6 / 14 / 16.
+        if (player >= 0) ObjEventHeroJoined(h);
         RevealAround(h);
         Emit(new HeroHired(h.Id, h.DefId, -1));
     }

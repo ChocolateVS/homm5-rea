@@ -8,6 +8,25 @@ namespace H5.Adventure.Tests;
 public class HeroListOrderTests(Fixture f)
 {
     [Fact]
+    public void AHeroTakenOverBySetObjectOwnerChecksAdvanceHeroes()
+    {
+        // CSetObjectOwnerCmd execute 00426fe0: a hero given to a player goes through player vf 0xb8 → 004fea50, checker
+        // slot 2 (kinds 6 / 14 / 16) — here ADVANCE_HEROES asking for one hero more than the player has.
+        var g = f.NewGame("A2M1");
+        int me = g.Current.Index;
+        var other = g.S.Heroes.First(h => h.Alive && h.Owner != me && h.Owner >= 0);
+        int have = g.S.Heroes.Count(x => x.Alive && x.Owner == me);
+        var adv = new ObjectiveRt
+        {
+            Name = "testowner", Player = me, Kind = Engine.Adventure.KindAdvanceHeroes, State = Engine.Adventure.ObjActive,
+            Visible = true, NeedComplete = false, Secondary = true, ShowCompleted = true, Params = { (have + 1).ToString(), "1" },
+        };
+        g.S.Objectives.Add(adv);
+        g.ScriptSetHeroOwner(other, me);
+        Assert.Equal(Engine.Adventure.ObjCompleted, adv.State);
+    }
+
+    [Fact]
     public void AHeroWhoRejoinsFromHisOldSlotGoesAfterTheHeroesWhoJoinedBeforeHim()
     {
         var g = f.NewGame("A2M1");
