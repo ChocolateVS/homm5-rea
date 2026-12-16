@@ -1,0 +1,21 @@
+# Peak memory (MB) of each test assembly's processes (vstest + test host: RssAnon + RssShmem, memwatch.py), for
+# in-test.sh's memory-weighted scheduling on the server: "<MB> [<set>/]<assembly> [K=V ...]" (K=V: environment of that
+# assembly's test processes). Measured 2026-12-17 on 54575f8c, each assembly alone (no memory pressure), the larger of
+# stock / mmh, rounded up ~5%; raised where the first scheduled run (8f383af0) went higher (Scripting mmh 2252, Rmg mmh 1203). Each run prints its own peaks ("memory peaks (MB)"): raise a line when they pass it.
+# H5.AdvNet.Tests alone grew to 4298 MB (stock) / 3468 MB (mmh) without a limit: the GC only collects hard near the
+# container's cap, and next to two other heavy assemblies that got test hosts killed (2026-12-17, 13e820de). With a
+# 2 GB GC heap limit it passes on both sets and peaks at 2164 MB (a 1.75 GB limit passed too: 204 s / 164 s alone against 168 s unlimited).
+2300 H5.AdvNet.Tests DOTNET_GCHeapHardLimit=0x80000000
+2350 H5.Scripting.Tests
+1900 H5.Adventure.Tests
+1250 H5.Rmg.Tests
+900 H5.Effects.Tests
+900 H5.Save.Tests
+850 H5.Combat.Tests
+770 H5.Assets.Tests
+700 H5.Tests
+670 H5.Audio.Tests
+550 H5.Cinematics.Tests
+480 H5.Scene.Tests
+400 H5.Net.Tests
+250 H5.Granny.Tests
