@@ -16,7 +16,9 @@ public sealed partial class Adventure
         /// <summary>Applied to every creature of the side, hero or not (BattleState.SideBonuses).</summary>
         public int Attack, Defence, Morale, Luck;
         /// <summary>Applied to the side's hero only ("defending heroes").</summary>
-        public int HeroSpellPower, HeroKnowledge;
+        public int HeroSpellPower, HeroKnowledge, HeroDefence;
+        /// <summary>SPELL_TOWN_BLAZING_ANVIL on the side's units: runes cast on them are free (SideBonus.BlazingAnvil).</summary>
+        public bool BlazingAnvil;
         /// <summary>The Infernal Loom penalty included in <see cref="Luck"/> (SideBonus.InfernalLoom).</summary>
         public int InfernalLoom;
     }
@@ -83,53 +85,91 @@ public sealed partial class Adventure
     /// <summary>The TOWN_BONUS_* of the town's specialisation, or null.</summary>
     public string? SpecializationBonus(TownState t) => Db.TownSpecializationBonus(t.Specialization);
 
-    /// <summary>Bonuses for the town's defenders and for the side assaulting it.</summary>
+    /// <summary>
+    /// Bonuses for the town's defenders and for the side assaulting it. Exe: the per-unit set-up 00c561a0 hands the defending
+    /// town to 00c54880 for the units of the defending army (combat vf 0x84(0)) and to 00c54a80 for the others; both put
+    /// SPELL_TOWN_* effects (types.xml SpellID 0x82..0x99, 0x121) on the unit for the whole battle (vf 0x260(id, 0x7ffffffd));
+    /// 00c56400 → 00c55450 puts the hero ones on each side's combat hero. The effects are read by the unit getters
+    /// (attack sum 0098a430, defence 00989790, luck 00989c40, morale 00989fd0) and the combat hero's (defence vf 0x19c =
+    /// 00bbfe60, luck vf 0x1b4 = 00bbff00, spell power 00bc00e0..00bc01c2).
+    /// </summary>
     public (TownCombatBonus Defenders, TownCombatBonus Assailants) TownBonuses(TownState t)
     {
         var d = new TownCombatBonus();
         var a = new TownCombatBonus();
         double V(string key, double def) => Core.Stats.Get($"adventure/TownBuildingBonuses/{key}", def);
+        int Clamp1000(string key, double def) => Math.Clamp((int)V(key, def), 0, 1000);
 
-        // Tavern: "Increases morale of troops defending the city by +1".
+        // Tavern: the deploy step's morale base (0045b7b0: + 1 with a tavern in the hero's town; 0045b7a0 without a hero:
+        // the town's tavern level), so the stacks set up at the start only (AUDIT_COMBAT "Morale base").
         if (t.Level("TB_TAVERN") > 0) d.Morale += 1;
         switch (t.Type)
         {
-            case Towns.Sylvan when t.Level("TB_SPECIAL_2") >= 2:      // Sparkling Fountain
+            // Town ability 0xd (Preserve TB_SPECIAL_2 level 2, table 00f7c998): 00c549d4 → SPELL_TOWN_SPARKLING_FOUNTAIN 0x97
+            // on each defending unit; 00989c40 adds RPGStats +0x13c (Sylvian_SparklingFountainDefenderLuckBonus) unclamped.
+            case Towns.Sylvan when t.Level("TB_SPECIAL_2") >= 2:
                 d.Luck += (int)V("Sylvian_SparklingFountainDefenderLuckBonus", 2); break;
-            case Towns.Inferno when t.Level("TB_SPECIAL_1") > 0:     // Infernal Loom
+            // Ability 5 (Inferno TB_SPECIAL_1): 00c54bed → 0x99 on each assailing unit (00989c40: − RPGStats +0x134,
+            // unclamped) and 00c55621 on the assailing hero (00bbff00: − clamp(+0x134, −5, 5), the summoned stacks' base).
+            case Towns.Inferno when t.Level("TB_SPECIAL_1") > 0:
                 a.InfernalLoom = (int)V("Inferno_InfernalLoomEnemyLuckPenalty", 2); a.Luck -= a.InfernalLoom; break;
-            case Towns.Necropolis when t.Level("TB_SPECIAL_2") > 0:  // Unholy Temple
-                a.Morale -= (int)V("Necropolis_UnholyTempleEnemyMoralePenalty", 2); break;
+            // Ability 0x12 (Necropolis TB_SPECIAL_2): 00c54bc2 → 0x95 on each assailing unit that has morale (00c54820);
+            // 00989fd0 subtracts clamp(RPGStats +0x144 Necropolis_UnholyTempleEnemyMoralePenalty, 0, 5).
+            case Towns.Necropolis when t.Level("TB_SPECIAL_2") > 0:
+                a.Morale -= Math.Clamp((int)V("Necropolis_UnholyTempleEnemyMoralePenalty", 2), 0, 5); break;
         }
         if (t.Level("TB_GRAIL") > 0)
             switch (t.Type)
             {
-                case Towns.Inferno: d.HeroSpellPower += (int)V("Inferno_GrailDefenderSpellpowerBonus", 10); break;
-                case Towns.Dungeon: d.HeroSpellPower += (int)V("Dungeon_GrailDefenderSpellpowerBonus", 10); break;
+                // 00c55450 on the defending hero: Inferno (8) 0x98 DIETY_OF_FIRE / Dungeon (6) 0x96 DARK_GUARDIAN; the hero's
+                // spell power adds clamp(RPGStats +0x138 / +0x150, 0, 1000) (00bc0129..00bc0154, 00bc0166..00bc018b).
+                case Towns.Inferno: d.HeroSpellPower += Clamp1000("Inferno_GrailDefenderSpellpowerBonus", 10); break;
+                case Towns.Dungeon: d.HeroSpellPower += Clamp1000("Dungeon_GrailDefenderSpellpowerBonus", 10); break;
                 case Towns.Academy: d.HeroKnowledge += (int)V("Academy_GrailDefenderKnowledgeBonus", 10); break;
-                case Towns.Fortress:                                   // Blazing Anvil
-                    d.HeroSpellPower += (int)V("Fortress_BlazingAnvil_DefenderSpellPowerBonus", 6);
+                case Towns.Fortress:
+                    // Blazing Anvil 0x121: on each defending unit (00c54a26): defence + RPGStats +0x180 unclamped (00989790)
+                    // and runes cast on it are free (00419ad0); on the defending hero (00c555eb): its defence (vf 0x19c =
+                    // 00bbfe60) + clamp(+0x180, 0, 1000) — which the units' defence takes again — and spell power
+                    // + clamp(+0x184, 0, 1000) (00bc019d).
+                    d.HeroSpellPower += Clamp1000("Fortress_BlazingAnvil_DefenderSpellPowerBonus", 6);
+                    d.HeroDefence += Clamp1000("Fortress_BlazingAnvil_DefenderDefenceBonus", 6);
                     d.Defence += (int)V("Fortress_BlazingAnvil_DefenderDefenceBonus", 6);
+                    d.BlazingAnvil = true;
                     break;
             }
-
-        // Specialisations (p.244 ff.): PLUS_* for the troops guarding, MINUS_* for the assailants.
-        switch (SpecializationBonus(t))
-        {
-            case "TOWN_BONUS_PLUS_DEFENCE_OFFENCE": d.Attack += 1; d.Defence += 1; break;
-            case "TOWN_BONUS_PLUS_DEFENCE_OFFENCE_2": d.Attack += 2; d.Defence += 2; break;
-            case "TOWN_BONUS_PLUS_DEFENCE": d.Defence += 1; break;
-            case "TOWN_BONUS_PLUS_DEFENCE_2": d.Defence += 2; break;
-            case "TOWN_BONUS_PLUS_LUCK": d.Luck += 1; break;
-            case "TOWN_BONUS_PLUS_MORALE": d.Morale += 1; break;
-            case "TOWN_BONUS_MINUS_DEFENCE_OFFENCE": a.Attack -= 1; a.Defence -= 1; break;
-            case "TOWN_BONUS_MINUS_DEFENCE_OFFENCE_2": a.Attack -= 2; a.Defence -= 2; break;
-            case "TOWN_BONUS_MINUS_OFFENCE": a.Attack -= 1; break;
-            case "TOWN_BONUS_MINUS_OFFENCE_2": a.Attack -= 2; break;
-            case "TOWN_BONUS_MINUS_LUCK": a.Luck -= 1; break;
-            case "TOWN_BONUS_MINUS_MORALE": a.Morale -= 1; break;
-        }
+        ApplySpecialization(SpecializationBonus(t), d, a);
         return (d, a);
+    }
+
+    /// <summary>
+    /// The town specialisation (town vf 0xdc, types.xml TownBonus) as 00c54880 (defending units) and 00c54a80 (assailing
+    /// units) map it to SPELL_TOWN_* effects, and the getters' fixed values: attack (0098a430) 0x82 / 0x86 +1, 0x83 / 0x87 −1,
+    /// 0x88 / 0x8c +2, 0x89 / 0x8d −2; defence (00989790) 0x84 / 0x86 +1, 0x85 / 0x87 −1, 0x8a / 0x8c +2, 0x8b / 0x8d −2;
+    /// luck (00989c40) 0x8e +1, 0x8f −1, 0x92 +2; morale (00989fd0) 0x90 +1, 0x91 −1, 0x92 +2 (the morale ones only on units
+    /// with morale, 00c54820, which ours' morale getter leaves at 0 anyway). The effect's power argument is not read.
+    /// </summary>
+    public static void ApplySpecialization(string? bonus, TownCombatBonus d, TownCombatBonus a)
+    {
+        switch (bonus)
+        {
+            case "TOWN_BONUS_PLUS_OFFENCE": d.Attack += 1; break;                                   // 10 → 0x82
+            case "TOWN_BONUS_PLUS_DEFENCE": d.Defence += 1; break;                                  // 12 → 0x84
+            case "TOWN_BONUS_PLUS_DEFENCE_OFFENCE": d.Attack += 1; d.Defence += 1; break;           // 14 → 0x86
+            case "TOWN_BONUS_PLUS_OFFENCE_2": d.Attack += 2; break;                                 // 16 → 0x88
+            case "TOWN_BONUS_PLUS_DEFENCE_2": d.Defence += 2; break;                                // 18 → 0x8a
+            case "TOWN_BONUS_PLUS_DEFENCE_OFFENCE_2": d.Attack += 2; d.Defence += 2; break;         // 20 → 0x8c
+            case "TOWN_BONUS_PLUS_MORALE": d.Morale += 1; break;                                    // 21 → 0x90
+            case "TOWN_BONUS_PLUS_LUCK": d.Luck += 1; break;                                        // 23 → 0x8e
+            case "TOWN_BONUS_ELVEN_CAPITAL": d.Luck += 2; d.Morale += 2; break;                     // 25 → 0x92
+            case "TOWN_BONUS_MINUS_OFFENCE": a.Attack -= 1; break;                                  // 9 → 0x83
+            case "TOWN_BONUS_MINUS_DEFENCE": a.Defence -= 1; break;                                 // 11 → 0x85
+            case "TOWN_BONUS_MINUS_DEFENCE_OFFENCE": a.Attack -= 1; a.Defence -= 1; break;          // 13 → 0x87
+            case "TOWN_BONUS_MINUS_OFFENCE_2": a.Attack -= 2; break;                                // 15 → 0x89
+            case "TOWN_BONUS_MINUS_DEFENCE_2": a.Defence -= 2; break;                               // 17 → 0x8b
+            case "TOWN_BONUS_MINUS_DEFENCE_OFFENCE_2": a.Attack -= 2; a.Defence -= 2; break;        // 19 → 0x8d
+            case "TOWN_BONUS_MINUS_MORALE": a.Morale -= 1; break;                                   // 22 → 0x91
+            case "TOWN_BONUS_MINUS_LUCK": a.Luck -= 1; break;                                       // 24 → 0x8f
+        }
     }
 
     /// <summary>
@@ -152,6 +192,6 @@ public sealed partial class Adventure
 
     static void AddSide(SideBonus s, TownCombatBonus b)
     {
-        s.Attack += b.Attack; s.Defence += b.Defence; s.Morale += b.Morale; s.Luck += b.Luck; s.InfernalLoom += b.InfernalLoom;
+        s.Attack += b.Attack; s.Defence += b.Defence; s.Morale += b.Morale; s.Luck += b.Luck; s.InfernalLoom += b.InfernalLoom; s.BlazingAnvil |= b.BlazingAnvil;
     }
 }

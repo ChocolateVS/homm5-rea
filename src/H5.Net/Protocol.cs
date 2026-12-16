@@ -79,8 +79,12 @@ public static class ProtocolInfo
     /// PLAYER_REMOVE_HERO's winner).
     /// 39: combat AI: a unit that plays itself thinks without the flee decision on a computer side too, a think without a
     /// command defends (00bbcb40), the town's buildings enter the AI value (tower shot damage [0], building health) with
-    /// 00a2f180's tower branch, the retreat ratio in x87 steps.</summary>
-    public const int Version = 39;
+    /// 00a2f180's tower branch, the retreat ratio in x87 steps.
+    /// 40: town siege effects as 00c54880 / 00c54a80 / 00c55450 map them: the specialisations' attack-only and defence-only
+    /// bonuses / penalties and the Elven Capital (+2 luck and morale), Blazing Anvil's hero defence and free runes
+    /// (<c>SideBonus.BlazingAnvil</c>), clamped grail / Unholy Temple values; Infernal Looms in the gating portion and
+    /// Avengers' Brotherhoods in the Avenger critical chance (combat hero <c>InfernalLooms</c> / <c>AvengerBrotherhoods</c>).</summary>
+    public const int Version = 40;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

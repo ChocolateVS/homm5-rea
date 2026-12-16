@@ -82,9 +82,10 @@ public sealed partial class Battle
         return dmg;
     }
 
-    /// <summary>Avenger critical chance (exe FUN_00a5ae40): 40, 50 with Cunning of the Woods (0x72). The exe also adds
-    /// 10 × a value read from the hero's owner (hero vf 0 → vf 0 → vf 0x20, field +0x24) that is not identified.</summary>
-    internal static int AvengerCritChance(HeroState h) => h.HasPerk("HERO_SKILL_CUNNING_OF_THE_WOODS") ? 50 : 40;
+    /// <summary>Avenger critical chance (exe FUN_00a5ae40): 40, 50 with Cunning of the Woods (0x72), + 10 × the player
+    /// record's +0x24 (hero vf 0 → vf 0 → vf 0x20: the hero's player's towns with ability 0xb, the Avengers' Brotherhood,
+    /// Preserve TB_SPECIAL_0 level 2; recount 004fcc70).</summary>
+    internal static int AvengerCritChance(HeroState h) => (h.HasPerk("HERO_SKILL_CUNNING_OF_THE_WOODS") ? 50 : 40) + 10 * h.AvengerBrotherhoods;
 
     /// <summary>Matron Salvo chance per witch stack (exe FUN_00978e10 @ 00978f2f): hero level · 2 + 10.</summary>
     internal static int MatronSalvoChance(HeroState h) => h.Level * 2 + 10;

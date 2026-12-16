@@ -696,6 +696,9 @@ public sealed partial class Battle
             if (RollPercent(u, (int)Math.Clamp(chance * 100, 0, 100), secondRoll: false))
                 bonus += Cl(Stats.Get(gp + "CriticalGatingPortionBonus", 1)) * basePortion;
         }
+        // 00860213..00860239: + clamp(InfernalLoomPortionBonus, −1, 1000) × the player record's +0x18 (the hero's player's
+        // Infernal Looms; no player in duels).
+        if (h.InfernalLooms > 0) bonus += h.InfernalLooms * Cl(Stats.Get(gp + "InfernalLoomPortionBonus", 0));
         if (h.Specialization == "HERO_SPEC_GATE_KEEPER") bonus += h.Level * Cl(Stats.Get(gp + "GatekeeperHeroSpecPerLevelPortionBonus", 0.01));
         if (Specials.Pieces(h, Specials.Demonic) >= 2)
             basePortion *= 1 + (int)Stats.Get("ArtifactsSetsEffectsConsts/Demonic_2DemonLord_GatingBonusPercents", 25) * 0.01;

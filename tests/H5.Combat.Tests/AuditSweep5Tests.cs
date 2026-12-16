@@ -41,6 +41,14 @@ public class AuditSweep5Tests(GameDataFixture f)
             var imp = Of(b, "CREATURE_IMP");
             // PortionOfSummonedByGatingLevel[Basic]: stock 0.3, MMH55 0.15.
             Assert.Equal(DataFixture.Pick(0.3, 0.15), b.GatingPortion(imp, h), 6);
+            if (seed == 1)
+            {
+                // 00860213..00860239: + clamp(InfernalLoomPortionBonus, −1, 1000) × the player's Infernal Looms.
+                h.InfernalLooms = 2;
+                double loom = Math.Clamp(f.Db.Stats.Get("combat/HeroSkills/DemonLord/Gating/InfernalLoomPortionBonus", 0), -1, 1000);
+                Assert.Equal(DataFixture.Pick(0.3, 0.15) + 2 * loom, b.GatingPortion(imp, h), 6);
+                h.InfernalLooms = 0;
+            }
             b.State.Active = imp.Id;
             var r = b.Apply(new UseAbilityCmd(imp.Id, Ab.Gating, null, imp.Pos) { Side = 1 });   // its own cell is allowed (FUN_00860ce0)
             Assert.True(r.Ok, r.Error);
@@ -173,6 +181,8 @@ public class AuditSweep5Tests(GameDataFixture f)
         Assert.Equal(40, Battle.AvengerCritChance(h));
         h.Perks.Add("HERO_SKILL_CUNNING_OF_THE_WOODS");
         Assert.Equal(50, Battle.AvengerCritChance(h));
+        h.AvengerBrotherhoods = 2;   // player record +0x24 (00a5aee5): + 10 each
+        Assert.Equal(70, Battle.AvengerCritChance(h));
         h.Level = 12;
         Assert.Equal(34, Battle.MatronSalvoChance(h));
     }

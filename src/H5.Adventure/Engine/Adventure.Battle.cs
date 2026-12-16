@@ -371,7 +371,7 @@ public sealed partial class Adventure
         if (town != null)
         {
             (defBonus, attBonus) = TownBonuses(town);
-            if (defenderSetup.Hero is { } dh) { dh.SpellPower += defBonus.HeroSpellPower; dh.Knowledge += defBonus.HeroKnowledge; }
+            if (defenderSetup.Hero is { } dh) { dh.SpellPower += defBonus.HeroSpellPower; dh.Knowledge += defBonus.HeroKnowledge; dh.Defence += defBonus.HeroDefence; }
         }
         // The saved tactics arrangement of each army's owner (army owner vf 0x1c: the hero's, else the town's), for an
         // army whose player is a person (004db990: the player's vf 0x18c "computer" is false). The Sphinx's copy has no player.
@@ -416,7 +416,13 @@ public sealed partial class Adventure
         // Altars of Primal Chaos (player record +4 = +0x19c, read by Elemental Chains 004b0d80 through the combat hero's
         // player: hero vf 0x10 → vf 4 → vf 0x20 = 00500bf0, then +4): the hero's player's towns with ability 0x1b.
         foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
-            if (h != null && h.Owner >= 0) state.Heroes[side].ElementalAltars = PrimalChaosAltars(h.Owner);
+            if (h != null && h.Owner >= 0)
+            {
+                state.Heroes[side].ElementalAltars = PrimalChaosAltars(h.Owner);
+                // Player record +0x18 / +0x24 (recount 004fcc70: += ability 5 / 0xb), read through the hero's player.
+                state.Heroes[side].InfernalLooms = TownsOf(h.Owner).Count(t => t.Type == Towns.Inferno && t.Level("TB_SPECIAL_1") > 0);
+                state.Heroes[side].AvengerBrotherhoods = TownsOf(h.Owner).Count(t => t.Type == Towns.Sylvan && t.Level("TB_SPECIAL_0") >= 2);
+            }
         // What the combat AI's flee decision (00c972d0) reads from the adventure hero and its player.
         foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
             if (h != null) state.AiRetreat[side] = AiRetreatInfoFor(h);

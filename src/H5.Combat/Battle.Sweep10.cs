@@ -205,13 +205,20 @@ public sealed partial class Battle
     internal int[] RuneCost(HeroState h, SpellDef sp, int? target, bool fineRune)
     {
         var r = sp.ResourceCost;
-        if (r == null) return new int[7];
+        if (r == null || RuneFreeOn(target)) return new int[7];
         var v = new[] { r.Wood, r.Ore, r.Mercury, r.Crystal, r.Sulfur, r.Gem, r.Gold };
         bool again = h.AbilityUses.ContainsKey($"{sp.Id}:{target}");
         if (!again) return fineRune ? new int[7] : v;
         float k = (float)Stats.Get(fineRune ? "combat/HeroSpecializations/Runemage/StrongAndFineRuneCostConstant" : "combat/HeroSpecializations/Runemage/StrongRuneCostConstant", fineRune ? 2 : 3);
         return v.Select(x => (int)X87.Mul(x, k)).ToArray();
     }
+
+    /// <summary>
+    /// 00419ad0: a target unit with SPELL_TOWN_BLAZING_ANVIL (vf 0x28(0x121): the units defending a Fortress town with the
+    /// grail, 00c54880) gets the empty cost and the function returns before the rune record and the Fine Rune roll.
+    /// </summary>
+    bool RuneFreeOn(int? target) =>
+        target is int t && S.Unit(t) is { } u && !u.IsWarMachine && !u.IsObject && Side(u).BlazingAnvil;
 
     static bool CanPay(int[] have, int[] cost)
     {
@@ -226,7 +233,7 @@ public sealed partial class Battle
     /// </summary>
     internal void PayRune(HeroState h, SpellDef sp, int? target)
     {
-        if (h.Resources == null || sp.ResourceCost == null) return;
+        if (h.Resources == null || sp.ResourceCost == null || RuneFreeOn(target)) return;
         bool fine = h.HasPerk(Sk.FineRune)
                     && S.Rng.RangeX87(0f, 1f) < (float)Stats.Get("combat/HeroSpecializations/Runemage/FineRuneProbability", 0.5);
         var cost = RuneCost(h, sp, target, fine);

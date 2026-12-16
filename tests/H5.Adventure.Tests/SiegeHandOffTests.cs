@@ -109,10 +109,38 @@ public class SiegeHandOffTests(Fixture f)
         t.Built["TB_SPECIAL_4"] = 1;          // Stoneworks
         t.Built["TB_SPECIAL_3"] = 1;          // Guard Post
         (d, _) = g.TownBonuses(t);
-        Assert.Equal((6, 6), (d.Defence, d.HeroSpellPower));
+        // 00c54880 0x121 on the units (defence + RPGStats +0x180), 00c55450 on the hero (defence and spell power, clamped).
+        Assert.Equal((6, 6, 6, true), (d.Defence, d.HeroSpellPower, d.HeroDefence, d.BlazingAnvil));
         var siege = g.SiegeFor(t);
         Assert.True(siege.Stoneworks);
         Assert.Equal(5 * t.DevLevel * g.S.Month, siege.GuardPostDefenders);
+    }
+
+    /// <summary>
+    /// Town specialisation (town vf 0xdc, types.xml TownBonus) → SPELL_TOWN_* effects of 00c54880 (defending units) /
+    /// 00c54a80 (assailing units) → the getters' fixed values (attack 0098a430, defence 00989790, luck 00989c40, morale 00989fd0).
+    /// </summary>
+    [Theory]
+    [InlineData("TOWN_BONUS_PLUS_OFFENCE", 1, 0, 0, 0, 0, 0, 0, 0)]
+    [InlineData("TOWN_BONUS_PLUS_OFFENCE_2", 2, 0, 0, 0, 0, 0, 0, 0)]
+    [InlineData("TOWN_BONUS_PLUS_DEFENCE", 0, 1, 0, 0, 0, 0, 0, 0)]
+    [InlineData("TOWN_BONUS_PLUS_DEFENCE_OFFENCE_2", 2, 2, 0, 0, 0, 0, 0, 0)]
+    [InlineData("TOWN_BONUS_PLUS_MORALE", 0, 0, 1, 0, 0, 0, 0, 0)]
+    [InlineData("TOWN_BONUS_PLUS_LUCK", 0, 0, 0, 1, 0, 0, 0, 0)]
+    [InlineData("TOWN_BONUS_ELVEN_CAPITAL", 0, 0, 2, 2, 0, 0, 0, 0)]
+    [InlineData("TOWN_BONUS_MINUS_OFFENCE", 0, 0, 0, 0, -1, 0, 0, 0)]
+    [InlineData("TOWN_BONUS_MINUS_DEFENCE", 0, 0, 0, 0, 0, -1, 0, 0)]
+    [InlineData("TOWN_BONUS_MINUS_DEFENCE_2", 0, 0, 0, 0, 0, -2, 0, 0)]
+    [InlineData("TOWN_BONUS_MINUS_DEFENCE_OFFENCE", 0, 0, 0, 0, -1, -1, 0, 0)]
+    [InlineData("TOWN_BONUS_MINUS_MORALE", 0, 0, 0, 0, 0, 0, -1, 0)]
+    [InlineData("TOWN_BONUS_MINUS_LUCK", 0, 0, 0, 0, 0, 0, 0, -1)]
+    [InlineData("TOWN_BONUS_MARKETPLACE", 0, 0, 0, 0, 0, 0, 0, 0)]
+    public void SpecialisationsMapAsTheSiegeEffects(string bonus, int dA, int dD, int dM, int dL, int aA, int aD, int aM, int aL)
+    {
+        var d = new Engine.Adventure.TownCombatBonus();
+        var a = new Engine.Adventure.TownCombatBonus();
+        Engine.Adventure.ApplySpecialization(bonus, d, a);
+        Assert.Equal((dA, dD, dM, dL, aA, aD, aM, aL), (d.Attack, d.Defence, d.Morale, d.Luck, a.Attack, a.Defence, a.Morale, a.Luck));
     }
 
     /// <summary>

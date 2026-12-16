@@ -272,6 +272,29 @@ public class AuditSweep10Tests(GameDataFixture f)
         Assert.Equal(cost.Select(c => 2 * c), b.RuneCost(h, f.Db.Spell("SPELL_RUNE_OF_CHARGE")!, u.Id, fineRune: true));
     }
 
+    // exe FUN_00419ad0: a target unit with SPELL_TOWN_BLAZING_ANVIL (0x121, the defenders of a Fortress town with the grail,
+    // 00c54880) gets the empty cost; the function returns before the rune record and the Fine Rune roll.
+    [Fact]
+    public void BlazingAnvilMakesRunesOnTheDefendersFree()
+    {
+        var (b, u, _) = Make("CREATURE_PEASANT", 10, "CREATURE_PEASANT", 10, new Cell(1, 1), new Cell(14, 10));
+        var h = b.State.Heroes[0];
+        h.Skills.Add(new SkillEntry(Sk.Runelore, Mastery.Expert));
+        h.Perks.Add(Sk.FineRune);
+        h.Spells.Add("SPELL_RUNE_OF_CHARGE");
+        h.Mana = h.MaxMana = 100;
+        h.Resources = new int[7];
+        b.State.SideBonuses[u.Side].BlazingAnvil = true;
+        var sp = f.Db.Spell("SPELL_RUNE_OF_CHARGE")!;
+        Assert.Equal(new int[7], b.RuneCost(h, sp, u.Id, fineRune: false));
+        b.Begin();
+        b.State.Active = Actor.Hero(0);
+        var r = b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_RUNE_OF_CHARGE", u.Id) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(new int[7], h.Resources);
+        Assert.Equal(new int[7], h.ResourcesSpent);
+    }
+
     // exe FUN_004199d0: with Fine Rune a first activation is free when the battle RNG float [0, 1) is below
     // FineRuneProbability (0.5 stock) — over several battles both outcomes occur and nothing else is ever charged.
     [Fact]

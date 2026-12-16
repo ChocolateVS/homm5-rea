@@ -221,6 +221,14 @@ public sealed class HeroState
     public Dictionary<string, int> SetPieces = new();
     /// <summary>Altars of Primal Elements owned (Elemental Chains, ElementalChainBonusPerAltarOfChaos per altar); set by the adventure hand-off.</summary>
     public int ElementalAltars;
+    /// <summary>The hero's player's Infernal Looms (player record +0x18: towns with ability 5, Inferno TB_SPECIAL_1), read by
+    /// the gating portion (0085fe60 @ 00860213..00860239); set by the adventure hand-off. Not written when 0.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int InfernalLooms;
+    /// <summary>The hero's player's Avengers' Brotherhoods (player record +0x24: towns with ability 0xb, Preserve TB_SPECIAL_0
+    /// level 2), read by the Avenger critical chance (00a5ae40 @ 00a5aecc..00a5aeeb); set by the hand-off. Not written when 0.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int AvengerBrotherhoods;
     /// <summary>Creatures boosted by the hero's "+1 Attack/Defense per two levels" specialisation.</summary>
     public List<string> SpecFamily = new();
     public Dictionary<string, int> AbilityUses = new();
@@ -415,6 +423,12 @@ public sealed class SideBonus
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int InfernalLoom;
+    /// <summary>
+    /// SPELL_TOWN_BLAZING_ANVIL (0x121) on this side's units: the side defends a Fortress town with the grail. A rune cast on
+    /// such a unit costs nothing and draws no Fine Rune roll (exe 00419ad0 returns before both). Not written when false.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BlazingAnvil;
 }
 
 /// <summary>Adventure facts behind the combat AI's flee decision (exe FUN_00c972d0), see <see cref="BattleState.AiRetreat"/>.</summary>
