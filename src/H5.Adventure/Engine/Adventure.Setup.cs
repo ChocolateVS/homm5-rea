@@ -165,7 +165,7 @@ public sealed partial class Adventure
             if (mp.MainTownUid != null && Map.Objects.Any(o => o.Kind == ObjectKind.Town && o.Uid == mp.MainTownUid)) continue;
             var cand = Map.Objects.Where(o => o.Kind == ObjectKind.Town && o.Owner == p.Index
                 && (o.PlacedTownType ?? o.TownType) is var t && (t == p.Race || t == RandomTownType)).ToList();
-            if (cand.Count > 0) _drawnStartTowns[p.Index] = cand[(int)(TrackerDraw() % (uint)cand.Count)].Index;
+            if (cand.Count > 0) p.DrawnStartTown = _drawnStartTowns[p.Index] = cand[(int)(TrackerDraw() % (uint)cand.Count)].Index;
         }
     }
 

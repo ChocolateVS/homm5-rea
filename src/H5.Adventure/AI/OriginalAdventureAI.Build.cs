@@ -113,17 +113,22 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>
     /// The player's main town (player vf 4 = +0x1d4, compared with the town pointers in FUN_009c5c60).
-    /// UNVERIFIED: taken as the map's MainTown of the player.
+    /// UNVERIFIED: taken as the map's MainTown of the player — which, for a map player without one, the new game's
+    /// start-town draw 00c9f7b0 fills in (it stores its pick in the map player record's MainTown reference):
+    /// <see cref="PlayerState.DrawnStartTown"/>.
     /// </summary>
-    static TownState? MainTown(Engine.Adventure g, int player)
+    public static TownState? MainTown(Engine.Adventure g, int player)
     {
         var mp = g.Map.Players.FirstOrDefault(m => m.Index == player);
-        if (mp?.MainTownUid is not { } uid) return null;
-        return g.S.Towns.FirstOrDefault(t => t.Owner == player && g.Map.Objects[t.Object].Uid == uid);
+        if (mp?.MainTownUid is { } uid && g.Map.Objects.Any(o => o.Kind == global::H5.Adventure.Map.ObjectKind.Town && o.Uid == uid))
+            return g.S.Towns.FirstOrDefault(t => t.Owner == player && g.Map.Objects[t.Object].Uid == uid);
+        return g.Player(player) is { DrawnStartTown: >= 0 } p && g.S.Town(p.DrawnStartTown) is { } st && st.Owner == player ? st : null;
     }
 
     /// <summary>
-    /// The town building pass (exe FUN_009c5c60): towns under threat other than the main town are skipped ("build: skip
+    /// The town building pass (exe FUN_009c5c60) over the player's town list (player vf 0xc4,
+    /// <see cref="Engine.Adventure.TownsOf"/>: map order, then the towns that joined in joining order — the order the
+    /// weight ties go by — unplaced towns included; was: the map's towns in map order): towns under threat other than the main town are skipped ("build: skip
     /// due to threat"); the rest are sorted by <see cref="BuildWeight"/> descending (merge sort taking the left element
     /// only on a strictly greater weight: ties put the later town first) and each tries one build (FUN_009c5650);
     /// after the first success, the first failing town ends the pass.
@@ -132,7 +137,7 @@ public sealed partial class OriginalAdventureAI
     {
         var main = MainTown(g, me);
         var list = new List<(TownState T, double W)>();
-        foreach (var t in g.S.Towns.Where(t => t.Owner == me))
+        foreach (var t in g.TownsOf(me))
         {
             if (t != main && threatened.Contains(t.Object)) continue;
             list.Add((t, BuildWeight(g, t, t == main)));

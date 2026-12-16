@@ -48,8 +48,8 @@ public static class ProtocolInfo
     /// "0.3" is 0.29999998, "0.75" is 0.74999994), so rules coefficients move by an ulp or two.
     /// 25: Summon Creatures opens the summon screen (event <c>summon_creatures_screen</c>) and each move is a
     /// <c>summon_creatures</c> command (CSummonCreaturesCmd 0042afb0).
-    /// 26: siege towers start at ATB 0.99 / 0.98 / 0.97 (00bfe590), act at HeroInitiative, their shot takes the incorporeal
-    /// test (00b3bd40) and their damage follows 00bfdfb0's x87 chops.</summary>
+    /// 26: players keep the start town the new game drew for them (<c>PlayerState.DrawnStartTown</c>, 00c9f7b0), the
+    /// computer player's main town on maps without a MainTown.</summary>
     public const int Version = 26;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
