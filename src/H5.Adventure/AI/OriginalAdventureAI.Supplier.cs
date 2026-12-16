@@ -256,8 +256,9 @@ public sealed partial class OriginalAdventureAI
         }
     }
 
-    static Stack?[] Snapshot(Stack?[] a) =>
-        a.Select(s => s == null ? null : new Stack(s.Creature, s.Count) { Artifact = s.Artifact }).ToArray();
+    // The trial's copy keeps the stack ids: the restored army must be the army before the trial (an unnumbered copy put
+    // back into the live state was numbered again by the next command, so the state changed outside commands).
+    static Stack?[] Snapshot(Stack?[] a) => a.Select(s => s?.Snapshot()).ToArray();
 
     static void Restore(Stack?[] a, Stack?[] from)
     {

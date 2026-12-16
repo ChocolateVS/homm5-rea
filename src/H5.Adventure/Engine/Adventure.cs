@@ -147,6 +147,7 @@ public sealed partial class Adventure
 
     public AdvResult Apply(AdvCommand cmd)
     {
+        BeforeApply?.Invoke(cmd);
         if (S.Finished) return AdvResult.Reject("game is over");
         _ev = new List<AdvEvent>();
         // The answer to a level-up box is the hero owner's at any time: the exe opens the box on the owner's machine as
@@ -243,6 +244,9 @@ public sealed partial class Adventure
         Observer?.Invoke(cmd, result);
         return result;
     }
+
+    /// <summary>Optional hook: called as every command arrives, before anything is checked (the replay recorder).</summary>
+    public Action<AdvCommand>? BeforeApply { get; set; }
 
     /// <summary>Optional hook for logging/tools: called after every command with its result.</summary>
     public Action<AdvCommand, AdvResult>? Observer { get; set; }

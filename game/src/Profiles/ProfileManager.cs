@@ -11,7 +11,7 @@ namespace H5Reborn.Profiles;
 /// </summary>
 public static class ProfileManager
 {
-    const string Root = "user://profiles";
+    public const string Root = "user://profiles";
     const string CurrentFile = Root + "/current.cfg";
     /// <summary>Name used before any profile exists (and by the campaign data written before profiles).</summary>
     public const string DefaultName = "Player";

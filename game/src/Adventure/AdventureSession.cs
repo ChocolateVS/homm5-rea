@@ -49,6 +49,39 @@ public sealed class AdventureSession
             if (!result.Ok) return;
             foreach (var e in result.Events) _events.Enqueue((e, cmd.Player));
         };
+        StartRecording();
+    }
+
+    // ---------------------------------------------------------------- replay (docs/REPLAYS.md)
+
+    /// <summary>The whole-game recording (exe 007e10b0 restarts ..\Profiles\current.replay at each game start).</summary>
+    public H5.Adventure.Replay.GameReplayRecorder? Recorder { get; private set; }
+
+    /// <summary>The exe's current.replay, in the profiles folder (..\Profiles\ from the game's bin folder).</summary>
+    public const string CurrentReplayFile = "current.replay";
+
+    void StartRecording()
+    {
+        Recorder = H5.Adventure.Replay.GameReplayRecorder.Start(Game, "");
+        // The exe appends each record to the file as it is made (007c6500, then the stream's flush vf 8); this port
+        // writes the file at each end of turn and when the replay is saved.
+        Recorder.Recorded += cmd => { if (cmd is EndTurnCmd) WriteCurrentReplay(); };
+    }
+
+    /// <summary>Writes the recording to current.replay (not for a network client: the host plays its commands).</summary>
+    public void WriteCurrentReplay()
+    {
+        if (Recorder == null || IsRemote) return;
+        try { SaveReplay(new H5Reborn.Save.GodotSaveStorage(H5Reborn.Profiles.ProfileManager.Root), CurrentReplayFile); }
+        catch (Exception e) { GD.PushWarning($"[H5] current.replay: {e.Message}"); }
+    }
+
+    /// <summary>Writes the recording as <paramref name="fileName"/> to <paramref name="storage"/>.</summary>
+    public void SaveReplay(H5.Save.ISaveStorage storage, string fileName)
+    {
+        if (Recorder == null) return;
+        Recorder.Replay.Map = Files?.MapXdbPath ?? "";
+        storage.Write(fileName, Recorder.Replay.ToBytes());
     }
 
     static AdventureDb? _db;

@@ -102,7 +102,8 @@ public partial class GameOptionsScreen : UiScreen
 
         }
         if (Find("TemplateBtn") is { } t) t.Visible = false;
-        // Combat replays are not part of this port: the button stays in place, disabled.
+        // 0075d500 enables CombatReplayBtn only in mode 0 (the main menu's Options), whose combat_replay (0075bfb0) opens
+        // the LoadReplay submenu; combat replays are not built (docs/REPLAYS.md), so it stays in place, disabled.
         if (Find("CombatReplayBtn") is { } replay) { replay.Enabled = false; replay.Visible = shift == 0; }
     }
 
