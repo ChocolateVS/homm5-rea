@@ -8,21 +8,20 @@ under tools/; copy an existing project from tools/ghidra-projects/ as your own) 
 Never invent behaviour: anything not traced is a GAP row in the relevant ledger (docs/rules/AUDIT_*.md).
 
 ## Git
-- Commit small and often, via a private index built from the CURRENT HEAD at commit time:
-  `GIT_INDEX_FILE=<scratch>/idx git read-tree HEAD; GIT_INDEX_FILE=<scratch>/idx git add <paths>; GIT_INDEX_FILE=<scratch>/idx git commit`.
-- Move main ONLY with a compare-and-swap, never with plain `git commit` on a tree read earlier:
-  `OLD=$(git rev-parse main)`; build the tree from `$OLD` + your files (`GIT_INDEX_FILE=… git read-tree $OLD; … git add <paths>; T=$(… git write-tree)`);
-  `NEW=$(git commit-tree $T -p $OLD -F msg)`; `git update-ref refs/heads/main $NEW $OLD`. If update-ref fails (main moved),
-  redo from the new main. Then `git diff --stat $OLD $NEW` must list only your files — anything else means you reverted someone.
-- Shared files (src/H5.Adventure/DeterminismSuite.cs goldens, ledger summary counts, docs/USER_REPORTS.md): never copy your
-  whole older file over main's. Re-apply only your own lines on top of main's current file (e.g. `git show main:<path>` then edit),
-  and check `git diff $OLD $NEW -- <path>` shows only your lines. Goldens: run the determinism suite on BOTH data sets
+- Commit small and often, ONLY with `tools/dev/cas.sh` (required; no hand-made `commit-tree`/`update-ref`, never `git commit` on main):
+  `tools/dev/cas.sh --base <your base> -m "<msg>" -- <your paths>` (or `-F msgfile`; `--all` = every changed/untracked file;
+  `--dry-run` to try). It takes only YOUR diff (base -> your files), applies it 3-way onto the current main in a private index,
+  refuses on conflicts, checks that main -> new commit removes/adds exactly your lines (the clobber check: copying a whole older
+  file over main's dropped other helpers' lines three times), adds the attribution trailer, then moves main by compare-and-swap.
+  Exit 1 = refused: merge main's current file into yours by hand, re-test, rerun. Exit 3 = lost the race: rerun (re-test with
+  `tools/dev/quick.sh --base <new main>` first if the new commits touch your files). Audit any commit: `tools/dev/cas-check.sh <commit> <its base>`.
+- Shared files (src/H5.Adventure/DeterminismSuite.cs goldens, ledger summary counts, docs/USER_REPORTS.md): edit them on top of
+  main's current file. Goldens: run the determinism suite on BOTH data sets
   (stock via `-s tests/stock.runsettings`, MMH55 via `H5_GAME_DIR="G:/HoMM 5 - Tribes of the East (5.5)"`).
 - Explicit paths only; never `git add -A`; never stage in the main index; never rewrite or reset other commits.
-- If HEAD moved since your test run, re-apply your patch on the new HEAD (3-way) and re-check. Verify with
-  `git show --stat` that the commit only touches your files. The full suite does NOT need to run again when the new main
-  commits touch none of your files: re-apply, run `tools/dev/quick.sh --both --base <new main>` on the result, and CAS at
-  once (repeat if it moves again). Only re-run the full suite when a new main commit touches a file you also changed. Other helpers' WIP may be in the tree — never commit it.
+- If main moved since your test run, cas.sh re-applies your patch on the new main by itself. The full suite does NOT need to
+  run again when the new main commits touch none of your files: run `tools/dev/quick.sh --both --base <new main>` and rerun
+  cas.sh at once (repeat if it moves again). Only re-run the full suite when a new main commit touches a file you also changed. Other helpers' WIP may be in the tree — never commit it.
 - Before each code commit: `tools/dev/quick.sh --both` passes in your worktree (see "Build & test loop"); a change to
   shared engine code also needs the full suite on both data sets.
 - Do not push (the coordinator pushes) unless your task says so.
