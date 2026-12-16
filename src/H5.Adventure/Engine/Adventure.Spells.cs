@@ -25,8 +25,20 @@ public sealed record AdventureSpellCast(int HeroId, string Spell, Tile From, Til
 /// CSummonCreaturesCmd (vtable 00e0dc88, ctor 00434f60, execute 0042afb0): one move of the Summon Creatures screen from the
 /// town's army (slot <paramref name="SrcSlot"/>) to the caster's (slot <paramref name="DstSlot"/>), <paramref name="Count"/>
 /// creatures; <paramref name="ChargeMove"/> is the screen's "nothing summoned yet" (screen +0x214 clear).
+/// <see cref="ByAi"/>: the computer's answer to the summon dialog (004e6d30 case 0x33 → 00cdf570 → the merge 00cde140
+/// with the summon flag → 00cdd180), which moves the armies directly: no mana is taken (00cdd180 only cuts the count to
+/// what the mana pays, the AI's side of the move); a hero slot holding another creature receives the whole town stack
+/// while the town keeps it (the exe stores the same stack object in both armies, army vf 0x10 = 00c67030 → 00c66ed0
+/// only counts references; here a copy) and the displaced stack is dropped; <see cref="Back"/>: the offload 00cdcfd0
+/// before the merge, hero slot <paramref name="SrcSlot"/> into the town side's slot <paramref name="DstSlot"/> (army add
+/// vf 0xc); <paramref name="SrcSlot"/> −1 with <paramref name="ChargeMove"/>: the move charge at the end of 00cde140
+/// (0x00cde459..0x00cde481: movement vf 0x100(vf 0xf4 − 00864830), once when any creature moved).
 /// </summary>
-public sealed record SummonCreaturesCmd(int HeroId, int TownObject, int SrcSlot, int DstSlot, int Count, bool ChargeMove) : AdvCommand;
+public sealed record SummonCreaturesCmd(int HeroId, int TownObject, int SrcSlot, int DstSlot, int Count, bool ChargeMove) : AdvCommand
+{
+    public bool ByAi { get; init; }
+    public bool Back { get; init; }
+}
 
 /// <summary>The cast of Summon Creatures posted its dialog log entry (CSummonCreaturesDialogLogEntry 00866260: caster,
 /// town): the owner's interface opens the summon screen (005a5d90 case 0x31 → 00784ff0).</summary>
@@ -283,6 +295,7 @@ public sealed partial class Adventure
         if (S.Hero(c.HeroId) is not { Alive: true } h || h.Owner != Current.Index) return "not your hero";
         if (S.Town(c.TownObject) is not { } town || town.Owner != h.Owner) return "not your town";
         var src = SummonSourceArmy(town)!;
+        if (c.ByAi) return AiSummon(c, h, town, src);
         if (c.SrcSlot is < 0 or >= State.Army.Slots || c.DstSlot is < 0 or >= State.Army.Slots) return "no such slot";
         if (src[c.SrcSlot] is not { Count: > 0 } from || c.Count <= 0 || c.Count > from.Count) return "no such creatures";
         int cost = SummonManaCost(h, c.Count);
@@ -309,6 +322,41 @@ public sealed partial class Adventure
             int move = SummonMoveCost(h);
             if (h.MovePoints >= move) h.MovePoints -= move;
         }
+        return null;
+    }
+
+    /// <summary>The computer's summon moves (<see cref="SummonCreaturesCmd.ByAi"/>).</summary>
+    string? AiSummon(SummonCreaturesCmd c, HeroState h, TownState town, Stack?[] src)
+    {
+        if (c.SrcSlot == -1)
+        {
+            if (!c.ChargeMove) return "nothing to do";
+            h.MovePoints -= SummonMoveCost(h);
+            return null;
+        }
+        if (c.SrcSlot is < 0 or >= State.Army.Slots || c.DstSlot is < 0 or >= State.Army.Slots) return "no such slot";
+        var (fromArmy, toArmy) = c.Back ? (h.Army, src) : (src, h.Army);
+        if (fromArmy[c.SrcSlot] is not { Count: > 0 } from || c.Count <= 0 || c.Count > from.Count) return "no such creatures";
+        var to = toArmy[c.DstSlot];
+        if (to is { Count: > 0 } && to.Creature != from.Creature)
+        {
+            if (c.Back) return "the slot holds another creature";
+            toArmy[c.DstSlot] = new Stack(from.Creature, from.Count);
+        }
+        else if (c.Count == from.Count)
+        {
+            fromArmy[c.SrcSlot] = null;
+            if (to is { Count: > 0 }) to.Count += from.Count;
+            else toArmy[c.DstSlot] = from;
+        }
+        else
+        {
+            from.Count -= c.Count;
+            if (to is { Count: > 0 }) to.Count += c.Count;
+            else toArmy[c.DstSlot] = new Stack(from.Creature, c.Count) { Artifact = null };
+        }
+        Emit(new ArmyChanged(h.Id, -1));
+        Emit(new ArmyChanged(-1, town.Object));
         return null;
     }
 }

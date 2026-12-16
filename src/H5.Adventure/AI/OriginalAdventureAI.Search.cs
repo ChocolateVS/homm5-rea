@@ -56,6 +56,11 @@ public sealed partial class OriginalAdventureAI
                                                 AdventureAiStats st, HashSet<int> claimed, Box<Destination?> result)
     {
         var role = roles.GetValueOrDefault(h.Id, HeroRole.Freelancer);
+        // 0086c570: the danger map (AI +0xc4 → pf +0xc) only with CheckHeroesDanger, and not for a PB_HUNTER player while
+        // some playing player is PB_VICTIM (00866bd0; player vf 0x21c = the map player record's Behaviour +0x20).
+        var danger = diff.CheckHeroesDanger && !HunterWithVictim(g, h.Owner) ? DangerMap(g, h, st, diff) : null;
+        // 0086c010 with attempt −1 (+0x70 < 0): the Summon Creatures decision 00869430, then the attempts.
+        SummonStep(g, st, h, role);
         double myPower = g.ArmyPower(h.Army.Live(), h);
         int? remembered = _lastTarget.ContainsKey(h.Id) && _lastCost.TryGetValue(h.Id, out int lc) ? lc : null;
         var limits = SearchLimits(role, diff, remembered, h.MovePoints, PlayerInDanger(g, h.Owner, EndangeredTowns(g, diff, h.Owner)));
@@ -65,9 +70,6 @@ public sealed partial class OriginalAdventureAI
         // (see SpellFlood). The node tuples make a narrower flood differ from a cut of a wider one, so each attempt floods.
         _dd = DimensionDoorSettingsFor(g, h, st);
         var guardValues = new Dictionary<int, (int, long)>();
-        // 0086c570: the danger map (AI +0xc4 → pf +0xc) only with CheckHeroesDanger, and not for a PB_HUNTER player while
-        // some playing player is PB_VICTIM (00866bd0; player vf 0x21c = the map player record's Behaviour +0x20).
-        var danger = diff.CheckHeroesDanger && !HunterWithVictim(g, h.Owner) ? DangerMap(g, h, st, diff) : null;
         var ai = new AiFloodSettings(m => GuardValue(g, h, m, diff, st, guardValues), Slipways(g, h.Owner), danger);
         var cache = new Dictionary<int, (int, long)>();
         _before = null;

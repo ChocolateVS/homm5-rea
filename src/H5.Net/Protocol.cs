@@ -113,8 +113,9 @@ public static class ProtocolInfo
     /// 54: Consume Artifact cuts the top creature through the take-damage routine (vf 0x1f4 = 008a6e20).
     /// 55: each player's strategic-goal heroes (<c>PlayerState.GoalHeroes</c>, 00afeb40) give a PB_HUNTER AI's battle estimate
     /// against a PB_VICTIM's listed hero state 3 (00bc3af0 → 00c214d0 / 009d1250).
-    /// 56: the hot-seat Surrender (<c>SurrenderCmd</c>, 0042f460; saved <c>PlayerState.Surrendered</c>).</summary>
-    public const int Version = 56;
+    /// 56: the hot-seat Surrender (<c>SurrenderCmd</c>, 0042f460; saved <c>PlayerState.Surrendered</c>).
+    /// 57: <c>summon_creatures</c> carries <c>ByAi</c> / <c>Back</c>: the computer's Summon Creatures (00869430 → 00cdf570).</summary>
+    public const int Version = 57;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
