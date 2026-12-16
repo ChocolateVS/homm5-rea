@@ -115,5 +115,6 @@ public partial class SeaReflection : Node3D
         _cam.Environment = MirrorEnvironment(main);
         _cam.Attributes = main.Attributes;
         _cam.CullMask = main.CullMask & ~SeaSurface.SeaLayer;
+        Effects.ParticleGammaPass.Attach(_cam);
     }
 }

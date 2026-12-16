@@ -180,6 +180,7 @@ internal partial class ParticleInstanceNode : MeshInstance3D, EffectPlayer.IEffe
     public bool Update(float elapsed, EffectPlayer owner)
     {
         _mesh.ClearSurfaces();
+        SubmitGamma(null);
         var cycles = ParticleSystem.Cycles(_bake, _def.Timing, elapsed, out bool finished, _cycleOverride);
         if (cycles.Count == 0 || _atlas == null) return finished || _atlas == null;
         var cam = GetViewport()?.GetCamera3D();
@@ -208,6 +209,13 @@ internal partial class ParticleInstanceNode : MeshInstance3D, EffectPlayer.IEffe
         if (_quads.Count == 0) return finished;
         // Back to front.
         _quads.Sort((a, b) => b.Depth.CompareTo(a.Depth));
+        if (ParticleGammaPass.Active)
+        {
+            // Forward+: the quads go to the gamma-space particle pass (ParticleGammaPass), not to this mesh.
+            ParticleGammaPass.Attach(cam);
+            SubmitGamma(BuildBatch());
+            return finished;
+        }
 
         int n = _quads.Count * 6;
         var verts = new Vector3[n];
@@ -230,6 +238,54 @@ internal partial class ParticleInstanceNode : MeshInstance3D, EffectPlayer.IEffe
         _mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, _arrays);
         _mesh.SurfaceSetMaterial(0, _material);
         return finished;
+    }
+}
+
+partial class ParticleInstanceNode
+{
+    Rid _submittedTo;
+
+    void SubmitGamma(ParticleGammaPass.Batch? batch)
+    {
+        if (!ParticleGammaPass.Active) return;
+        var scenario = IsVisibleInTree() && GetWorld3D() is { } w ? w.Scenario : default;
+        if (_submittedTo.IsValid && _submittedTo != scenario) ParticleGammaPass.Submit(_submittedTo, this, null);
+        _submittedTo = scenario;
+        if (scenario.IsValid) ParticleGammaPass.Submit(scenario, this, batch);
+    }
+
+    public override void _ExitTree()
+    {
+        if (_submittedTo.IsValid) ParticleGammaPass.Submit(_submittedTo, this, null);
+        _submittedTo = default;
+    }
+
+    /// <summary>The sorted quads as the pass's vertex arrays (the same corners, UVs and colours as the mesh path).</summary>
+    ParticleGammaPass.Batch BuildBatch()
+    {
+        int n = _quads.Count * 6;
+        var pos = new float[n * 3];
+        var uv = new float[n * 2];
+        var col = new byte[n * 4];
+        int k = 0;
+        var sum = SN.Vector3.Zero;
+        foreach (var q in _quads)
+        {
+            var s = _atlas!.Slots[q.TextureSlot]!.Value;
+            byte r = (byte)(q.Color >> 16), g = (byte)(q.Color >> 8), b = (byte)q.Color, a = (byte)(q.Color >> 24);
+            void Vtx(SN.Vector3 p, float u, float v)
+            {
+                pos[k * 3] = p.X; pos[k * 3 + 1] = p.Y; pos[k * 3 + 2] = p.Z;
+                uv[k * 2] = u; uv[k * 2 + 1] = v;
+                col[k * 4] = r; col[k * 4 + 1] = g; col[k * 4 + 2] = b; col[k * 4 + 3] = a;
+                k++;
+            }
+            Vtx(q.C0, s.U0, s.VBottom); Vtx(q.C1, s.U1, s.VBottom); Vtx(q.C2, s.U1, s.VTop);
+            Vtx(q.C0, s.U0, s.VBottom); Vtx(q.C2, s.U1, s.VTop); Vtx(q.C3, s.U0, s.VTop);
+            sum += q.C0 + q.C2;
+        }
+        var c = sum / (2 * _quads.Count);
+        return new ParticleGammaPass.Batch(pos, uv, col, n, _atlas!.Texture.GetRid(), new Vector3(c.X, c.Y, c.Z));
     }
 }
 

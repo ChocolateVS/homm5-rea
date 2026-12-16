@@ -118,6 +118,20 @@ unshaded shader that wrote `ALBEDO = srgb_to_linear(gamma colour)` came out dark
 was taken as a gamma one), and the screen-texture blend emulation ("Blend space of transparent layers") was wrong there.
 The Compatibility renderer matches the exe's blend natively; Forward+ needs the emulation.
 
+"Written as is" holds only for the mid tones: Compatibility converts ALBEDO / EMISSION with two approximations that do
+not cancel (4.7.2 drivers/gles3/shaders/tonemap_inc.glsl: `srgb_to_linear(c) = c·(c·(0.305306011·c + 0.682171111) +
+0.012522878)`, `linear_to_srgb(l) = max(1.055·l^(1/2.4) − 0.055, 0)`), so 0.1 landed as 0.089 and everything below
+~0.035 as black (a faint premultiplied particle's colour vanished while its alpha still darkened: FireBallHit's glow
+had a dark rim in Compatibility only). `h5_albedo` and the Compatibility branches of the `h5_blend_*` helpers now write
+`h5_compat_albedo(g)`, the root of `srgb_to_linear(x) = ((g + 0.055) / 1.055)^2.4` (Newton), which lands as g.
+Forward+ blends particles in a pass of its own (`ParticleGammaPass`: an 8-bit gamma-space copy of the frame, the
+quads blended ONE / INVSRCALPHA into it with the exe's saturation, the changed pixels written back), as
+`h5_blend_premul` against the opaque scene alone tinted overlapping dark smoke blue-black. Paired captures (scratchpad
+particles4/cap/t5, mean |Forward+ − Compatibility|): FireBallHit (`--view-effect`, t 0.6) 25.8 → 1.1 levels, Campfire
+2.2 → 1.0, Haven town 1.2 (smoke animated; darkest plume pixel (27, 25, 21) vs (37, 34, 25), was (18, 21, 25) in
+Forward+). Cost: +0.4 – 0.6 ms GPU a frame at 1920×1080 on an RTX 2070 SUPER in the Haven town (1.3 – 1.5 → 1.8 – 1.9;
+the quads cover the whole screen there).
+
 | Item | Evidence | Original | Ours | Status |
 |---|---|---|---|---|
 | Unshaded outputs (sea, M_CLOUDS_H5 cards, effect models and particles, overlays, route / selection marks, self-lit H5Lit parts, the placeholder water) | probe above | gamma-space colour on the 8-bit target | `H5Lit.gdshaderinc` `h5_albedo` (gamma → ALBEDO space: as is in Compatibility, sRGB → linear in Forward+) and `h5_gamma` (the reverse, for source_color samples); `h5_war_mul` goes through them; the particle shader multiplies by the raw vertex colour in Compatibility; `WaterMaterial` linearises its source_color uniforms there. BookLit and the combat highlight already used `OUTPUT_IS_SRGB` | FIXED |

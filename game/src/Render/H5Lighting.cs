@@ -224,6 +224,8 @@ public static class H5Lighting
         RenderingServer.GlobalShaderParameterSet("h5_fog_enabled", fog.Enabled ? 1f : 0f);
         RenderingServer.GlobalShaderParameterSet("h5_fog_color", fog.Color);
         RenderingServer.GlobalShaderParameterSet("h5_fog_params", new Vector4(fog.MinDist, fog.MaxDist, fog.MinZ, fog.MaxZ));
+        Effects.ParticleGammaPass.FogEnabled = fog.Enabled;
+        Effects.ParticleGammaPass.FogParams = new Vector4(fog.MinDist, fog.MaxDist, fog.MinZ, fog.MaxZ);
     }
 
     /// <summary>

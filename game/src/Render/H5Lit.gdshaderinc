@@ -59,9 +59,26 @@ vec3 h5_linear_to_srgb(vec3 l) {
 	return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l));
 }
 
+// The Compatibility renderer turns ALBEDO into linear and back with two approximations that do not cancel
+// (Godot 4.7.2 drivers/gles3/shaders/tonemap_inc.glsl: srgb_to_linear(c) = c·(c·(0.305306011·c + 0.682171111) +
+// 0.012522878), linear_to_srgb(l) = max(1.055·l^(1/2.4) − 0.055, 0)), so an ALBEDO of g lands darker than g (0.1 as
+// 0.089, everything below ~0.035 as 0). The ALBEDO that lands as g: the root x of srgb_to_linear(x) =
+// ((g + 0.055) / 1.055)^2.4 (Newton; the cubic is increasing and convex on [0, 1], so it converges from above).
+vec3 h5_compat_albedo(vec3 g) {
+	g = clamp(g, 0.0, 1.0);
+	vec3 l = pow((g + 0.055) / 1.055, vec3(2.4));
+	vec3 x = max(g, l / 0.012522878 * step(g, vec3(0.0)));
+	for (int i = 0; i < 5; i++) {
+		vec3 p = x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878) - l;
+		vec3 d = x * (x * 0.915918033 + 1.364342222) + 0.012522878;
+		x = max(x - p / d, vec3(0.0));
+	}
+	return x;
+}
+
 // A gamma-space colour as the value an ALBEDO / EMISSION write needs in this renderer.
 vec3 h5_albedo(vec3 g) {
-	return OUTPUT_IS_SRGB ? clamp(g, 0.0, 1.0) : h5_srgb_to_linear(g);
+	return OUTPUT_IS_SRGB ? h5_compat_albedo(g) : h5_srgb_to_linear(g);
 }
 
 // An ALBEDO-space value (a source_color texture sample, a screen texel) as the gamma-space colour.
@@ -92,7 +109,7 @@ vec3 h5_blend_solve(vec3 target, float a, vec3 dst_l) {
 
 // rgb = the value to write (ALBEDO space), a = the ALPHA to write.
 vec4 h5_blend_mix(vec3 src, float a, vec3 dst_l) {
-	if (OUTPUT_IS_SRGB) return vec4(clamp(src, 0.0, 1.0), a);
+	if (OUTPUT_IS_SRGB) return vec4(h5_compat_albedo(src), a);
 	vec3 target = h5_blend_target(src, a, dst_l);
 	float a2 = h5_blend_alpha(target, a, dst_l);
 	return vec4(h5_blend_solve(target, a2, dst_l), a2);
@@ -101,7 +118,7 @@ vec4 h5_blend_mix(vec3 src, float a, vec3 dst_l) {
 // blend_premul_alpha (the effects' ONE / INVSRCALPHA): dst · (1 − a) + src, src already × alpha, in gamma space; as
 // h5_blend_mix (rgb = the value, a = the ALPHA to write).
 vec4 h5_blend_premul(vec3 src, float a, vec3 dst_l) {
-	if (OUTPUT_IS_SRGB) return vec4(clamp(src, 0.0, 1.0), a);
+	if (OUTPUT_IS_SRGB) return vec4(h5_compat_albedo(src), a);
 	vec3 target = h5_srgb_to_linear(clamp(h5_linear_to_srgb(dst_l) * (1.0 - a) + src, 0.0, 1.0));
 	float a2 = h5_blend_alpha(target, a, dst_l);
 	return vec4(clamp(target - dst_l * (1.0 - a2), 0.0, 1.0), a2);
@@ -110,7 +127,7 @@ vec4 h5_blend_premul(vec3 src, float a, vec3 dst_l) {
 // ALBEDO for an additive surface (blend_add, ALPHA = 1) adding the gamma-space colour add: dst + add on the 8-bit
 // target (D3D9 ONE / ONE or SRCALPHA / ONE with add = src · alpha), as h5_blend_mix.
 vec3 h5_blend_add(vec3 add, vec3 dst_l) {
-	if (OUTPUT_IS_SRGB) return clamp(add, 0.0, 1.0);
+	if (OUTPUT_IS_SRGB) return h5_compat_albedo(add);
 	return max(h5_srgb_to_linear(clamp(h5_linear_to_srgb(dst_l) + add, 0.0, 1.0)) - dst_l, vec3(0.0));
 }
 

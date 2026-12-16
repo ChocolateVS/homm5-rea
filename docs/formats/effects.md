@@ -123,7 +123,13 @@ The source is premultiplied by the vertex colour's own alpha, so the colour keys
   profiles have no `gfx_tnl_mode`, so it is 0 on shader hardware. Otherwise by the view's type [+0x8c] (jump tables
   0x00b7471c / 0x00b74b8c): 0 → mode 2, 1 → 3, 2 → 1, 3 → 4, other → 1. Modes 3 / 4 draw no particles. In mode 2 the
   pass struct's +0 dword is the first dword of FUN_00b73ec0's 4th argument (0x00a91bde), which is 0 or the
-  `[+0x14]` resource pointer of `[[[view+0x14]+0x24]+0x18]` (0x00b73f97); which view types the screens use is not traced.
+  `[+0x14]` resource pointer of `[[[view+0x14]+0x24]+0x18]` (0x00b73f97). The view type: the two callers are vf 0x50
+  (0x00b74540) and vf 0xd0 (0x00b74730) of the scene-view class (vtable 0x00e809bc, ctor 0x00b789c0), whose ctor sets
+  [+0x8c] from the static dword 0x00f75ce4 = 2 (only read there, 0x00b78b3b); the only other writers are the setter vf
+  0xb4 (0x00b73400), called only by 0x00b72760 (type + 1 mod 4) behind the debug console command `toggle_rp` (handler
+  0x00669ef0, registered at 0x0066eacc), and the copy 0x00b803d0 (from another view). So every screen (town, main
+  menu, adventure map, combat) draws with view type 2 → render mode 1, the full-scene shader path; mode 2 and its flag
+  dword, and so the fixed-function form with the instance colour k, are reached only through `toggle_rp` or mode 0.
 * So the main scene draws `src.rgb = t.rgb · c.rgb · c.a · f`, `src.a = t.a · c.a · f` (f = vs 0x29 fog
   visibility, oD1.w, clamped to [0, 1]), blended ONE / INVSRCALPHA in gamma space on the 8-bit target. No light
   term. The fixed-function path (mode 0) gives `min(1, 4 · t.rgb · c.rgb · k.rgb · c.a)`, `t.a · c.a · k.a`,
@@ -131,7 +137,9 @@ The source is premultiplied by the vertex colour's own alpha, so the colour keys
   passed by 0x0087f070 from pass +0x118 = +0x144 (lit, 0x0087f120 arg 2) / +0x148, set by the ctor 0x0087fad0
   from the scene light object `[[CGScene+0x78]+0x2c]` / `+0x28` (call sites 0x00a8de80, 0x00a91af9,
   0x00a91b3b; 0x00a8cc94 passes 0, 0)).
-  H5Reborn draws the main-scene form (`EffectAssets.ParticleShader`, both renderers), with f.
+  H5Reborn draws the main-scene form, with f: `EffectAssets.ParticleShader` in the Compatibility renderer (which blends
+  gamma values on its 8-bit target), `ParticleGammaPass` in Forward+ (after the transparent pass, into an 8-bit gamma
+  copy of the frame; docs/rules/ADVENTURE_RENDER.md "Renderer colour spaces").
 * `CONVERT_TRANSPARENT` — RGB premultiplied by alpha (RGB ≤ A in every pixel).
 * `CONVERT_TRANSPARENT_ADD` — alpha = 0 everywhere, so the colour adds.
 * `CONVERT_ORDINARY` — straight alpha (colour where A = 0). The conversion is done at export (the
@@ -164,8 +172,9 @@ exists in the original.
   itself is not traced).
 * Particles: the fog visibility f is ported with the scene fog's h5_fog_factor (per vertex, as oD1.w); for a light
   record without DistanceFog / HeightFog the exe's c19 values are not traced (H5Reborn uses f = 1). The fixed-function
-  form (render mode 0, and mode 2 when its argument's flag byte is set; × 4 · instance colour k) is not ported,
-  and which screens draw through mode 0 / with that flag is not identified (GAP).
+  form (render mode 0, and mode 2 when its argument's flag byte is set; × 4 · instance colour k) is not ported: no
+  screen uses it on shader hardware (view type 2 everywhere, see above; mode 0 needs `gfx_tnl_mode` 1 or a device
+  without shaders, mode 2 the debug command `toggle_rp`).
 * `L_LIT` particle lighting, `IsCrown`, `GlueToBone`, wind, decals (`SpellVisual.Decal`) not implemented.
 * Whether instance `Scale` affects bake positions: the exe passes Scale as the size factor; the data
   (creature hit bakes ~2.7 units authored at Scale 0.5–0.7) indicates positions scale too, which
