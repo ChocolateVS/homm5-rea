@@ -27,10 +27,11 @@ public static partial class ExeAutoPlacement
     /// list (FUN_00bfc3c0 → FUN_00bfbe50); large = P(A) = 0 ? 0 : P(B) / P(A) &gt; EnemyLargeCreaturesMinRelativePower;
     /// spread = A / enemy.DamageVs(our) (FUN_00bfa1b0 on the full value; /0 → ∞ or NaN) &gt; EnemyAreaAttackMinRelativePower;
     /// both thresholds clamped to [0, 1] on load (0094d120), the comparisons strict, all in single precision.
-    /// GAP-details: the player's defensive-combat-AI flag (player vf 0x1ec: defensive set, large / spread 0) is not modelled;
-    /// 00a30730's world vf 0x138 gate (not identified; maybe the no-visuals mode) is not applied; 008aa990's CHAMPION_CHARGE
-    /// (RPGStats +0x214) and ability 0x9a branches are left out (a creature's ranged pattern is its PatternAttack); the
-    /// OurShooters* thresholds are not clamped at 0 here.
+    /// Not modelled, exactly: the player's defensive-combat-AI flag (player vf 0x1ec → +0x224) is never set (its only writer,
+    /// CSetPlayerDefensiveCombatAI, is never issued); 00a30730's world vf 0x138 (00c61b10 → world +0x84) is the simulation
+    /// flag, whose fights are never played or placed; 008aa990's CHAMPION_CHARGE branch needs ChampionChargeMinimalDistance
+    /// &lt; 0 (2 on both data sets) and its 0x9a branch the acid flag (0 here); the OurShooters* zero clamps are no-ops (0.2 / 1.3).
+    /// GAP-detail: the exe evaluates on the cells of the army +0x68 records (00a2f5e0); ours on the default placement.
     /// </summary>
     public static StrategyFlags Strategy(GameDatabase db, BattleState s, int side, bool anyHuman)
     {
