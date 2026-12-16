@@ -28,6 +28,14 @@ public partial class SeaReflection : Node3D
     static float _clip = -1e9f;
 
     /// <summary>
+    /// 00c45680 clips the mirrored view with the world plane (0, 0, 1, 0.2 − h) (0x00e12ff8 = 0.2): what lies more
+    /// than 0.2 below the mirror height is left out, the band just under the water is kept. The plane goes into the
+    /// mirrored view's projection as an oblique clip row (plane · 1e-4, 0x00e3dee4); only when its view-space z is
+    /// negative (a view looking up, which the adventure camera's pitch never gives) is (0, 0, −1, h) used instead.
+    /// </summary>
+    const float ClipBelow = 0.2f;
+
+    /// <summary>
     /// The clip height is a process-wide shader global: a 3D view of another world drawn over the adventure map (the
     /// hero screen's interface map) suspends it while it is open, or its models are cut at the map's sea level.
     /// </summary>
@@ -57,7 +65,7 @@ public partial class SeaReflection : Node3D
         AddChild(_vis);
         _mat.SetShaderParameter("reflection", _vp.GetTexture());
         _mat.SetShaderParameter("has_reflection", true);
-        if (_active++ == 0) _clip = _height;
+        if (_active++ == 0) _clip = _height - ClipBelow;
         PushClip();
     }
 
