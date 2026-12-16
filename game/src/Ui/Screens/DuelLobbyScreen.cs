@@ -38,6 +38,9 @@ public partial class DuelLobbyScreen : UiScreen
     // 006fec30 / 006fe9d0: view +0x28 — 0 = Player List (the lobby's players), 1 = Friend List.
     int _tab;
     List<Row> _shown = new();
+    // The games list's header (LobbyGameSort): sorted button 0 (Name) ascending when the screen opens (006fc330).
+    readonly LobbyGameSort.State _sort = new(5);
+    readonly LobbyGameSort.Column[] _sortColumns;
     bool _showRunning = true, _showFull = true;
     double _refresh;
     string _lastKey = "";
@@ -68,6 +71,9 @@ public partial class DuelLobbyScreen : UiScreen
         Find("Games")?.AddChild(_games);
         _games.Bar = ListRowsView.FindBar(Find("Games"));
         _games.RowActivated += _ => Join();
+        // UI/Lobby's buttons sort by the column ids 0..4, UI/MPDMLobby's by 0, 6, 7, 5, 4 (006fd940 / 0072d1d0).
+        _sortColumns = ScreenFor(online).StartsWith("UI/Lobby.") ? LobbyGameSort.LobbyColumns : LobbyGameSort.DuelLobbyColumns;
+        _games.HeaderClicked += SortBy;
         Find("MPCommonChatLog")?.AddChild(_log);
         // The Players panel (UI/Lobby/Main/Players, NUI::NLobbyPlayers 006fec30): the PlayersList list control with the
         // columns PlayerNames (130) / PlayerRatings (48) (header at y 34, 17 high; items 21 high), Tab_0 / Tab_1 with
@@ -106,6 +112,9 @@ public partial class DuelLobbyScreen : UiScreen
         foreach (var w in Root.Descendants().Where(w => w.ButtonStates.Any(s => s.OnEnter.Any(c => c.Argument == "standardmode"))))
             Node(w)?.SetText("Connect...");
 
+        // Dev/screenshot hook: H5_LOBBY_SORT=b,b,... clicks those header buttons once the screen is up.
+        if (System.Environment.GetEnvironmentVariable("H5_LOBBY_SORT") is { Length: > 0 } clicks)
+            Callable.From(() => { foreach (var b in clicks.Split(',')) if (int.TryParse(b, out var i)) SortBy(i); }).CallDeferred();
         Bus.On("join", Join);
         Bus.On("create", Create);
         Bus.On("changename", () => UiNavigator.ShowOverlay(new PlayerNameDialog()));
@@ -265,9 +274,43 @@ public partial class DuelLobbyScreen : UiScreen
         }
     }
 
+    /// <summary>
+    /// A header button (00cb9e50): flips the sorted column's direction or sorts by another; the list is re-sorted and
+    /// the selected game scrolled into view (00cba030: the container's selection, vf 0x14, given to vf 0x1c).
+    /// </summary>
+    void SortBy(int button)
+    {
+        _sort.Click(button);
+        Refresh();
+        if (_games.Selected >= 0) _games.ScrollTo(_games.Selected);
+    }
+
+    /// <summary>A row's identity (the selection stays on it when the list is rebuilt or re-sorted).</summary>
+    static string RowId(Row row) => row switch
+    {
+        RoomRow { Room: var r } => "room:" + r.RoomId,
+        LanRow { Game: var g } => "lan:" + g.Id,
+        OnlineRow { Lobby: var l } => "online:" + l.Id,
+        _ => "",
+    };
+
+    /// <summary>
+    /// A row's sort values. The key (006fbd70's tie-break, the game record's first field) is the room id, or the
+    /// row's place as listed for LAN games and online lobbies (ours). Our rows have no map, map size, version, mode,
+    /// level or arena values (the columns show other data): those columns compare equal and the key decides.
+    /// </summary>
+    static LobbyGameSort.Entry SortEntry(Row row, int index) => row switch
+    {
+        RoomRow { Room: var r } => new(r.RoomId, r.Name, r.Players),
+        LanRow { Game: var g } => new(index, g.Name, g.Players),
+        OnlineRow { Lobby: var l } => new(index, l.Name, l.Players),
+        _ => new(index, "", 0),
+    };
+
     void Refresh()
     {
         var lobby = LobbyService.Instance;
+        string? selectedId = _games.Selected >= 0 && _games.Selected < _shown.Count ? RowId(_shown[_games.Selected]) : null;
         string Field(string s) => $"<dots><body_bright>{ChatLogView.Escape(s)}";
         string Count(int n, int max) => $"<center><body_bright>{n}<body>/<body_bright>{max}";
         if (lobby.Connected)
@@ -282,7 +325,19 @@ public partial class DuelLobbyScreen : UiScreen
             _shown = lobby.LanGames.Select(g => (Row)new LanRow(g))
                 .Concat(lobby.OnlineLobbies.Where(l => _showFull || l.Players < l.MaxPlayers).Select(l => (Row)new OnlineRow(l)))
                 .ToList();
+            // Dev/screenshot hook: H5_LOBBY_DEMO_ROWS=1 lists a few sample games while not connected.
+            if (System.Environment.GetEnvironmentVariable("H5_LOBBY_DEMO_ROWS") == "1")
+                _shown.AddRange(new[]
+                {
+                    new RoomSummary(4, "delta duel", "duel", 1, 2, false, false), new RoomSummary(2, "Alpha", "duel", 2, 2, true, true),
+                    new RoomSummary(7, "charlie's game", "duel", 1, 2, false, false), new RoomSummary(1, "Bravo", "duel", 1, 2, false, false),
+                    new RoomSummary(5, "echo", "duel", 2, 2, false, true),
+                }.Select(r => (Row)new RoomRow(r)));
         }
+        // 006fc6f0: every game added re-sorts the list by the current column (vf 0xc = 00cba0a0).
+        var indexed = _shown.Select((row, i) => (row, entry: SortEntry(row, i))).ToList();
+        _shown = LobbyGameSort.Sort(indexed, x => x.entry, _sortColumns[_sort.Sorted], _sort.SortedDirection).Select(x => x.row).ToList();
+        _games.Select(selectedId == null ? -1 : _shown.FindIndex(r => RowId(r) == selectedId));
         _games.SetRows(_shown.Select(row => row switch
         {
             RoomRow { Room: var r } => new[]

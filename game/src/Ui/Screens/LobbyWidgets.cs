@@ -50,6 +50,9 @@ public partial class ListRowsView : Control
 
     public event Action<int>? RowSelected;
     public event Action<int>? RowActivated;
+    /// <summary>A header cell clicked: its column index (the header buttons trigger on release, BCST_ON_RELEASE).</summary>
+    public event Action<int>? HeaderClicked;
+    int _headerPressed = -1;
     public int Selected => _selected;
     public int RowCount => _rows.Count;
     public IReadOnlyList<string> RowCells(int row) => _rows[row];
@@ -153,12 +156,33 @@ public partial class ListRowsView : Control
         }
     }
 
+    int HeaderColumn(Vector2 p)
+    {
+        if (p.Y < _headerY || p.Y >= _headerY + _headerH) return -1;
+        for (int c = 0; c < _columns.Length; c++)
+            if (p.X >= _columns[c].X && p.X < _columns[c].X + _columns[c].Width) return c;
+        return -1;
+    }
+
     public override void _GuiInput(InputEvent e)
     {
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown or MouseButton.WheelUp } w)
         {
             // one row a notch (the bar's index is the top row; SetTop moves the bar with it)
             SetTop(_top + (w.ButtonIndex == MouseButton.WheelDown ? 1 : -1));
+            AcceptEvent();
+            return;
+        }
+        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } hb && HeaderClicked != null
+            && (hb.Pressed ? HeaderColumn(hb.Position) : _headerPressed) is var hc and >= 0)
+        {
+            // pressed on a header cell; released on the same one clicks it
+            if (hb.Pressed) _headerPressed = hc;
+            else
+            {
+                _headerPressed = -1;
+                if (HeaderColumn(hb.Position) == hc) HeaderClicked(hc);
+            }
             AcceptEvent();
             return;
         }
