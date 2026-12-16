@@ -1110,6 +1110,10 @@ public sealed class CombatLog
         }
     }
 
+    /// <summary>0055a870's text: "&lt;br&gt;" before each line, the first included (the markup stream and layout, ports of
+    /// CMLStream / CMLLayout, then start the text with an empty line, as the exe's).</summary>
+    static string LogText(IEnumerable<string> lines) => string.Concat(lines.Select(l => "<br>" + l));
+
     public void AddLine(string markup)
     {
         if (string.IsNullOrWhiteSpace(markup)) return;
@@ -1122,10 +1126,10 @@ public sealed class CombatLog
         // line is in view after every entry.
         if (_container != null)
         {
-            _screen.Find("TextLog")?.SetText(string.Join("<br>", _lines.TakeLast(ShownLines)));
+            _screen.Find("TextLog")?.SetText(LogText(_lines.TakeLast(ShownLines)));
             _container.RestorePosition(float.MaxValue);
         }
-        else _screen.Find("TextLog")?.SetText(string.Join("<br>", _lines.TakeLast(6)));
+        else _screen.Find("TextLog")?.SetText(LogText(_lines.TakeLast(6)));
         _screen.Find("PredictionText")?.SetText(markup);
     }
 }
