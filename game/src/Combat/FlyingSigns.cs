@@ -24,7 +24,7 @@ public partial class FlyingSigns : Control
 
     // UIGameRoot outline effects: brushes stamped around the glyph shapes (BuildOutline).
     const string GoldGlow = "Textures/AdventureScreen/Light.xdb";
-    const string BlackGlow = "Textures/Interface/Glow/BlackGlow.xdb";
+    internal const string BlackGlow = "Textures/Interface/Glow/BlackGlow.xdb";
 
     sealed class Sign
     {
@@ -139,7 +139,7 @@ public partial class FlyingSigns : Control
     /// itself stays crisp on top. Stamps combine by maximum, so overlapping strokes never saturate.
     /// Built once per sign on the CPU.
     /// </summary>
-    static (Texture2D? Tex, Vector2 Origin) BuildOutline(BitmapTextLayout layout, Texture2D? brushTex, bool additive)
+    internal static (Texture2D? Tex, Vector2 Origin) BuildOutline(BitmapTextLayout layout, Texture2D? brushTex, bool additive)
     {
         var brush = ImageOf(brushTex);
         if (brush == null || layout.Glyphs.Count == 0) return (null, Vector2.Zero);

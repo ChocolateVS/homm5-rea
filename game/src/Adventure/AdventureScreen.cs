@@ -1923,9 +1923,21 @@ public partial class AdventureScreen : Control
         }
         hero.Position = pts[^1];
         if (human) World.Camera.StopFollow();
-        // 004b66f0 then turns the hero on the spot to the move's final facing (008b8e40 type 6, the angle from the hero's
-        // vf 0xa8 / 008df7e0): not ported (GAP), ours keeps the last leg's facing.
+        // 004b66f0 then turns the hero on the spot (008b8e40 type 6, clip "idle00") to the final facing 008df7e0: for a plain
+        // walk atan2(stop − previous tile), the last leg — what the curve's end tangent above already gives. Its other cases
+        // (face the next tile when stopping one short with the hero's vf 0x5c flag, a kind-3 object's angle, 0.0 on a floor
+        // whose vf 0x5c is 0) are not ported (GAP).
         if (hero.Has("idle00")) hero.Play("idle00", loop: true);
+    }
+
+    /// <summary>Dev (`--adventure-open=sign`): a script sign (ShowFlyingSign, time 3 s) over the selected hero and a map
+    /// sign three units east of him, for screenshots.</summary>
+    internal void DevScriptSign()
+    {
+        if (Selected is not { } h) return;
+        var at = World.TileCenter(h.Pos);
+        FlyTextAt(at, "Script sign", reserveMs: 0, scriptTime: 3);
+        FlyTextAt(at + new Vector3(3, 0, 0), "Map sign");
     }
 
     /// <summary>Dev (`--adventure-walk-shots`): called on every frame of a walk.</summary>
@@ -2741,15 +2753,33 @@ public partial class AdventureScreen : Control
     /// (00603ef0) hands the sign layer (vf 0x10) the velocity (0, 0, −0.1 / time) (double 00e297d8 = −0.1) and the life
     /// time; the frame update 006702b0 moves the sign by velocity × viewport height × k × −0.005 per frame (k = age / life)
     /// and fades it as √(1 − k) — the model of the combat signs (<see cref="H5Reborn.Combat.FlyingSigns"/>), here with the
-    /// speed scaled by 1 / time. The layer's vf 0x10 body is not traced: life = time seconds is read from the combat
-    /// analogue 00570010 (time × 1000.0 → the life in ms of 00670cb0).</param>
+    /// speed scaled by 1 / time. The layer is CAdventureScreen (vf 0x10 = 005f24b0): it queues a
+    /// CAddFlyingSignAdventureScriptAction on its script-action list (+0x410, 005f56f0), whose execute 005f2630 starts the
+    /// sign at now + delay × 1000 ms (00e1fa58 = −1000.0; the delay is the 0.0 above) with the life time × 1000.0 ms
+    /// (00e1fa60) → 00670cb0.</param>
     internal void FlyTextAt(Vector3 world, string text, Texture2D? icon = null, int reserveMs = FlyoffClock.SignMs, double scriptTime = 0)
     {
         long now = (long)Time.GetTicksMsec();
         double wait = reserveMs > 0 ? (_flyoffClock.Reserve(now, reserveMs) - now) / 1000.0 : 0;
         // Stock sign style: Text/Interface/FlyingSignFormat_Text.txt ("<flying_signs>").
         Control label;
-        if (icon == null)
+        if (scriptTime > 0)
+        {
+            // A script's sign (CAdventureScreen vf 0x10 = 005f24b0 → CAddFlyingSignAdventureScriptAction → 005f2630): the
+            // text element alone (00551dc0, no FlyingSignFormat prefix) plus the effect E_BLACK_OUTLINE (00570990), the
+            // combat event signs' look (Textures/Interface/Glow/BlackGlow stamped under the glyphs).
+            var layout = BitmapTextLayout.Build(text, null, new Rect2(0, 0, 400, 64), wrap: false);
+            var (glow, glowAt) = H5Reborn.Combat.FlyingSigns.BuildOutline(layout, UiResources.Instance.Texture(H5Reborn.Combat.FlyingSigns.BlackGlow), false);
+            var box = new Control { Size = new Vector2(240, 24), MouseFilter = MouseFilterEnum.Ignore };
+            var shift = new Vector2(MathF.Round(120 - layout.Size.X / 2), 0);
+            box.Draw += () =>
+            {
+                if (glow != null) box.DrawTexture(glow, shift + glowAt);
+                foreach (var g in layout.Glyphs) box.DrawTextureRectRegion(g.Atlas, new Rect2(shift + g.Pos, g.Source.Size), g.Source, g.Color);
+            };
+            label = box;
+        }
+        else if (icon == null)
         {
             // One line whatever its length: the sign's text element is created without a size (00599e50 → 00890130(0, 2,
             // (0, 0)) → 00670cb0), so nothing wraps it ("Crystal Cavern captured" broke in two at 240 px).
