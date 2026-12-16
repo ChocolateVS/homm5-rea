@@ -367,15 +367,15 @@ public class SessionTests
         var gh = ghosts[0]!;
         int energy = (int)gh["energy"]!;
         Assert.True(energy >= Env.GhostData.EnergyReviveBase);
-        Assert.True(h.Send(side, AdvNetCommands.GhostMove((int)gh["hero"]!, (int)gh["x"]! + 2, (int)gh["y"]!, (int)gh["floor"]!)), string.Join(";", h.Rejections));
-        var after = waiting.Ghosts!["ghosts"]!.AsArray().First(g => (int)g!["hero"]! == (int)gh["hero"]!)!;
+        Assert.True(h.Send(side, AdvNetCommands.GhostMove((int)gh["ghost"]!, (int)gh["x"]! + 2, (int)gh["y"]!, (int)gh["floor"]!)), string.Join(";", h.Rejections));
+        var after = waiting.Ghosts!["ghosts"]!.AsArray().First(g => (int)g!["ghost"]! == (int)gh["ghost"]!)!;
         Assert.True((int)after["energy"]! < energy);
         // The active player cannot use ghosts.
         var active = h.Clients.Single(c => c.IsMyTurn);
-        Assert.False(h.Send(active.MySide, AdvNetCommands.GhostMove((int)gh["hero"]!, 0, 0, 0)));
+        Assert.False(h.Send(active.MySide, AdvNetCommands.GhostMove((int)gh["ghost"]!, 0, 0, 0)));
         // Energy regenerates per minute of the enemy turn.
         h.Tick(61_000);
-        var regen = waiting.Ghosts!["ghosts"]!.AsArray().First(g => (int)g!["hero"]! == (int)gh["hero"]!)!;
+        var regen = waiting.Ghosts!["ghosts"]!.AsArray().First(g => (int)g!["ghost"]! == (int)gh["ghost"]!)!;
         Assert.True((int)regen["energy"]! > (int)after["energy"]!);
     }
 }

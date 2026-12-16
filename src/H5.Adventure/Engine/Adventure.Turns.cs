@@ -97,6 +97,12 @@ public sealed partial class Adventure
     /// </summary>
     public Func<int, int, int, int, int>? MineIncomeHook { get; set; }
 
+    /// <summary>
+    /// Optional: Ghost Mode's soulstone pick-up (00a82c40 type 0xc → 00a82570: player, the visiting hero's tile) → true when
+    /// a ghost was added (the stone is removed); false leaves it. Without it a soulstone kept by Ghost Mode gives nothing.
+    /// </summary>
+    public Func<int, Tile, bool>? SoulstoneHook { get; set; }
+
     /// <summary>Daily gold of a town's hall (Town Info "Income").</summary>
     public static int TownGoldIncome(TownState t) => t.Level("TB_TOWN_HALL") switch { 1 => 500, 2 => 1000, 3 => 2000, >= 4 => 4000, _ => 0 };
 

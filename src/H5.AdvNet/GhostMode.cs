@@ -13,8 +13,8 @@ using HeroState = H5.Adventure.State.HeroState;
 namespace H5.AdvNet;
 
 // Ghost Mode (original multiplayer option "Selecting this option will enable a Ghost Mode"):
-// while other players take their turns, each of your heroes is represented by a ghost that you
-// move over the map, spending energy, to hinder the active player.
+// while other players take their turns, your ghosts move over the map, spending energy, to hinder
+// the active player.
 //
 // Ported from H5_Game.exe (NWorld::CGhost, CAdvMapGhost, CGhostEnchanted; addresses below):
 //   * data: DefaultStats <GhostMode> lives at RPGStats+0xadc (serializer 009559c0): MaxSkillLevel,
@@ -43,12 +43,20 @@ namespace H5.AdvNet;
 //     re-rolled up to 10 times on a tie.
 //   * revenge (00ca1430): levels taken = round(power + 0.01), plus one with probability equal to the
 //     remaining fraction, power = (RevengeLevel / n) · LevelLosedPerRevenge + LevelLosedBase.
-//   * touching objects (haunt / curse / possess / guard / dispel) costs TouchObjectCost and takes effect
-//     on the next turn (UI texts "Your ghost will haunt this object next turn"); one action per ghost.
-// Not traced (TODO(exe)): how the curse penalty is split between the four primary skills (exe has the
-// split helpers 00ca15d0/00ca15f0, callers unresolved — we lower all four, per the skill text), the
-// exact devour loser penalty, and the creature fields read by the possess roll (+0x8c / +0x100 read as
-// tier / upgraded).
+//   * ghosts (advver7): one per player at the new-map start (0041ecd0 → 00bc8910, player vf 0x190) of the player's
+//     race class, placed at its first hero (else 00bc7c00's object); more from soulstones (00a82c40 → 00a82570, a
+//     class the player does not own yet, 00ca1c90). Ghosts are not bound to heroes (CGhost: player +0x24, class +0x30).
+//   * touching a target (0044ed60, CGhostEnchanted vf 0x1c) by the ghost's mode (vf 0x40: 0 enchant, 0xf2 dispel,
+//     0xf3 guard): the target's kind is curse (hero), possess (monster) or haunt (anything else); refusals in the
+//     exe's order (GHOST_CANT_*), then TouchObjectCost (GHOST_NOT_ENOUGH_ENERGY), an enemy guard makes the ghost an
+//     attacker (GHOST_ATTACKED, no moving: GHOST_CANNOT_MOVE_ATTACKING), then the pending list and its sign. No limit
+//     on touches but energy; effects last until dispelled, purged or the target passes to the ghost's team.
+//   * the per-turn processing 0044ecd0: attacks (Devour contests 00ca1ef0), dispels (0044e140, Revenge level loss
+//     00ca1430 / 00ca2cc0), pending → active (0044ea50 / 0044eb90), own-team purge (0044e7c0).
+// Not traced (docs/rules/AUDIT_ADVENTURE.md, row "Ghost actions"): player vf 0x190 / vf 0x6c (taken: human players),
+// the caller of 0044ecd0 and of the revive 00ca1890 (taken: every turn start), the curse's stat mapping (taken: all
+// four primary skills), the possessed stack's combat effect, the touch trigger (taken: an adjacent tile), the
+// ghost's own fog layer (0098f4e0(r, 1, 1, 0)), 00ca2db0's skill choice (taken as 00ca2cc0's), the command ids.
 
 public sealed class GhostSkillDef
 {
@@ -194,72 +202,94 @@ public static class GhostRules
     public static int PossessResistDice(CreatureDef? c) => c == null ? 1 : 1 + (c.Upgrade ? 2 : 0) + c.Tier;
 }
 
+/// <summary>A player's ghost (NWorld::CGhost; player +0x24, class +0x30, energy +0xc). Not bound to a hero.</summary>
 public sealed class Ghost
 {
-    public int HeroId;
+    public int Id;
     public int Owner;
     public string Class = "";
     public Tile Pos;
-    /// <summary>Stored energy (CGhost+0xc).</summary>
-    public int Energy;
-    /// <summary>Energy revived by the current enemy turn and the part of it already spent.</summary>
-    public int Revived, RevivedSpent;
+    /// <summary>The revived energy of this enemy turn (00ca1790 sets energy and the bar maximum to it) and what is spent.</summary>
+    public int Revived, Spent;
+    /// <summary>The attacking flag (+0x25: vf 0x44 sets, vf 0x48 reads, the revive clears it): no moving (00bc7f50).</summary>
+    public bool Attacking;
     public Dictionary<string, int> Levels = new();
     public Dictionary<string, int> Experience = new();
     public string DefaultUpgrade = GhostSkills.Devour;
-    /// <summary>The ghost's single action: "haunt"/"possess"/"guard" (object), "curse"/"dispel" (hero); pending until next turn.</summary>
-    public string? Action;
-    public int ActionTarget = -1;
-    public bool ActionPending;
     public int Level(string skill) => Levels.TryGetValue(skill, out var l) ? l : 0;
-    public int Available => Energy + Revived - RevivedSpent;
+    public int Available => Math.Max(0, Revived - Spent);
 }
 
-public sealed class GhostEffect
+/// <summary>One enchanting ghost on a target; a curse keeps the penalty it applied.</summary>
+public sealed class GhostEnchanter
 {
-    public string Kind = "";          // "haunt" / "possess" / "guard" (object), "curse" (hero)
-    public int Target;
-    public int Owner;
-    public int Level;
-    public int HeroIdOfGhost;
-    /// <summary>Applied primary-skill penalty (curses), so it can be removed exactly.</summary>
+    public int Ghost;
     public int Penalty;
 }
 
-/// <summary>Host-side ghost mode state and rules for one game.</summary>
+/// <summary>
+/// The enchantment part of a target object (CGhostEnchanted; interface vtable 00e0fd94, lists interface-relative):
+/// +0x8 active enchanters, +0x14 active guards, +0x20 attackers, +0x2c pending guards, +0x38 curse type, +0x40 owner,
+/// +0x44 pending enchanters, +0x50 pending dispellers.
+/// </summary>
+public sealed class GhostTarget
+{
+    public bool IsHero;
+    public int Id;
+    /// <summary>"curse" (hero, target vf 0x34 → vf 8 → vf 0x2c), "possess" (monster, vf 0x1c), else "haunt".</summary>
+    public string Kind = "";
+    public List<GhostEnchanter> Enchanters = new();
+    public List<int> Guards = new(), Attackers = new(), PendingGuards = new(), PendingEnchanters = new(), PendingDispellers = new();
+    public bool Empty => Enchanters.Count + Guards.Count + Attackers.Count + PendingGuards.Count + PendingEnchanters.Count + PendingDispellers.Count == 0;
+}
+
+public sealed class GhostSign
+{
+    public int Seq, Player, Type;
+    public string Key = "";
+    public Tile At;
+}
+
 public sealed class GhostMode
 {
     public const int MaxGhostsPerPlayer = 8;
     readonly GhostData _d;
     readonly H5.Adventure.Engine.Adventure _g;
     public readonly List<Ghost> Ghosts = new();
-    public readonly List<GhostEffect> Effects = new();
+    public readonly List<GhostTarget> Targets = new();
+    public readonly List<GhostSign> Signs = new();
     /// <summary>Map player whose turn the ghosts are haunting; -1 when inactive.</summary>
     public int ActiveFor { get; private set; } = -1;
     long _turnStartMs;
+    int _nextId = 1, _signSeq;
+    bool _started;
 
     public GhostMode(GhostData data, H5.Adventure.Engine.Adventure game)
     {
         _d = data;
         _g = game;
-        // Haunted mines yield less; past zero the ghosts devour the owner's stock (skill text).
+        // 0044dac0: a haunted mine yields Σ over its active enchanters of T[L % 7][day % 7] + L / 7 less; no owner filter
+        // (0044e7c0 purges the owner's team's enchanters instead).
         game.MineIncomeHook = (obj, player, kind, amount) =>
         {
-            int loss = Effects.Where(e => e.Kind == "haunt" && e.Target == obj && e.Owner != player)
-                .Sum(e => GhostRules.HauntLoss(e.Level, _g.S.Day));
+            int loss = TargetOf(false, obj) is { Kind: "haunt" } t
+                ? t.Enchanters.Sum(e => Find(e.Ghost) is { } gh ? GhostRules.HauntLoss(gh.Level(GhostSkills.Haunt), _g.S.Day) : 0) : 0;
             int net = amount - loss;
             if (net >= 0) return net;
             var p = _g.S.Players.Find(x => x.Index == player);
             return p == null ? 0 : -Math.Min(-net, p.Purse[kind]);
         };
+        game.SoulstoneHook = Soulstone;
     }
 
     public GhostData Data => _d;
 
-    Ghost NewGhost(HeroState h)
+    Ghost? Find(int id) => Ghosts.Find(x => x.Id == id);
+
+    /// <summary>The ctor 00ca2a30: class start levels clamped to [1, MaxSkillLevel], experience at the threshold.</summary>
+    Ghost NewGhost(int owner, GhostClassDef cls, Tile pos)
     {
-        var cls = _d.ClassFor(h.Town);
-        var gh = new Ghost { HeroId = h.Id, Owner = h.Owner, Class = cls.Id };
+        var gh = new Ghost { Id = _nextId++, Owner = owner, Class = cls.Id, Pos = pos };
         int best = 0;
         foreach (var skill in GhostSkills.All)
         {
@@ -268,34 +298,70 @@ public sealed class GhostMode
             gh.Experience[skill] = GhostRules.ExperienceFor(_d, lvl);
             if (lvl > best) { best = lvl; gh.DefaultUpgrade = skill; }
         }
+        Ghosts.Add(gh);
         return gh;
     }
 
-    /// <summary>A new turn began: every human player except <paramref name="active"/> gets ghosts on its heroes.</summary>
-    public void BeginTurn(int active, IReadOnlySet<int> humanPlayers, long nowMs)
+    /// <summary>
+    /// The new-map start 0041ecd0 → 00bc8910: one ghost per player (player vf 0x190; taken as every human player), of the
+    /// player's race class (00ca13b0), at the player's first hero (vf 0xc4 list), else its first town.
+    /// </summary>
+    void StartGhosts(IReadOnlySet<int> humanPlayers)
     {
-        // The finished turn's revived energy that was not spent is stored.
-        foreach (var gh in Ghosts) { gh.Energy = gh.Available; gh.Revived = gh.RevivedSpent = 0; }
-        // Actions ordered during the previous turn take effect now.
-        foreach (var gh in Ghosts.Where(x => x.ActionPending)) ApplyAction(gh);
-
-        ActiveFor = active;
-        _turnStartMs = nowMs;
-        foreach (var h in _g.S.Heroes.Where(h => h.Alive && h.Owner != active && humanPlayers.Contains(h.Owner)))
+        foreach (var p in _g.S.Players.Where(p => p.Alive && humanPlayers.Contains(p.Index)).OrderBy(p => p.Index))
         {
-            var gh = Ghosts.Find(x => x.HeroId == h.Id);
-            if (gh == null)
-            {
-                if (Ghosts.Count(x => x.Owner == h.Owner) >= MaxGhostsPerPlayer) continue;
-                Ghosts.Add(gh = NewGhost(h));
-            }
-            gh.Pos = h.Pos;
+            Tile? pos = _g.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner == p.Index)?.Pos;
+            if (pos == null && _g.S.Towns.FirstOrDefault(t => t.Owner == p.Index) is { } town) pos = _g.Map.Objects[town.Object].Pos;
+            if (pos is { } at) NewGhost(p.Index, _d.ClassFor(p.Race), at);
         }
-        foreach (var gh in Ghosts.Where(x => x.Owner != active)) gh.Revived = GhostRules.Revive(_d, 0);
-        foreach (var gone in Ghosts.Where(x => _g.S.Hero(x.HeroId) == null).ToList()) Dismiss(gone);
     }
 
-    /// <summary>Energy revived grows with the duration of the enemy turn (00ca1790).</summary>
+    /// <summary>
+    /// Soulstone 00a82c40 (type 0xc): fewer than 8 ghosts → 00a82570 adds one of a class the player does not own yet
+    /// (00ca1c90; any class when it owns them all) and GHOST_NEW_GAINED flies, else GHOST_CANT_TAKE_TOO_MANY.
+    /// </summary>
+    bool Soulstone(int player, Tile at)
+    {
+        if (Ghosts.Count(x => x.Owner == player) >= MaxGhostsPerPlayer)
+        {
+            Sign(player, "GHOST_CANT_TAKE_TOO_MANY", at, 0);
+            return false;
+        }
+        var owned = Ghosts.Where(x => x.Owner == player).Select(x => x.Class).ToHashSet();
+        var free = _d.Classes.Where(c => !owned.Contains(c.Id)).ToList();
+        if (free.Count == 0) free = _d.Classes.ToList();
+        var cls = free.Count == 0 ? new GhostClassDef { Id = "GHOST_CLASS_NONE" } : free[_g.S.Rng.Next(free.Count)];
+        var gh = NewGhost(player, cls, at);
+        if (ActiveFor >= 0 && player != ActiveFor) gh.Revived = GhostRules.Revive(_d, 0);
+        Sign(player, "GHOST_NEW_GAINED", at, 2);
+        return true;
+    }
+
+    void Sign(int player, string key, Tile at, int type)
+    {
+        Signs.Add(new GhostSign { Seq = ++_signSeq, Player = player, Key = key, At = at, Type = type });
+        if (Signs.Count > 64) Signs.RemoveAt(0);
+    }
+
+    /// <summary>A new turn began: the per-turn processing of every target (0044ecd0), then the waiting players' revive.</summary>
+    public void BeginTurn(int active, IReadOnlySet<int> humanPlayers, long nowMs)
+    {
+        if (!_started) { _started = true; StartGhosts(humanPlayers); }
+        foreach (var t in Targets.ToList()) Process(t);
+        Targets.RemoveAll(t => t.Empty);
+        ActiveFor = active;
+        _turnStartMs = nowMs;
+        foreach (var gh in Ghosts)
+        {
+            // 00ca1890 → 00ca1790: energy and the bar maximum SET to the revive amount, unspent energy is lost; the
+            // attacking flag cleared.
+            gh.Revived = gh.Owner == active ? 0 : GhostRules.Revive(_d, 0);
+            gh.Spent = 0;
+            gh.Attacking = false;
+        }
+    }
+
+    /// <summary>The revive grows with the duration of the enemy turn (00ca1790: Base + whole minutes · PerMinute).</summary>
     public bool Regenerate(long nowMs)
     {
         if (ActiveFor < 0) return false;
@@ -312,9 +378,7 @@ public sealed class GhostMode
     bool Spend(Ghost gh, int amount)
     {
         if (amount < 0 || amount > gh.Available) return false;
-        int fromRevived = Math.Min(amount, gh.Revived - gh.RevivedSpent);
-        gh.RevivedSpent += fromRevived;
-        gh.Energy -= amount - fromRevived;
+        gh.Spent += amount;
         return true;
     }
 
@@ -339,15 +403,52 @@ public sealed class GhostMode
         gh.Experience[skill] = GhostRules.ExperienceFor(_d, gh.Level(skill));
     }
 
+    /// <summary>
+    /// 00ca2cc0: <paramref name="n"/> levels, each from the skill of the target's curse type when above 1, else the
+    /// highest level above 1, a random one among ties.
+    /// </summary>
+    void LoseLevels(Ghost gh, int n, string? preferred)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            string? skill = preferred != null && gh.Level(preferred) > 1 ? preferred : null;
+            if (skill == null)
+            {
+                int top = GhostSkills.All.Max(gh.Level);
+                if (top <= 1) return;
+                var tied = GhostSkills.All.Where(s => gh.Level(s) == top).ToList();
+                skill = tied[tied.Count == 1 ? 0 : _g.S.Rng.Next(tied.Count)];
+            }
+            LoseLevel(gh, skill);
+        }
+    }
+
+    static string? SkillOf(string kind) => kind switch
+    {
+        "haunt" => GhostSkills.Haunt, "curse" => GhostSkills.Curse, "possess" => GhostSkills.Possess, _ => null,
+    };
+
+    int TeamOf(int player) => _g.S.Players.Find(p => p.Index == player)?.Team ?? -1 - player;
+    /// <summary>The ghost's vf 8 = 00ca1740: the two players' teams (vf 0x14) differ.</summary>
+    bool Enemies(int a, int b) => TeamOf(a) != TeamOf(b);
+    bool EnemyGhost(int ghostId, Ghost of) => Find(ghostId) is { } x && Enemies(x.Owner, of.Owner);
+
+    GhostTarget? TargetOf(bool hero, int id) => Targets.Find(t => t.IsHero == hero && t.Id == id);
+
+    int OwnerOf(GhostTarget t) => t.IsHero ? _g.S.Hero(t.Id)?.Owner ?? -1 : _g.S.Town(t.Id)?.Owner ?? _g.S.Obj(t.Id)?.Owner ?? -1;
+
+    Tile PosOf(GhostTarget t) => t.IsHero ? _g.S.Hero(t.Id)?.Pos ?? default : _g.Map.Objects[t.Id].Pos;
+
     public string? Command(int player, JsonObject c)
     {
         if (ActiveFor < 0 || player == ActiveFor) return "ghost mode is not active for you";
-        var gh = Ghosts.Find(x => x.HeroId == (int?)c["hero"] && x.Owner == player);
+        var gh = Ghosts.Find(x => x.Id == (int?)c["ghost"] && x.Owner == player);
         if (gh == null) return "no such ghost";
         switch ((string?)c["action"])
         {
             case "move":
             {
+                if (gh.Attacking) return Refuse(gh, "GHOST_CANNOT_MOVE_ATTACKING", gh.Pos, 0);
                 var to = new Tile((int)c["x"]!, (int)c["y"]!, (int?)c["floor"] ?? gh.Pos.Floor);
                 var f = _g.Map.Floor(to.Floor);
                 if (f == null || !f.InBounds(to.X, to.Y)) return "outside the map";
@@ -359,7 +460,7 @@ public sealed class GhostMode
                     cost += GhostRules.MoveCost(_d, gh.Level(GhostSkills.Speed), dx != 0 && dy != 0);
                     cur = new Tile(cur.X + dx, cur.Y + dy, to.Floor);
                 }
-                if (!Spend(gh, cost)) return "not enough energy";
+                if (!Spend(gh, cost)) return Refuse(gh, "GHOST_NOT_ENOUGH_ENERGY", gh.Pos, 0);
                 gh.Pos = to;
                 return null;
             }
@@ -368,7 +469,6 @@ public sealed class GhostMode
                 var skill = (string?)c["skill"] ?? gh.DefaultUpgrade;
                 if (!GhostSkills.All.Contains(skill)) return "invalid ghost skill";
                 if (gh.Level(skill) >= _d.MaxSkillLevel) return "skill at maximum";
-                // Default investment: what the next level still needs.
                 int need = GhostRules.ExperienceFor(_d, gh.Level(skill) + 1) - (gh.Experience.TryGetValue(skill, out var e) ? e : 0);
                 int amount = (int?)c["amount"] ?? need;
                 if (amount > gh.Available) return "not enough energy";
@@ -382,170 +482,209 @@ public sealed class GhostMode
                 return null;
             }
             case "dismiss":
-                Dismiss(gh);
+                Purge(gh.Id);
+                Ghosts.Remove(gh);
                 return null;
-            case "haunt":
-            case "possess":
+            case "touch":
+            case "dispel":
             case "guard":
             {
-                int obj = (int)c["object"]!;
-                if (obj < 0 || obj >= _g.Map.Objects.Count) return "no such object";
-                var o = _g.Map.Objects[obj];
-                if (!Near(gh.Pos, o.Pos)) return "too far";
-                var action = (string)c["action"]!;
-                switch (action)
+                bool hero = c["hero"] != null;
+                int id = (int?)(hero ? c["hero"] : c["object"]) ?? -1;
+                string kind;
+                if (hero)
                 {
-                    case "haunt" when o.Kind != ObjectKind.Mine: return "Can't haunt this object";
-                    case "possess" when o.Kind != ObjectKind.Monster: return "Can't possess this monster";
-                    case "guard" when ObjectOwner(obj) != player: return "Can't guard this object";
+                    if (_g.S.Hero(id) is not { Alive: true }) return "no such hero";
+                    kind = "curse";
                 }
-                if (Effects.Find(e => e.Kind == "guard" && e.Target == obj && e.Owner != player && !Allied(e.Owner, player)) is { } guard)
+                else
                 {
-                    // An enemy ghost guards the object: the touch becomes an attack decided by Devour.
-                    if (!Spend(gh, _d.TouchObjectCost)) return "not enough energy";
-                    return DevourContest(gh, guard) ? Order(gh, action, obj, paid: true) : null;
+                    if (id < 0 || id >= _g.Map.Objects.Count || _g.S.Obj(id) is { Removed: true }) return "no such object";
+                    kind = _g.Map.Objects[id].Kind == ObjectKind.Monster ? "possess" : "haunt";
                 }
-                return Order(gh, action, obj);
-            }
-            case "curse":
-            case "dispel":
-            {
-                int heroId = (int)c["target"]!;
-                var h = _g.S.Hero(heroId);
-                if (h == null || !Near(gh.Pos, h.Pos)) return "too far";
-                bool friendly = h.Owner == player || Allied(h.Owner, player);
-                var action = (string)c["action"]! == "curse" && friendly ? "dispel" : (string)c["action"]!;
-                if (action == "dispel" && !friendly) return "Can't dispel this object";
-                if (action == "curse" && friendly) return "Can't curse this hero";
-                if (action == "curse" && Effects.Any(e => e.Kind == "curse" && e.Target == heroId && e.Owner == player)) return "Can't curse this hero";
-                return Order(gh, action, heroId);
+                var t = TargetOf(hero, id) ?? new GhostTarget { IsHero = hero, Id = id, Kind = kind };
+                if (!Near(gh.Pos, PosOf(t))) return "too far";   // GAP: the touch trigger (CEventGhostCollision) not traced
+                var err = Touch(gh, t, (string)c["action"]! switch { "dispel" => 0xf2, "guard" => 0xf3, _ => 0 });
+                if (err == null && !Targets.Contains(t)) Targets.Add(t);
+                return err;
             }
             default: return "unknown ghost action";
         }
     }
 
-    /// <summary>Orders the ghost's single action (effective next turn), paying the touch cost.</summary>
-    string? Order(Ghost gh, string action, int target, bool paid = false)
+    string Refuse(Ghost gh, string key, Tile at, int type)
     {
-        if (!paid && !Spend(gh, _d.TouchObjectCost)) return "Not enough energy";
-        ClearEffect(gh);
-        gh.Action = action;
-        gh.ActionTarget = target;
-        gh.ActionPending = true;
+        Sign(gh.Owner, key, at, type);
+        return key;
+    }
+
+    /// <summary>The touch handler 0044ed60 (CGhostEnchanted vf 0x1c) with the ghost's mode (vf 0x40: 0, 0xf2 dispel, 0xf3 guard).</summary>
+    string? Touch(Ghost gh, GhostTarget t, int mode)
+    {
+        var at = PosOf(t);
+        if (mode == 0)
+        {
+            // 0044d7c0: an owned target must not be the ghost's team's; then neither pending nor active already.
+            int owner = OwnerOf(t);
+            if ((owner >= 1 && !Enemies(owner, gh.Owner)) || t.PendingEnchanters.Contains(gh.Id) || t.Enchanters.Any(e => e.Ghost == gh.Id))
+                return Refuse(gh, t.Kind switch { "curse" => "GHOST_CANT_CURSE", "possess" => "GHOST_CANT_POSSESS", _ => "GHOST_CANT_HAUNT" }, at, 1);
+        }
+        else if (mode == 0xf2)
+        {
+            // vf 0x10 = 0044d750: some active enchanter is the ghost's enemy; not already dispelling.
+            if (!t.Enchanters.Any(e => EnemyGhost(e.Ghost, gh)) || t.PendingDispellers.Contains(gh.Id))
+                return Refuse(gh, "GHOST_CANT_DISPEL", at, 1);
+        }
+        else if (t.Guards.Contains(gh.Id) || t.PendingGuards.Contains(gh.Id))   // vf 0xc = 0044d560
+            return Refuse(gh, "GHOST_CANT_GUARD", at, 1);
+        if (!Spend(gh, _d.TouchObjectCost)) return Refuse(gh, "GHOST_NOT_ENOUGH_ENERGY", at, 0);
+        // vf 8 = 0044d890: an enemy guard holds the target → the ghost attacks it (resolved by the next processing).
+        if (!gh.Attacking && t.Guards.Any(x => EnemyGhost(x, gh)))
+        {
+            gh.Attacking = true;
+            t.Attackers.Add(gh.Id);
+            Sign(gh.Owner, "GHOST_ATTACKED", at, 2);
+        }
+        switch (mode)
+        {
+            case 0:
+                t.PendingEnchanters.Add(gh.Id);
+                Sign(gh.Owner, t.Kind switch { "curse" => "GHOST_CURSE", "possess" => "GHOST_POSSESS", _ => "GHOST_HAUNT" }, at, 2);
+                break;
+            case 0xf2:
+                t.PendingDispellers.Add(gh.Id);
+                Sign(gh.Owner, "GHOST_DISPELED", at, 2);
+                break;
+            default:
+                t.PendingGuards.Add(gh.Id);
+                Sign(gh.Owner, "GHOST_GUARDED", at, 2);
+                break;
+        }
         return null;
     }
 
-    void ApplyAction(Ghost gh)
+    /// <summary>The per-turn processing 0044ecd0 (CGhostEnchanted vf 0x20), in the exe's order.</summary>
+    void Process(GhostTarget t)
     {
-        gh.ActionPending = false;
-        switch (gh.Action)
+        // 0044def0: every attacker meets an enemy guard (0044d8b0) in a Devour contest.
+        foreach (int aid in t.Attackers.ToList())
         {
-            case "haunt":
-                Effects.Add(new GhostEffect { Kind = "haunt", Target = gh.ActionTarget, Owner = gh.Owner, HeroIdOfGhost = gh.HeroId, Level = gh.Level(GhostSkills.Haunt) });
-                break;
-            case "possess":
-                Effects.Add(new GhostEffect { Kind = "possess", Target = gh.ActionTarget, Owner = gh.Owner, HeroIdOfGhost = gh.HeroId, Level = gh.Level(GhostSkills.Possess) });
-                break;
-            case "guard":
-                Effects.Add(new GhostEffect { Kind = "guard", Target = gh.ActionTarget, Owner = gh.Owner, HeroIdOfGhost = gh.HeroId, Level = gh.Level(GhostSkills.Devour) });
-                break;
-            case "curse" when _g.S.Hero(gh.ActionTarget) is { } h:
+            if (Find(aid) is not { } a) continue;
+            int gid = t.Guards.FirstOrDefault(x => EnemyGhost(x, a), -1);
+            if (Find(gid) is not { } g) continue;
+            if (DevourContest(a, g)) t.Guards.Remove(gid);
+            else
             {
-                int pen = GhostRules.CursePenalty(gh.Level(GhostSkills.Curse));
-                h.Attack -= pen; h.Defence -= pen; h.SpellPower -= pen; h.Knowledge -= pen;
-                Effects.Add(new GhostEffect { Kind = "curse", Target = h.Id, Owner = gh.Owner, HeroIdOfGhost = gh.HeroId, Level = gh.Level(GhostSkills.Curse), Penalty = pen });
-                break;
-            }
-            case "dispel" when _g.S.Hero(gh.ActionTarget) is { } h:
-            {
-                var curses = Effects.Where(e => e.Kind == "curse" && e.Target == h.Id).ToList();
-                foreach (var e in curses)
-                {
-                    Uncurse(h, e);
-                    // Revenge: the cursing ghost loses levels (00ca1430); taken from its default upgrade skill.
-                    if (Ghosts.Find(x => x.HeroId == e.HeroIdOfGhost) is { } enemy)
-                        for (int i = GhostRules.RevengeLevels(_d, _g.S.Rng, gh.Level(GhostSkills.Revenge), curses.Count); i > 0; i--)
-                            LoseLevel(enemy, enemy.DefaultUpgrade);
-                }
-                gh.Action = null;
-                break;
+                t.PendingGuards.Remove(aid);
+                t.PendingEnchanters.Remove(aid);
+                t.PendingDispellers.Remove(aid);
             }
         }
+        t.Attackers.Clear();
+        // 0044e140: each pending dispeller removes every enemy active enchanter; each loses Revenge(dispeller, 1) levels.
+        foreach (int did in t.PendingDispellers)
+        {
+            if (Find(did) is not { } d) continue;
+            foreach (var e in t.Enchanters.Where(e => EnemyGhost(e.Ghost, d)).ToList())
+            {
+                RemoveEnchanter(t, e);
+                if (Find(e.Ghost) is { } victim)
+                    LoseLevels(victim, GhostRules.RevengeLevels(_d, _g.S.Rng, d.Level(GhostSkills.Revenge), 1), SkillOf(t.Kind));
+            }
+        }
+        t.PendingDispellers.Clear();
+        // 0044ea50 / 0044eb90: the pending enchanters and guards become active.
+        foreach (int id in t.PendingEnchanters)
+            if (Find(id) is { } gh) AddEnchanter(t, gh);
+        t.PendingEnchanters.Clear();
+        t.Guards.AddRange(t.PendingGuards.Where(id => !t.Guards.Contains(id)));
+        t.PendingGuards.Clear();
+        // 0044e7c0: enchanters of the target's owner's team drop off.
+        int owner = OwnerOf(t);
+        if (owner >= 1)
+            foreach (var e in t.Enchanters.Where(e => Find(e.Ghost) is { } x && !Enemies(x.Owner, owner)).ToList()) RemoveEnchanter(t, e);
+    }
+
+    void AddEnchanter(GhostTarget t, Ghost gh)
+    {
+        var e = new GhostEnchanter { Ghost = gh.Id };
+        if (t.Kind == "curse" && t.IsHero && _g.S.Hero(t.Id) is { } h)
+        {
+            // 00ca1580 max(1, L / 2); which primary skills it lowers is not traced (UNVERIFIED: all four).
+            e.Penalty = GhostRules.CursePenalty(gh.Level(GhostSkills.Curse));
+            h.Attack -= e.Penalty; h.Defence -= e.Penalty; h.SpellPower -= e.Penalty; h.Knowledge -= e.Penalty;
+        }
+        t.Enchanters.Add(e);
+    }
+
+    void RemoveEnchanter(GhostTarget t, GhostEnchanter e)
+    {
+        if (e.Penalty != 0 && t.IsHero && _g.S.Hero(t.Id) is { } h)
+        {
+            h.Attack += e.Penalty; h.Defence += e.Penalty; h.SpellPower += e.Penalty; h.Knowledge += e.Penalty;
+        }
+        t.Enchanters.Remove(e);
+    }
+
+    /// <summary>0044e920: a ghost leaves every list of every target.</summary>
+    void Purge(int id)
+    {
+        foreach (var t in Targets)
+        {
+            foreach (var e in t.Enchanters.Where(e => e.Ghost == id).ToList()) RemoveEnchanter(t, e);
+            t.Guards.Remove(id); t.Attackers.Remove(id); t.PendingGuards.Remove(id); t.PendingEnchanters.Remove(id); t.PendingDispellers.Remove(id);
+        }
+        Targets.RemoveAll(t => t.Empty);
     }
 
     /// <summary>
-    /// Ghost-versus-ghost contest (00ca1ef0): both roll Devour dice, re-rolled up to 10 times on a tie.
-    /// The loser loses a level of its default upgrade skill and, if it was the guard, its guard. TODO(exe):
-    /// the exact loser penalty (the exe also rolls Revenge here).
+    /// 00ca1ef0: both roll Devour (vf 0x64 = 00ca1da0), re-rolled while tied, at most 10 times; the attacker wins only
+    /// when strictly higher. The loser loses Revenge(the winner's Revenge, 1) levels, the winner Revenge(the loser's, 2)
+    /// (00ca2fa0 / 00ca2db0), and the loser's energy is spent to zero.
     /// </summary>
-    bool DevourContest(Ghost attacker, GhostEffect guard)
+    bool DevourContest(Ghost attacker, Ghost defender)
     {
-        var defender = Ghosts.Find(x => x.HeroId == guard.HeroIdOfGhost);
-        if (defender == null) { Effects.Remove(guard); return true; }
         int a = 0, d = 0;
         for (int i = 0; i < 10 && a == d; i++)
         {
             a = GhostRules.Dice(_g.S.Rng, attacker.Level(GhostSkills.Devour), _d.DevourDiceSize);
             d = GhostRules.Dice(_g.S.Rng, defender.Level(GhostSkills.Devour), _d.DevourDiceSize);
         }
-        if (a > d)
-        {
-            LoseLevel(defender, defender.DefaultUpgrade);
-            Effects.Remove(guard);
-            defender.Action = null;
-            return true;
-        }
-        LoseLevel(attacker, attacker.DefaultUpgrade);
-        return false;
+        var (win, lose) = a > d ? (attacker, defender) : (defender, attacker);
+        int lost = GhostRules.RevengeLevels(_d, _g.S.Rng, win.Level(GhostSkills.Revenge), 1);
+        int won = GhostRules.RevengeLevels(_d, _g.S.Rng, lose.Level(GhostSkills.Revenge), 2);
+        LoseLevels(lose, lost, null);
+        LoseLevels(win, won, null);
+        lose.Spent = lose.Revived;
+        return a > d;
     }
-
-    void ClearEffect(Ghost gh)
-    {
-        foreach (var e in Effects.Where(e => e.HeroIdOfGhost == gh.HeroId).ToList())
-        {
-            if (e.Kind == "curse" && _g.S.Hero(e.Target) is { } h) Uncurse(h, e);
-            else Effects.Remove(e);
-        }
-        gh.Action = null;
-        gh.ActionPending = false;
-    }
-
-    void Dismiss(Ghost gh)
-    {
-        ClearEffect(gh);
-        Ghosts.Remove(gh);
-    }
-
-    void Uncurse(HeroState h, GhostEffect e)
-    {
-        h.Attack += e.Penalty; h.Defence += e.Penalty; h.SpellPower += e.Penalty; h.Knowledge += e.Penalty;
-        Effects.Remove(e);
-    }
-
-    int ObjectOwner(int obj) => _g.S.Town(obj)?.Owner ?? _g.S.Obj(obj)?.Owner ?? -1;
-
-    bool Allied(int a, int b) => _g.S.Players.Find(p => p.Index == a) is { } pa && _g.S.Players.Find(p => p.Index == b) is { } pb && pa.Team == pb.Team;
 
     static bool Near(Tile a, Tile b) => a.Floor == b.Floor && Math.Abs(a.X - b.X) <= 1 && Math.Abs(a.Y - b.Y) <= 1;
 
     /// <summary>
-    /// Possession when a neutral stack on map object <paramref name="obj"/> is attacked (0044d920,
-    /// 0044db60): the player with the largest total Possess level on it rolls Σ(level d4) against the
-    /// creature's resistance dice. Returns the controlling player, or -1 when the stack is not possessed.
+    /// Possession when the neutral stack on map object <paramref name="obj"/> is attacked by <paramref name="attacker"/>
+    /// (0044d920, 0044db60): among the players (vf 0x6c == 1, taken as every ghost owner) not on the attacker's team,
+    /// the one whose active enchanters there have the largest Σ Possess level (the lowest index on a tie); then for each
+    /// of its ghosts in turn the creature rolls (1 + 2·upgraded + tier) d4 against the ghost's Possess d4 (008c0540) —
+    /// the first roll the creature loses possesses the stack. Returns that player, or -1.
     /// </summary>
-    public int RollPossession(int obj, string creature, GameDatabase core, Rng rng)
+    public int RollPossession(int obj, int attacker, string creature, GameDatabase core, Rng rng)
     {
-        var byPlayer = Effects.Where(e => e.Kind == "possess" && e.Target == obj)
-            .GroupBy(e => e.Owner).Select(g => (Player: g.Key, Level: g.Sum(e => e.Level))).ToList();
-        if (byPlayer.Count == 0) return -1;
-        var best = byPlayer.OrderByDescending(x => x.Level).ThenBy(x => x.Player).First();
+        if (TargetOf(false, obj) is not { Kind: "possess" } t) return -1;
+        var mine = t.Enchanters.Select(e => Find(e.Ghost)).OfType<Ghost>().Where(x => Enemies(x.Owner, attacker)).ToList();
+        if (mine.Count == 0) return -1;
+        var best = mine.GroupBy(x => x.Owner).Select(g => (Player: g.Key, Sum: g.Sum(x => x.Level(GhostSkills.Possess))))
+            .OrderByDescending(x => x.Sum).ThenBy(x => x.Player).First().Player;
         core.Creatures.TryGetValue(creature, out var def);
-        int resist = GhostRules.Dice(rng, GhostRules.PossessResistDice(def), 4);
-        int ghost = GhostRules.Dice(rng, best.Level, 4);
-        return resist < ghost ? best.Player : -1;
+        foreach (var gh in mine.Where(x => x.Owner == best))
+        {
+            int resist = GhostRules.Dice(rng, GhostRules.PossessResistDice(def), 4);
+            if (resist < GhostRules.Dice(rng, gh.Level(GhostSkills.Possess), 4)) return best;
+        }
+        return -1;
     }
 
-    /// <summary>A possessed stack fights with doubled attack and defence (Possess skill text).</summary>
+    /// <summary>A possessed stack fights with doubled attack and defence (Possess skill text; the combat side not traced).</summary>
     public static void ApplyPossession(BattleState battle, int side)
     {
         foreach (var u in battle.Units.Where(u => u.Side == side && !u.IsWarMachine))
@@ -555,7 +694,7 @@ public sealed class GhostMode
         }
     }
 
-    /// <summary>What a player sees of ghost mode: its own ghosts fully; other ghosts on explored tiles.</summary>
+    /// <summary>What a player sees of ghost mode: its own ghosts fully; other ghosts on explored tiles; its signs.</summary>
     public JsonObject ViewFor(int me, AdvMap map)
     {
         var mine = _g.S.Players.Find(p => p.Index == me);
@@ -564,13 +703,13 @@ public sealed class GhostMode
         {
             bool own = gh.Owner == me;
             if (!own && (mine == null || !ViewFilter.Sees(map, mine, gh.Pos))) continue;
-            var o = new JsonObject { ["hero"] = gh.HeroId, ["owner"] = gh.Owner, ["class"] = gh.Class, ["x"] = gh.Pos.X, ["y"] = gh.Pos.Y, ["floor"] = gh.Pos.Floor };
+            var o = new JsonObject { ["ghost"] = gh.Id, ["owner"] = gh.Owner, ["class"] = gh.Class, ["x"] = gh.Pos.X, ["y"] = gh.Pos.Y, ["floor"] = gh.Pos.Floor };
             if (own)
             {
                 o["energy"] = gh.Available;
                 o["revived"] = gh.Revived;
+                o["attacking"] = gh.Attacking;
                 o["default"] = gh.DefaultUpgrade;
-                if (gh.Action != null) { o["action"] = gh.Action; o["target"] = gh.ActionTarget; o["pending"] = gh.ActionPending; }
                 var lv = new JsonObject();
                 var xp = new JsonObject();
                 foreach (var skill in GhostSkills.All)
@@ -584,13 +723,30 @@ public sealed class GhostMode
             ghosts.Add(o);
         }
         var effects = new JsonArray();
-        foreach (var e in Effects.Where(e => e.Owner == me || (e.Kind == "curse" && _g.S.Hero(e.Target)?.Owner == me)))
-            effects.Add(new JsonObject { ["kind"] = e.Kind, ["target"] = e.Target, ["owner"] = e.Owner, ["level"] = e.Level });
+        foreach (var t in Targets)
+        {
+            bool ownTarget = OwnerOf(t) == me;
+            JsonArray Mine(IEnumerable<int> ids) => new(ids.Where(id => Find(id)?.Owner == me).Select(id => (JsonNode)id).ToArray());
+            var enchanters = Mine(t.Enchanters.Select(e => e.Ghost));
+            var o = new JsonObject
+            {
+                ["kind"] = t.Kind, [t.IsHero ? "hero" : "object"] = t.Id,
+                ["enchanters"] = enchanters, ["pending"] = Mine(t.PendingEnchanters), ["guards"] = Mine(t.Guards.Concat(t.PendingGuards)),
+                ["dispelling"] = Mine(t.PendingDispellers),
+            };
+            if (ownTarget) o["enemyEnchanters"] = t.Enchanters.Count(e => Find(e.Ghost) is { } x && Enemies(x.Owner, me));
+            if (enchanters.Count + ((JsonArray)o["pending"]!).Count + ((JsonArray)o["guards"]!).Count + ((JsonArray)o["dispelling"]!).Count > 0 || ownTarget)
+                effects.Add(o);
+        }
+        var signs = new JsonArray();
+        foreach (var s in Signs.Where(s => s.Player == me))
+            signs.Add(new JsonObject { ["seq"] = s.Seq, ["key"] = s.Key, ["type"] = s.Type, ["x"] = s.At.X, ["y"] = s.At.Y, ["floor"] = s.At.Floor });
         return new JsonObject
         {
             ["activeFor"] = ActiveFor,
             ["ghosts"] = ghosts,
             ["effects"] = effects,
+            ["signs"] = signs,
             ["maxLevel"] = _d.MaxSkillLevel,
             ["energyPerLevel"] = _d.EnergyPerLevel,
             ["touchCost"] = _d.TouchObjectCost,

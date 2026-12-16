@@ -130,6 +130,8 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     /// <summary>Sends the clients what changed on the host's map (script edits, random objects, spawns).</summary>
     MapSyncSender? _mapSync;
     GhostMode? _ghosts;
+    /// <summary>The host's Ghost Mode rules (null when the option is off).</summary>
+    public GhostMode? Ghosts => _ghosts;
     /// <summary>
     /// Running interactive battles. Every player holds its own combat (CPlayer vf +0x8c; both side owners get it
     /// when it starts, 008545b0), so during the simultaneous phase several run at once while the other humans
@@ -439,7 +441,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         {
             "adv" => DoAdv(me, c["cmd"]),
             "battle" => DoBattle(side, c["cmd"]),
-            "ghost" => _ghosts == null ? "ghost mode is off" : MarkDirty(_ghosts.Command(me, c)),
+            "ghost" => _ghosts == null ? "ghost mode is off" : GhostCommand(me, c),
             "chat" => DoChat(side, (string?)c["text"]),
             "simul" => DoSimul(me, (string?)c["action"]),
             "save" => OrderSave(side, (string?)c["name"]),
@@ -452,6 +454,15 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
     }
 
     string? MarkDirty(string? err) { if (err == null) _dirty = true; return err; }
+
+    /// <summary>A ghost command: a refused touch still sends its flying sign (GHOST_CANT_*), so the views go out either way.</summary>
+    string? GhostCommand(int me, JsonObject c)
+    {
+        int signs = _ghosts!.Signs.Count == 0 ? 0 : _ghosts.Signs[^1].Seq;
+        var err = _ghosts.Command(me, c);
+        if (err == null || (_ghosts.Signs.Count > 0 && _ghosts.Signs[^1].Seq != signs)) _dirty = true;
+        return err;
+    }
 
     /// <summary>
     /// A client whose copy desynced asks for the whole state again (AdvNetCommands.Resync). The exe has no such path:
@@ -693,7 +704,7 @@ public sealed partial class AdventureNetSession : IGameSession, ITickableSession
         var state = _g.CreatePendingBattle(NextSeed());
         // Ghost Mode: a possessed neutral stack may be taken over by the ghosts when attacked.
         if (_ghosts != null && pb.DefenderHero < 0 && pb.DefenderObject >= 0 && pb.DefenderArmy.Count > 0
-            && _ghosts.RollPossession(pb.DefenderObject, pb.DefenderArmy[0].Creature, _g.Core, _g.S.Rng) >= 0)
+            && _ghosts.RollPossession(pb.DefenderObject, atk, pb.DefenderArmy[0].Creature, _g.Core, _g.S.Rng) >= 0)
             GhostMode.ApplyPossession(state, 1);
         // The combat AI's row follows the game difficulty and which sides are human (as QuickCombat.Resolve does).
         var ai = _battleAi is OriginalBattleAI o ? o.For(_g.S.Difficulty, new[] { IsHuman(atk), IsHuman(def) }, QuickCombat.RuneMoneyValues(_g)) : _battleAi;

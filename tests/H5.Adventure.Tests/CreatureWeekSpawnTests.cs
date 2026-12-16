@@ -129,6 +129,8 @@ public class CreatureWeekSpawnTests(Fixture f)
         var creature = g.Db.EnumName("CreatureType", 1)!;
         var node = g.Db.Stats.Node("adventure/Respawn/MonsterProbabilityPerCell")!;
         string old = node.Value;
+        ulong rng0 = g.S.Rng.S0;
+        int tracker0 = g.S.Tracker;
         try
         {
             node.Value = "0.01";
@@ -136,6 +138,9 @@ public class CreatureWeekSpawnTests(Fixture f)
         }
         finally { node.Value = old; }
         Assert.NotEmpty(g.S.SpawnedMonsters);
+        // The per-cell draws are world vf 0x94 → vf 0x20 (00991ac6): the version tracker, not the game RNG.
+        Assert.Equal(rng0, g.S.Rng.S0);
+        Assert.NotEqual(tracker0, g.S.Tracker);
         Assert.Equal(before + g.S.SpawnedMonsters.Count, map.Objects.Count);
         var cd = g.Core.Creatures[creature];
         foreach (var rec in g.S.SpawnedMonsters)

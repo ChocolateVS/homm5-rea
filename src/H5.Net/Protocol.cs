@@ -72,8 +72,10 @@ public static class ProtocolInfo
     /// 35: siege side towers shoot only at fort level 3 (00bfe590 00bfe838; built from level 1 as before); Consume Artifact's
     /// amount and ATB (00984a00 case 0x40, 009789b0).
     /// 36: dynamic battles: the host's clock runs the combat's timed states and sends their expiry as the battle command
-    /// <c>timeout</c> (<c>TimeoutCmd</c>); a duel room's combat turn speed is the setting <c>turn_speed</c>.</summary>
-    public const int Version = 36;
+    /// <c>timeout</c> (<c>TimeoutCmd</c>); a duel room's combat turn speed is the setting <c>turn_speed</c>.
+    /// 37: Ghost Mode as the exe: ghosts belong to players, not heroes (ghost commands and views carry <c>ghost</c> ids),
+    /// touches take a mode (touch / dispel / guard) and the views carry the targets' lists and the flying signs.</summary>
+    public const int Version = 37;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

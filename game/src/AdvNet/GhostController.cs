@@ -10,9 +10,12 @@ namespace H5Reborn.AdvNet;
 
 /// <summary>
 /// Ghost Mode on a networked adventure map (client side). While another player takes their turn,
-/// this player's heroes are represented by ghosts: drawn on the map with the ghost class character,
-/// moved by clicking a tile, and used on an adjacent object or hero by clicking it (mine → haunt,
-/// neutral stack → possess, own building → guard, enemy hero → curse, friendly hero → dispel). The
+/// this player's ghosts (one from the start, more from soulstones) are drawn on the map with the ghost
+/// class character, moved by clicking a tile, and touch an adjacent object or hero by clicking it: the
+/// target decides the enchantment (hero → curse, neutral stack → possess, anything else → haunt);
+/// Shift+click guards it, Ctrl+click dispels the enemy ghosts on it (our keys: the exe's mode buttons,
+/// SPELL_GHOST_GUARD / SPELL_GHOST_DISPELL, are not traced). The host's signs (GHOST_CURSE,
+/// GHOST_CANT_HAUNT, GHOST_NOT_ENOUGH_ENERGY, …) fly over the target. The
 /// stock GhostInfo screen (UI/GhostInfo) shows energy and skills; EnergyUP invests energy in a
 /// skill, clicking a skill makes it the default upgrade. Tab selects the next ghost, G opens the
 /// GhostInfo screen. The host validates and applies everything (src/H5.AdvNet GhostMode).
@@ -44,7 +47,7 @@ public partial class GhostController : Node
 
     IEnumerable<JsonObject> AllGhosts() => Ghosts?["ghosts"]?.AsArray().Select(n => n!.AsObject()) ?? Enumerable.Empty<JsonObject>();
     IEnumerable<JsonObject> MyGhosts() => AllGhosts().Where(g => (int)g["owner"]! == Me);
-    JsonObject? Selected => MyGhosts().FirstOrDefault(g => (int)g["hero"]! == _selected) ?? MyGhosts().FirstOrDefault();
+    JsonObject? Selected => MyGhosts().FirstOrDefault(g => (int)g["ghost"]! == _selected) ?? MyGhosts().FirstOrDefault();
 
     public override void _Process(double delta)
     {
@@ -57,13 +60,13 @@ public partial class GhostController : Node
         var seen = new HashSet<int>();
         foreach (var g in AllGhosts())
         {
-            int hero = (int)g["hero"]!;
-            seen.Add(hero);
-            if (!_views.TryGetValue(hero, out var view))
+            int id = (int)g["ghost"]!;
+            seen.Add(id);
+            if (!_views.TryGetValue(id, out var view))
             {
                 view = BuildGhost((string?)g["class"]);
                 _screen.World.AddChild(view);
-                _views[hero] = view;
+                _views[id] = view;
             }
             var tile = new Tile((int)g["x"]!, (int)g["y"]!, (int)g["floor"]!);
             var target = _screen.World.TileCenter(tile);
@@ -84,6 +87,21 @@ public partial class GhostController : Node
             _views.Remove(gone);
         }
         if (_info != null) FillInfo();
+        FlySigns();
+    }
+
+    int _signSeen;
+
+    /// <summary>The host's flying signs for this player (009c90b0 from 0044ed60 / 00a82c40), each once.</summary>
+    void FlySigns()
+    {
+        foreach (var n in Ghosts?["signs"]?.AsArray() ?? new JsonArray())
+        {
+            if (n is not JsonObject s || (int)s["seq"]! <= _signSeen) continue;
+            _signSeen = (int)s["seq"]!;
+            var tile = new Tile((int)s["x"]!, (int)s["y"]!, (int)s["floor"]!);
+            _screen.FlyTextAt(_screen.World.TileCenter(tile), Adventure.AdvTexts.Rpg((string)s["key"]!), reserveMs: 0);
+        }
     }
 
     Character BuildGhost(string? classId)
@@ -109,17 +127,27 @@ public partial class GhostController : Node
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mb when _info == null:
                 if (_screen.World.TileAtRay(_screen.World.Camera.ProjectRayOrigin(mb.Position), _screen.World.Camera.ProjectRayNormal(mb.Position)) is { } tile)
                 {
-                    ClickTile(tile);
+                    ClickTile(tile, mb.ShiftPressed ? "guard" : mb.CtrlPressed ? "dispel" : "touch");
                     GetViewport().SetInputAsHandled();
                 }
                 break;
         }
     }
 
-    /// <summary>Test hook: moves the selected ghost by an offset (as a map click would).</summary>
+    /// <summary>Test hook: moves the selected ghost by an offset (a move command, never a touch).</summary>
     public void DevMove(int dx, int dy)
     {
-        if (Selected is { } g) ClickTile(new Tile((int)g["x"]! + dx, (int)g["y"]! + dy, (int)g["floor"]!));
+        if (Selected is { } g) _net.Ghost(AdvNetCommands.GhostMove((int)g["ghost"]!, (int)g["x"]! + dx, (int)g["y"]! + dy, (int)g["floor"]!));
+    }
+
+    /// <summary>Test hook: the selected ghost touches an adjacent hero of this player (refused by the host: own team).</summary>
+    public void DevTouchOwnHero()
+    {
+        if (Selected is not { } g) return;
+        var at = new Tile((int)g["x"]!, (int)g["y"]!, (int)g["floor"]!);
+        if (_net.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Owner == Me && h.Pos.Floor == at.Floor
+                && Math.Abs(h.Pos.X - at.X) <= 1 && Math.Abs(h.Pos.Y - at.Y) <= 1 && h.Pos != at) is { } hero)
+            ClickTile(hero.Pos);
     }
 
     /// <summary>Test hook: opens/closes the GhostInfo screen.</summary>
@@ -129,43 +157,34 @@ public partial class GhostController : Node
 
     void CycleGhost()
     {
-        var mine = MyGhosts().Select(g => (int)g["hero"]!).ToList();
+        var mine = MyGhosts().Select(g => (int)g["ghost"]!).ToList();
         if (mine.Count == 0) return;
         int i = mine.IndexOf(_selected);
         _selected = mine[(i + 1) % mine.Count];
         if (Selected is { } g) _screen.World.Camera.CenterOn(new Tile((int)g["x"]!, (int)g["y"]!, (int)g["floor"]!));
     }
 
-    /// <summary>Uses the selected ghost on an adjacent object/hero at the tile, or moves it there.</summary>
-    void ClickTile(Tile tile)
+    /// <summary>Touches an adjacent hero / object at the tile with the selected ghost, or moves it there.</summary>
+    void ClickTile(Tile tile, string mode = "touch")
     {
         if (Selected is not { } g) return;
-        int hero = (int)g["hero"]!;
+        int id = (int)g["ghost"]!;
         var at = new Tile((int)g["x"]!, (int)g["y"]!, (int)g["floor"]!);
         bool adjacent = at.Floor == tile.Floor && Math.Abs(at.X - tile.X) <= 1 && Math.Abs(at.Y - tile.Y) <= 1 && at != tile;
-        var s = _net.Replica.View;
         if (adjacent)
         {
-            if (s.Heroes.FirstOrDefault(h => h.Alive && h.Pos == tile) is { } h)
+            if (_net.Replica.View.Heroes.FirstOrDefault(h => h.Alive && h.Pos == tile) is { } h)
             {
-                bool friendly = h.Owner == Me || SameTeam(h.Owner);
-                _net.Ghost(AdvNetCommands.GhostTouch(hero, friendly ? "dispel" : "curse", h.Id));
+                _net.Ghost(AdvNetCommands.GhostTouch(id, mode, h.Id, hero: true));
                 return;
             }
             if (ObjectAt(tile) is { } obj)
             {
-                var o = _net.Replica.Map.Map.Objects[obj];
-                string? action = o.Kind switch
-                {
-                    ObjectKind.Mine when ObjOwner(obj) != Me => "haunt",
-                    ObjectKind.Monster => "possess",
-                    _ when ObjOwner(obj) == Me => "guard",
-                    _ => null,
-                };
-                if (action != null) { _net.Ghost(AdvNetCommands.GhostTouch(hero, action, obj)); return; }
+                _net.Ghost(AdvNetCommands.GhostTouch(id, mode, obj, hero: false));
+                return;
             }
         }
-        _net.Ghost(AdvNetCommands.GhostMove(hero, tile.X, tile.Y, tile.Floor));
+        _net.Ghost(AdvNetCommands.GhostMove(id, tile.X, tile.Y, tile.Floor));
     }
 
     int? ObjectAt(Tile t)
@@ -174,14 +193,6 @@ public partial class GhostController : Node
         for (int i = 0; i < objs.Count; i++)
             if (objs[i].Pos == t || objs[i].ActiveTiles.Contains(t) || objs[i].BlockedTiles.Contains(t)) return i;
         return null;
-    }
-
-    int ObjOwner(int obj) => _net.Replica.View.Town(obj)?.Owner ?? _net.Replica.View.Obj(obj)?.Owner ?? -1;
-
-    bool SameTeam(int other)
-    {
-        var s = _net.Replica.View;
-        return s.Players.Find(p => p.Index == Me) is { } a && s.Players.Find(p => p.Index == other) is { } b && a.Team == b.Team;
     }
 
     // ---------------------------------------------------------------- GhostInfo screen
@@ -202,7 +213,7 @@ public partial class GhostController : Node
                 desc.GuiInput += ev =>
                 {
                     if (ev is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } && Selected is { } g)
-                        _net.Ghost(new JsonObject { ["$t"] = "ghost", ["action"] = "default", ["hero"] = (int)g["hero"]!, ["skill"] = skill });
+                        _net.Ghost(new JsonObject { ["$t"] = "ghost", ["action"] = "default", ["ghost"] = (int)g["ghost"]!, ["skill"] = skill });
                 };
         }
         _info.GuiInput += ev =>
@@ -222,19 +233,19 @@ public partial class GhostController : Node
     void Upgrade(string skill)
     {
         if (Selected is not { } g) return;
-        _net.Ghost(AdvNetCommands.GhostUpgrade((int)g["hero"]!, skill));
+        _net.Ghost(AdvNetCommands.GhostUpgrade((int)g["ghost"]!, skill));
     }
 
     void FillInfo()
     {
         if (_info == null || Selected is not { } g) return;
-        var hero = _net.Replica.View.Heroes.FirstOrDefault(h => h.Id == (int)g["hero"]!);
+        var cls = _data.Classes.Find(c => c.Id == (string?)g["class"]);
         int energy = (int?)g["energy"] ?? 0;
         int max = (int?)Ghosts?["maxLevel"] ?? _data.MaxSkillLevel;
-        _info.Find("Info/HeroHeader")?.SetValue("HeroName", hero?.Name ?? "");
+        _info.Find("Info/HeroHeader")?.SetValue("HeroName", cls?.Name ?? "");
         _info.Find("Info/HeroStats")?.SetValue("", energy.ToString());
         if (_info.Find("Info/Energy") is { } bar)
-            SetFill(bar, Math.Clamp(energy / (float)Math.Max(1, GhostRules.Revive(_data, 0) * 3), 0f, 1f));
+            SetFill(bar, Math.Clamp(energy / (float)Math.Max(1, (int?)g["revived"] ?? 1), 0f, 1f));   // 00ca1790: the bar maximum +0x2c = the revive amount
         string def = (string?)g["default"] ?? "";
         for (int i = 0; i < GhostSkills.All.Length; i++)
         {

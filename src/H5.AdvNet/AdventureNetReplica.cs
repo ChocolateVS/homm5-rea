@@ -23,12 +23,12 @@ public static class AdvNetCommands
     public static JsonNode ScriptAnswer(int id, bool yes) => new JsonObject { ["$t"] = "scriptui", ["id"] = id, ["yes"] = yes };
     /// <summary>CApproveSimultaneousConflict: the answer to a simultaneous-turns notice with <c>Approve</c> set.</summary>
     public static JsonNode SimultaneousApprove() => new JsonObject { ["$t"] = "simul", ["action"] = "approve" };
-    public static JsonNode GhostMove(int hero, int x, int y, int floor) =>
-        new JsonObject { ["$t"] = "ghost", ["action"] = "move", ["hero"] = hero, ["x"] = x, ["y"] = y, ["floor"] = floor };
-    public static JsonNode GhostUpgrade(int hero, string skill) => new JsonObject { ["$t"] = "ghost", ["action"] = "upgrade", ["hero"] = hero, ["skill"] = skill };
-    public static JsonNode GhostTouch(int hero, string action, int targetObjectOrHero) => action == "curse"
-        ? new JsonObject { ["$t"] = "ghost", ["action"] = action, ["hero"] = hero, ["target"] = targetObjectOrHero }
-        : new JsonObject { ["$t"] = "ghost", ["action"] = action, ["hero"] = hero, ["object"] = targetObjectOrHero };
+    public static JsonNode GhostMove(int ghost, int x, int y, int floor) =>
+        new JsonObject { ["$t"] = "ghost", ["action"] = "move", ["ghost"] = ghost, ["x"] = x, ["y"] = y, ["floor"] = floor };
+    public static JsonNode GhostUpgrade(int ghost, string skill) => new JsonObject { ["$t"] = "ghost", ["action"] = "upgrade", ["ghost"] = ghost, ["skill"] = skill };
+    /// <summary>A touch (0044ed60): <paramref name="mode"/> "touch" (curse / haunt / possess by the target), "dispel" or "guard".</summary>
+    public static JsonNode GhostTouch(int ghost, string mode, int target, bool hero) =>
+        new JsonObject { ["$t"] = "ghost", ["action"] = mode, ["ghost"] = ghost, [hero ? "hero" : "object"] = target };
 }
 
 /// <summary>Client copy of a battle this player fights; kept in lockstep with the host by state hash.</summary>

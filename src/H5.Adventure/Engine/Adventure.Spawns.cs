@@ -15,9 +15,11 @@ public sealed partial class Adventure
     /// The creature-week spawn, H5_Game.exe 009919a0 at the end of the weekly update 00993bf0 (the new week 00993cd0 →
     /// 00993bf0(1) and a week bought for days 2..7, 009949d0 → 00993bf0(0)): only in a creature week (00bcd640 of world
     /// +0x58 ≠ 0); RPGStats adventure/Respawn/MonsterProbabilityPerCell (00bcb3f0 +0xa4); per floor (world +0x30, in
-    /// order) the mask of <see cref="CreatureWeekSpawn.BuildMask"/> and the loop of <see cref="CreatureWeekSpawn.Run"/>.
+    /// order) the mask of <see cref="CreatureWeekSpawn.BuildMask"/> and the loop of <see cref="CreatureWeekSpawn.Run"/>,
+    /// whose per-cell draw is world vf 0x94 → vf 0x20 (00991ac6 / 00991ad0) = the version tracker (0050bcf0).
     /// Each spawn is a CAdvMapMonster (0x180 bytes, 004f06f0) of the week's creature with one stack of 2 × its WeeklyGrowth
-    /// (0089fbf0 +0xa8, custom amount: 004ee750(creature, 1, amount, 0, 0) draws nothing), courage 2 and mood 1 for every
+    /// (0089fbf0 +0xa8, custom amount: 004ee750(creature, 1, amount, 0, 0) draws nothing; param +0x24 = 0 → monster
+    /// +0x140 = DoesNotGrow (004f0a5f; the map loader 004effd0 copies the map record's DoesNotGrow +0x98 there), so it grows), courage 2 and mood 1 for every
     /// player (004f06f0 → vf 0x20(player, +0x20, +0x1c) = the per-player courage / mood setter of the script command
     /// 00429fb0), placed by 0041aad0 with the CountCoef scaling (0041aa40 → 004ef500, <see cref="ApplyNeutralCountCoef"/>).
     /// </summary>
@@ -41,7 +43,7 @@ public sealed partial class Adventure
                 S.Heroes.Where(h => h.Alive && h.Pos.Floor == fi).Select(h => (h.Pos.X, h.Pos.Y)).ToList(),
                 towns);
             var mask = CreatureWeekSpawn.BuildMask(f, Map.BorderSize, objs);
-            foreach (var sp in CreatureWeekSpawn.Run(mask, fi, p, NextRand32))
+            foreach (var sp in CreatureWeekSpawn.Run(mask, fi, p, TrackerDraw))
             {
                 var rec = new SpawnedMonster { Index = Map.Objects.Count, X = sp.X, Y = sp.Y, Floor = fi, Rot = sp.Facing, Creature = creature };
                 S.SpawnedMonsters.Add(rec);

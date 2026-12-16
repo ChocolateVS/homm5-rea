@@ -225,16 +225,22 @@ public partial class AdvNetDevDriver : Node
             case 0 when _stepT > 8:
                 Log($"ghosts: {g?["ghosts"]?.ToJsonString()}");
                 Shot("ghost_map");
-                gc.DevMove(2, 0);
+                gc.DevMove(-1, 0);
                 _ghostPhase = 1; _stepT = 0;
                 break;
             case 1 when _stepT > 4:
                 Log($"after move: {g?["ghosts"]?.ToJsonString()}");
                 Shot("ghost_moved");
-                gc.DevToggleInfo();
+                gc.DevTouchOwnHero();   // refused (own team): the GHOST_CANT_CURSE sign flies
                 _ghostPhase = 2; _stepT = 0;
                 break;
-            case 2 when _stepT > 3:
+            case 2 when _stepT > 1.5:
+                Log($"signs: {g?["signs"]?.ToJsonString()}");
+                Shot("ghost_sign");
+                gc.DevToggleInfo();
+                _ghostPhase = 3; _stepT = 0;
+                break;
+            case 3 when _stepT > 3:
                 Shot("ghost_info");
                 Finish();
                 break;
