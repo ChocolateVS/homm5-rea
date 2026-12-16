@@ -74,7 +74,11 @@ public static class CampaignMenu
                 Child(block, "CampaignDescView")?.SetText("<menu_small>" + c.Comment);
             }
             UpdateSetup(menu, profile);
-            ApplyVisualStates(panel);
+            // No visual-state pass at creation: CWindowMSButton keeps the data's State (+0x114) without running its
+            // VisualOnEnterState (constructor 00b94cf0, group registration 00b91cc0 / 00b91450, msg_window_deactivate
+            // 00b923e0 only reset the sub-state); only SetState 00b933b0 and the press handlers 00b924d0 / 00b929f0 run
+            // it. MMH55's three tab lists (Campaign_H5 / _H5A1 / _H5A2) therefore all keep Visible = true until a tab
+            // is clicked.
             // 0069a920 (submenu shown): with the message flag set, a message box with the UIGameRoot related texts
             // SELECT_CAMPAIGN — the standard set's submenu (mode +0x4c = 0) T_NEW_CAMPAIGN_HEADER / _TEXT, the
             // user-campaign one (mode 1) T_CAMPAIGN_COMPLETE_HEADER / _TEXT — then the flag is cleared.
@@ -224,21 +228,6 @@ public static class CampaignMenu
                 Options.OptionsStore.Set(DifficultyVar, i.ToString());
                 Options.OptionsStore.Save();
             };
-        }
-    }
-
-    /// <summary>
-    /// MMH55's MenuPanel groups the campaigns under tab buttons (Btn_Campaign_H5/H5A1/H5A2, one radio
-    /// group) whose visual states show or hide their list (VisualOnEnterState → UI_SHOW_WINDOW). The
-    /// current state's commands are applied when the panel opens (inferred: the UI engine's initial
-    /// visual-state pass was not traced), so no list shows until a tab is chosen.
-    /// </summary>
-    static void ApplyVisualStates(Node root)
-    {
-        foreach (var c in root.GetChildren())
-        {
-            if (c is UiNode n && n.Window.ButtonStates.Count > n.State && n.Window.ButtonStates[n.State].OnVisualEnter.Count > 0) n.SetState(n.State);
-            ApplyVisualStates(c);
         }
     }
 
