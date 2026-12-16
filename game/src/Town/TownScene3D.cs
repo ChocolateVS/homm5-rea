@@ -53,7 +53,9 @@ public partial class TownScene3D : Node3D
         var xdb = Game.Instance.Xdb;
         var desc = xdb.Load(DescPath).Root!;
         LoadLightmaps((string?)desc.Element("uid"));
-        foreach (var item in desc.Element("objects")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+        // Locators first: building effects placed by ShowLevel below look theirs up by name.
+        var items = (desc.Element("objects")?.Elements("Item") ?? Enumerable.Empty<XElement>()).ToList();
+        foreach (var item in items.Where(IsLocator).Concat(items.Where(i => !IsLocator(i))))
         {
             // Objects are either separate xdbs or inline ("#n:inline(ArenaEnvObject)") children of the item.
             var href = (string?)item.Attribute("href") ?? "";
@@ -103,6 +105,10 @@ public partial class TownScene3D : Node3D
     }
 
     // ------------------------------------------------------------------ objects
+
+    static bool IsLocator(XElement item) =>
+        ((string?)item.Attribute("href") ?? "").Contains("(ArenaLocObject)", StringComparison.OrdinalIgnoreCase)
+        || item.Elements().FirstOrDefault()?.Name.LocalName == "ArenaLocObject";
 
     void AddEnv(XElement obj, string objPath)
     {
@@ -154,7 +160,7 @@ public partial class TownScene3D : Node3D
         b.Root.AddChild(node);
         b.Current = node;
         foreach (var (fx, locator) in effects)
-            EffectPlayer.Play(fx, node, LocatorTransform(node, locator));
+            EffectPlayer.Play(fx, node, LocatorTransform(node, locator) ?? SceneLocator(b.Root.Transform * node.Transform, locator));
         b.Pick = BuildPickBody(node, b.Name);
         if (b.Pick != null) b.Root.AddChild(b.Pick);
     }
@@ -295,6 +301,15 @@ public partial class TownScene3D : Node3D
         return null;
     }
 
+    /// <summary>
+    /// A building effect's Locator that is no bone of the model: the scene's ArenaLocObject of that name (every town's
+    /// building effects name one, e.g. Fortress Dwelling7_Locator), as the desc-level effects are placed (00a85f20 looks
+    /// the name up with 00bd1150 among the scene's objects); returned relative to the building model (its scene
+    /// transform <paramref name="model"/>). Unknown names: the model origin.
+    /// </summary>
+    Transform3D? SceneLocator(Transform3D model, string locator) =>
+        !string.IsNullOrEmpty(locator) && Locators.TryGetValue(locator, out var t) ? model.AffineInverse() * t : null;
+
     static StaticBody3D? BuildPickBody(Node3D node, string name)
     {
         var meshes = node.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().ToList();
@@ -323,9 +338,12 @@ public partial class TownScene3D : Node3D
     {
         var href = (string?)fx.Element("Effect")?.Attribute("href");
         if (string.IsNullOrEmpty(href)) return;
-        // Scene effects are authored at their locator's position in the exported scene;
-        // without the locator table they play at the origin (the exported frame).
-        EffectPlayer.Play(href, parent);
+        // The ArenaDesc effect list (desc +0x6c, 0x18-byte entries): CArenaTownObjectSet's fill (00a85f20, flag bit 2) finds
+        // the entry's Locator by name (00bd1150) and places the effect at that object's matrix (vf 0) plus the set's offset
+        // (+0x50..0x58, zero for the town screen); an entry without a locator plays at the scene origin.
+        var loc = (string?)fx.Element("Locator");
+        Transform3D? at = !string.IsNullOrEmpty(loc) && Locators.TryGetValue(loc, out var t) ? t : null;
+        EffectPlayer.Play(href, parent, at);
     }
 
     // ------------------------------------------------------------------ lights
