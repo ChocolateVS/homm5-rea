@@ -523,6 +523,44 @@ public class GrailTests(Fixture f)
         foreach (var o in obelisks) g.InteractWithObject(h, o.Index);
         Assert.Equal(Engine.Adventure.PuzzlePieces, g.PuzzlePiecesOpen(p));
     }
+
+    /// <summary>
+    /// 00b02740: the visit is marked first; with no puzzle (a map without Graal spots, 00b053cb) or the puzzle's Tear of
+    /// Asha no longer live (00b0535d) message [3] flies instead of the puzzle log entry.
+    /// </summary>
+    [Fact]
+    public void ObelisksWithoutALiveTearFlyTheMessage()
+    {
+        var g = f.NewGame("A2M13");
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        var obelisks = g.Map.Objects.Where(o => o.Shared.Type == "BUILDING_OBELISK").ToList();
+        Assert.True(obelisks.Count >= 2);
+        Assert.NotNull(g.S.Grail);
+        List<ObjectVisited> Visit(Map.MapObject o)
+        {
+            h.Pos = o.ActiveTiles.First();
+            return g.Apply(new MoveHeroCmd(h.Id, h.Pos) { Player = h.Owner }).Events.OfType<ObjectVisited>().ToList();
+        }
+        // Dug up and carried: still counts.
+        g.S.GrailFound = true;
+        h.Artifacts.Add(Engine.Adventure.GrailArtifact);
+        var ev = Visit(obelisks[0]);
+        Assert.Contains(ev, e => e.What.StartsWith("obelisk:"));
+        // Built into a town (no hero holds it): the message, the visit marked.
+        h.Artifacts.Remove(Engine.Adventure.GrailArtifact);
+        ev = Visit(obelisks[1]);
+        Assert.Contains(ev, e => e.What == "fly:3");
+        Assert.DoesNotContain(ev, e => e.What.StartsWith("obelisk:"));
+        Assert.Contains(obelisks[1].Index, p.VisitedObjects);
+        // No puzzle at all.
+        g.S.Grail = null;
+        g.S.GrailFound = false;
+        p.VisitedObjects.Remove(obelisks[0].Index);
+        ev = Visit(obelisks[0]);
+        Assert.Contains(ev, e => e.What == "fly:3");
+        Assert.Contains(obelisks[0].Index, p.VisitedObjects);
+    }
 }
 
 /// <summary>Seer Hut quests (A2S4: bring an artifact; A2S2: assemble an army).</summary>

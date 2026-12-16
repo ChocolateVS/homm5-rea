@@ -251,6 +251,46 @@ public class AdventureSpellTests(Fixture f)
     /// 0x43) needs the whole day's movement and less than full mana, fills the mana (+ 2 · level for
     /// HERO_SPEC_DARK_ACOLYTE) and ends the hero's day.
     /// </summary>
+    /// <summary>
+    /// 00b54770: each single-entry perk puts its entry in the book with the perk as its source (vf 0xec(entry, perk));
+    /// Power of Haste / Stone the mass versions (FUN_00a33eb0(0x18 / 0x19)).
+    /// </summary>
+    [SkippableTheory]
+    [InlineData("HERO_SKILL_HOLY_CHARGE", "SPELL_HOLY_CHARGE")]
+    [InlineData("HERO_SKILL_PRAYER", "SPELL_PRAYER")]
+    [InlineData("HERO_SKILL_CONSUME_CORPSE", "SPELL_CONSUME_CORPSE")]
+    [InlineData("HERO_SKILL_DEMONIC_STRIKE", "SPELL_DEMONIC_STRIKE")]
+    [InlineData("HERO_SKILL_DEATH_SCREAM", "SPELL_DEATH_SCREAM")]
+    [InlineData("HERO_SKILL_MULTISHOT", "SPELL_MULTISHOT")]
+    [InlineData("HERO_SKILL_IMBUE_ARROW", "SPELL_IMBUE_ARROW")]
+    [InlineData("HERO_SKILL_MAGIC_BOND", "SPELL_ABILITY_MAGIC_BOND")]
+    [InlineData("HERO_SKILL_MELT_ARTIFACT", "SPELL_ABILITY_MELT_ARTIFACT")]
+    [InlineData("HERO_SKILL_ENCOURAGE", "SPELL_ENCOURAGE")]
+    [InlineData("HERO_SKILL_FIRE_AFFINITY", "SPELL_SUMMON_ELEMENTALS")]
+    [InlineData("HERO_SKILL_SPIRIT_LINK", "SPELL_SPIRIT_LINK")]
+    [InlineData("HERO_SKILL_COUNTERSPELL", "SPELL_ABILITY_COUNTERSPELL")]
+    [InlineData("HERO_SKILL_UNSUMMON", "SPELL_ABILITY_UNSUMMON")]
+    [InlineData("HERO_SKILL_TELEPORT_ASSAULT", "SPELL_TELEPORT")]
+    [InlineData("HERO_SKILL_SHAKE_GROUND", "SPELL_EARTHQUAKE")]
+    [InlineData("HERO_SKILL_REFRESH_RUNE", "SPELL_ABILITY_REFRESH_RUNE")]
+    [InlineData("HERO_SKILL_RUNIC_ARMOR", "SPELL_CELESTIAL_SHIELD")]
+    [InlineData("HERO_SKILL_POWERFULL_BLOW", "SPELL_EFFECT_POWERFULL_BLOW")]
+    [InlineData("HERO_SKILL_POWER_OF_HASTE", "SPELL_MASS_HASTE")]
+    [InlineData("HERO_SKILL_POWER_OF_STONE", "SPELL_MASS_STONESKIN")]
+    public void SingleEntryPerkPutsItsEntryInTheBook(string perk, string spell)
+    {
+        var g = f.NewGame();
+        Require.That(g.Core.Spell(spell) != null, $"{spell} in this data set");
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == g.Current.Index && x.Class != "HERO_CLASS_BARBARIAN");
+        h.Perks.Remove(perk);
+        h.Spells.Remove(spell);
+        h.SpellSources.Remove(spell);
+        g.ScriptLearnPerk(h, perk);
+        Assert.Contains(spell, g.BookSpells(h));
+        Assert.Contains(perk, h.SpellSources[spell]);
+        Assert.Contains(g.BookEntries(h), e => e.Spell == spell && e.Sources.Contains(perk));
+    }
+
     [Fact]
     public void DarkRitualFillsTheManaForTheDay()
     {

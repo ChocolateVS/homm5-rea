@@ -350,14 +350,23 @@ public sealed partial class Adventure
     /// hero (00ce14d0 → 009c90e0); else marked (vf 0x100), the world's puzzle (vf 0x108) counts the visit (vf 0xc =
     /// 00a7f880, returning the pieces it opened) and a CObeliskLogEntry (ctor 0043c9e0: +0x14 that count, +0x18 the hero)
     /// goes to the player's log, whose handler (005a8114) opens the puzzle map with those pieces fading
-    /// ("obelisk:&lt;opened&gt;"). TODO(exe): the paths with no puzzle object (00b053cb) or 004e9280 false (00b0535d) also fly a
-    /// message; when the world has no puzzle is not traced — ours always counts the visit.
+    /// ("obelisk:&lt;opened&gt;"). The visit is marked first (00b05276); then two paths fly messagesFileRef[3] instead:
+    /// no puzzle (world vf 0x108 = world +0x124 null, 00b053cb) — the map init 009960e0 makes the CPuzzleMap (00a7fc50)
+    /// only when the map has Graal spots — and the puzzle's Tear of Asha gone (00b0535d): puzzle vf 0x18 = 00a7f7e0 gives
+    /// its own position (+8), vf 0x10 = 00a7fa50(that position, radius 0) its artifact object (+0x1c) while that is live,
+    /// 004e9280 tests it — the found Tear is a live object while a hero carries it, so ours takes it as gone once it was
+    /// dug up and no live hero holds a Tear of Asha (built into a town, or lost with its hero).
     /// </summary>
     void VisitObelisk(HeroState h, PlayerState p, MapObject o)
     {
         if (p.VisitedObjects.Contains(o.Index)) { Emit(new ObjectVisited(h.Id, o.Index, "fly:3")); return; }
         int before = PuzzlePiecesOpen(p);
         p.VisitedObjects.Add(o.Index);
+        if (S.Grail == null || S.GrailFound && !S.Heroes.Any(x => x.Alive && x.Owner >= 0 && (x.Artifacts.Contains(GrailArtifact) || x.Backpack.Contains(GrailArtifact))))
+        {
+            Emit(new ObjectVisited(h.Id, o.Index, "fly:3"));
+            return;
+        }
         Emit(new ObjectVisited(h.Id, o.Index, "obelisk:" + (PuzzlePiecesOpen(p) - before)));
     }
 

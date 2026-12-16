@@ -559,6 +559,36 @@ public sealed partial class Adventure
     /// Master perk (FUN_00a344c0: FUN_00a33cf0(spell) = the perk) is this one, its mass version (FUN_00a33eb0, when not 0)
     /// is collected, then all are learned. Empowered Spells (case 0x46): the same over FUN_00a34060.
     /// </summary>
+    /// <summary>
+    /// The perks of 00b54770 that put one fixed entry in the book (hero vf 0xec(entry, perk); the pushed constants of the
+    /// disassembly 00b5483d..00b557fd, spell / skill enums from the exe): the combat abilities (school SPECIAL, offered
+    /// by the combat book's special bookmark), Dark Ritual (cast on the map) and the combat spells Summon Elementals,
+    /// Teleport, Earthquake and Celestial Shield, which the combat book then casts with mana like any entry.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> PerkBookEntry = new Dictionary<string, string>
+    {
+        ["HERO_SKILL_HOLY_CHARGE"] = "SPELL_HOLY_CHARGE",                    // 0x37 → 0x35
+        ["HERO_SKILL_PRAYER"] = "SPELL_PRAYER",                             // 0x38 → 0x36
+        ["HERO_SKILL_CONSUME_CORPSE"] = "SPELL_CONSUME_CORPSE",             // 0x3a → 0x39
+        ["HERO_SKILL_DEMONIC_STRIKE"] = "SPELL_DEMONIC_STRIKE",             // 0x3c → 0x38
+        ["HERO_SKILL_DEATH_SCREAM"] = "SPELL_DEATH_SCREAM",                 // 0x3f → 0x3b
+        ["HERO_SKILL_MULTISHOT"] = "SPELL_MULTISHOT",                       // 0x40 → 0x3d
+        ["HERO_SKILL_IMBUE_ARROW"] = "SPELL_IMBUE_ARROW",                   // 0x42 → 0x3e
+        ["HERO_SKILL_MAGIC_BOND"] = "SPELL_ABILITY_MAGIC_BOND",             // 0x43 → 0x3f
+        ["HERO_SKILL_MELT_ARTIFACT"] = "SPELL_ABILITY_MELT_ARTIFACT",       // 0x44 → 0x40
+        ["HERO_SKILL_DARK_RITUAL"] = SpellAbilityDarkRitual,                // 0x47 → 0x43
+        ["HERO_SKILL_ENCOURAGE"] = "SPELL_ENCOURAGE",                       // 0x4b → 0x34
+        ["HERO_SKILL_FIRE_AFFINITY"] = "SPELL_SUMMON_ELEMENTALS",           // 0x61 → 0x2b
+        ["HERO_SKILL_SPIRIT_LINK"] = "SPELL_SPIRIT_LINK",                   // 0x6c → 0x3a
+        ["HERO_SKILL_COUNTERSPELL"] = "SPELL_ABILITY_COUNTERSPELL",         // 0x84 → 0x41
+        ["HERO_SKILL_UNSUMMON"] = "SPELL_ABILITY_UNSUMMON",                 // 0x88 → 0x42
+        ["HERO_SKILL_TELEPORT_ASSAULT"] = "SPELL_TELEPORT",                 // 0x8a → 0x20
+        ["HERO_SKILL_SHAKE_GROUND"] = "SPELL_EARTHQUAKE",                   // 0x8b → 0x29
+        ["HERO_SKILL_REFRESH_RUNE"] = "SPELL_ABILITY_REFRESH_RUNE",         // 0x98 → 0x103
+        ["HERO_SKILL_RUNIC_ARMOR"] = "SPELL_CELESTIAL_SHIELD",              // 0xa6 → 0x22
+        ["HERO_SKILL_POWERFULL_BLOW"] = "SPELL_EFFECT_POWERFULL_BLOW",      // 0xaf → 0x131
+    };
+
     void PerkSpellsOnLearn(HeroState h, string id)
     {
         switch (id)
@@ -580,10 +610,15 @@ public sealed partial class Adventure
                 if (cand.Count > 0) LearnSpell(h, cand[S.Rng.Next(cand.Count)], force: true, source: id);
                 break;
             }
-            case "HERO_SKILL_DARK_RITUAL":
-                // 00b54770 case 0x47: vf 0xec(SPELL_ABILITY_DARK_RITUAL 0x43, the perk as its source). GAP: the other
-                // single-spell perks of that switch (Holy Charge, Prayer, … Shake Ground) are not given as book entries here.
-                LearnSpell(h, SpellAbilityDarkRitual, force: true, source: id);
+            case var single when PerkBookEntry.TryGetValue(single, out var entry):
+                // 00b54770: vf 0xec(entry, the perk as its source) — one book entry per perk (disassembly 00b5483d..00b557fd).
+                LearnSpell(h, entry, force: true, source: id);
+                break;
+            case "HERO_SKILL_POWER_OF_HASTE" or "HERO_SKILL_POWER_OF_STONE":
+                // Cases 0x8f / 0x90 (00b55053 / 00b55084): vf 0xec(FUN_00a33eb0(0x18 SPELL_HASTE / 0x19 SPELL_STONESKIN)) —
+                // the mass version's entry.
+                if (MassVersion(id == "HERO_SKILL_POWER_OF_HASTE" ? "SPELL_HASTE" : "SPELL_STONESKIN") is { } m)
+                    LearnSpell(h, m, force: true, source: id);
                 break;
             case "HERO_SKILL_ABSOLUTE_WIZARDY":
                 for (int lvl = 1; lvl <= 5; lvl++)
