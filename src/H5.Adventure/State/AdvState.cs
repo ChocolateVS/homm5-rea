@@ -814,6 +814,12 @@ public sealed class PendingBattle
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HeroDef? VirtualHeroDef;
+    /// <summary>
+    /// StartCombat's arena argument when it names an AdvMapTownCombat (the ambush's arena struct +8, 00a152c0): the ambush
+    /// loader 00854e10 then builds the record's walls (00854540). Null otherwise (a flyby arena is not traced).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Arena;
 }
 
 /// <summary>A choice the engine is waiting for (neutral join offer, treasure chest gold/exp…).</summary>

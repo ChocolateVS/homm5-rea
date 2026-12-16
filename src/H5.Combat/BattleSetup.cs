@@ -164,7 +164,7 @@ public static class BattleSetup
     /// </summary>
     public static ArenaCellHeights? CellHeightsOf(GameDatabase db, BattleState s)
     {
-        var t = s.Siege != null ? (db.TownCombat.TryGetValue(s.Siege.Town, out var town) ? town.Heights : null)
+        var t = s.Siege != null ? (db.SiegeLayout(s.Siege.Town, s.Siege.Arena) is { } town ? town.Heights : null)
             : s.Arena != null && db.Arenas.TryGetValue(s.Arena, out var arena) ? arena.Heights : null;
         return t != null && t.Width == s.Width + 4 && t.Height == s.Height + 2 ? t : null;
     }

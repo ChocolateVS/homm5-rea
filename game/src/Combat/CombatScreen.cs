@@ -124,7 +124,7 @@ public partial class CombatScreen : Control
         var stateArena = Session.Battle.State.Arena;
         var st = Session.Battle.State;
         ArenaDefinition definition;
-        if (st.Siege is { } siege && Game.Instance.Db.TownCombat.TryGetValue(siege.Town, out var layout))
+        if (st.Siege is { } siege && Game.Instance.Db.SiegeLayout(siege.Town, siege.Arena) is { } layout)
             definition = ArenaDefinition.FromScenery(siege.Scenery ?? layout.Scenery!, layout.MountX, layout.MountY, st.Width, st.Height);
         else
             definition = CombatLauncher.ArenaOverride is { } devArena ? ArenaDefinition.Load(devArena) : !string.IsNullOrEmpty(stateArena) ? ArenaDefinition.Load(stateArena) : ArenaDefinition.Load(PickArena(Session.Seed));

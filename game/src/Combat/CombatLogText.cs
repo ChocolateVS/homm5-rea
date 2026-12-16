@@ -42,7 +42,7 @@ public static class CombatLogText
     static string? BuildingName(CombatScreen s, SiegeBuilding b)
     {
         var siege = s.Session.Battle.State.Siege;
-        if (siege == null || !Game.Instance.Db.TownCombat.TryGetValue(siege.Town, out var layout) || b.DefIndex < 0 || b.DefIndex >= layout.Buildings.Count) return null;
+        if (siege == null || Game.Instance.Db.SiegeLayout(siege.Town, siege.Arena) is not { } layout || b.DefIndex < 0 || b.DefIndex >= layout.Buildings.Count) return null;
         var name = Game.Instance.Xdb.ReadText(layout.Buildings[b.DefIndex].NameText, null)?.Trim();
         return string.IsNullOrEmpty(name) ? null : name;
     }

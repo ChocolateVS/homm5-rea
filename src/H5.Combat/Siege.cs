@@ -29,6 +29,13 @@ public sealed class SiegeSetup
     public int GuardPostDefenders;
     /// <summary>Guard Post creature (exe FUN_00cd0a30: BaseCreatureToPlace or its first upgrade offered by the town); null = BaseCreatureToPlace.</summary>
     public string? GuardPostCreature;
+    /// <summary>
+    /// StartCombat's AdvMapTownCombat arena (an ambush, CCreateAmbushForHeroCmd → hero +0x31c list → 00b587b0 → loader
+    /// 00854e10): its file path. With one, 00854540 gives the combat the record's ArenaDesc and builds EVERY item of its
+    /// walls (+0x44) through 008543c0 at level 1 — no type filter, unlike a town's 00855080 — owned by the defender's army
+    /// (no town: <see cref="Town"/> TOWN_NO_TYPE, no moat damage). Null for a town's siege.
+    /// </summary>
+    public string? Arena;
 }
 
 /// <summary>One fortification piece on the battlefield.</summary>
@@ -59,6 +66,8 @@ public sealed class SiegeBuilding
 public sealed class SiegeState
 {
     public string Town = "";
+    /// <summary>The AdvMapTownCombat arena of an ambush (<see cref="SiegeSetup.Arena"/>), whose layout the buildings' DefIndex names; null = the town type's.</summary>
+    public string? Arena;
     public int FortLevel;
     public double TownLevelRatio = 1;
     /// <summary>Offset from the engine's internal siege grid to field cells (field = internal − offset).</summary>
@@ -102,10 +111,12 @@ public static class SiegeBuilder
 
     public static void Prepare(GameDatabase db, BattleState s, SiegeSetup setup)
     {
-        if (setup.FortLevel <= 0 || !db.TownCombat.TryGetValue(setup.Town, out var layout)) return;
+        if (setup.FortLevel <= 0 || db.SiegeLayout(setup.Town, setup.Arena) is not { } layout) return;
+        bool ambush = setup.Arena != null;
         var sg = new SiegeState
         {
             Town = setup.Town,
+            Arena = setup.Arena,
             FortLevel = Math.Clamp(setup.FortLevel, 1, 3),
             TownLevelRatio = TownLevelFactor(setup.TownLevel, setup.TownMaxLevel),
             ArenaDesc = layout.ArenaDesc,
@@ -122,7 +133,7 @@ public static class SiegeBuilder
         for (int i = 0; i < layout.Buildings.Count; i++)
         {
             var def = layout.Buildings[i];
-            if (!Present(def.Type, sg.FortLevel)) continue;
+            if (!ambush && !Present(def.Type, sg.FortLevel)) continue;
             if (def.Type == "MOAT")
             {
                 sg.Moat = def.BlockedTiles.Select(F).Where(s.InBounds).Distinct().ToList();

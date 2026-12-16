@@ -41,6 +41,20 @@ public sealed class GameDatabase
     public CombatArenaTable ArenaTable { get; private set; } = new();
     /// <summary>Siege layout per town type (TOWN_HEAVEN, …): walls, gate, towers, moat, siege arena.</summary>
     public Dictionary<string, TownCombatDef> TownCombat { get; private set; } = new();
+    /// <summary>The AdvMapTownCombat records under Arenas/ (StartCombat's arena), by <see cref="SiegeLoader.ArenaKey"/>.</summary>
+    public Dictionary<string, TownCombatDef> ArenaTownCombats { get; private set; } = new();
+
+    /// <summary>The <see cref="ArenaTownCombats"/> key of an xdb reference (StartCombat's arena), null when it names none.</summary>
+    public string? ArenaTownCombatKey(string xdbRef)
+    {
+        var key = SiegeLoader.ArenaKey(H5.Core.Xdb.XdbRef.Parse(xdbRef).Path);
+        return ArenaTownCombats.ContainsKey(key) ? key : null;
+    }
+
+    /// <summary>A battle's fortification layout: the arena record <paramref name="arena"/> when one is named, else the town type's.</summary>
+    public TownCombatDef? SiegeLayout(string town, string? arena) =>
+        !string.IsNullOrEmpty(arena) ? ArenaTownCombats.GetValueOrDefault(SiegeLoader.ArenaKey(arena))
+        : TownCombat.GetValueOrDefault(town);
     /// <summary>Fortification hit points by building type (WALL, GATE, BIG_TOWER, …).</summary>
     public Dictionary<string, ArenaBuildingStatsDef> ArenaBuildingStats { get; private set; } = new();
     /// <summary>Moat damage and effects per town type.</summary>
@@ -88,6 +102,7 @@ public sealed class GameDatabase
         db.Arenas = ArenaLoader.Load(db._x);
         db.ArenaTable = CombatArenaTable.Load(db._x);
         db.TownCombat = SiegeLoader.LoadTownCombat(db._x);
+        db.ArenaTownCombats = SiegeLoader.LoadArenaTownCombats(db._x);
         db.ArenaBuildingStats = SiegeLoader.LoadBuildingStats(db._x);
         db.Moats = SiegeLoader.LoadMoats(db._x);
         db._x = null!;

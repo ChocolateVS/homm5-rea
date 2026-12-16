@@ -301,8 +301,12 @@ public sealed partial class Adventure
     public void ScriptJoinArmy(HeroState h, List<Stack> creatures) => JoinArmy(h, creatures);
 
     /// <summary>Starts a battle like StartCombat/SiegeTown: the pending battle is resolved by the client or QuickCombat.</summary>
-    public void ScriptStartBattle(HeroState attacker, int defenderHero, int defenderObject, Tile where, List<Stack> army, bool siege) =>
+    /// <paramref name="arena"/>: StartCombat's arena; kept on the battle when it names an AdvMapTownCombat (<see cref="PendingBattle.Arena"/>).
+    public void ScriptStartBattle(HeroState attacker, int defenderHero, int defenderObject, Tile where, List<Stack> army, bool siege, string? arena = null)
+    {
         StartBattle(attacker, defenderHero, defenderObject, where, army, siege);
+        if (!string.IsNullOrEmpty(arena) && S.Battle != null) S.Battle.Arena = Core.ArenaTownCombatKey(arena);
+    }
 
     /// <summary>
     /// Puts a hero definition on the map for a player (DeployReserveHero, 004fedf0): the reserve's hero object — one never

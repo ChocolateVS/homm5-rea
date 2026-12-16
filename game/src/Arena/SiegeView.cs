@@ -51,7 +51,7 @@ public partial class SiegeView : Node3D
         Name = "Siege";
         _arena = arena;
         _state = state;
-        _layout = Game.Instance.Db.TownCombat[state.Siege!.Town];
+        _layout = Game.Instance.Db.SiegeLayout(state.Siege!.Town, state.Siege.Arena)!;
     }
 
     public override void _Ready()

@@ -391,8 +391,11 @@ public sealed partial class Adventure
                 else if (town != null && Player(town.Owner) is { Human: true }) defenderSetup.Placements = town.Placements;
             }
         }
-        var state = BattleSetup.Create(Core, attackerSetup, defenderSetup, seed, siege: town != null ? SiegeFor(town) : null,
-            ground: town == null ? ArenaGroundOf(pb) : null, week: S.MoonWeek, humanSides: QuickCombat.HumanSides(this));
+        // StartCombat's AdvMapTownCombat arena (an ambush, loader 00854e10 → 00854540): the record's walls, every item at
+        // level 1, for a defender without a town.
+        var ambushWalls = town == null && pb.Arena != null ? new SiegeSetup { Town = "TOWN_NO_TYPE", FortLevel = 1, Arena = pb.Arena } : null;
+        var state = BattleSetup.Create(Core, attackerSetup, defenderSetup, seed, siege: town != null ? SiegeFor(town) : ambushWalls,
+            ground: town == null && ambushWalls == null ? ArenaGroundOf(pb) : null, week: S.MoonWeek, humanSides: QuickCombat.HumanSides(this));
         state.Simulated = simulated;
         state.Heroes[0].Morale += att.NextBattleMorale; state.Heroes[0].Luck += att.NextBattleLuck;
         // Runes are paid from the owner's resources (exe FUN_00419f00 / FUN_00419ad0: the combat hero is the adventure hero).

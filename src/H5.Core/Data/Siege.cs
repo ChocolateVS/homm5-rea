@@ -160,35 +160,61 @@ internal static class SiegeLoader
             var combat = x.Resolve(root.Element("Combat"), path);
             if (combat == null || combat.Name.LocalName != "AdvMapTownCombat") continue;
             // The combat descriptor may live in its own file; hrefs inside it are relative to that file.
-            var combatFile = ResolvedFile(root.Element("Combat"), path);
-            var def = new TownCombatDef
-            {
-                Town = town,
-                SharedPath = path,
-                ArenaDesc = Abs(combat.Href("ArenaDesc"), combatFile),
-                GroundType = combat.Str("GroundType"),
-            };
-            var flyby = x.Resolve(combat.Element("ArenaMap"), combatFile);
-            if (flyby != null)
-            {
-                def.Scenery = Abs(flyby.Href("Scenery"), combatFile);
-                var mount = flyby.Element("MountPoint");
-                def.MountX = mount?.Element("Pos").Int("x") ?? 0;
-                def.MountY = mount?.Element("Pos").Int("y") ?? 0;
-                def.MountRot = mount.Dbl("Rot");
-                def.Heights = ArenaTerrainSampler.ForScene(x, flyby, combatFile, 18, 16);
-            }
-            foreach (var item in combat.Element("walls")?.Elements("Item") ?? Enumerable.Empty<XElement>())
-            {
-                var b = x.Resolve(item, combatFile);
-                if (b == null) continue;
-                var bFile = ResolvedFile(item, combatFile);
-                def.Buildings.Add(ReadBuilding(b, bFile));
-            }
+            var def = ReadCombat(x, combat, ResolvedFile(root.Element("Combat"), path));
+            def.Town = town;
+            def.SharedPath = path;
             // Several town models share a type (e.g. the Hill Castle variant has no layout of its own); keep the first.
             result.TryAdd(town, def);
         }
         return result;
+    }
+
+    /// <summary>
+    /// The AdvMapTownCombat records under Arenas/ by their file path (lower case, no leading slash): StartCombat's arena
+    /// argument (C6M5: /Arenas/CombatArena/FinalCombat/FinalCombat.(AdvMapTownCombat).xdb). The exe resolves the argument
+    /// to an SAdvMapTownCombat (00a152c0, arena struct +8) and the ambush battle builds every wall item of it (00854540).
+    /// </summary>
+    public static Dictionary<string, TownCombatDef> LoadArenaTownCombats(XdbLoader x)
+    {
+        var result = new Dictionary<string, TownCombatDef>();
+        foreach (var path in x.FileSystem.Enumerate("Arenas/")
+                     .Where(p => p.EndsWith(".(AdvMapTownCombat).xdb", StringComparison.OrdinalIgnoreCase)).Order())
+        {
+            var root = x.Load(path).Root;
+            if (root == null || root.Name.LocalName != "AdvMapTownCombat") continue;
+            result.TryAdd(ArenaKey(path), ReadCombat(x, root, path));
+        }
+        return result;
+    }
+
+    /// <summary>The key of <see cref="LoadArenaTownCombats"/> for a file path.</summary>
+    public static string ArenaKey(string path) => path.TrimStart('/').Replace('\\', '/').ToLowerInvariant();
+
+    static TownCombatDef ReadCombat(XdbLoader x, XElement combat, string combatFile)
+    {
+        var def = new TownCombatDef
+        {
+            ArenaDesc = Abs(combat.Href("ArenaDesc"), combatFile),
+            GroundType = combat.Str("GroundType"),
+        };
+        var flyby = x.Resolve(combat.Element("ArenaMap"), combatFile);
+        if (flyby != null)
+        {
+            def.Scenery = Abs(flyby.Href("Scenery"), combatFile);
+            var mount = flyby.Element("MountPoint");
+            def.MountX = mount?.Element("Pos").Int("x") ?? 0;
+            def.MountY = mount?.Element("Pos").Int("y") ?? 0;
+            def.MountRot = mount.Dbl("Rot");
+            def.Heights = ArenaTerrainSampler.ForScene(x, flyby, combatFile, 18, 16);
+        }
+        foreach (var item in combat.Element("walls")?.Elements("Item") ?? Enumerable.Empty<XElement>())
+        {
+            var b = x.Resolve(item, combatFile);
+            if (b == null) continue;
+            var bFile = ResolvedFile(item, combatFile);
+            def.Buildings.Add(ReadBuilding(b, bFile));
+        }
+        return def;
     }
 
     static ArenaBuildingDef ReadBuilding(XElement b, string file) => new()

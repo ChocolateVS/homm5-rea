@@ -260,7 +260,7 @@ public sealed partial class AdventureScripting
             }
             bool quick = left > 0 && !c.Arg(at).IsNil;
             World.PendingCombat = new PendingScriptCombat { Hero = h.DefId, FinishTrigger = finish, CombatScript = script, Arena = arena, AllowQuickCombat = quick };
-            Change(() => Game.ScriptStartBattle(h, enemy?.Id ?? -1, -1, h.Pos, army, siege: false));
+            Change(() => Game.ScriptStartBattle(h, enemy?.Id ?? -1, -1, h.Pos, army, siege: false, arena: arena));
             Emit("start_combat", ("hero", h.DefId), ("script", script), ("arena", arena));
         });
     }
