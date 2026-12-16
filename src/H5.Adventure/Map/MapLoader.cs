@@ -661,6 +661,10 @@ public sealed class MapLoader
             hi.DisplayName = name;
         else if (hi.Shared != null && string.IsNullOrEmpty(hi.DisplayName))
             hi.DisplayName = hi.Shared.Name;
+        // SFLB_CombineEditablesStep (009a9c40): mask bit 2 takes the map hero's BiographyFileRef (Editable +0x10), which
+        // 009aa5f0 reads into the hero (+0x78) — an empty or missing text gives an empty biography.
+        if ((e.Int("OverrideMask") & 2) != 0)
+            hi.Biography = files.ReadText(e.Element("Editable").Href("BiographyFileRef")) ?? "";
         return hi;
     }
 }

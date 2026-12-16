@@ -389,11 +389,15 @@ public partial class HeroScreen : Control
             }
         }
 
-        // Biography.
+        // Biography (006c1890): "biography" = the hero's text (vf 0x26c = 00b4d4d0, hero +0x78), set at creation (009aa5f0)
+        // from the combined Editable's BiographyFileRef (+0x10): the shared hero's Editable, or the map hero's with
+        // OverrideMask bit 2 (HeroState.Biography). The ref sits in <Editable>, not at the root (was read from the root:
+        // the page showed no biography).
         if (Find(panel, "Biography") is { } bio && Game.Instance.Heroes.TryGetValue(h.DefId, out var hd) && Game.Instance.Fs.Exists(hd.SourcePath))
         {
             var root = Game.Instance.Xdb.Load(hd.SourcePath).Root!;
-            var text = Game.Instance.Xdb.ReadText((string?)root.Element("BiographyFileRef")?.Attribute("href"), hd.SourcePath) ?? "";
+            var text = h.Biography ?? Game.Instance.Xdb.ReadText(
+                (string?)root.Element("Editable")?.Element("BiographyFileRef")?.Attribute("href"), hd.SourcePath) ?? "";
             foreach (var tv in bio.FindChildren("*", "", true, false).OfType<UiNode>().Where(n => n.Window.Type == "WindowTextView"))
             {
                 tv.SetValue("biography", text);

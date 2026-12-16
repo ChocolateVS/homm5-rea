@@ -272,6 +272,8 @@ public sealed class HeroInstance
 {
     public string SourcePath = "";
     public string DisplayName = "";
+    /// <summary>The map hero's own biography text when its OverrideMask has bit 2 (009a9c40), else null (the shared hero's).</summary>
+    public string? Biography;
     public HeroDef? Shared;
     public int Experience;
     public int Level;

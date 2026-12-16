@@ -745,6 +745,7 @@ public sealed partial class Adventure
         var h = new HeroState
         {
             Id = S.NextHeroId++, DefId = hi.Shared?.Id ?? "", Name = hi.DisplayName.Length > 0 ? hi.DisplayName : hi.Shared?.Name ?? "",
+            Biography = hi.Biography,
             Owner = owner, Pos = pos, Class = hi.Class, Town = hi.Town, Specialization = hi.Shared?.Specialization ?? "",
             Level = Math.Max(1, hi.Level), Experience = hi.Experience,
             Attack = hi.Attack, Defence = hi.Defence, SpellPower = hi.SpellPower, Knowledge = hi.Knowledge,

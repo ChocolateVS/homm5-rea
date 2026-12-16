@@ -283,6 +283,14 @@ public sealed class HeroState
     public int Id;
     public string DefId = "";
     public string Name = "";
+    /// <summary>
+    /// The biography text (hero +0x78, read by IHero vf 0x26c = 00b4d4d0 for the hero screen's "biography" value,
+    /// 006c1890) when it is not the shared hero's: a map hero whose OverrideMask has bit 2 takes the map hero's Editable
+    /// BiographyFileRef (SFLB_CombineEditablesStep 009a9c40; 009aa5f0 reads the combined Editable +0x10). Null: the shared
+    /// hero's Editable BiographyFileRef.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Biography;
     public int Owner = -1;
     public Tile Pos;
     public string Class = "";
