@@ -45,20 +45,35 @@ public partial class UiNode : Control
             if (MouseFilter == MouseFilterEnum.Ignore) MouseFilter = MouseFilterEnum.Pass;
         }
         SetProcess(HasFrameSequence());
-        if (UsesAdditive())
-        {
-            _additiveLayer = new AdditiveLayer { Name = "_Additive", DrawCallback = DrawAdditive };
-            AddChild(_additiveLayer);
-        }
         // 00a4e9d0 (the window draw): background, text, the visible children in child-vector order, then the
         // foreground — over the children. Godot draws a Control's own _Draw below its children, so the foreground
         // goes on an internal child kept behind every other child (InternalMode.Back: not in GetChildren()).
+        // CONVERT_TRANSPARENT_ADD drawables need their own canvas item (the additive blend material) but keep the
+        // same slot: an additive background on an internal front child, followed by the text on another front child
+        // (so the text stays over it); an additive foreground on an internal back child after the plain one.
+        if (UsesAdditive(foreground: false))
+        {
+            _additiveLayer = new AdditiveLayer { Name = "_Additive", DrawCallback = DrawAdditiveBackground };
+            AddChild(_additiveLayer, false, InternalMode.Front);
+            _textLayer = new AdditiveLayer { Name = "_Text", DrawCallback = c => DrawText(c, CurrentVisual()), Material = null };
+            AddChild(_textLayer, false, InternalMode.Front);
+        }
         if (HasForeground())
         {
             _foregroundLayer = new AdditiveLayer { Name = "_Foreground", DrawCallback = DrawForeground, Material = null };
             AddChild(_foregroundLayer, false, InternalMode.Back);
+            if (UsesAdditive(foreground: true))
+            {
+                _additiveFgLayer = new AdditiveLayer { Name = "_AdditiveFg", DrawCallback = DrawAdditiveForeground };
+                AddChild(_additiveFgLayer, false, InternalMode.Back);
+            }
         }
     }
+
+    // The layer that draws the text over an additive background (null: the text is drawn by _Draw).
+    readonly Control? _textLayer;
+    // The layer that draws an additive foreground over the children.
+    readonly Control? _additiveFgLayer;
 
     // The layer that draws the (non-additive) foreground over the children.
     readonly Control? _foregroundLayer;
@@ -69,7 +84,7 @@ public partial class UiNode : Control
     void DrawForeground(CanvasItem layer)
     {
         var d = CurrentVisual()?.Foreground ?? Window.Foreground;
-        if (d != null && (_additiveLayer == null || !UiResources.Instance.IsAdditive(d.TexturePath)))
+        if (d != null && (_additiveFgLayer == null || !UiResources.Instance.IsAdditive(d.TexturePath)))
             DrawDrawable(layer, d, new Rect2(Vector2.Zero, Size));
     }
 
@@ -189,28 +204,34 @@ public partial class UiNode : Control
         var bg = visual?.Background ?? Window.Background;
         if (bg != null && (_additiveLayer == null || !UiResources.Instance.IsAdditive(bg.TexturePath)))
             DrawDrawable(this, bg, rect);
-        DrawText(visual);
+        if (_textLayer == null) DrawText(this, visual);
         _additiveLayer?.QueueRedraw();
+        _textLayer?.QueueRedraw();
         _foregroundLayer?.QueueRedraw();
+        _additiveFgLayer?.QueueRedraw();
     }
 
-    // Additive drawables are drawn by a first child with an additive blend material.
+    // An additive background is drawn by an internal front child with an additive blend material.
     readonly Control? _additiveLayer;
 
-    bool UsesAdditive()
+    bool UsesAdditive(bool foreground)
     {
-        var all = new List<UiDrawable?> { Window.Background, Window.Foreground };
+        var all = new List<UiDrawable?> { foreground ? Window.Foreground : Window.Background };
         foreach (var bs in Window.ButtonStates)
-            foreach (var v in bs.Visuals.Values) { all.Add(v.Background); all.Add(v.Foreground); }
+            foreach (var v in bs.Visuals.Values) all.Add(foreground ? v.Foreground : v.Background);
         return all.Any(d => d != null && UiResources.Instance.IsAdditive(d.TexturePath));
     }
 
-    internal void DrawAdditive(CanvasItem layer)
+    void DrawAdditiveBackground(CanvasItem layer)
     {
-        var visual = CurrentVisual();
-        var rect = new Rect2(Vector2.Zero, Size);
-        foreach (var d in new[] { visual?.Background ?? Window.Background, visual?.Foreground ?? Window.Foreground })
-            if (d != null && UiResources.Instance.IsAdditive(d.TexturePath)) DrawDrawable(layer, d, rect);
+        var d = CurrentVisual()?.Background ?? Window.Background;
+        if (d != null && UiResources.Instance.IsAdditive(d.TexturePath)) DrawDrawable(layer, d, new Rect2(Vector2.Zero, Size));
+    }
+
+    void DrawAdditiveForeground(CanvasItem layer)
+    {
+        var d = CurrentVisual()?.Foreground ?? Window.Foreground;
+        if (d != null && UiResources.Instance.IsAdditive(d.TexturePath)) DrawDrawable(layer, d, new Rect2(Vector2.Zero, Size));
     }
 
     void DrawDrawable(CanvasItem canvas, UiDrawable? d, Rect2 r)
@@ -328,7 +349,7 @@ public partial class UiNode : Control
         return new Vector2(line.MaxLineWidth, line.Size.Y);
     }
 
-    void DrawText(UiVisualState? visual)
+    void DrawText(CanvasItem canvas, UiVisualState? visual)
     {
         var t = Window.Text;
         string markup = CurrentMarkup(visual);
@@ -345,7 +366,7 @@ public partial class UiNode : Control
             _textLayout.At(new Vector2(tx, ty));
             _textLayoutKey = key;
         }
-        _textLayout.Draw(this);
+        _textLayout.Draw(canvas);
     }
 
     // ---- Button behaviour ----
