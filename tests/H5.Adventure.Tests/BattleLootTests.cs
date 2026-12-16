@@ -209,4 +209,16 @@ public class BattleLootTests(Fixture f)
         Assert.Same(att, back);
         Assert.Equal(5, back.Level);
     }
+
+    /// <summary>00af6680: the finish has no army-count test on the winner, so a winning attacker left without stacks stays.</summary>
+    [Fact]
+    public void AWinnerWithNoStacksLeftStaysOnTheMap()
+    {
+        var (g, att, def) = Setup();
+        var r = g.Apply(new ResolveBattleCmd(0, new(), new()) { Player = g.Current.Index });
+        Assert.True(r.Ok, r.Error);
+        Assert.True(att.Alive);
+        Assert.Equal(0, att.Army.StackCount());
+        Assert.False(def.Alive);
+    }
 }

@@ -17,7 +17,9 @@ namespace H5Reborn.Adventure;
 /// queued on +0x184, which 0076d650 fades (vf 0xfc(1 − min(1, t / 3000 ms)), t from its first tick) and then hides.
 /// The view's camera is the exe's puzzle camera (00594ad0, IPuzzleMapViewer vf 0 of the adventure screen): a new camera
 /// (007d8760) given FOV = 00cf6490(screen H/W, 60°), pitch −π/2 (straight down), yaw 0, distance 35, near 1, far 1000
-/// through its vf 0x34. Its anchor is not set there (only the floor of the given tile): ours centres on the grail (UNVERIFIED).
+/// through its vf 0x34 (007d8290 copies 10 floats: those, then the anchor). The anchor is the tile it is given — the
+/// puzzle's vf 0x18, the Tear of Asha's position stored at the map init (00a7f990 from 009962f0) — as 00434180 → 00420480
+/// makes it: ((x + 0.5)·2, (y + 0.5)·2) at the terrain's height, our <c>AdvWorld.TileCenter</c>.
 /// </summary>
 public sealed partial class PuzzleMapScreen : Control
 {
@@ -25,6 +27,9 @@ public sealed partial class PuzzleMapScreen : Control
     const float CamFov = 60f, CamDistance = 35f, CamNear = 1f, CamFar = 1000f;
 
     readonly AdventureScreen _adv;
+
+    /// <summary>Dev (`--adventure-open=puzzle+N`): the view opens with N pieces off (screenshots of the land under them).</summary>
+    internal static int? DevOpen;
 
     public PuzzleMapScreen(AdventureScreen adv, int justOpened = 0, System.Action? closed = null)
     {
@@ -68,7 +73,7 @@ public sealed partial class PuzzleMapScreen : Control
         // (007c46d0) played on the base screen's music player (0081af40: CBaseScreen +0xf4 → 0081b000 → 0066c820), the
         // non-loop player 005a5d90 uses for the grail found — on every opening of the puzzle map.
         H5Reborn.Audio.AudioSystem.PlayNamedMusicOnce("HERO_FIND_GRAIL_MUSIC");
-        int open = adv.Session.Game.PuzzlePiecesOpen(me);
+        int open = DevOpen ?? adv.Session.Game.PuzzlePiecesOpen(me);
         _graal = ui.Find("GraalWindow");
         _pieces = AddPieces(this, me, open, justOpened, _lift);
         // BackgroundSimpleTexture draws unscaled from the window's top-left.

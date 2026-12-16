@@ -1099,7 +1099,7 @@ public partial class AdventureScreen : Control
     /// colour's name text (004c7430: &lt;colour&gt;.txt). The name: the lobby name in a network game (<see cref="PlayerNameOf"/>);
     /// GAP: whether a local game's players have one (the player ctor 004ff2a0's caller) is not traced — ours none.
     /// </summary>
-    string TeamPlayerName(int owner)
+    internal string TeamPlayerName(int owner)
     {
         var colour = Session.S.Players.Find(p => p.Index == owner)?.Colour ?? "";
         var n = AdvColors.TextName(colour);
@@ -1767,9 +1767,10 @@ public partial class AdventureScreen : Control
     {
         // 005a5d90 case 0xd in a network game (0058e2f0 +0x7c set; ours AdvState.Networked): the message is replaced by
         // WinLooseMessages MPPlayerWonMessage for a winner, else MPPLayerSurrenderedMessage when the player surrendered
-        // (player vf 0x74 = +0x248, set by vf 0x80 = 004fb800 — a surrender ours does not offer) or MPPlayerDefeatedMessage,
-        // with PlayerName = 004fdb60(player, 1); 00b8f110 substitutes it.
-        if (Session.S.Networked && UiGameRoot.RelatedText("WinLooseMessages", won ? "MPPlayerWonMessage" : "MPPlayerDefeatedMessage") is { } mpText)
+        // (player vf 0x74 = +0x248, set by vf 0x80 = 004fb800, the hot-seat Surrender: `PlayerState.Surrendered`) or
+        // MPPlayerDefeatedMessage, with PlayerName = 004fdb60(player, 1); 00b8f110 substitutes it.
+        string mpKey = won ? "MPPlayerWonMessage" : Session.Human.Surrendered ? "MPPLayerSurrenderedMessage" : "MPPlayerDefeatedMessage";
+        if (Session.S.Networked && UiGameRoot.RelatedText("WinLooseMessages", mpKey) is { } mpText)
             return mpText.Replace("<value=PlayerName>", TeamPlayerName(Session.Human.Index));
         var mp = Session.Game.Map.Players.ElementAtOrDefault(Session.Human.Index);
         return (won ? mp?.VictoryMessage : mp?.DefeatMessage) ?? AdvTexts.Get(won ? AdvTexts.Victory : AdvTexts.Defeat);
@@ -2107,6 +2108,33 @@ public partial class AdventureScreen : Control
         if (kind == "forge") _ = PlayEvent(new Message("MICROARTIFACTS_UPGRADED", ""), Session.Human.Index);
         else if (kind == "week") _ = PlayEvent(new WeekStarted(Session.S.Week, Session.S.MoonWeek), Session.Human.Index);
         else if (Selected is { } hero) GD.Print($"[H5] dev dig at {hero.Pos}: {Session.Apply(new DigCmd(hero.Id) { Player = Session.Human.Index }).Error ?? "ok"}");
+    }
+
+    /// <summary>
+    /// Dev (`--adventure-open=garrison`): the garrison screen (005a5d90 case 0x1c) for the first own hero and the map's
+    /// first garrison (else its first mine), made the human player's for the run with the hero put on its entrance; when the building holds nothing the
+    /// hero's last stack is split into it, so both rows have a stack to drag.
+    /// </summary>
+    public void DevGarrison()
+    {
+        if ((Selected ?? MyHeroes().FirstOrDefault()) is not { } hero) return;
+        var o = Session.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Garrison)
+            ?? Session.Map.Objects.FirstOrDefault(o => o.Kind is ObjectKind.Mine or ObjectKind.AbandonedMine);
+        if (o == null) { GD.Print("[H5] dev garrison: no garrison or mine on this map"); return; }
+        var os = Session.S.Obj(o.Index);
+        os.Owner = Session.Human.Index;
+        // The hero stands at the building (the screen's moves need the two armies together).
+        if (!o.ActiveTiles.Contains(hero.Pos)) { hero.Pos = o.FirstActiveTile; World.SyncHero(hero); }
+        if (!os.Army.Any(st => st is { Count: > 0 }) && System.Array.FindLastIndex(hero.Army, st => st is { Count: > 1 }) is var i and >= 0)
+        {
+            int half = hero.Army[i]!.Count / 2;
+            hero.Army[i]!.Count -= half;
+            os.Army[0] = new Stack(hero.Army[i]!.Creature, half);
+        }
+        Hud.Visible = false;
+        var garrison = new GarrisonScreen(this, hero.Id, o.Index);
+        garrison.TreeExited += () => { Hud.Visible = true; Hud.Refresh(); };
+        AddChild(garrison);
     }
 
     /// <summary>

@@ -112,8 +112,9 @@ public static class ProtocolInfo
     /// battle's casualties keep a heroless garrison's stored morale base (004dc920).
     /// 54: Consume Artifact cuts the top creature through the take-damage routine (vf 0x1f4 = 008a6e20).
     /// 55: each player's strategic-goal heroes (<c>PlayerState.GoalHeroes</c>, 00afeb40) give a PB_HUNTER AI's battle estimate
-    /// against a PB_VICTIM's listed hero state 3 (00bc3af0 → 00c214d0 / 009d1250).</summary>
-    public const int Version = 55;
+    /// against a PB_VICTIM's listed hero state 3 (00bc3af0 → 00c214d0 / 009d1250).
+    /// 56: the hot-seat Surrender (<c>SurrenderCmd</c>, 0042f460; saved <c>PlayerState.Surrendered</c>).</summary>
+    public const int Version = 56;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

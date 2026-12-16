@@ -98,6 +98,8 @@ public sealed class PlayerState
     public string Colour = "";
     public bool Human;
     public bool Alive = true;
+    /// <summary>The player surrendered (player +0x248, set only by vf 0x80 = 004fb800, the hot-seat Surrender; vf 0x74 = 00500ca0).</summary>
+    public bool Surrendered;
     public Purse Purse = new();
     /// <summary>The player's main town set at the new game (CPlayer +0x1f0, <c>Adventure.SetMainTowns</c>): the start town
     /// 00c9f7b0 drew, else the first town of the player's list; −2 none; −1 a save from before it was kept.</summary>

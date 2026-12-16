@@ -181,6 +181,7 @@ public sealed partial class Adventure
             TransferStackCmd c => DoTransfer(c),
             SwapStacksCmd c => DoSwap(c),
             GarrisonHeroCmd c => DoGarrison(c),
+            SurrenderCmd c => DoSurrender(c),
             MoveArtifactCmd c => DoMoveArtifact(c),
             SwapMoveArtifactCmd c => DoSwapMoveArtifact(c),
             SwapWarMachinesCmd c => DoSwapWarMachines(c),

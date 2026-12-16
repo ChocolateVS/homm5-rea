@@ -32,10 +32,17 @@ public sealed partial class MapTavernScreen : MapBuildingScreen
     readonly List<UiNode> _lines = new();
     UiNode? _text;
     int _tab;
+    /// <summary>
+    /// The visit's hire tiles (the log entry's list, filled once by the visit 00873bf0 → 00cec8e0: at most the free
+    /// entrance neighbour nearest the visitor). A hire takes the list's last entry and pops it (006350b0: +0x1a8 −= 4),
+    /// so after one hire the list is empty and 00636d20 shows hire_result_no_place for the rest of the visit.
+    /// </summary>
+    int _visitTiles;
 
     public MapTavernScreen(AdventureScreen adv, int heroId, int obj, bool den) : base(adv, "UI/TavernScreen.(WindowScreen).xdb", heroId, obj)
     {
         _den = den;
+        if (!den && Hero is { } visitor) _visitTiles = adv.Session.Game.MapTavernFreeTiles(visitor, obj).Count;
         // 00b04c72: the den passes player vfunc 0x138 + 1 (ThievesLevel); taverns pass 0.
         if (den) _thieves = adv.Session.Game.BuildThievesInfo(adv.Session.Game.ThievesLevel(Me) + 1);
         Ui.Bus.On("click_hero1", () => SetTab(0));
@@ -104,6 +111,7 @@ public sealed partial class MapTavernScreen : MapBuildingScreen
                 if (id == null) return;
                 if (Apply(new HireHeroInTavernCmd(HeroId, Object, slot)))
                 {
+                    _visitTiles--;   // 006350b0 pops the visit's tile
                     Audio.AudioSystem.PlayNamed("HIRE_HERO_SOUND");
                     foreach (var h in Adv.Session.S.Heroes) Adv.World.SyncHero(h);
                     if (Offers()[_tab] == null && Offers()[0] == null) _tab = 2;
@@ -148,9 +156,9 @@ public sealed partial class MapTavernScreen : MapBuildingScreen
         {
             price = game.HireCost(Me);
             TavernHeroView.Show(Ui, offers[_tab], offers[_tab] is { } oid ? game.TavernOfferArmy(Me, oid) : null);
-            // 00636d20: status 004f46a0 (3 money, 5 heroes) and the tile list (no place).
+            // 00636d20: status 004f46a0 (3 money, 5 heroes) and the visit's tile list (no place; empty after a hire).
             int status = game.MapTavernHireStatus(Me);
-            bool place = Hero is { } v && game.MapTavernFreeTiles(v, Object).Count > 0;
+            bool place = _visitTiles > 0;
             blocked = status switch { 3 => T("hire_result_no_money"), 5 => T("hire_result_max_heroes"), _ => place ? null : T("hire_result_no_place") };
             can = offers[_tab] != null && blocked == null;
         }

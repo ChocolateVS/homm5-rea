@@ -722,6 +722,22 @@ public sealed partial class Adventure
     public bool DefaultVictoryRules =>
         !Map.Objectives.Any(o => o.Primary) || Map.Objectives.Any(o => o.Primary && o.Kind is "OBJECTIVE_KIND_DEFEAT_ALL" or "OBJECTIVE_KIND_STAY_UNDEFEATED");
 
+    /// <summary>
+    /// The surrender command's execute 0042f460: world vf 0xcc (00991020) closes the player's open combat (none can be open
+    /// while the adventure Esc menu is up), player vf 0x80 = 004fb800 runs the elimination vf 0x7c(0) and sets the
+    /// surrendered flag (+0x248, read back by vf 0x74 = 00500ca0 for the network results text); the elimination's end
+    /// check follows as for any lost player.
+    /// </summary>
+    string? DoSurrender(SurrenderCmd c)
+    {
+        if (PlayerByIndex(c.Player) is not { Alive: true } p) return "invalid player";
+        if (S.Finished) return "the game is over";
+        p.Surrendered = true;   // set before the elimination's events play, which read it
+        Eliminate(p);
+        CheckTeamsAfterLoss(p);
+        return null;
+    }
+
     void Eliminate(PlayerState p)
     {
         if (!p.Alive) return;

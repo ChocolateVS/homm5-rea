@@ -23,6 +23,7 @@ namespace H5.Adventure.Engine;
 [JsonDerivedType(typeof(TransferStackCmd), "transfer")]
 [JsonDerivedType(typeof(SwapStacksCmd), "swap")]
 [JsonDerivedType(typeof(GarrisonHeroCmd), "garrison")]
+[JsonDerivedType(typeof(SurrenderCmd), "surrender")]
 [JsonDerivedType(typeof(MoveArtifactCmd), "move_artifact")]
 [JsonDerivedType(typeof(SwapMoveArtifactCmd), "swap_move_artifact")]
 [JsonDerivedType(typeof(SwapWarMachinesCmd), "swap_war_machines")]
@@ -174,6 +175,12 @@ public sealed record SwapStacksCmd(int FromHero, int FromTown, int FromSlot, int
     public int FromCaravan { get; init; } = -1;
     public int ToCaravan { get; init; } = -1;
 }
+/// <summary>
+/// The hot-seat Esc menu's Surrender (0075b040 → 0059f810(world, player, 0, surrender 1), vtable 00e0e75c; execute
+/// 0042f460): world vf 0xcc (00991020: the player's open combat, player +8, gets a CCloseCombat), then player vf 0x80
+/// (004fb800: vf 0x7c(0), the elimination, and +0x248 = 1, the surrendered flag), then a CNotifyAdvMapChangedDialog.
+/// </summary>
+public sealed record SurrenderCmd : AdvCommand;
 /// <summary>Moves a hero into a town's garrison row (Garrison = true) or out to the visiting row.</summary>
 public sealed record GarrisonHeroCmd(int TownObject, int HeroId, bool Garrison) : AdvCommand;
 /// <summary>

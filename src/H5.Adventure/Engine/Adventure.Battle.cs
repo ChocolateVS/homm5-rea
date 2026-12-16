@@ -832,7 +832,9 @@ public sealed partial class Adventure
             var lost = KillList(c.Kills, 1, Killed(pb.DefenderArmy, c.DefenderSurvivors));
             NecromancyRaise(att, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));   // exe FUN_00c26be0
             SpoilsOfWar(att, lost);   // exe FUN_00af4010
-            if (att.Army.StackCount() == 0) RemoveHero(att, "army destroyed");
+            // A winner left without stacks (e.g. only summoned creatures won) stays on the map: the finish 00af6680 runs
+            // 00af64b0 for the loser only and has no army-count test on the winner (its one 0045a320 call, 00af6ad2,
+            // removes a beaten map monster).
             WarpathMovement(att);
             ApplyPendingTeleport(att);   // 00af3670: the winner's held teleport (a monster stood on the exit)
         }

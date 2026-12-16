@@ -596,7 +596,7 @@ public static partial class AdventureLauncher
         }
         if (_objectiveTest is { } ot) After(1.0).Timeout += () => screen.DevObjective(ot);
         if (_visitTest is { } visit) After(_visitKeep ? 20 : 0.5).Timeout += () => { if (_visitKeep) AdventureScreen.DevAutoCloseBoxes = false; screen.DevVisit(visit); };
-        // `--adventure-open=objectives|kingdom|heroes|puzzle|hero|spellbook|flee|join|joinpaid|message|warning|question|dig|forge|week|aiattack|owedlevel|capture`: opens that screen (screenshots).
+        // `--adventure-open=objectives|kingdom|heroes|puzzle[+N pieces open]|garrison|hero|spellbook|flee|join|joinpaid|message|warning|question|dig|forge|week|aiattack|owedlevel|capture`: opens that screen (screenshots).
         // A comma list `NAME@SECONDS,...` opens several in turn (one screenshot run for many screens; close each with `--key=Escape@s`).
         if (_open is { } opens) foreach (var item in opens.Split(','))
         {
@@ -604,8 +604,13 @@ public static partial class AdventureLauncher
             string open = tm[0];
             After(tm.Length > 1 ? double.Parse(tm[1], System.Globalization.CultureInfo.InvariantCulture) : 0.5).Timeout += () =>
             {
-                if (open == "puzzle") screen.ShowPuzzleMap();
+                if (open.Split('+')[0] == "puzzle")
+                {
+                    if (open.Split('+') is [_, var n]) PuzzleMapScreen.DevOpen = int.Parse(n);
+                    screen.ShowPuzzleMap();
+                }
                 else if (open == "spellbook") screen.DevSpellbook(null);
+                else if (open == "garrison") screen.DevGarrison();
                 else if (open.Split('+')[0] is "flee" or "join" or "joinpaid") screen.DevFleeBox(open);
                 else if (open is "message" or "warning" or "question") screen.DevStandardBox(open);
                 else if (open is "forge" or "week") screen.DevDigOrForge(open);
