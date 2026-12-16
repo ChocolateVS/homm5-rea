@@ -161,9 +161,8 @@ public partial class CombatScreen
 
     static double? _bossFirewallSpeed;
     /// <summary>DefaultStats Spells/BossFirewallSpeed (stock 10).</summary>
-    static double BossFirewallSpeed => _bossFirewallSpeed ??= double.TryParse(
-        (string?)Game.Instance.Xdb.Load("GameMechanics/RPGStats/DefaultStats.xdb").Root?.Descendants("BossFirewallSpeed").FirstOrDefault(),
-        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 10.0;
+    static double BossFirewallSpeed => _bossFirewallSpeed ??= H5.Core.Data.XmlHelpers.FloatValue(
+        Game.Instance.Xdb.Load("GameMechanics/RPGStats/DefaultStats.xdb").Root?.Descendants("BossFirewallSpeed").FirstOrDefault(), 10f);
 
     /// <summary>The cast being played: its start on the playback's clock and its schedule (the results wait for it).</summary>
     (double T, SpellSchedule S, UnitView? Caster)? _spell;
