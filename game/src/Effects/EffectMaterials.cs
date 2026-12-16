@@ -109,10 +109,11 @@ public static class EffectMaterials
         for (int i = 0; i < result.Length; i++)
         {
             var m = asset.Materials[i];
-            // A material effect class (M_CLOUDS_H5: the menu's cloud layers, M_REFLECT_WATER) is the material whatever
-            // model carries it: ModelBuilder's (its blends go through the h5_* colour-space helpers). Before, these were
-            // drawn as Godot-lit premultiplied surfaces: lit navy in Forward+, black in Compatibility (the main menu sky).
-            if (i < effects.Count && effects[i].Effect is "M_CLOUDS_H5" or "M_REFLECT_WATER") continue;
+            // M_REFLECT_WATER on an effect model is the material whatever model carries it: ModelBuilder's. M_CLOUDS_H5 (the
+            // main menu's `clouds` layers) stays on the effect shader below: ModelBuilder's clouds material rests on ps
+            // 00f71e14's c0, which 00897c30 sets to the draw record's +0x14 float (queue 0089a790: *(*(ctx + 4) + 0x10)),
+            // not traced further (GAP, docs/rules/ADVENTURE_RENDER.md); taken as 1 it washed the menu out in lavender.
+            if (i < effects.Count && effects[i].Effect is "M_REFLECT_WATER") continue;
             var tex = m.DiffuseTexture != null ? Game.Instance.LoadTexture(m.DiffuseTexture) : null;
             switch (m.AlphaMode)
             {
