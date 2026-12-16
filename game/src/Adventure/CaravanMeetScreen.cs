@@ -63,7 +63,7 @@ public sealed partial class CaravanMeetScreen : MapBuildingScreen
     {
         base.Refresh();
         TownUi.SetPicture(Ui.Find("CreatureSwapMain/heroicon0"), TownUi.HeroFace(Hero, large: false));
-        if (Ui.Find("CreatureSwapMain/heroicon1") is { } ci) TownUi.SetPicture(ci, CaravanLayer.Icon());
+        // 0064a7e0 sets heroicon1 only from a row hero (hero vf 0x294(2)); the caravan row has none, so the data's icon stays.
         for (int row = 0; row < 2; row++)
         {
             var army = Row(row);

@@ -182,6 +182,7 @@ public class AdventureSpellTests(Fixture f)
         Assert.Contains(r.Events, e => e is SummonCreaturesScreen ss && ss.HeroId == h.Id && ss.TownObject == town.Object);
         Assert.Same(src, town.Garrison[2]);
         Assert.Equal(move, h.MovePoints);
+        Assert.Equal(mana, h.Mana);   // the spell's TrainedCost is 0 in both data sets: the cast takes no mana
         // duration[0]: 0.75 in TotE 3.1, 0 in MMH 5.5 (no move cost there).
         int cost = (int)(h.MaxMovePoints * (float)g.Db.Core.Spell(Engine.Adventure.SpellSummonCreatures)!.Duration[0].Base);
         r = g.Apply(new SummonCreaturesCmd(h.Id, town.Object, 2, dst, 3, true) { Player = g.Current.Index });

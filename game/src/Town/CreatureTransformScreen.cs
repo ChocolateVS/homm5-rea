@@ -48,10 +48,11 @@ public abstract partial class CreatureTransformScreen : TownSubScreen
         for (int row = 0; row < 2; row++)
         {
             var hero = RowHero(row);
-            if (Ui.Find($"heroicon{row}") is { } icon)
+            // 0064a7e0: shown with the hero's face only for a row with a hero; otherwise left as it is (never hidden).
+            if (hero != null && Ui.Find($"heroicon{row}") is { } icon)
             {
-                icon.Visible = hero != null;
-                if (hero != null) TownUi.SetPicture(icon, TownUi.HeroFace(hero, large: false));
+                icon.Visible = true;
+                TownUi.SetPicture(icon, TownUi.HeroFace(hero, large: false));
             }
             var army = RowArmy(row);
             if (Ui.Find($"armyholder{row}") is { } holder) holder.Visible = army != null;

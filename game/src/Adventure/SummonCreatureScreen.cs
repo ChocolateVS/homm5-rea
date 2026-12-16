@@ -15,8 +15,9 @@ namespace H5Reborn.Adventure;
 /// Moves inside a row rearrange as in the base screen; hero → town is refused (00784bb0); town → hero is a summon at once
 /// (00784bb0): the largest n ≤ the stack whose cost (00864b30) the mana pays, one CSummonCreaturesCmd, the move cost
 /// charged by the first summon of the screen only (+0x214, set by 00785bd0); nothing when no n is affordable.
-/// Row icons: 0064a7e0 sets heroicon0 / heroicon1 to a row's hero face only (no town icon). GAP: Shift's split from the town
-/// row to the hero (the drag controller 00785040, 007869a0) is taken as a whole-stack summon.
+/// Row icons: 0064a7e0 sets heroicon0 / heroicon1 to a row's hero face only (no town icon). Shift (vf 0x6c = 007850f0 →
+/// controller 00785040): its can-split flag (+0x2c, vf 0xc 007845f0) is off only for hero → town, so that drag opens no
+/// split window (refused as without Shift); town → hero is the summon split (<see cref="OpenSummonSplit"/>).
 /// </summary>
 public sealed partial class SummonCreatureScreen : MapBuildingScreen
 {

@@ -47,10 +47,10 @@ public sealed partial class UpgradeCreaturesScreen : TownSubScreen
     {
         base.Refresh();
         var game = Owner.Session.Game;
-        Ui.Find("heroicon0")!.Visible = Owner.GarrisonHero() is not null;
-        if (Owner.GarrisonHero() is { } gh) TownUi.SetPicture(Ui.Find("heroicon0"), TownUi.HeroFace(gh, large: false));
-        Ui.Find("heroicon1")!.Visible = Owner.VisitingHero() is not null;
-        if (Owner.VisitingHero() is { } vh) TownUi.SetPicture(Ui.Find("heroicon1"), TownUi.HeroFace(vh, large: false));
+        // 0064a7e0 (via the shared two-row refresh 0064b230): heroicon%d is shown (vf 0x44(1)) and given the row hero's
+        // face (hero vf 0x294(2)) only for a row with a hero; a row without one leaves the icon as it is (never hidden).
+        if (Owner.GarrisonHero() is { } gh) { Ui.Find("heroicon0")!.Visible = true; TownUi.SetPicture(Ui.Find("heroicon0"), TownUi.HeroFace(gh, large: false)); }
+        if (Owner.VisitingHero() is { } vh) { Ui.Find("heroicon1")!.Visible = true; TownUi.SetPicture(Ui.Find("heroicon1"), TownUi.HeroFace(vh, large: false)); }
         for (int row = 0; row < 2; row++)
         {
             var army = RowArmy(row);
