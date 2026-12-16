@@ -95,7 +95,7 @@ public partial class AdvWorld : Node3D
             yield return 1;
             if (floor?.Data != null)
             {
-                if (Water.SeaSurface.Build(floor, Unit) is { } sea) { _floors[f].AddChild(sea); _seaLevel[f] = Water.SeaSurface.StandLevel; }
+                if (Water.SeaSurface.Build(floor, Unit) is { } sea) { _floors[f].AddChild(sea); if (Water.SeaSurface.HasSea(floor)) _seaLevel[f] = Water.SeaSurface.StandLevel; }
                 BuildLighting(f);
                 H5Reborn.Dev.LoadTrace.Mark($"sea + light {f}");
             }

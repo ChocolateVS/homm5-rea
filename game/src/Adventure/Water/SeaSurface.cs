@@ -21,8 +21,9 @@ namespace H5Reborn.Adventure.Water;
 /// Godot blends in linear space.</item>
 /// </list>
 /// The reflection target is the scene mirrored about the water (<see cref="SeaReflection"/>).
-/// Not traced (GAP rows): the patches' per-tile flag grid, the Surf pieces (M_SURF, 00c15bc0), the rivers (17×17 mask
-/// pieces), the pass without a reflection target (pass 100, gfx_water_reflection = 0).
+/// The water layers of the terrain (rivers, lakes) drawn with the same material (<see cref="RiverGeometry"/>, piece P2).
+/// Not ported (GAP rows): the patches' per-tile flag grid, the Surf pieces (M_SURF, 00c15bc0), the pass without a
+/// reflection target (pass 100, gfx_water_reflection = 0).
 /// Shader is Compatibility-renderer safe (docs/WEB_PORT.md): 4 samplers.
 /// </summary>
 public static class SeaSurface
@@ -46,13 +47,30 @@ public static class SeaSurface
 
     public static bool HasSea(MapFloor floor) => SeaGeometry.HasSea(floor.Data);
 
-    public static Node3D? Build(MapFloor floor, float unit) => Build(floor.Data, unit);
+    public static Node3D? Build(MapFloor floor, float unit) => Build(floor.Data, unit, true);
 
-    public static Node3D? Build(TerrainData? data, float unit)
+    /// <summary>
+    /// The water layers drawn by their own material (piece P2 of 00b6df40, <see cref="RiverGeometry"/>): the layers whose
+    /// tile is TT_SMALL_WATER / TT_BIG_WATER with the ReflectiveWater material (Water/Water.xdb). The other water tiles
+    /// (Bog, LavaFlow: no Material, the exe's CAnimWaterMaterial, not traced) stay in the terrain's layer blend.
+    /// </summary>
+    public static List<int> ReflectiveWaterLayers(TerrainData t)
     {
-        if (data == null || !SeaGeometry.HasSea(data)) return null;
-        var patches = SeaGeometry.Build(data);
-        if (patches.Count == 0) return null;
+        var res = new List<int>();
+        for (int i = 0; i < t.Layers.Count; i++)
+        {
+            var tile = AdvTerrain.Tile(t.Layers[i].TilePath);
+            if (tile.Water && tile.Type is "TT_SMALL_WATER" or "TT_BIG_WATER") res.Add(i);
+        }
+        return res;
+    }
+
+    public static Node3D? Build(TerrainData? data, float unit, bool waterLayers = false)
+    {
+        if (data == null) return null;
+        var patches = SeaGeometry.HasSea(data) ? SeaGeometry.Build(data) : new List<SeaGeometry.Patch>();
+        var rivers = waterLayers ? RiverGeometry.BuildWater(data, ReflectiveWaterLayers(data)) : new List<RiverGeometry.Piece>();
+        if (patches.Count == 0 && rivers.Count == 0) return null;
         var verts = new List<Vector3>();
         var uvs = new List<Vector2>();
         var cols = new List<Color>();
@@ -63,6 +81,18 @@ public static class SeaSurface
             foreach (var v in p.Vertices)
             {
                 verts.Add(new Vector3(v.MapX * unit, v.Height, -v.MapY * unit));
+                uvs.Add(new Vector2(v.U, v.V));
+                cols.Add(new Color(1, 1, 1, v.Alpha / 255f));
+            }
+            foreach (int i in p.Indices) idx.Add(b + i);
+        }
+        // Rivers and lakes (half-tile units: one tile = 2), after the sea, top layer first.
+        foreach (var p in rivers)
+        {
+            int b = verts.Count;
+            foreach (var v in p.Vertices)
+            {
+                verts.Add(new Vector3(v.X * 0.5f * unit, v.Height, -v.Y * 0.5f * unit));
                 uvs.Add(new Vector2(v.U, v.V));
                 cols.Add(new Color(1, 1, 1, v.Alpha / 255f));
             }
@@ -84,7 +114,10 @@ public static class SeaSurface
         };
         var root = new Node3D { Name = "Sea" };
         root.AddChild(mi);
-        root.AddChild(new SeaReflection(mat, SeaGeometry.BaseHeight, mesh.GetAabb()) { Name = "Reflection" });
+        // The mirror plane: 00c45680 averages the visible water's heights (per frame, not ported): the sea's 1.5, or on a
+        // map with rivers / lakes only, the mean height of their vertices.
+        float mirror = patches.Count > 0 ? SeaGeometry.BaseHeight : (float)rivers.SelectMany(p => p.Vertices).Average(v => v.Height);
+        root.AddChild(new SeaReflection(mat, mirror, mesh.GetAabb()) { Name = "Reflection" });
         return root;
     }
 

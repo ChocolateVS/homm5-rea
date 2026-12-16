@@ -57,48 +57,59 @@ public static class AdvTerrain
     public static void SetHoles(MeshInstance3D terrain, TerrainData t, bool[]? holes) =>
         terrain.Mesh = BuildMesh(t, holes, terrain.Mesh.SurfaceGetMaterial(0));
 
+    /// <summary>
+    /// The land pieces' geometry (patch builder 00b6df40, piece P1; <see cref="RiverGeometry"/>): per tile four triangles
+    /// around its centre, refined at half-tile points where chunk 10 is set (00b15090), heights from the record grid with
+    /// the river / lake beds carved by chunk 10 / 128 (00c0e5b0). Normals: our vertex normals read bilinearly (the exe's
+    /// f2 / f3 gradient normals are not ported).
+    /// </summary>
     static ArrayMesh BuildMesh(TerrainData t, bool[]? holes, Material material)
     {
         int vw = t.Heights.Width, vh = t.Heights.Height;
         var normals = t.ComputeNormals();
-        var verts = new Vector3[vw * vh];
-        var norms = new Vector3[vw * vh];
-        var uv = new Vector2[vw * vh];
-        var uv2 = new Vector2[vw * vh];
-        for (int y = 0; y < vh; y++)
-        for (int x = 0; x < vw; x++)
+        var rec = RiverGeometry.Records(t);
+        var marked = RiverGeometry.Marked(t);
+        var verts = new List<Vector3>();
+        var norms = new List<Vector3>();
+        var uv = new List<Vector2>();
+        var uv2 = new List<Vector2>();
+        var cache = new Dictionary<(int, int), int>();
+        var idxList = new List<int>();
+        int Vert((int X, int Y) q)
         {
-            int i = y * vw + x;
-            verts[i] = new Vector3(x * AdvWorld.Unit, t.Heights.Data[i], -y * AdvWorld.Unit);
-            var n = normals[i];
-            norms[i] = new Vector3(n.X, n.Z, -n.Y);
-            uv[i] = new Vector2(x, y);
-            uv2[i] = new Vector2((x + 0.5f) / vw, (y + 0.5f) / vh);
+            if (cache.TryGetValue(q, out int i)) return i;
+            float x = q.X * 0.25f, y = q.Y * 0.25f; // tile units
+            float h = RiverGeometry.HeightAt(rec, 2 * x, 2 * y);
+            float N(int c) => RiverGeometry.Bilerp(vw, vh, (a, b) => c == 0 ? normals[b * vw + a].X : c == 1 ? normals[b * vw + a].Y : normals[b * vw + a].Z, x, y);
+            var n = new Vector3(N(0), N(2), -N(1)).Normalized();
+            i = verts.Count; cache[q] = i;
+            verts.Add(new Vector3(x * AdvWorld.Unit, h, -y * AdvWorld.Unit));
+            norms.Add(n);
+            uv.Add(new Vector2(x, y));
+            uv2.Add(new Vector2((x + 0.5f) / vw, (y + 0.5f) / vh));
+            return i;
         }
-
-        // Same winding as the combat terrain: (a, c, b) is clockwise seen from above.
-        int cut = 0;
-        if (holes != null)
-            for (int y = 0; y < vh - 1; y++)
-            for (int x = 0; x < vw - 1; x++)
-                if (IsHole(holes, t, x, y)) cut++;
-        var idx = new int[((vw - 1) * (vh - 1) - cut) * 6];
-        int k = 0;
         for (int y = 0; y < vh - 1; y++)
         for (int x = 0; x < vw - 1; x++)
         {
             if (holes != null && IsHole(holes, t, x, y)) continue;
-            int a = y * vw + x, b = a + 1, c = a + vw, d = c + 1;
-            idx[k++] = a; idx[k++] = c; idx[k++] = b;
-            idx[k++] = b; idx[k++] = c; idx[k++] = d;
+            foreach (var (A, B, C) in RiverGeometry.TileTriangles(x, y, marked))
+            {
+                // Same winding as the combat terrain: clockwise seen from above (negative area in map x / y).
+                long area = (long)(B.X - A.X) * (C.Y - A.Y) - (long)(B.Y - A.Y) * (C.X - A.X);
+                idxList.Add(Vert(A));
+                if (area < 0) { idxList.Add(Vert(B)); idxList.Add(Vert(C)); }
+                else { idxList.Add(Vert(C)); idxList.Add(Vert(B)); }
+            }
         }
+        var idx = idxList.ToArray();
 
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = verts;
-        arrays[(int)Mesh.ArrayType.Normal] = norms;
-        arrays[(int)Mesh.ArrayType.TexUV] = uv;
-        arrays[(int)Mesh.ArrayType.TexUV2] = uv2;
+        arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
+        arrays[(int)Mesh.ArrayType.Normal] = norms.ToArray();
+        arrays[(int)Mesh.ArrayType.TexUV] = uv.ToArray();
+        arrays[(int)Mesh.ArrayType.TexUV2] = uv2.ToArray();
         arrays[(int)Mesh.ArrayType.Index] = idx;
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
@@ -206,6 +217,7 @@ public static class AdvTerrain
         // textures of different types use the same sampler location", the map's ground stayed black in the browser).
         int vw = t.Heights.Width, vh = t.Heights.Height;
         var slices = new Godot.Collections.Array<Image>();
+        var drawnAsWater = new HashSet<int>(Water.SeaSurface.ReflectiveWaterLayers(t));
         for (int w = 0; w < MaxLayers / 4; w++)
         {
             var data = new byte[vw * vh * 4];
@@ -214,6 +226,7 @@ public static class AdvTerrain
                 int layer = w * 4 + c;
                 if (layer >= count) continue;
                 var src = t.Layers[layer].Weights;
+                if (drawnAsWater.Contains(layer)) continue; // drawn by the water pieces (P2), not the land pieces (P1)
                 for (int y = 0; y < vh; y++)
                 for (int x = 0; x < vw; x++)
                     data[(y * vw + x) * 4 + c] = x < src.Width && y < src.Height ? src[x, y] : (byte)0;
