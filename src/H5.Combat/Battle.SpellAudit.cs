@@ -149,8 +149,10 @@ public sealed partial class Battle
     /// Chain Lightning's path (exe FUN_00a5dbb0 called from FUN_0085edb0): the first target, then up to three hops,
     /// each to the nearest living stack not yet in the chain (friend or foe), skipping stacks fully protected from
     /// the spell (callback FUN_0085e2f0: protection percent &gt; 99). Equally near stacks are collected and one is
-    /// picked with the battle RNG (inclusive range 0..n−1). The distance metric (combat vf +0x118) is not yet traced;
-    /// the footprint gap is used.
+    /// picked with the battle RNG (inclusive range 0..n−1). The distance is combat vf +0x118 (00a5dc98) from the candidate
+    /// to the last chained stack = SquaredCellDistance (the hive's metric), compared as floats (FCOM: smaller replaces the
+    /// list, equal joins it). The pick calls RNG vf 0xc(0, n − 1) twice (00a5dd1c, 00a5dd2d) and uses the second, even
+    /// for a single candidate.
     /// </summary>
     internal List<Unit> ChainLightningTargets(Unit first, SpellDef sp, int side)
     {
@@ -163,12 +165,13 @@ public sealed partial class Battle
             foreach (var u in S.Living)
             {
                 if (u.IsObject || chain.Contains(u) || FullyProtectedFrom(u, sp, side)) continue;
-                int d = Distance(u, from);
+                int d = SquaredCellDistance(u, from);
                 if (d < bestD) { bestD = d; best.Clear(); best.Add(u); }
                 else if (d == bestD) best.Add(u);
             }
             if (best.Count == 0) break;
-            chain.Add(best.Count == 1 ? best[0] : best[S.Rng.Range(0, best.Count - 1)]);
+            S.Rng.Range(0, best.Count - 1);   // 00a5dd1c: the first draw is not used
+            chain.Add(best[S.Rng.Range(0, best.Count - 1)]);
         }
         return chain;
     }

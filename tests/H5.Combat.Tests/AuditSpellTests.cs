@@ -244,6 +244,22 @@ public class AuditSpellTests(GameDataFixture f)
         Assert.Equal(2, seen.Count);
     }
 
+    // 00a5dc98: the hop distance is combat vf 0x118 = the squared cell distance (dx² + dy²), not the footprint gap:
+    // from (5, 5) the stack at (5, 9) (16) is nearer than the one at (8, 8) (18; Chebyshev 3 against 4).
+    [Fact]
+    public void ChainLightningHopsByTheSquaredCellDistance()
+    {
+        for (ulong seed = 1; seed <= 10; seed++)
+        {
+            var s = ChainSetup((0, "CREATURE_PEASANT", 5, 5), (1, "CREATURE_PEASANT", 8, 8), (1, "CREATURE_ARCHER", 5, 9));
+            s.Rng = new Rng(seed);
+            var b = new Battle(f.Db, s);
+            var a = s.Units.Single(u => u.Side == 0);
+            var archer = s.Units.Single(u => u.CreatureId == "CREATURE_ARCHER");
+            Assert.Equal(archer.Id, b.ChainLightningTargets(a, f.Db.Spell("SPELL_CHAIN_LIGHTNING")!, 1)[1].Id);
+        }
+    }
+
     // 0085ef1f / @00e0ab70: the float base halves per hop and each hop's base is truncated.
     [Fact]
     public void ChainLightningHopBasesHalveAndTruncate()
