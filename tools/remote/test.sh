@@ -13,6 +13,7 @@
 #     --mem MB        (server) memory cap of a test container (default 6000; a filtered run fits in 2500 when the server is short)
 #     --env K=V       an environment variable for the test run (repeatable), e.g. H5_SOAK=…
 #     --no-game       skip building game/H5Reborn.csproj (the solution is always built)
+#     --no-cache      (server) run it even when the server's result cache has these sources (see below)
 # Server: sends `git archive REV` (without beta/) to a fresh folder there, builds once in a capped container (.NET SDK
 # 8.0.415 + runtime 8.0.21, as on the Windows PCs; NuGet packages are cached in the volume h5ci-nuget) and runs every
 # test project of the solution per data set, prints build errors, each test assembly's totals, the failed tests and a
@@ -20,18 +21,23 @@
 # a second run waits its turn, first come first served. This PC: tools/dev/full.sh, the same steps on a clean checkout
 # of REV in a pool worktree, one run at a time. A failed test is run once more alone; one that passes then is
 # reported, not failed. Runs in line whose commit yours contains (or the other way round) are named; none is skipped.
-# Exit code: 0 all passed, 1 failures, 75 no machine had room in time (or the server ran low on memory during the run).
+# Server result cache: sources that already passed there (same files, image and game data) are answered at once, also
+# while waiting in line; sources that differ from a passed run only in docs/ game/ web/ tools/ beta/ get a short run
+# (the build + the test classes that read the checkout), which goes before the full runs in the line. A newer HEAD /
+# --dirty run of the same checkout drops this checkout's older one while it still waits (exit 76 there).
+# Exit code: 0 all passed, 1 failures, 75 no machine had room in time (or the server ran low on memory during the run),
+# 76 superseded by a newer run of the same checkout (server).
 set -euo pipefail
 HERE="$(dirname "${BASH_SOURCE[0]}")"
 . "$HERE/lib.sh"
-REV=HEAD SETS="stock mmh" FILTER="" RESULTS="" PARALLEL="" ENVS=() MEM="" WHERE="${H5_TEST_WHERE:-auto}" LOCAL=()
+REV=HEAD NOCACHE="" SETS="stock mmh" FILTER="" RESULTS="" PARALLEL="" ENVS=() MEM="" WHERE="${H5_TEST_WHERE:-auto}" LOCAL=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --stock) SETS=stock; LOCAL+=("$1"); shift ;; --mmh|--mmh55) SETS=mmh; LOCAL+=("$1"); shift ;; --both) SETS="stock mmh"; LOCAL+=("$1"); shift ;;
     --filter) FILTER=$2; LOCAL+=("$1" "$2"); shift 2 ;; --results) RESULTS=$2; LOCAL+=("$1" "$2"); shift 2 ;;
     --no-game) export H5CI_BUILD_GAME=0; LOCAL+=("$1"); shift ;;
     --dirty) REV=--dirty; shift ;; --env) ENVS+=(--env "$2"); LOCAL+=("$1" "$2"); shift 2 ;;
-    --parallel) PARALLEL=1; shift ;; --mem) MEM=$2; shift 2 ;;
+    --parallel) PARALLEL=1; shift ;; --mem) MEM=$2; shift 2 ;; --no-cache) NOCACHE=1; shift ;;
     --where) WHERE=$2; shift 2 ;; --server) WHERE=server; shift ;; --local) WHERE=local; shift ;;
     -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     -*) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -66,6 +72,9 @@ ARGS=(test "$H5R_RUN" --sets "$SETS")
 [ -n "$FILTER" ] && ARGS+=(--filter "$FILTER")
 [ -n "$PARALLEL" ] && ARGS+=(--parallel)
 [ -n "$MEM" ] && ARGS+=(--mem "$MEM")
+[ -n "$NOCACHE" ] && ARGS+=(--no-cache)
+# A HEAD / --dirty run names its checkout: the server then drops this checkout's older such run still in line.
+case "$REV" in HEAD|--dirty) ARGS+=(--origin "$(printf '%s:%s' "$(hostname)" "$(pwd)" | git hash-object --stdin | cut -c1-12)") ;; esac
 ARGS+=("${ENVS[@]}")
 fetch_results() {
   [ -n "$RESULTS" ] || return 0

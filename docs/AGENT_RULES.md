@@ -109,10 +109,20 @@ The user's PC is short on resources; the home server (`ssh server`: 12 cores, ca
   determinism goldens included (DetMath is managed code: the Linux container and the Windows PCs give the same goldens).
   `--results DIR` fetches the per-test outcomes and logs.
   - **Server**: `git archive` of the commit (without `beta/`) in a container with the Windows PCs' toolchain (.NET SDK
-    8.0.415, runtime 8.0.21). **One run on the server at a time** (the CI's, yours, every other helper's: first come,
-    first served; yours prints "waiting for the build slot" and starts by itself); `--mem MB` lowers the container's cap
+    8.0.415, runtime 8.0.21). **One run on the server at a time** (the CI's, yours, every other helper's: short runs
+    first, else first come first served; yours prints "waiting for the build slot" and starts by itself); `--mem MB` lowers the container's cap
     (6000; a filtered run fits 2500). Two at once do not fit its memory (9 - 11 GB to spare, 6 GB a run, 3 GB kept
     free). The stock run finds the MMH 5.5 install too (`H5_MMH_DIR`), so it skips what a PC skips (32 / 132).
+  - **Server result cache** (`h5ci.sh`, `tools/remote/server/tree-key.py`; unfiltered runs without `--env`; passes
+    only; 3 days): sources that already passed there per data set (same files, build image, game data) are answered
+    at once ("the result cache has these sources"), also while yours waits in line behind an identical run. Sources
+    that differ from a passed full run only in `docs/ game/ web/ tools/ beta/ README.md` (nothing the solution builds;
+    the few test classes that read the checkout, found by their `H5Reborn.sln` / `"../../../../.."` lookup, are
+    kept) get a **short run**: the build (solution + game project) and those classes, 1 - 2 min. Short and `--filter`
+    runs go before full runs in the line. A test that reads checkout files must find the root that way, in a test
+    class file (else the short run falls back to the full one). `--no-cache` forces a full run.
+  - A HEAD / `--dirty` run **supersedes** the same checkout's older run with the same sets and filter while that one
+    still waits (it ends with exit 76, "superseded"); runs of an explicit REV and the CI's are never dropped.
   - **This PC**: `tools/dev/full.sh` (same arguments; `--status` says whether it has room): a clean checkout of the
     commit in the pool worktree `G:/H5Reborn-wt/_full1` (bin/obj kept between runs: incremental build), one full run
     at a time, only with 7 GB of RAM free and a free heavy.sh slot (it takes one itself: do not wrap it).

@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Server side of tools/remote/*.sh (docs/AGENT_RULES.md "Remote verification"). Runs on the build server, as the
 # login user, from a run folder that tools/remote/lib.sh filled: RUN/ctl/ (this folder) and RUN/src.tgz (the sources).
-#   h5ci.sh test RUN [--sets "stock mmh"] [--filter X] [--cpus N] [--mem MB] [--env K=V]...   one container: one build, the tests on every data set
+#   h5ci.sh test RUN [--sets "stock mmh"] [--filter X] [--cpus N] [--mem MB] [--env K=V]... [--origin O] [--no-cache]
+#                                                     one container: one build, the tests on every data set (or the result cache)
 #   h5ci.sh web  RUN [--interp] [--deploy] [--cpus N] [--mem MB] [--sha S]     tools/web/build.sh -> RUN/dist
 #   h5ci.sh deploy-site DIST                                                   site.new swap + restart of h5reborn-web
 #   h5ci.sh clean RUN                                                          containers + folder of a run
 #   h5ci.sh cancel RUN                                                         stops the waiting / running test of RUN, then clean
-#   h5ci.sh queue                                                              the runs in line for the build slot, oldest first
+#   h5ci.sh queue                                                              the runs in line for the build slot, in turn order
 # Rules it keeps: everything lives under $H5CI_DIR (~/h5ci) and in h5ci-* containers / images / volumes; the game data
 # folders of the h5reborn-web app are mounted read-only; every container has a CPU and a memory cap; a container only
 # starts while the host keeps MIN_FREE_MB available (it waits otherwise), and a watchdog removes ours when the host
 # gets low on memory all the same. One build at a time on the whole server: every test / web call (the CI's and
-# everyone's test.sh / web.sh) takes the one build slot, first come first served; a second run waits. Containers get
+# everyone's test.sh / web.sh) takes the one build slot, short runs first, else first come first served; a second run
+# waits (and the result cache below answers what already passed). Containers get
 # at most MAX_CPUS CPUs at a quarter of the normal CPU weight and niced, so the server's own services always win.
 # No container may swap, and the AOT web build is refused here (its wasm-opt pass needs more memory than the cap).
 set -uo pipefail
@@ -81,34 +83,66 @@ start_when_room() {
 }
 
 # The build slot. A ticket in $BASE/queue (named by its time, holding this shell's pid) is a place in the line; the
-# slot is ours when ours is the oldest ticket of a live h5ci.sh and no build container of another run is up (that
+# slot is ours when ours is the first ticket of a live h5ci.sh and no build container of another run is up (that
 # also covers runs started by a checkout that predates the slot). Tickets of dead shells are dropped by whoever sees
 # them. slot_release (and every exit) gives it back.
-SLOT_TICKET=""
+# A ticket holds "PID RUN_ID CLASS ORIGIN SIG": CLASS "short" (a filtered run, or one the result cache cut down to the
+# build + a few test classes: 1 - 2 min) goes before every "full" one; within a class, first come first served.
+# ORIGIN / SIG (test.sh: the checkout a HEAD / --dirty run came from, and its sets + filter) are "-" otherwise.
+# Tickets of an older h5ci.sh ("PID RUN_ID") count as full.
+SLOT_TICKET="" SLOT_CLASS=full SLOT_ORIGIN=- SLOT_SIG=-
 slot_release() { [ -n "$SLOT_TICKET" ] && rm -f "$SLOT_TICKET"; SLOT_TICKET=""; }
-slot_acquire() { # RUN_ID WAIT_S -> 0, or 75 when the turn never came
-  local id=$1 wait_s=$2 t0 t pid first other said=""
+slot_write() { echo "$$ $1 $SLOT_CLASS $SLOT_ORIGIN $SLOT_SIG" > "$SLOT_TICKET"; }
+# The live tickets, oldest first: "TICKET PID RUN_ID CLASS ORIGIN SIG" (dead shells' tickets are dropped).
+slot_list() {
+  local t pid id cls org sig
+  for t in "$BASE"/queue/*; do
+    [ -e "$t" ] || continue
+    read -r pid id cls org sig < "$t" 2>/dev/null || continue
+    if ! grep -qa h5ci.sh "/proc/$pid/cmdline" 2>/dev/null; then rm -f "$t"; continue; fi
+    echo "$t $pid $id ${cls:-full} ${org:--} ${sig:--}"
+  done
+}
+# slot_acquire RUN_ID WAIT_S -> 0 the slot is ours; 75 the turn never came; 10 slot_hook (if defined) said while
+# waiting that the run needs no slot any more (it is answered from the result cache).
+slot_acquire() {
+  local id=$1 wait_s=$2 t0 t first other said="" k=0
   [ "${H5CI_SLOT:-1}" = 1 ] || return 0
   mkdir -p "$BASE/queue"
-  SLOT_TICKET="$BASE/queue/$(date +%s%N)-$$"; echo "$$ $id" > "$SLOT_TICKET"
+  SLOT_TICKET="$BASE/queue/$(date +%s%N)-$$"; slot_write "$id"
   trap slot_release EXIT
   t0=$(date +%s)
   while :; do
-    first=""
-    for t in "$BASE"/queue/*; do
-      [ -e "$t" ] || continue
-      read -r pid _ < "$t" 2>/dev/null || continue
-      if ! grep -qa h5ci.sh "/proc/$pid/cmdline" 2>/dev/null; then rm -f "$t"; continue; fi
-      first=$t; break
-    done
+    [ $k = 0 ] && supersede "$id"
+    if [ $k -gt 0 ] && declare -F slot_hook >/dev/null; then slot_hook || { slot_release; return 10; }; slot_write "$id"; fi
+    k=$((k + 1))
+    first=$(slot_list | awk '$4 == "short" {print $1; exit} NR == 1 {f = $1} END {if (f != "") print f}' | head -1)
     other=$(docker ps --filter 'name=^h5ci-(test|web)-' --format '{{.Names}}' | grep -v -- "-$id" | head -1)
     if [ "$first" = "$SLOT_TICKET" ] && [ -z "$other" ]; then [ -n "$said" ] && echo "the build slot is ours after $(( $(date +%s) - t0 )) s"; return 0; fi
-    [ -e "$SLOT_TICKET" ] || echo "$$ $id" > "$SLOT_TICKET"
+    [ -e "$SLOT_TICKET" ] || slot_write "$id"
     [ $(( $(date +%s) - t0 )) -ge "$wait_s" ] && { slot_release; return 75; }
-    t="waiting for the build slot (one build at a time): $([ "$first" != "$SLOT_TICKET" ] && cut -d' ' -f2 "$first" 2>/dev/null || echo "$other") is running"
+    t="waiting for the build slot (one build at a time): ${other:-$(cut -d' ' -f2 "$first" 2>/dev/null)} $([ -n "$other" ] && echo is running || echo goes first); $(slot_list | awk -v me="$SLOT_TICKET" '
+      $1 == me {mine = NR; mc = $4} {c[NR] = $4}
+      END {n = 0; for (i = 1; i <= NR; i++) if (i != mine && (c[i] == "short" && (mc != "short" || i < mine) || mc != "short" && i < mine)) n++; print n}') run(s) in line before this one"
     [ "$t" != "$said" ] && { echo "$t"; said=$t; }
-    sleep 10
+    # The head of the line looks every 3 s: it then starts before the waiting runs of an older h5ci.sh (10 s, oldest first).
+    if [ "$first" = "$SLOT_TICKET" ]; then sleep 3; else sleep 10; fi
   done
+}
+
+# supersede RUN_ID: a HEAD / --dirty run of a checkout replaces that checkout's older runs with the same sets and filter
+# that still wait for the slot (they test a state the checkout has moved on from). Those end with exit 76.
+# Runs of an explicit commit, the CI's and every run that has a container are never touched.
+supersede() {
+  local id=$1 t pid oid cls org sig
+  [ "$SLOT_ORIGIN" != - ] || return 0
+  while read -r t pid oid cls org sig; do
+    [ "$oid" != "$id" ] && [ "$org" = "$SLOT_ORIGIN" ] && [ "$sig" = "$SLOT_SIG" ] || continue
+    [ "$t" \< "$SLOT_TICKET" ] || continue
+    docker ps -q --filter "name=^h5ci-(test|web)-$oid" | grep -q . && continue
+    [ -d "$BASE/runs/$oid" ] || continue
+    echo "$id" > "$BASE/runs/$oid/superseded"; kill -TERM "$pid" 2>/dev/null && echo "superseded: $oid (an older run of this checkout, still in line) is dropped"
+  done < <(slot_list)
 }
 
 # run_ctr NAME CPUS MEM_MB [docker run args...] IMAGE CMD...: detached, capped; `docker logs -f` / `docker wait` follow.
@@ -140,17 +174,99 @@ watchdog() {
 
 extract() { mkdir -p "$2" && tar -xzf "$1" -C "$2"; }
 
+# ---- The result cache ($BASE/cache; tree-key.py) ----
+# A data set's full run that passed leaves pass/SET-FULLKEY (its summary, results, logs, console lines) and
+# code/SET-CODEKEY. A later run of the same sources (FULLKEY: every file, the build image, the game data) gets that
+# result at once, also while it waits in line (an identical run ahead of it passed). A run whose sources differ only
+# outside the build's and the tests' inputs (CODEKEY: docs/ game/ web/ tools/ beta/ README.md left out) runs a short
+# run: the build (solution + game project) and the test classes that read the checkout (tree-key.py repo-filter).
+# Only unfiltered runs without --env are cached; failures never are. Entries live CACHE_DAYS days.
+CACHE="$BASE/cache"; CACHE_DAYS=3
+cache_salt() {
+  local s d
+  printf 'image %s\n' "$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)"
+  # The game data: names, sizes and times of the installs' files two levels down (paks, maps, mods, campaigns).
+  for s in stock mmh; do for d in "$(data_dir "$s")" "$BASE/testdata/$s"; do
+    find -L "$d" -maxdepth 2 -printf "$s %P %s %T@\n" 2>/dev/null
+  done; done | sort | sha256sum | cut -c1-32
+}
+# plan: from SETS and the cache -> RUN_SETS (still to run), CACHED_SETS (answered), MODE full | short | none.
+plan() {
+  local s short=1; RUN_SETS="" CACHED_SETS="" MODE=full
+  if [ -z "$KFULL" ]; then RUN_SETS=$sets; return; fi
+  for s in $sets; do
+    if [ -f "$CACHE/pass/$s-$KFULL/summary.json" ]; then CACHED_SETS+=" $s"; else RUN_SETS+=" $s"; [ -e "$CACHE/code/$s-$KCODE" ] || short=0; fi
+  done
+  RUN_SETS=${RUN_SETS# } CACHED_SETS=${CACHED_SETS# }
+  if [ -z "$RUN_SETS" ]; then MODE=none; elif [ $short = 1 ]; then MODE=short; fi
+}
+cache_serve() { # RUN SET: the cached result into RUN/SET/out and on the screen
+  local d="$CACHE/pass/$2-$KFULL"
+  mkdir -p "$1/$2/out"; cp "$d"/* "$1/$2/out/" 2>/dev/null; rm -f "$1/$2/out/console.txt" "$1/$2/out/meta"
+  echo "[$2] the result cache has these sources: $(cat "$d/meta")"
+  cat "$d/console.txt"
+  touch "$d"
+}
+cache_store() { # RUN SET RUN_ID MODE: a passed set into the cache
+  local out="$1/$2/out" d="$CACHE/pass/$2-$KFULL" t
+  [ -n "$KFULL" ] && grep -q '"ok": *true' "$out/summary.json" 2>/dev/null || return 0
+  t="$d.tmp$$"; rm -rf "$t"; mkdir -p "$t" "$CACHE/code"
+  cp "$out/summary.json" "$t/"; cp "$out/results.txt" "$out/build.log" "$t/" 2>/dev/null
+  [ "$(stat -c %s "$out/test.log" 2>/dev/null || echo 0)" -lt 20000000 ] && cp "$out/test.log" "$t/" 2>/dev/null
+  grep -a "^\[$2\]" "$1/console.log" > "$t/console.txt" 2>/dev/null
+  echo "passed in run $3 ($([ "$4" = short ] && echo 'short run: build + the tests that read the checkout' || echo 'full run'), $(date '+%Y-%m-%d %H:%M'))" > "$t/meta"
+  rm -rf "$d"; mv "$t" "$d"
+  [ "$4" = full ] && echo "$3" > "$CACHE/code/$2-$KCODE"
+  return 0
+}
+
 cmd_test() {
   local run=$1; shift
-  local sets="stock mmh" filter="" cpus="" mem="" parallel=0 envs=()
+  local sets="stock mmh" filter="" cpus="" mem="" parallel=0 envs=() nocache=0
   while [ $# -gt 0 ]; do case "$1" in
     --sets) sets=$2; shift 2 ;; --filter) filter=$2; shift 2 ;; --cpus) cpus=$2; shift 2 ;; --mem) mem=$2; shift 2 ;; --parallel) parallel=1; shift ;; --env) envs+=(-e "$2"); shift 2 ;;
+    --origin) SLOT_ORIGIN=$2; shift 2 ;; --no-cache) nocache=1; shift ;;
     *) echo "h5ci test: unknown argument $1" >&2; return 2 ;; esac; done
-  local id n=0 s; id=$(basename "$run")
+  local id s; id=$(basename "$run")
   echo $$ > "$run/pid"
-  trap "docker ps -aq --filter 'name=^h5ci-test-$id' | xargs -r docker rm -f >/dev/null 2>&1; kill \$(jobs -p) 2>/dev/null; cmd_clean '$run'; exit 130" INT TERM HUP
-  slot_acquire "$id" "${H5CI_SLOT_WAIT_S:-14400}" || { echo "remote test: no turn on the build slot in time"; return 75; }
-  for s in $sets; do data_dir "$s" >/dev/null || { echo "unknown data set: $s" >&2; return 2; }; n=$((n + 1)); done
+  # Stopped (Ctrl-C, cancel, or a newer run of the same checkout: supersede): containers, ticket and folder go.
+  on_stop() {
+    local by; by=$(cat "$run/superseded" 2>/dev/null)
+    docker ps -aq --filter "name=^h5ci-test-$id" | xargs -r docker rm -f >/dev/null 2>&1; kill $(jobs -p) 2>/dev/null; cmd_clean "$run"
+    [ -n "$by" ] && { echo "remote test: not run: superseded by $by, a newer run of the same checkout"; exit 76; }
+    exit 130
+  }
+  trap on_stop INT TERM HUP
+  for s in $sets; do data_dir "$s" >/dev/null || { echo "unknown data set: $s" >&2; return 2; }; done
+  SLOT_SIG=$(printf '%s|%s|%s' "$sets" "$filter" "${envs[*]}" | sha256sum | cut -c1-12)
+  KFULL="" KCODE=""
+  if [ $nocache = 0 ] && [ -z "$filter" ] && [ ${#envs[@]} = 0 ] && [ "${H5CI_CACHE:-1}" = 1 ]; then
+    read -r KFULL KCODE < <(python3 "$CTL/tree-key.py" keys "$run/src.tgz" "$(cache_salt)" 2>/dev/null) || { KFULL="" KCODE=""; }
+  fi
+  plan
+  SLOT_CLASS=full; [ $MODE != full ] || [ -n "$filter" ] && SLOT_CLASS=short
+  local t0 qrc=0; t0=$(date +%s)
+  # While in line: an identical run that passed ahead of this one answers it; a full run of the same code makes it short.
+  slot_hook() { plan; [ $MODE = none ] && return 1; [ $MODE != full ] || [ -n "$filter" ] && SLOT_CLASS=short; return 0; }
+  if [ $MODE != none ]; then
+    slot_acquire "$id" "${H5CI_SLOT_WAIT_S:-14400}" || qrc=$?
+    [ $qrc = 75 ] && { echo "remote test: no turn on the build slot in time"; return 75; }
+  fi
+  plan
+  local fail=0 norun=0 rc
+  for s in $CACHED_SETS; do cache_serve "$run" "$s"; grep -q '"ok": *true' "$run/$s/out/summary.json" || fail=1; done
+  if [ $MODE = none ]; then
+    slot_release
+    echo "remote test: $([ $fail = 0 ] && echo PASS || echo FAIL) ($sets; from the result cache; $(( $(date +%s) - t0 )) s)"
+    return $fail
+  fi
+  local tfilter=$filter
+  extract "$run/src.tgz" "$run/work" || return 1
+  if [ $MODE = short ]; then
+    if tfilter=$(python3 "$CTL/tree-key.py" repo-filter "$run/work"); then
+      echo "short run: these sources differ from a passed full run only in docs/ game/ web/ tools/ beta/ (files the tests do not read): the build + the test classes that read the checkout"
+    else MODE=full tfilter=$filter; fi
+  fi
   # One container for the run: it builds once and tests every data set from that build, one set after the other,
   # 3 test processes at a time (in-test.sh). Memory cap 6000 MB (as the web build's): with 9 CPUs the test classes
   # that run side by side, each with its own databases, need more than the 4500 MB of the 6-CPU days (a test host
@@ -158,13 +274,12 @@ cmd_test() {
   # That pool is no faster than set after set (the CPUs are the limit: 360 - 368 s of tests either way).
   # (--parallel, once "a container a set at the same time", is ignored.)
   local each=${mem:-6000} name="h5ci-test-$id-all" mounts=() m
-  extract "$run/src.tgz" "$run/work" || return 1
-  for s in $sets; do
+  for s in $RUN_SETS; do
     mkdir -p "$run/$s/out"; mounts+=(-v "$run/$s/out:/out/$s")
     while IFS= read -r m; do mounts+=("$m"); done < <(data_mounts "$s")
   done
   # The MMH 5.5 install is there in a stock-only run too: tests of 5.5 features run on stock data as well (H5_MMH_DIR).
-  case " $sets " in *" mmh "*) ;; *) while IFS= read -r m; do mounts+=("$m"); done < <(data_mounts mmh) ;; esac
+  case " $RUN_SETS " in *" mmh "*) ;; *) while IFS= read -r m; do mounts+=("$m"); done < <(data_mounts mmh) ;; esac
   # CPUs: MAX_TEST_CPUS while the Ghidra container is idle, MAX_CPUS while it works, followed through the run (a Ghidra
   # job is ~10 s: one look at the start left a whole run on 6 CPUs, 250 s of tests a set against 185 s); or what
   # --cpus says, at most MAX_TEST_CPUS.
@@ -172,18 +287,17 @@ cmd_test() {
   ghidra_cpus() { if docker top h5ci-ghidra 2>/dev/null | grep -q java; then echo "$MAX_CPUS"; else echo "$MAX_TEST_CPUS"; fi; }
   if [ -z "$cpus" ]; then cpus=$(ghidra_cpus); follow=1; fi
   [ "$cpus" -gt "$MAX_TEST_CPUS" ] 2>/dev/null && cpus=$MAX_TEST_CPUS
-  local t0; t0=$(date +%s)
   start_ctr() {
-    run_ctr "$name" "$cpus" "$each" -v "$run/work:/work" -v "$CTL:/ctl:ro" "${mounts[@]}" -e H5CI_SETS="$sets" \
-      "${envs[@]}" -e H5CI_FILTER="$filter" -e H5CI_BUILD_GAME="${H5CI_BUILD_GAME:-1}" \
+    run_ctr "$name" "$cpus" "$each" -v "$run/work:/work" -v "$CTL:/ctl:ro" "${mounts[@]}" -e H5CI_SETS="$RUN_SETS" \
+      "${envs[@]}" -e H5CI_FILTER="$tfilter" -e H5CI_BUILD_GAME="${H5CI_BUILD_GAME:-1}" \
       -w /work "$IMAGE" nice -n 10 bash /ctl/in-test.sh && echo "container started ($cpus cpus, $each MB)"
   }
-  local fail=0 norun=0 wd rc
+  local wd
   WATCHDOG_FLAG="$run/low-memory"; watchdog "$name" & wd=$!
   cpu_follow() { local have=$cpus want; while sleep 10; do want=$(ghidra_cpus); [ "$want" = "$have" ] || { docker update --cpus "$want" "$name" >/dev/null 2>&1 && have=$want; }; done; }
   local cf=""; [ $follow = 1 ] && { cpu_follow & cf=$!; }
   if start_when_room "$each" "${H5CI_WAIT_S:-3600}" start_ctr; then
-    docker logs -f "$name" 2>&1
+    docker logs -f "$name" 2>&1 | tee "$run/console.log"
     rc=$(docker wait "$name" 2>/dev/null || echo 125)
     [ "$(docker inspect -f '{{.State.OOMKilled}}' "$name" 2>/dev/null)" = true ] && echo "the container hit its memory cap ($each MB) and was killed"
     docker rm -f "$name" >/dev/null 2>&1
@@ -194,12 +308,14 @@ cmd_test() {
   kill $wd $cf 2>/dev/null; wait $wd $cf 2>/dev/null
   slot_release
   [ -e "$WATCHDOG_FLAG" ] && norun=1
-  echo "remote test: $([ $fail$norun = 00 ] && echo PASS || echo FAIL) ($sets; $(( $(date +%s) - t0 )) s)"
+  if [ $norun = 0 ]; then
+    for s in $RUN_SETS; do cache_store "$run" "$s" "$id" "$MODE"; done
+  fi
+  echo "remote test: $([ $fail$norun = 00 ] && echo PASS || echo FAIL) ($sets$([ $MODE = short ] && echo '; short run')$([ -n "$CACHED_SETS" ] && echo "; $CACHED_SETS from the result cache"); $(( $(date +%s) - t0 )) s)"
   [ -e "$WATCHDOG_FLAG" ] && return 75
   [ $fail = 0 ] && [ $norun = 1 ] && return 75
   return $fail
 }
-
 cmd_web() {
   local run=$1; shift
   local interp="" deploy=0 cpus=$MAX_CPUS mem=$MAX_WEB_MB sha=unknown dirty=false
@@ -288,15 +404,13 @@ cmd_cancel() {
   return 0
 }
 
-# queue: "RUN_ID state" per run in line (state: running = it has a container, waiting), oldest first.
+# queue: "RUN_ID state class" per run in line (state: running = it has a container, waiting; class: full / short),
+# oldest first (short runs go before full ones).
 cmd_queue() {
-  local t pid id
-  for t in "$BASE"/queue/*; do
-    [ -e "$t" ] || continue
-    read -r pid id < "$t" 2>/dev/null || continue
-    grep -qa h5ci.sh "/proc/$pid/cmdline" 2>/dev/null || continue
-    echo "$id $(docker ps -q --filter "name=^h5ci-(test|web)-$id" | grep -q . && echo running || echo waiting)"
-  done
+  local t pid id cls org sig
+  while read -r t pid id cls org sig; do
+    echo "$id $(docker ps -q --filter "name=^h5ci-(test|web)-$id" | grep -q . && echo running || echo waiting) $cls"
+  done < <(slot_list)
 }
 
 # Run folders older than a day whose containers are gone (a caller that died before its clean).
@@ -304,6 +418,9 @@ cmd_sweep() {
   local d; for d in $(find "$BASE/runs" -mindepth 1 -maxdepth 1 -type d -mmin +1440 2>/dev/null); do
     docker ps -q --filter "name=^h5ci-(test|web)-$(basename "$d")" | grep -q . || rm -rf "$d"
   done
+  # Result cache entries unused for CACHE_DAYS days.
+  find "$CACHE/pass" "$CACHE/code" -mindepth 1 -maxdepth 1 -mtime +"$CACHE_DAYS" -exec rm -rf {} + 2>/dev/null
+  return 0
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
