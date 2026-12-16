@@ -157,7 +157,7 @@ public class AiCombatGapTests(GameDataFixture f)
     public void MeasuresTruncateUnderChop()   // FUN_00bf9cc0 / 00bfc4a0 / 00bf9b80: FISTP with RC = 11
     {
         var v = new SideValue { ShooterDamage = 10, ShooterAttack = 1, Bonus = 1.19f };
-        Assert.Equal(11, v.ShooterPower(new SideValue { TroopsDefence = 1.9 }));   // factor(1, trunc(1.9) = 1) = 1 → 11.9 → 11
+        Assert.Equal(11, v.ShooterPower(new SideValue { TroopsDefence = 1.9f }));   // factor(1, trunc(1.9) = 1) = 1 → 11.9 → 11
         var p = new SideValue { Damage = 10, Bonus = 1, AttackLevel = 1, Health = 9, Defence = 1 };
         Assert.Equal(19, p.Power(new SideValue { AttackLevel = 1.99f, TroopsDefence = 1 }));   // 10 + 9 · 1/factor(1, 1)
         // The hero share counts when THIS side out-shoots the other (CMP own, other; JLE skip).
@@ -173,7 +173,7 @@ public class AiCombatGapTests(GameDataFixture f)
         var b = f.Duel("CREATURE_GHOST", 10, "CREATURE_PEASANT", 30, 1, new Cell(1, 5), new Cell(10, 5));
         var ghost = b.State.Units[0];
         Assert.True(ghost.Has(Ab.Incorporeal));
-        Assert.Equal((int)(long)((int)ghost.TotalHealth * 1.4), (int)CombatValue.Of(b, 0).My.Health);
+        Assert.Equal((int)H5.Core.Numerics.X87.Mul((int)ghost.TotalHealth, 1.4), CombatValue.Of(b, 0).My.Health);   // FMUL double 1.4, chopped
     }
     [Fact]
     public void GuardAndBlockMovesNeedUsToOutShoot()   // FUN_008d64e0: FUN_00bf9eb0 = own FUN_00bf9d30 > the enemy's
@@ -518,9 +518,10 @@ public class AiCombatGapTests(GameDataFixture f)
         u.RetaliationsLeft = 0;   // the retaliation term (vf 0x1e4) has its own test
         float k0 = CombatValue.ExeBonus(b, u);
         // Without luck or morale: clamp(initiative, 2, 30) · 0.1 · (1 + 0.05 · (speed − 5)) · (0.95 + 0.1 · ATB).
-        float expect = (float)((float)Math.Max(2f, Math.Min((float)b.InitiativeOf(u), 30f)) * 1.0 * 0.1f);
-        expect = (float)(((b.SpeedOf(u) - 5) * (double)0.05f + 1.0) * expect);
-        expect = (float)((0 * (double)0.1f + 1.0 - 0.05f) * expect);
+        // Each step chopped (x87 under _PC_24 | _RC_CHOP, 00bfb4b0).
+        float expect = H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Mul(Math.Max(2f, Math.Min(H5.Core.Numerics.X87.Chop(b.InitiativeOf(u)), 30f)), 1f), 0.1f);
+        expect = H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Add(H5.Core.Numerics.X87.Mul(b.SpeedOf(u) - 5, 0.05f), 1f), expect);
+        expect = H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Sub(1f, 0.05f), expect);
         Assert.Equal(0, b.MoraleOf(u));
         Assert.Equal(0, b.LuckOf(u));
         Assert.Equal(expect, k0);
@@ -529,9 +530,9 @@ public class AiCombatGapTests(GameDataFixture f)
         u.Atb = 0;
         // Disabled time above 0.1 turns: × (1 − min(t, 5) / 6); 0.1 or less: unchanged.
         b.AddEffect(u, new Effect { Id = "SPELL_BLIND", Remaining = 2 });
-        Assert.Equal((float)((1.0 - 2f * (double)(1f / 6f)) * k0), CombatValue.ExeBonus(b, u));
+        Assert.Equal(H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Sub(1f, H5.Core.Numerics.X87.Mul(2f, 1f / 6f)), k0), CombatValue.ExeBonus(b, u), 6);   // the exe applies it first, before the initiative term (chops differ in the last bit)
         u.GetEffect("SPELL_BLIND")!.Remaining = 9;
-        Assert.Equal((float)((1.0 - 5f * (double)(1f / 6f)) * k0), CombatValue.ExeBonus(b, u));
+        Assert.Equal(H5.Core.Numerics.X87.Mul(H5.Core.Numerics.X87.Sub(1f, H5.Core.Numerics.X87.Mul(5f, 1f / 6f)), k0), CombatValue.ExeBonus(b, u), 6);   // the exe applies it first, before the initiative term (chops differ in the last bit)
         u.GetEffect("SPELL_BLIND")!.Remaining = 0.1;
         Assert.Equal(k0, CombatValue.ExeBonus(b, u));
     }
@@ -738,10 +739,10 @@ public class AiCombatGapTests(GameDataFixture f)
         var b = f.Duel("CREATURE_PEASANT", 100, "CREATURE_PEASANT", 5, 1, new Cell(5, 5), new Cell(6, 5));
         Assert.Equal((true, 1), OriginalBattleAI.CombatLength(b, 0, CombatValue.Of(b, 0)));
         Assert.True(OriginalBattleAI.ShortCombat(b, 0, CombatValue.Of(b, 0)));
-        // 20 against 20: 16 damage (with the ×1.1 retaliation bonus term) vs 63 health a side → four rounds, not short (MMH55: 8 HP Peasants, 17 damage, 168 health).
+        // 20 against 20: 16 damage (with the ×1.1 retaliation bonus term) vs 62 health a side (63 · chop(1 / factor) = 62.99…) → four rounds, not short (MMH55: 8 HP Peasants, 17 damage, 163 health — its DamageDecrease).
         var even = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(5, 5), new Cell(6, 5));
         var v = CombatValue.Of(even, 0);
-        Assert.Equal((DataFixture.Pick(16, 17), DataFixture.Pick(63, 168)), (v.My.DamageMeasure(v.Enemy), OriginalBattleAI.HealthMeasure(v.My)));
+        Assert.Equal((DataFixture.Pick(16, 17), DataFixture.Pick(62, 163)), (v.My.DamageMeasure(v.Enemy), OriginalBattleAI.HealthMeasure(v.My)));
         Assert.Equal((true, DataFixture.Pick(4, 10)), OriginalBattleAI.CombatLength(even, 0, v));
         var far = f.Duel("CREATURE_PEASANT", 20, "CREATURE_PEASANT", 20, 1, new Cell(0, 0), new Cell(11, 9));
         Assert.False(OriginalBattleAI.ShortCombat(far, 0, CombatValue.Of(far, 0)));

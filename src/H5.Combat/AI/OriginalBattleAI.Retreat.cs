@@ -10,14 +10,14 @@ public sealed partial class OriginalBattleAI
     /// <summary>Runs the flee decision before each think (false for the simulations of rule 2, which call the think directly).</summary>
     public bool Retreats { get; init; } = true;
 
-    /// <summary>Why the last decision retreated ("rule 2" or "ratio"), null when it did not.</summary>
+    /// <summary>Why the last decision retreated ("rule 1", "rule 2" or "ratio"), null when it did not.</summary>
     public string? LastRetreat { get; private set; }
 
     /// <summary>
     /// FUN_00c972d0 for the side to act; null = fight on. In order:
     /// the army may retreat (CCombatArmy vf 0xf0(0, false), which also carries the DenyAIHeroFlee lists as reason 7) and has
     /// an adventure hero; a computer-owned army only on engine difficulty 2+ (army vf 0x34 = owner vf 0x190 "is human",
-    /// else FUN_004f6670); rule 1 (FUN_00c97040, siege attacker that cannot reach the walled defenders) is not ported;
+    /// else FUN_004f6670); rule 1 (FUN_00c97040, <see cref="CannotReachWalledDefenders"/>) → retreat;
     /// artifact value (FUN_00c96ea0) &lt; 1000 with experience &lt; 2000 → fight on; rule 2 (FUN_00c971b0) → retreat;
     /// the army may surrender (vf 0xf0(0, true)) and the player's gold covers ransom (vf 0xf4) + hire price (00b4ced0);
     /// threshold t = 0.16 / 0.2 (value &gt; 0) / 0.21 (&gt; 5000) / 0.22 (&gt; 10000) − FUN_004f6680(engine difficulty: 0, 1 → 0.45,
@@ -45,6 +45,7 @@ public sealed partial class OriginalBattleAI
         bool human = HumanSides is { } hs ? hs[side] : !s.AiControlled[side];
         int engine = EngineDifficulty(GameDifficulty);
         if (!human && engine is 0 or 1) { yield return new(true, null); yield break; }
+        if (CannotReachWalledDefenders(b, side)) { yield return new(true, "rule 1"); yield break; }
         if (info.ArtifactValue < 1000 && info.Experience < 2000) { yield return new(true, null); yield break; }
         bool loses = false;
         foreach (var step in SimulatedRoundLosesSteps(b, side))
@@ -67,6 +68,38 @@ public sealed partial class OriginalBattleAI
         float ratio = X87.Div(my, X87.Chop((double)X87.Mul(enemy, 1.1f) + my));
         yield return new(true, ratio < t ? "ratio" : null);
     }
+
+    /// <summary>
+    /// Rule 1, FUN_00c97040 (true = retreat at once): a town siege (combat vf 0x50 = 00af7e90), the defender's gate (army vf
+    /// 0x7c = 004d9660: its type-6 unit's building interface, 00bff090 → this − 0x4c) standing (its base's flag bit 0x80 clear)
+    /// and closed (building vf 0x14 = 0071c640: byte +0x14, written only by vf 4 = 00bfd270 for a gate, reached from combat
+    /// vf 0x68 = 00af2190: opened by 00a5a360 / closed by 00a5a3d0 inside the moves 00a65260 / 00a66050, and closed by
+    /// 00a5f370 after an action (008a1410, 008a6e20) unless a unit stands on its cells, 00b3dd80), we are not the defender,
+    /// none of our stacks (army vf 0x64) is the catapult (record +0x1c == 2), a flyer (vf 0x190), a shooter (vf 0x1e0) or has
+    /// spell potential (00bfa4f0 = 00bfa360(10, 0)) &gt; 0, 00af3cc0 (constant false), and every defender stack inside the
+    /// town (enemy army vf 0x12c = 004dade0 false, as <see cref="InsideTownOnly"/> reads it).
+    /// </summary>
+    internal static bool CannotReachWalledDefenders(Battle b, int side)
+    {
+        var s = b.State;
+        if (side != 0 || s.Siege is not { } sg || sg.Town == "TOWN_NO_TYPE" || !GateStandsClosed(b)) return false;
+        foreach (var u in s.Living)
+        {
+            if (u.Side != side || u.IsObject) continue;
+            if (u.CreatureId == CombatValue.CatapultId || u.Flying || b.CanShoot(u) || b.AiSpellPotential(u, null) > 0) return false;
+        }
+        return s.Living.Where(u => u.Side == 1 && !u.IsObject && !u.IsWarMachine && !u.HasEffect(Fx.Invisible)).All(u => b.InsideTown(Battle.ExePos(u)));
+    }
+
+    /// <summary>
+    /// The gate stands and is closed (building vf 0x14 false): our gate has no stored open state; the exe closes it after
+    /// every action (00a5f370) unless a unit stands on its cells (00b3dd80, over the combat's units 00af56e0 with vf 0xc0(cell)),
+    /// so at a think it is open only while some unit stands in it. GAP-detail: 00b3dd80's unit filter (vf 0x4c, vf 0x5c,
+    /// 00af1ea0) is read as "a living unit on the field".
+    /// </summary>
+    internal static bool GateStandsClosed(Battle b) =>
+        b.State.Siege?.Gate is { Destroyed: false } g
+        && !g.Blocked.Any(c => b.State.Living.Any(u => !u.IsObject && !u.OffField && u.Occupies(c)));
 
     /// <summary>The threshold of the last test (0x00c97599..0x00c97663), float steps as the exe stores them.</summary>
     public static float RetreatThreshold(long artifactValue, long experience, int engineDifficulty, bool attacker)
@@ -102,7 +135,7 @@ public sealed partial class OriginalBattleAI
     IEnumerable<bool?> SimulatedRoundLosesSteps(Battle b, int side)
     {
         if (NextOwnTurnLimit(b, side) is not double limit) { yield return false; yield break; }
-        if (!DiesWithin(CombatValue.Of(b, side), 2.0)) { yield return false; yield break; }
+        if (!DiesWithin(CombatValue.Of(b, side), 2f)) { yield return false; yield break; }
         var sim = new Battle(b.Db, b.State.Clone()) { InThink = true };
         var ai = new OriginalBattleAI
         {
@@ -119,12 +152,15 @@ public sealed partial class OriginalBattleAI
             }
             if (!sim.Apply(cmd!).Ok) break;
         }
-        yield return DiesWithin(CombatValue.Of(sim, side), 1.0);
+        yield return DiesWithin(CombatValue.Of(sim, side), 1f);
     }
 
-    /// <summary>FUN_00bfa0a0(k): own troop hit points (+0x68) &lt; enemy damage (+0xc) · factor(enemy attack +0x10, own defence +0x64) · k.</summary>
-    public static bool DiesWithin(CombatValue v, double k) =>
-        v.My.TroopsHealth < v.Enemy.Damage * SideValue.Factor(v.Enemy.AttackLevel, v.My.Defence) * k;
+    /// <summary>
+    /// FUN_00bfa0a0(k): own troop hit points (FILD +0x68) &lt; (FILD enemy damage +0xc · factor(enemy attack +0x10, own defence
+    /// +0x64)) · k (float argument), each product chopped.
+    /// </summary>
+    public static bool DiesWithin(CombatValue v, float k) =>
+        v.My.TroopsHealth < X87.Mul(X87.Mul(v.Enemy.Damage, SideValue.Factor(v.Enemy.AttackLevel, v.My.Defence, v.Enemy.Increase, v.Enemy.Decrease)), k);
 
     /// <summary>
     /// FUN_00c96e10: walks the turn queue (combat vf 0xfc +0x20, (unit, time) pairs) from the entry after the current one;

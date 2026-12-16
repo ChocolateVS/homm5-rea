@@ -120,7 +120,9 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
         // value of the think takes (FUN_00bfc2a0's 4th argument); the flee decision above passes none.
         var chance = ChanceToAct.Build(b, side);
         LastChance = chance;
-        var start = CombatValue.Of(b, side, chance);
+        // FUN_00bfc2a0's 3rd argument is the think's unit (think +0x14): its own ATB term is left out of the bonus.
+        int actor = la.IsHero ? -1 : la.Actor;
+        var start = CombatValue.Of(b, side, chance, actor);
         var mode = SelectMode(start);
         LastMode = mode;
         var coefs = _stats.CompareCoefs;
@@ -147,7 +149,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
                 var sim = new Battle(b.Db, s.Clone()) { InThink = true };
                 bool applied = sim.Apply(c.Command).Ok;
                 yield return null;
-                r = applied ? (CombatValue.Of(sim, side, chance), la.IsHero ? sim.State.Heroes[side].Mana : 0) : (null, 0);
+                r = applied ? (CombatValue.Of(sim, side, chance, actor), la.IsHero ? sim.State.Heroes[side].Mana : 0) : (null, 0);
                 cache[c.Command] = r;
                 yield return null;
             }

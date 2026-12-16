@@ -54,7 +54,7 @@ public static class X87
     public static float Div(double a, double b)
     {
         float r = (float)(a / b);
-        if (r == 0f) return r;
+        if (r == 0f || !float.IsFinite(r)) return r;   // 0 / 0 → NaN, x / 0 → ±inf (masked exceptions), as FDIV gives them
         // |r| > |a / b| exactly  ⇔  the residual r·b − a has the sign of a (either sign of b); FMA gives its sign exactly.
         double res = Math.FusedMultiplyAdd(r, b, -a);
         if (res != 0 && Math.Sign(res) == Math.Sign(a)) r = r > 0 ? MathF.BitDecrement(r) : MathF.BitIncrement(r);

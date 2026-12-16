@@ -28,7 +28,7 @@ public class OriginalAiTests(GameDataFixture f)
         Assert.Equal(450, v.TroopsMeasure());
         Assert.Equal(150, v.WarMachinesMeasure());
         // FUN_00bfc4a0 damage part: round(factor(AttackLevel, 1) · Damage · Bonus).
-        var d = new SideValue { Damage = 100, AttackLevel = 11, Bonus = 1.2 };
+        var d = new SideValue { Damage = 100, AttackLevel = 11, Bonus = 1.2f };
         Assert.Equal(180, d.DamageMeasure(new SideValue()));
     }
 

@@ -135,4 +135,34 @@ public class AiRetreatTests(GameDataFixture f)
         }
         Assert.Fail("the hopeless side never retreated");
     }
+
+    [Fact]
+    public void A_siege_attacker_that_cannot_reach_the_walled_defenders_retreats_at_once()   // FUN_00c97040 (rule 1)
+    {
+        var attacker = new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new List<ArmySlot> { new("CREATURE_PEASANT", 50) } };
+        var defender = new ArmySetup { Army = new List<ArmySlot> { new("CREATURE_FOOTMAN", 10) } };
+        var s = BattleSetup.Create(f.Db, attacker, defender, 11, skipTactics: true,
+            siege: new SiegeSetup { Town = "TOWN_HEAVEN", FortLevel = 3, TownLevel = 10, TownMaxLevel = 10 });
+        s.AiControlled = new[] { true, true };
+        s.Units.RemoveAll(u => u.IsWarMachine && u.Side == 0);   // no catapult
+        s.AiRetreat[0] = Valuable;
+        var b = new Battle(f.Db, s); b.Begin();
+        Assert.All(s.Living.Where(u => u.Side == 1 && !u.IsObject && !u.IsWarMachine), u => Assert.True(b.InsideTown(Battle.ExePos(u))));
+        Assert.True(OriginalBattleAI.GateStandsClosed(b));
+        Assert.True(OriginalBattleAI.CannotReachWalledDefenders(b, 0));
+        Assert.False(OriginalBattleAI.CannotReachWalledDefenders(b, 1));   // never the defender
+        Assert.Equal("rule 1", new OriginalBattleAI { GameDifficulty = 2 }.RetreatDecision(b, 0));
+
+        // A stack standing in the gate keeps it open (00a5f370 / 00b3dd80): no rule 1.
+        var gate = s.Siege!.Gate!;
+        var foot = s.Living.First(u => u.Side == 1 && u.CreatureId == "CREATURE_FOOTMAN");
+        var pos = foot.Pos;
+        foot.Pos = gate.Blocked[0];
+        Assert.False(OriginalBattleAI.GateStandsClosed(b));
+        Assert.False(OriginalBattleAI.CannotReachWalledDefenders(b, 0));
+        foot.Pos = pos;
+        // A broken gate lets the attacker through.
+        gate.Destroyed = true;
+        Assert.False(OriginalBattleAI.CannotReachWalledDefenders(b, 0));
+    }
 }

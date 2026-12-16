@@ -11,97 +11,124 @@ namespace H5.Combat.AI;
 public sealed class SideValue
 {
     /// <summary>[0] flat extras (the unit vf 0x84 object's vf 0xc: null for creatures, heroes and war machines; a siege tower's shot damage).</summary>
-    public double Extra;
+    public int Extra;
     /// <summary>[1] hero strike potential, split by the enemy's walker damage share in <see cref="DamageMeasure"/>.</summary>
-    public double HeroPotential;
+    public int HeroPotential;
     /// <summary>[2] spell potential (FUN_00bfa360 of the walkers, flyers and the hero; an int slot).</summary>
-    public double SpellPotential;
+    public int SpellPotential;
     /// <summary>[3] expected damage per round of all stacks.</summary>
-    public double Damage;
+    public int Damage;
     /// <summary>[4] damage-weighted mean of (Attack + 1).</summary>
-    public double AttackLevel;
+    public float AttackLevel;
     /// <summary>[5] damage-weighted bonus factor FUN_00bfb4b0 (starts at 1).</summary>
-    public double Bonus = 1;
+    public float Bonus = 1;
     /// <summary>[6] hit points of everything on the side (creatures and war machines).</summary>
-    public double Health;
+    public int Health;
     /// <summary>[7] HP-weighted mean of (Defence + 1) over <see cref="Health"/>.</summary>
-    public double Defence;
+    public float Defence;
     /// <summary>[8] hit points of creature stacks only.</summary>
-    public double TroopsHealth;
+    public int TroopsHealth;
     /// <summary>[9] HP-weighted mean of (Defence + 1) over <see cref="TroopsHealth"/>.</summary>
-    public double TroopsDefence;
+    public float TroopsDefence;
     /// <summary>[10]/[11] shooters' damage·bonus and their damage-weighted (Attack+1).</summary>
-    public double ShooterDamage, ShooterAttack;
+    public float ShooterDamage, ShooterAttack;
     /// <summary>[12]/[13] flyers' damage·bonus and attack.</summary>
-    public double FlyerDamage, FlyerAttack;
+    public float FlyerDamage, FlyerAttack;
     /// <summary>[14]/[15] walkers' damage·bonus and attack.</summary>
-    public double WalkerDamage, WalkerAttack;
+    public float WalkerDamage, WalkerAttack;
     /// <summary>[16] the other army's storm-field damage (FUN_00bfa610, <see cref="CombatValue.StormShare"/>).</summary>
-    public double Additive;
+    public int Additive;
 
-    /// <summary>The engine's attack/defence damage factor (exe FUN_00a58d30): 1+0.05(A−D) or 1/(1+0.05(D−A)).</summary>
-    public static double Factor(double a, double d) => a > d ? 1 + 0.05 * (a - d) : 1 / (1 + 0.05 * (d - a));
+    /// <summary>The damage coefficients the factor reads (RPGStats +0x1d0 DamageIncrease / +0x1d8 DamageDecrease).</summary>
+    public float Increase = 0.05f, Decrease = 0.05f;
 
-    // The measures below are x87 code under chop: every float → int conversion truncates (FISTP with RC = 11), and the
-    // float slots read as ints (TroopsDefence, AttackLevel) are truncated before use. The 0.1 floors are the float 0.1f (00e12f10).
-    const double Floor01 = 0.1f;
-    static int T(double v) => (int)v;
+    /// <summary>
+    /// The engine's attack/defence factor FUN_00a58d30(a, d) on floats under _PC_24 | _RC_CHOP: x = a − d (FSUB, stored);
+    /// k = DamageIncrease for x &gt; 0, else DamageDecrease, 0 unless positive; p = k · x; x &gt; 0 → p + 1, else 1 / (1 − p),
+    /// every step chopped.
+    /// </summary>
+    public static float Factor(float a, float d, float increase = 0.05f, float decrease = 0.05f)
+    {
+        float x = X87.Sub(a, d);
+        float k = x > 0 ? increase : decrease;
+        if (!(k > 0)) k = 0;
+        float p = X87.Mul(k, x);
+        return x > 0 ? X87.Add(p, 1f) : X87.Div(1, X87.Sub(1f, p));
+    }
 
-    /// <summary>Shooter power vs another side (exe FUN_00bf9cc0): trunc(factor([11], trunc(vs [9])) · [10] · [5]).</summary>
-    public int ShooterPower(SideValue vs) => T(Factor(ShooterAttack, T(vs.TroopsDefence)) * ShooterDamage * Bonus);
+    float F(float a, float d) => Factor(a, d, Increase, Decrease);
 
-    /// <summary>The same with the flat extras (exe FUN_00bf9d30): trunc(factor([11], trunc(vs [9])) · [10] · [5] + ([0] + [2])).</summary>
-    public int ShooterPowerWithExtras(SideValue vs) => T(Factor(ShooterAttack, T(vs.TroopsDefence)) * ShooterDamage * Bonus + (int)(Extra + SpellPotential));
+    // The measures below are x87 code under chop (every FMUL / FADD / FDIV result chopped to 24 bits, FISTP truncating to
+    // the integer indefinite outside the int range); a float slot read as an int (FLD, FISTP, FILD, FSTP float) is
+    // truncated and stored back as a float. The 0.1 floors are 0.1f (00e12f10), "1.0" is 00e0a7e4.
+    static int T(double v) => X87.Fist(v);
+    static float AsFloatInt(float v) => (float)X87.Fist(v);
+
+    /// <summary>max(0.1f, 1 / f) as 00bf9a50 / 00bf9b80 do it: FDIVR 1.0, FCOM 0.1f, TEST AH 5 / JP (an unordered value stays).</summary>
+    static float Floor01(float f) { float k = X87.Div(1, f); return k < 0.1f ? 0.1f : k; }
+
+    /// <summary>Shooter power vs another side (exe FUN_00bf9cc0): trunc(factor([11], float(trunc(vs [9]))) · [10] · [5]).</summary>
+    public int ShooterPower(SideValue vs) => T(X87.Mul(X87.Mul(F(ShooterAttack, AsFloatInt(vs.TroopsDefence)), ShooterDamage), Bonus));
+
+    /// <summary>The same with the flat extras (exe FUN_00bf9d30): trunc(factor · [10] · [5] FIADD ([0] + [2]) (an int sum)).</summary>
+    public int ShooterPowerWithExtras(SideValue vs) =>
+        T(X87.AddExact(X87.Mul(X87.Mul(F(ShooterAttack, AsFloatInt(vs.TroopsDefence)), ShooterDamage), Bonus), unchecked(Extra + SpellPotential)));
 
     /// <summary>FUN_00bf9eb0 on (enemy, own): true when our shooters out-shoot the enemy's (FUN_00bf9d30 both ways, own &gt; enemy).</summary>
     public static bool OutShoots(SideValue own, SideValue enemy) => own.ShooterPowerWithExtras(enemy) > enemy.ShooterPowerWithExtras(own);
 
     /// <summary>
-    /// Damage measure vs the other side (exe FUN_00bfc4a0): dmg = trunc(factor([4], 1) · [3] · [5]); when THIS side
-    /// out-shoots the other (FUN_00bf9cc0 this vs other &gt; other vs this) and the other's [12] + [14] + [10] &gt; 0.1,
-    /// hero = trunc(other [14] / that total · [1]); sum = [0] + [2] + hero + dmg; 0 when sum &lt; 0 or &gt; 0x70000000,
-    /// else [16] + sum.
+    /// Damage measure vs the other side (exe FUN_00bfc4a0): dmg = trunc(factor([4], 1) FIMUL [3] FMUL [5]); when THIS side
+    /// out-shoots the other (FUN_00bf9cc0 this vs other &gt; other vs this) and the other's ([12] + [14]) + [10] &gt; 0.1f,
+    /// hero = trunc(other [14] / that total FIMUL [1]); sum = [0] + [2] + hero + dmg (32-bit adds); 0 when sum &lt; 0 or
+    /// &gt; 0x70000000, else [16] + sum.
     /// </summary>
     public int DamageMeasure(SideValue other)
     {
-        int dmg = T(Factor(AttackLevel, 1.0) * Damage * Bonus);
+        int dmg = T(X87.Mul(X87.Mul(F(AttackLevel, 1f), Damage), Bonus));
         int hero = 0;
-        float total = (float)(other.FlyerDamage + other.WalkerDamage + other.ShooterDamage);
+        float total = X87.Add(X87.Add(other.FlyerDamage, other.WalkerDamage), other.ShooterDamage);
         if (ShooterPower(other) > other.ShooterPower(this) && total > 0.1f)
-            hero = T(other.WalkerDamage / total * HeroPotential);
-        long sum = (long)Extra + (long)SpellPotential + hero + dmg;
+            hero = T(X87.Mul(X87.Div(other.WalkerDamage, total), HeroPotential));
+        int sum = unchecked(Extra + SpellPotential + hero + dmg);
         if (sum < 0 || sum > 0x70000000) return 0;
-        return (int)((long)Additive + sum);
+        return unchecked(Additive + sum);
     }
 
     /// <summary>
-    /// Damage vs the other side (exe FUN_00bfa1b0, the mana limit's "Our Damage"): trunc(factor([4], trunc(other [9]))
-    /// · [3] · [5]) + the hero share when we out-shoot (no 0.1 floor) + [0] + [16].
+    /// Damage vs the other side (exe FUN_00bfa1b0, the mana limit's "Our Damage"): trunc(factor([4], float(trunc(other [9])))
+    /// FIMUL [3] FMUL [5]) + the hero share when we out-shoot (other [14] / (([12] + [10]) + [14]) FIMUL [1], no 0.1 floor)
+    /// + [0] + [16] (32-bit adds).
     /// </summary>
     public int DamageVs(SideValue other)
     {
-        int dmg = T(Factor(AttackLevel, T(other.TroopsDefence)) * Damage * Bonus);
+        int dmg = T(X87.Mul(X87.Mul(F(AttackLevel, AsFloatInt(other.TroopsDefence)), Damage), Bonus));
         int hero = 0;
-        if (other.ShooterPower(this) < ShooterPower(other))
-            hero = T(other.WalkerDamage / (float)(other.FlyerDamage + other.ShooterDamage + other.WalkerDamage) * HeroPotential);
-        return (int)Additive + (int)Extra + hero + dmg;
+        if (ShooterPower(other) > other.ShooterPower(this))
+            hero = T(X87.Mul(X87.Div(other.WalkerDamage, X87.Add(X87.Add(other.FlyerDamage, other.ShooterDamage), other.WalkerDamage)), HeroPotential));
+        return unchecked(Additive + Extra + hero + dmg);
     }
 
-    /// <summary>Effective creature HP (exe FUN_00bf9a50): trunc([8] · max(0.1, 1/factor(1, [9]))).</summary>
-    public int TroopsMeasure() => T(TroopsHealth * Math.Max(Floor01, 1 / Factor(1.0, TroopsDefence)));
+    /// <summary>Effective creature HP (exe FUN_00bf9a50): trunc(FILD [8] · max(0.1f, 1 / factor(1, [9]))).</summary>
+    public int TroopsMeasure() => T(X87.Mul(TroopsHealth, Floor01(F(1f, TroopsDefence))));
 
-    /// <summary>Effective war-machine HP (exe FUN_00bf9ab0): trunc(([6] − [8]) · max(0.1, 1/factor(1, [9]))).</summary>
-    public int WarMachinesMeasure() => T((Health - TroopsHealth) * Math.Max(Floor01, 1 / Factor(1.0, TroopsDefence)));
+    /// <summary>Effective war-machine HP (exe FUN_00bf9ab0): trunc(FILD ([6] − [8]) · max(0.1f, 1 / factor(1, [9]))).</summary>
+    public int WarMachinesMeasure() => T(X87.Mul(unchecked(Health - TroopsHealth), Floor01(F(1f, TroopsDefence))));
+
+    /// <summary>FUN_00bf9f80 / FUN_00bfa010: trunc(FILD [8] · max(0.1f, 1 / factor(1, float(trunc([9]))))).</summary>
+    public int TroopsMeasureTruncDefence() => T(X87.Mul(TroopsHealth, Floor01(F(1f, AsFloatInt(TroopsDefence)))));
 
     /// <summary>
-    /// Overall power vs the other side, used for the mode ratio (exe FUN_00bf9b80): k = max(0.1, 1/factor(trunc(other [4]), [7])),
-    /// g = max(1, factor([4], trunc(other [9])) · [5]); trunc([3] · g + ([0] + [2]) + [6] · k).
+    /// Overall power vs the other side, used for the mode ratio (exe FUN_00bf9b80): k = max(0.1f, 1 / factor(float(trunc(other [4])), [7]))
+    /// (stored float); g = max(1, factor([4], float(trunc(other [9]))) · [5]); trunc(((FILD [3] · g) FIADD ([0] + [2])) + FILD [6] · k).
     /// </summary>
     public int Power(SideValue other)
     {
-        double k = Math.Max(Floor01, 1 / Factor(T(other.AttackLevel), Defence));
-        double g = Math.Max(1.0, Factor(AttackLevel, T(other.TroopsDefence)) * Bonus);
-        return T(Damage * g + (int)(Extra + SpellPotential) + Health * k);
+        float k = Floor01(F(AsFloatInt(other.AttackLevel), Defence));
+        float g = X87.Mul(F(AttackLevel, AsFloatInt(other.TroopsDefence)), Bonus);
+        if (g < 1f) g = 1f;
+        float d = X87.AddExact(X87.Mul(Damage, g), unchecked(Extra + SpellPotential));
+        return T(X87.Add(d, X87.Mul(Health, k)));
     }
 }
 
@@ -127,21 +154,25 @@ public sealed class CombatValue
     {
         if (mode != CombatMode.Kamikaze)
         {
-            bool xLost = x.My.TroopsHealth <= 0, yLost = y.My.TroopsHealth <= 0;
+            bool xLost = x.My.TroopsHealth == 0, yLost = y.My.TroopsHealth == 0;
             if (yLost && !xLost) return true;
             if (xLost && !yLost) return false;
         }
-        double enemyDmg = y.Enemy.DamageMeasure(y.My) - x.Enemy.DamageMeasure(x.My);
-        double myDmg = y.My.DamageMeasure(y.Enemy) - x.My.DamageMeasure(x.Enemy);
-        double enemyHp = y.Enemy.TroopsMeasure() - x.Enemy.TroopsMeasure();
-        double myHp = y.My.TroopsMeasure() - x.My.TroopsMeasure();
-        double enemyWm = y.Enemy.WarMachinesMeasure() - x.Enemy.WarMachinesMeasure();
-        double myWm = y.My.WarMachinesMeasure() - x.My.WarMachinesMeasure();
-        double total = (enemyDmg * c.EnemyDamage - myDmg * c.MyDamage)
-                     + (enemyHp * c.EnemyTroopsHealth - myHp * c.MyTroopsHealth)
-                     + (enemyWm * c.EnemyWarMachinesHealth - myWm * c.MyWarMachinesHealth);
-        double t = Math.Clamp(c.CompareThreshold * 0.01, 0, 1);
-        return total > t * total;
+        // 00bfaf8e..00bfb1c6: the six differences are 32-bit subtractions; each term FILD · coefficient (float) with the
+        // enemy product minus ours, the total (wm + hp) + dmg, all chopped; t = clamp(threshold · 0.01f, 0, 1) (00465610 /
+        // 00465640); x wins when total > t · total.
+        int enemyDmg = unchecked(y.Enemy.DamageMeasure(y.My) - x.Enemy.DamageMeasure(x.My));
+        int myDmg = unchecked(y.My.DamageMeasure(y.Enemy) - x.My.DamageMeasure(x.Enemy));
+        int enemyHp = unchecked(y.Enemy.TroopsMeasure() - x.Enemy.TroopsMeasure());
+        int myHp = unchecked(y.My.TroopsMeasure() - x.My.TroopsMeasure());
+        int enemyWm = unchecked(y.Enemy.WarMachinesMeasure() - x.Enemy.WarMachinesMeasure());
+        int myWm = unchecked(y.My.WarMachinesMeasure() - x.My.WarMachinesMeasure());
+        float dmgT = X87.Sub(X87.Mul(enemyDmg, (float)c.EnemyDamage), X87.Mul(myDmg, (float)c.MyDamage));
+        float hpT = X87.Sub(X87.Mul(enemyHp, (float)c.EnemyTroopsHealth), X87.Mul(myHp, (float)c.MyTroopsHealth));
+        float wmT = X87.Sub(X87.Mul(enemyWm, (float)c.EnemyWarMachinesHealth), X87.Mul(myWm, (float)c.MyWarMachinesHealth));
+        float total = X87.Add(X87.Add(wmT, hpT), dmgT);
+        float t = Math.Max(Math.Min(X87.Mul((float)c.CompareThreshold, 0.01f), 1f), 0f);
+        return total > X87.Mul(t, total);
     }
 
     /// <summary>A scalar for logging/tie inspection: weighted own-minus-enemy measures.</summary>
@@ -153,8 +184,10 @@ public sealed class CombatValue
     /// <summary>Builds the value of the battle's current position from <paramref name="side"/>'s point of view.</summary>
     /// <param name="chance">The think's "chance to action" table (value +0x90, the 4th argument of FUN_00bfc2a0): the think's
     /// own values pass it (think +0x1c4 / settings +0xb0); the flee decision (FUN_00c971b0 / FUN_00c972d0) passes none (1.0).</param>
-    public static CombatValue Of(Battle b, int side, ChanceToAct? chance = null) =>
-        new() { My = Fill(b, side, null, chance), Enemy = Fill(b, 1 - side, null, chance) };
+    /// <param name="actor">FUN_00bfc2a0's 3rd argument, handed to the bonus FUN_00bfb4b0 as its 2nd: the think's unit (think
+    /// +0x14, 008d5eb0 / 008d1aa0 / 00a30460), whose own ATB term is skipped (0x00bfb6e0); the flee decision passes 0.</param>
+    public static CombatValue Of(Battle b, int side, ChanceToAct? chance = null, int actor = -1) =>
+        new() { My = Fill(b, side, null, chance, actor), Enemy = Fill(b, 1 - side, null, chance, actor) };
 
     /// <summary>
     /// One side's half (exe FUN_00bfbe50): the contact matrix for the side (FUN_00bfb350 → FUN_004b23b0(army, 1)), the
@@ -198,12 +231,16 @@ public sealed class CombatValue
 
     /// <summary>FUN_00bfbe50 over the units of a list (FUN_00bfc3c0(list, army), e.g. the placement's strategy flags
     /// 00a2fd40): the same half with only the listed units counted; null = every unit.</summary>
-    internal static SideValue Fill(Battle b, int side, Func<Unit, bool>? inList, ChanceToAct? chance = null)
+    internal static SideValue Fill(Battle b, int side, Func<Unit, bool>? inList, ChanceToAct? chance = null, int actor = -1)
     {
         var s = b.State;
-        var v = new SideValue();
+        var v = new SideValue
+        {
+            Increase = (float)b.Db.Stats.Get("combat/DamageIncrease", 0.05),
+            Decrease = (float)b.Db.Stats.Get("combat/DamageDecrease", 0.05),
+        };
         var m = Contact.Build(b, side);
-        long a0 = 0, a2 = 0, a3 = 0;
+        int a0 = 0, a2 = 0, a3 = 0;   // the exe's int accumulators (IMUL / ADD, 32-bit)
         float a1 = 0;
         int a4 = 0, a5 = 0, a6 = 0, spell = 0;
         float shD = 0, shA = 0, flD = 0, flA = 0, waD = 0, waA = 0;
@@ -216,42 +253,49 @@ public sealed class CombatValue
             if (u.IsObject || inList != null && !inList(u) || !CountsFor(b, u, side)) continue;
             int dmg = ExpectedDamage(b, u, m, chance);
             bool shooter = b.CanShoot(u);
-            if (shooter) dmg = (int)((1.0f - ShooterThreat(b, u, m, chance) + 1.0f) * dmg);
-            damage += dmg;
+            // 00bfba9a..00bfbaba: FSUBR 1.0, FADD 1.0, FIMUL dmg, FISTP — each step chopped.
+            if (shooter) dmg = X87.Fist(X87.Mul(X87.Add(X87.Sub(1f, ShooterThreat(b, u, m, chance)), 1f), dmg));
+            damage = unchecked(damage + dmg);
             int atk = b.AttackOf(u);
-            a0 += (long)(atk + 1) * dmg;
-            float bd = (float)(dmg * (double)ExeBonus(b, u));
-            a1 += bd;
+            int ad = unchecked((atk + 1) * dmg);
+            a0 = unchecked(a0 + ad);
+            float bd = X87.Mul(dmg, ExeBonus(b, u, u.Id != actor));   // FILD dmg · bonus, FSTP float
+            a1 = X87.Add(bd, a1);
             if (u.CreatureId != CatapultId)   // the vf 0x7c record +0x1c == 2 skip: only the catapult (tent and ammo cart are walkers)
             {
-                float ad = (float)((double)(atk + 1) * dmg);
-                if (shooter || harpy && u.Has(Ab.StrikeAndReturn) && u.Has(Ab.NoEnemyRetaliation)) { shD += bd; shA = (float)((double)ad + shA); a4 += dmg; }
-                else if (u.Flying) { flD += bd; flA = (float)((double)ad + flA); a5 += dmg; spell += b.AiSpellPotential(u, null); }
-                else { waD += bd; waA = (float)((double)ad + waA); a6 += dmg; spell += b.AiSpellPotential(u, null); }
+                // FLD bd, FADD slot, FSTP; FILD (atk + 1) · dmg, FADD slot, FSTP — chopped.
+                if (shooter || harpy && u.Has(Ab.StrikeAndReturn) && u.Has(Ab.NoEnemyRetaliation)) { shD = X87.Add(bd, shD); shA = X87.AddExact(ad, shA); a4 = unchecked(a4 + dmg); }
+                else if (u.Flying) { flD = X87.Add(bd, flD); flA = X87.AddExact(ad, flA); a5 = unchecked(a5 + dmg); spell = unchecked(spell + b.AiSpellPotential(u, null)); }
+                else { waD = X87.Add(bd, waD); waA = X87.AddExact(ad, waA); a6 = unchecked(a6 + dmg); spell = unchecked(spell + b.AiSpellPotential(u, null)); }
             }
             int hp = (int)Math.Min(int.MaxValue, u.TotalHealth);
             bool rune = u.HasEffect(H5.Combat.Fx.RuneEtherealness);
-            if (u.Has(Ab.Incorporeal) || rune) hp = (int)(long)(hp * (rune ? 1.1 : 1.4));
+            // 00bfbc3d..00bfbc7b: FILD hp, FMUL double 1.1 / 1.4 (the product chopped to 24 bits), FISTP qword (low dword).
+            if (u.Has(Ab.Incorporeal) || rune) hp = unchecked((int)Fistp64(X87.Mul(hp, rune ? 1.1 : 1.4)));
             if (u.IsClone) hp = 1;
-            else if (u.GetEffect("SPELL_CELESTIAL_SHIELD") is { } cs) hp = (int)cs.Mastery > 2 ? (int)(hp * 2f) : (int)(hp * 1.25f);
+            else if (u.GetEffect("SPELL_CELESTIAL_SHIELD") is { } cs) hp = X87.Fist(X87.Mul(hp, (int)cs.Mastery > 2 ? 2f : 1.25f));
+            // 00bfbcf3..00bfbd56: FILD hp / (1.0 − ratio), FISTP; the larger of that and the addend.
             if (b.AiBloodRageHealth(u) is { Addend: > 0 } br)
-                hp += br.Ratio <= 0.99f ? Math.Max(br.Addend, (int)X87.Div((float)hp, X87.Sub(1f, br.Ratio))) : br.Addend;
+                hp = unchecked(hp + (br.Ratio <= 0.99f ? Math.Max(br.Addend, X87.Fist(X87.Div(hp, X87.Sub(1f, br.Ratio)))) : br.Addend));
+            // 00bfbd6a..00bfbdb2: h = (float)hp (FSTP chop); ((1 − s) + (1 / (1 − g)) · s) · h · h, FISTP — each step chopped.
             if (u.GetEffect("SPELL_DEFLECT_ARROWS") is { } da)
             {
                 float g = Math.Max(0f, Math.Min((float)da.Value, 0.95f));
-                hp = Fistp((1.0 - share + 1.0 / (1.0 - g) * share) * (float)hp * (float)hp);
+                float h = X87.Chop(hp);
+                float f = X87.Add(X87.Mul(X87.Div(1, X87.Sub(1f, g)), share), X87.Sub(1f, share));
+                hp = X87.Fist(X87.Mul(X87.Mul(f, h), h));
             }
             int def = b.DefenceOf(u);
-            int def2 = u.HasEffect(H5.Combat.Fx.Invisible) ? Fistp(def + (double)def) : def;
-            health += hp;
-            a2 += (long)(def2 + 1) * hp;
+            int def2 = u.HasEffect(H5.Combat.Fx.Invisible) ? unchecked(def + def) : def;   // FILD, FADD ST0 ST0, FISTP: exact
+            health = unchecked(health + hp);
+            a2 = unchecked(a2 + (def2 + 1) * hp);
             if (!u.IsWarMachine && !u.CopyFlag)   // [8]: a creature (vf 0 = 1) whose unit vf 0x58 (the copy flag +0xd8) is false
             {
-                troops += hp;
-                a3 += (long)(def + 1) * hp;
+                troops = unchecked(troops + hp);
+                a3 = unchecked(a3 + (def + 1) * hp);
             }
         }
-        long extra = 0;
+        int extra = 0;
         // The town's buildings (CCombatTownBuilding: 00855080 → 008543c0 → ctor 00bfe590, added to the defender's army by
         // army vf 0x4c = 004dc070, which pushes the unit into the army list +0x28 that 00af4550 / 004da5b0 hand to 00bfbe50)
         // are units of the defender's half. Their unit vtable 00e88034 gives FUN_00bfba50: [0] += the building interface's
@@ -259,33 +303,35 @@ public sealed class CombatValue
         // 00bff7b0); damage 00bfb880 = 0 (count vf 0x1d8 = 1, damage vf 0x1ec / 0x1f0 = 0.0f), so every damage-weighted slot
         // gets 0; health vf 0x1dc = 00bff430 = the building's current health (ctor +0xac), no effects (vf 0x28 = 00a6d330 on
         // an empty list), defence vf 0x19c = 1, so [6] += hp and a2 += 2 · hp; kind (vf 0) 4, never [8]. Not in a unit list
-        // (inList). The moat is a CArenaMoat, not one of them (00855080: type 5 goes to vf 0x18 unless 0085c7f0 refuses it).
+        // (inList). A tower's shot part needs vf 0x1e0 = 00bff7b0 → 00bfca30: its shooter (+0xcc) set and alive (flag bit 0x80
+        // clear) and the building standing (vf 0x5c = 00bff070: health +0xac ≠ 0). The moat is a CArenaMoat, not one of them (00855080: type 5 goes to vf 0x18 unless 0085c7f0 refuses it).
         if (inList == null && s.Siege is { } sg && side == 1)
             foreach (var bld in sg.Buildings)
             {
-                health += bld.Health;
-                a2 += 2L * bld.Health;
-                if (bld.IsTower && s.Unit(bld.TowerUnit) is { Alive: true } tower) extra += tower.BaseMinDamage;
+                health = unchecked(health + bld.Health);
+                a2 = unchecked(a2 + 2 * bld.Health);
+                if (bld.IsTower && bld.Health != 0 && s.Unit(bld.TowerUnit) is { Alive: true } tower) extra = unchecked(extra + tower.BaseMinDamage);
             }
-        v.Extra = (int)extra;
+        v.Extra = extra;
         var hero = s.Heroes[side];
         if (hero.Present) spell += b.AiSpellPotential(null, hero);
         v.SpellPotential = spell;
         v.Damage = damage; v.Health = health; v.TroopsHealth = troops;
         v.ShooterDamage = shD; v.FlyerDamage = flD; v.WalkerDamage = waD;
-        if (damage != 0) { v.AttackLevel = (float)((double)a0 / damage); v.Bonus = (float)((double)a1 / damage); }
-        if (health != 0) v.Defence = (float)((double)a2 / health);
-        if (troops != 0) v.TroopsDefence = (float)((double)a3 / troops);
-        v.ShooterAttack = a4 != 0 ? shA / (float)a4 : shA;
-        v.FlyerAttack = a5 != 0 ? flA / (float)a5 : flA;
-        v.WalkerAttack = a6 != 0 ? waA / (float)a6 : waA;
+        // 00bf9ee0: FILD a / FIDIV n (a0, a2, a3), a1 / FILD n, slot / FILD n — each quotient chopped.
+        if (damage != 0) { v.AttackLevel = X87.Div(a0, damage); v.Bonus = X87.Div(a1, damage); }
+        if (health != 0) v.Defence = X87.Div(a2, health);
+        if (troops != 0) v.TroopsDefence = X87.Div(a3, troops);
+        v.ShooterAttack = a4 != 0 ? X87.Div(shA, a4) : shA;
+        v.FlyerAttack = a5 != 0 ? X87.Div(flA, a5) : flA;
+        v.WalkerAttack = a6 != 0 ? X87.Div(waA, a6) : waA;
         int n = (int)((float)s.Time + 1.0f);
         if (n <= 2) v.HeroPotential = FieldDamage(b, side) / Math.Max(1, n);
         v.Additive = StormShare(b, 1 - side);
         // 00bfc0b2..00bfc17f, after the averages (00bf9ee0): [5] × (1 + 0.05 · (spell power + knowledge)) for the army's hero
         // unless the OPPOSING hero holds Counterspell (effect 0x41).
         if (hero.Present && !(s.Heroes[1 - side] is { Present: true } oh && b.AiCounterspellArmed(oh)))
-            v.Bonus = X87.Mul(X87.Add(X87.Mul(b.AiHeroPowerAndKnowledge(hero), 0.05f), 1f), (float)v.Bonus);
+            v.Bonus = X87.Mul(X87.Add(X87.Mul(b.AiHeroPowerAndKnowledge(hero), 0.05f), 1f), v.Bonus);
         return v;
     }
 
@@ -311,6 +357,9 @@ public sealed class CombatValue
 
     /// <summary>x87 FISTP of a double: the integer, or the integer indefinite 0x80000000 outside the int range.</summary>
     internal static int Fistp(double x) => x >= -2147483648.0 && x < 2147483648.0 ? (int)x : int.MinValue;
+
+    /// <summary>FISTP qword (truncating): the 64-bit integer indefinite outside the long range.</summary>
+    static long Fistp64(double x) => x >= -9223372036854775808.0 && x < 9223372036854775808.0 ? (long)x : long.MinValue;
 
     /// <summary>
     /// FUN_00a2f8f0(army), the harpy rule's test: true when the army has no hero (vf 0xc) and none of its living stacks
@@ -344,11 +393,12 @@ public sealed class CombatValue
         {
             if (u.Side != side || u.IsObject || u.HasEffect(Fx.Invisible)) continue;
             var (min, max) = b.DamageRangeOf(u);
-            float r = (float)u.Count * (float)((float)max + (float)min) * 0.5f;
-            all = r + all;
-            if (b.CanShoot(u)) shoot = r + shoot;
+            // 00bfa550..00bfa5b8: FILD count · (max + min) · 0.5, FST r; all += r; shooters: shoot += r — chopped.
+            float r = X87.Mul(X87.Mul(u.Count, X87.Add((float)max, (float)min)), 0.5f);
+            all = X87.Add(r, all);
+            if (b.CanShoot(u)) shoot = X87.Add(r, shoot);
         }
-        return all > 0f ? shoot / all : 0f;
+        return all > 0f ? X87.Div(shoot, all) : 0f;
     }
 
     /// <summary>
@@ -375,11 +425,13 @@ public sealed class CombatValue
     /// read as having shots (war machines: no);
     /// Seduce is read on the unit itself (the exe reads it through vf 0x30).
     /// </summary>
-    internal static float ExeBonus(Battle b, Unit u)
+    /// <param name="atbTerm">False for the think's own unit (FUN_00bfb4b0's 2nd argument, 0x00bfb6e0: CMP unit, arg; JZ).</param>
+    internal static float ExeBonus(Battle b, Unit u, bool atbTerm = true)
     {
-        float k = (float)((b.MoraleOf(u) * (double)0.1f + 1.0) * (b.LuckOf(u) * (double)0.1f + 1.0));
+        // 00bfb4d2..00bfb4f6: (FILD vf 0x1b0 · 0.1f + 1) · (FILD vf 0x1ac · 0.1f + 1), each step chopped.
+        float k = X87.Mul(X87.Add(X87.Mul(b.LuckOf(u), 0.1f), 1f), X87.Add(X87.Mul(b.MoraleOf(u), 0.1f), 1f));
         float t = DisabledTime(u);
-        if (t > 0.1f) k = (float)((1.0 - Math.Min(t, 5f) * (double)(1f / 6f)) * k);
+        if (t > 0.1f) k = X87.Mul(X87.Sub(1f, X87.Mul(Math.Min(t, 5f), 1f / 6f)), k);
         if (u.HasEffect(Battle.GatedEffect))
         {
             float left = Math.Max(X87.Sub(1f, (float)u.Atb), 0f);
@@ -389,20 +441,26 @@ public sealed class CombatValue
             if (!(turns <= 3f)) turns = 3f;
             k = X87.Mul(X87.Sub(1f, X87.Mul(turns, 0.16666667f)), k);
         }
-        float init = (float)b.InitiativeOf(u);
+        // 00bfb5c7..00bfb5fc: clamp(vf 0x1bc, 2, 30) (00465610 / 00465640) · k · 0.1f; 00bfb618..00bfb630: speed term.
+        float init = X87.Chop(b.InitiativeOf(u));
         float c = Math.Max(2f, Math.Min(init, 30f));
-        k = (float)((double)c * k * 0.1f);
+        k = X87.Mul(X87.Mul(c, k), 0.1f);
         bool shooterAbility = !u.IsWarMachine && u.MaxShots > 0;
-        if (!shooterAbility) k = (float)(((b.SpeedOf(u) - 5) * (double)0.05f + 1.0) * k);
+        if (!shooterAbility) k = X87.Mul(X87.Add(X87.Mul(b.SpeedOf(u) - 5, 0.05f), 1f), k);
         bool shoots = b.CanShoot(u);
-        if (shooterAbility && !shoots) k *= u.Has(Ab.NoMeleePenalty) ? 0.9f : 0.5f;
-        if (u.Has(Ab.RangePenalty) && shoots) k *= 0.5f;
+        if (shooterAbility && !shoots) k = X87.Mul(k, u.Has(Ab.NoMeleePenalty) ? 0.9f : 0.5f);
+        if (u.Has(Ab.RangePenalty) && shoots) k = X87.Mul(k, 0.5f);
         float forgotten = u.GetEffect("SPELL_FORGETFULNESS") is { } fe ? Math.Clamp((float)fe.Value, 0f, 1f) : 0f;
         if (shoots && u.HasEffect("SPELL_FORGETFULNESS"))
             k = X87.Mul(X87.Mul(X87.Add(X87.Sub(1f, forgotten), 1f), 0.5f), k);
-        float atb = Math.Max(0f, Math.Min((float)u.Atb, 1f));
-        k = (float)((atb * (double)0.1f + 1.0 - 0.05f) * k);
-        if (u.MaxMana > 0) k = (float)((u.Mana * (double)0.1f / u.MaxMana + 1.0) * k);
+        // 00bfb6e6..00bfb725 (not for the think's own unit): ((clamp(atb, 0, 1) · 0.1f + 1) − 0.05f) · k; 00bfb740..00bfb763:
+        // (FILD mana · 0.1f FIDIV max + 1) · k — chopped.
+        if (atbTerm)
+        {
+            float atb = Math.Max(0f, Math.Min((float)u.Atb, 1f));
+            k = X87.Mul(X87.Sub(X87.Add(X87.Mul(atb, 0.1f), 1f), 0.05f), k);
+        }
+        if (u.MaxMana > 0) k = X87.Mul(X87.Add(X87.Div(X87.Mul(u.Mana, 0.1f), u.MaxMana), 1f), k);
         var (max1, left1, max2, left2) = b.AiCharges(u);
         if (max1 > 0) k = X87.Mul(X87.Add(X87.Div(X87.Mul(left1, 0.1f), max1), 1f), k);
         if (max2 > 0) k = X87.Mul(X87.Add(X87.Div(X87.Mul(left2, 0.1f), max2), 1f), k);
@@ -429,8 +487,9 @@ public sealed class CombatValue
     internal static int ExpectedDamage(Battle b, Unit u, Contact m, ChanceToAct? chance = null)
     {
         var (min, max) = b.DamageRangeOf(u);
-        int raw = (int)(((double)(float)max + (float)min) * u.Count * 0.5);
-        int dmg = (int)(ContactFactor(b, u, m) * raw);
+        // 00bfb880: (vf 0x1f0 + vf 0x1ec) FIMUL count, FMUL 0.5, FISTP; FUN_00bfa280 FIMUL raw, FISTP — chopped.
+        int raw = X87.Fist(X87.Mul(X87.Mul(X87.Add((float)max, (float)min), u.Count), 0.5f));
+        int dmg = X87.Fist(X87.Mul(ContactFactor(b, u, m), raw));
         if (chance != null) dmg = (int)X87.Mul(dmg, chance.Of(u));
         return dmg;
     }
@@ -476,11 +535,11 @@ public sealed class CombatValue
     /// least two stacks, some stack of another army exists (FUN_004b1810) and no stack of another army is in contact with it
     /// (FUN_004b1770: matrix [j][u] = 0 for every such j); otherwise 1.0.
     /// </summary>
-    internal static double ContactFactor(Battle b, Unit u, Contact m)
+    internal static float ContactFactor(Battle b, Unit u, Contact m)
     {
-        if (u.Flying || b.CanShoot(u) || u.IsWarMachine || m.Count < 2) return 1.0;
+        if (u.Flying || b.CanShoot(u) || u.IsWarMachine || m.Count < 2) return 1f;
         int idx = m.IndexOf(u);
-        if (idx < 0) return 1.0;
+        if (idx < 0) return 1f;
         int others = 0, contacts = 0;
         for (int j = 0; j < m.Count; j++)
         {
@@ -488,7 +547,7 @@ public sealed class CombatValue
             others++;
             if (m[j, idx]) contacts++;
         }
-        return others != 0 && contacts == 0 ? 0.0 : 1.0;
+        return others != 0 && contacts == 0 ? 0f : 1f;
     }
 
     /// <summary>
@@ -497,7 +556,7 @@ public sealed class CombatValue
     /// (<see cref="ExpectedDamage"/>) held by those in contact with the shooter (FUN_004b1660(e, u) = matrix [u][e]);
     /// 1 when that damage is 0.
     /// </summary>
-    internal static double ShooterThreat(Battle b, Unit u, Contact m, ChanceToAct? chance = null)
+    internal static float ShooterThreat(Battle b, Unit u, Contact m, ChanceToAct? chance = null)
     {
         if (u.IsWarMachine || m.Count < 2) return 1;
         int ui = m.IndexOf(u);
@@ -507,13 +566,13 @@ public sealed class CombatValue
             var e = m.Units[j];
             if (e.Side == u.Side || b.CanShoot(e)) continue;
             int w = ExpectedDamage(b, e, m, chance);   // FUN_00bfb950 calls FUN_00bfb880 with the same value
-            total += w;
-            if (ui >= 0 && m[ui, j]) threat += w;
+            total = unchecked(total + w);
+            if (ui >= 0 && m[ui, j]) threat = unchecked(threat + w);
         }
-        return total != 0 ? (double)threat / total : 1;
+        return total != 0 ? X87.Div(threat, total) : 1f;   // FILD threat, FIDIV total (chopped)
     }
 
-    const string CatapultId = "WAR_MACHINE_CATAPULT";
+    internal const string CatapultId = "WAR_MACHINE_CATAPULT";
 
     /// <summary>
     /// X of the hero part [1], FUN_0085b4a0(combat vf 0x18 = 00af8120: the arena-object manager +0x190, army): over its field

@@ -50,4 +50,21 @@ public class X87SweepTests(GameDataFixture f)
         Assert.Equal(22, X87.Fist(X87.Mul(X87.Add(X87.Mul(3, 0.05f), 1f), 20)));
         Assert.Equal(23, (int)((3 * (double)0.05f + 1) * 20));
     }
+
+    /// <summary>
+    /// The combat AI's position value (00a58d30, 00bf9cc0, 00bf9b80, 00bfc4a0): factor(3, 1) = chop(chop(0.05f · 2) + 1) =
+    /// 1.0999999 (double: 1.1), so 1000 shooter damage gives a power of 1099 (double: 1100).
+    /// </summary>
+    [Fact]
+    public void PositionValueStepsAreChopped()
+    {
+        Assert.Equal(MathF.BitDecrement(1.1f), H5.Combat.AI.SideValue.Factor(3f, 1f));
+        var own = new H5.Combat.AI.SideValue { ShooterAttack = 3f, ShooterDamage = 1000f, Damage = 1000, AttackLevel = 3f };
+        var other = new H5.Combat.AI.SideValue { TroopsDefence = 1.5f };   // read as trunc(1.5) = 1
+        Assert.Equal(1099, own.ShooterPower(other));
+        Assert.Equal(1099, own.Power(other));
+        Assert.Equal(1100, (int)((1 + 0.05 * 2) * 1000));
+        // factor(3, 1) FIMUL 1000 FMUL bonus 1 (00bfc4a0 reads its own attack against 1.0).
+        Assert.Equal(1099, own.DamageMeasure(new H5.Combat.AI.SideValue()));
+    }
 }

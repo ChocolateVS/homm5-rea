@@ -101,8 +101,10 @@ public static class ProtocolInfo
     /// 48: CastAdventureSpellCmd has no TownObject / Stacks: the legacy one-step Summon Creatures is gone (the screen only).
     /// 49: Warpath adds RPGStats PathOfWar_MovePointsBonus (00af3670; was 350), the warcry hero-level gate is the spell's
     /// RequiredHeroLevel, GiveHeroSkill gives only an open perk (hero vf 0x18c = 00b4e510), and the battle hand-off's
-    /// grail terms are the hero getters' (00b4cc50 / 00b4ca10): per-race flags, not per town.</summary>
-    public const int Version = 49;
+    /// grail terms are the hero getters' (00b4cc50 / 00b4ca10): per-race flags, not per town.
+    /// 50: combat AI: the position value's measures, accumulation, bonus and health terms in x87 steps (single precision,
+    /// chopped), the think's own unit without its ATB bonus term, flee rule 1 (FUN_00c97040), the gate open while a unit stands in it.</summary>
+    public const int Version = 50;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

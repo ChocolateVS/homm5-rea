@@ -71,9 +71,8 @@ public sealed partial class OriginalBattleAI
 
     static int Chop(float f) => f >= -2147483648f && f < 2147483648f ? (int)f : int.MinValue;
 
-    /// <summary>FUN_00bf9f80 / FUN_00bfa010: trunc([8] · max(0.1, 1 / factor(1, trunc([9])))).</summary>
-    public static int HealthMeasure(SideValue s) =>
-        (int)(s.TroopsHealth * Math.Max(0.1f, 1 / SideValue.Factor(1.0, (int)s.TroopsDefence)));
+    /// <summary>FUN_00bf9f80 / FUN_00bfa010: trunc(FILD [8] · max(0.1f, 1 / factor(1, float(trunc([9]))))), chopped.</summary>
+    public static int HealthMeasure(SideValue s) => s.TroopsMeasureTruncDefence();
 
     /// <summary>Settings +0xa3 → think +0x1b7 (FUN_00a30460): the evaluated length is below 3.</summary>
     public static bool ShortCombat(Battle b, int side, CombatValue start) => CombatLength(b, side, start).Length < 3;

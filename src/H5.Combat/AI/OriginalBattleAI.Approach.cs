@@ -85,14 +85,14 @@ public sealed partial class OriginalBattleAI
     /// and closed (building vf 0x14 = 0071c640: +0x14, set by vf 4 = 00bfd270 for a gate); then with m = FUN_0085b6d0 (the moat
     /// damage) and h the actor's total health (vf 0x1dc(vf 0x20)): h &lt; 4m gives 0, and a 0 becomes 1 when h &gt; 40m. Set, the
     /// maps built through FUN_008d0720 do not stop at the moat (FUN_00c52e20(+0x1c8, ...) gives map +0x10 = 0, else 2) and
-    /// FUN_008d64e0 adds the siege attacker's second pass. GAP-details: our gate has no open state (closed until destroyed);
+    /// FUN_008d64e0 adds the siege attacker's second pass. GAP-details: the gate's open state is <see cref="GateStandsClosed"/>;
     /// m is <see cref="SiegeState.MoatDamage"/>, 0 when the fort has no moat (the exe reads the town's moat record regardless);
     /// a siege without a gate (army vf 0x7c null, a null call in the exe) counts as a fallen gate.
     /// </summary>
     internal static bool IgnoresMoat(Battle b, Unit u)
     {
         if (u.Flying || b.State.Siege is not { } sg || sg.Town == "TOWN_NO_TYPE") return true;
-        bool flag = u.Side == 0 && sg.Gate is { Destroyed: false };
+        bool flag = u.Side == 0 && GateStandsClosed(b);
         long m = sg.MoatDamage, h = u.TotalHealth;
         if (h < 4 * m) flag = false;
         if (!flag && h > 40 * m) flag = true;

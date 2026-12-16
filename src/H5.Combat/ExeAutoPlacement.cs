@@ -371,8 +371,9 @@ public static partial class ExeAutoPlacement
     {
         var peasant = db.Creatures.TryGetValue("CREATURE_PEASANT", out var p) ? p : d;
         int dmg = (int)((d.MinDamage + d.MaxDamage) * (long)n / 2.0);
-        var own = new AI.SideValue { Health = (double)d.Health * n, Damage = dmg, AttackLevel = dmg > 0 ? d.Attack : 0, Defence = d.Defence, Bonus = 1 };
-        var other = new AI.SideValue { AttackLevel = peasant.Attack, TroopsDefence = 0 };
+        float inc = (float)db.Stats.Get("combat/DamageIncrease", 0.05), dec = (float)db.Stats.Get("combat/DamageDecrease", 0.05);
+        var own = new AI.SideValue { Health = unchecked(d.Health * n), Damage = dmg, AttackLevel = dmg > 0 ? d.Attack : 0, Defence = d.Defence, Bonus = 1, Increase = inc, Decrease = dec };
+        var other = new AI.SideValue { AttackLevel = peasant.Attack, TroopsDefence = 0, Increase = inc, Decrease = dec };
         return own.Power(other);
     }
 
