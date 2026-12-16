@@ -128,8 +128,9 @@ public static class ProtocolInfo
     /// 66: the human's route searches (SetWalkPath, cursor / click, path mode 0) and the caravans' (modes 8 / 9) do not go
     /// through cells the owner has not explored (fog gate 00c08a32).
     /// 67: Chain Lightning hops by the squared cell distance (combat vf 0x118, two tie draws); Ammo Steal reaches
-    /// FUN_00b3c870 ≤ 2 · speed (FUN_0097f610 case 0x144).</summary>
-    public const int Version = 67;
+    /// FUN_00b3c870 ≤ 2 · speed (FUN_0097f610 case 0x144).
+    /// 68: a random player slot's races leave out the BannedRaces of its random towns / HERO_CLASS_NONE heroes (00c9e9f0).</summary>
+    public const int Version = 68;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

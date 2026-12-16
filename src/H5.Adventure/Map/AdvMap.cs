@@ -237,6 +237,9 @@ public sealed class MapObject
     public List<string> TownSpells = new();
     /// <summary>Hero placed in the town's garrison in the editor (&lt;GarrisonHero&gt;), if any.</summary>
     public HeroInstance? GarrisonHero;
+    /// <summary>AdvMapTown / AdvMapHero BannedRaces (TownType names; SAdvMapTown +0x168..+0x16c, SAdvMapHero +0x164..+0x168):
+    /// the races a random town / a hero of class HERO_CLASS_NONE does not give its player slot (00c9e9f0).</summary>
+    public List<string> BannedRaces = new();
 
     // Hero
     public HeroInstance? Hero;

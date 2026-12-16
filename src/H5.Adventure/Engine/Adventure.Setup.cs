@@ -118,12 +118,12 @@ public sealed partial class Adventure
 
     /// <summary>
     /// The race list 00c9e9f0 gives a player slot (slot +0x50; races in 00f73cc4 order = <see cref="PlayableRaces"/>):
-    /// the races of the player's map towns (only the MainTown when it is set; a TOWN_RANDOM_TYPE town gives every race not
-    /// in its list at +0x168..+0x16c, found with 004bd970); else the races of its map heroes (only the MainHero when set;
-    /// a hero whose shared +0xf8 is 0 gives every race not in its list +0x164..+0x168 to a third mask instead), with the
-    /// reserve heroes' races added when the first two are empty; else that third mask; else (the warning "has no heroes and
-    /// no towns") every race. UNVERIFIED: the two per-object lists are not parsed (taken as empty, i.e. every race), and
-    /// shared +0xf8 is taken as the hero's race.
+    /// the races of the player's map towns (only the MainTown when it is set; a town whose shared type (+0xfc) is
+    /// TOWN_RANDOM_TYPE gives every race not in its BannedRaces (+0x168..+0x16c, std::find 004bd970), any other its own
+    /// race); else the races of its map heroes (only the MainHero when set; a hero whose shared Class (+0xf8) is
+    /// HERO_CLASS_NONE gives every race not in its BannedRaces (+0x164..+0x168) to a third mask instead, any other the race
+    /// of its shared's town (+0x164) when playable, 00c9ec90..00c9ecf2), with the reserve heroes' races added when the
+    /// first two are empty; else that third mask; else (the warning "has no heroes and no towns") every race.
     /// </summary>
     List<string> SlotRaces(MapPlayer mp)
     {
@@ -136,13 +136,15 @@ public sealed partial class Adventure
             if (o.Owner != mp.Index) continue;
             if (o.Kind == ObjectKind.Hero && o.Hero?.Shared is { } hs && (mp.MainHeroUid == null || mp.MainHeroUid == o.Uid))
             {
-                if (PlayableRaces.Contains(hs.Town)) Mark(hero, hs.Town);
-                else Array.Fill(anyHero, true);
+                if (o.Hero.Class is "" or "HERO_CLASS_NONE")
+                    for (int i = 0; i < PlayableRaces.Length; i++) { if (!o.BannedRaces.Contains(PlayableRaces[i])) anyHero[i] = true; }
+                else Mark(hero, hs.Town);
             }
             else if (o.Kind == ObjectKind.Town && (mp.MainTownUid == null || mp.MainTownUid == o.Uid))
             {
                 var type = o.PlacedTownType ?? o.TownType;
-                if (type == RandomTownType) Array.Fill(town, true);
+                if (type == RandomTownType)
+                    for (int i = 0; i < PlayableRaces.Length; i++) { if (!o.BannedRaces.Contains(PlayableRaces[i])) town[i] = true; }
                 else Mark(town, type);
             }
         }

@@ -345,19 +345,20 @@ public sealed partial class MissionBoxScreen : Control
         _area!.AddItem(v);
     }
 
-    static void SetCreatures(Node? block, IReadOnlyList<(string? Creature, int Count)> slots, bool plus = false)
+    static void SetCreatures(Node? block, IReadOnlyList<(string? Creature, int Count)> slots, bool plus = false,
+        bool showZero = false, IReadOnlyList<bool>? colour = null)
     {
         for (int i = 1; i <= 7; i++)
         {
             var cell = F(block, $"Creature{i}");
             if (cell == null) continue;
             var (creature, count) = i - 1 < slots.Count ? slots[i - 1] : (null, 0);
-            bool show = creature != null && count > 0;
+            bool show = creature != null && (count > 0 || showZero);
             TownUi.SetPicture(cell, show ? TownUi.CreatureIcon(creature!) : null);
             var num = F(cell, "CreatureNumber");
             if (num == null) continue;
             num.Visible = show;
-            num.SetValue("colorprefix", plus ? T("Common/CreatureNumber_positive.txt", "<color_positive>") : "");
+            num.SetValue("colorprefix", plus && (colour == null || (i - 1 < colour.Count && colour[i - 1])) ? T("Common/CreatureNumber_positive.txt", "<color_positive>") : "");
             num.SetValue("prefix", plus ? "+" : "");
             num.SetValue("num_of_creatures", count.ToString());
         }
@@ -378,19 +379,21 @@ public sealed partial class MissionBoxScreen : Control
         foreach (var (marker, st) in new[] { ("NothingBuild", TownBuildState.CanBuild), ("BuildDone", TownBuildState.BuiltToday),
                      ("BuildNoResources", TownBuildState.NoResources), ("BuildAllComplete", TownBuildState.AllComplete) })
             if (F(face, marker) is { } m) m.Visible = state == st;
-        // Hall gold and the silo's resource.
-        F(v, "TownIncome/gold_income")?.SetValue("count", H5.Adventure.Engine.Adventure.TownGoldIncome(t).ToString());
+        // 005b6cde: the town's whole daily income (vf 0x38 = 00cd43f0, one day): gold and the town type's silo resource
+        // (vf 0x3c = 00cce840, the first positive one); silo_income's visibility is not touched.
+        var inc = game.TownIncome(t);
+        F(v, "TownIncome/gold_income")?.SetValue("count", inc[Purse.Gold].ToString());
         var silo = _adv.Session.Db.SiloIncome.GetValueOrDefault(t.Type);
         int[] sv = { silo.Wood, silo.Ore, silo.Mercury, silo.Crystal, silo.Sulfur, silo.Gem };
         int kind = Array.FindIndex(sv, x => x > 0);
         for (int r = 0; r < 6; r++)
             if (F(v, $"TownIncome/{ResKeys[r]}_icon") is { } icon) icon.Visible = r == kind;
-        bool siloBuilt = t.Level("TB_MARKETPLACE") >= 2;
-        if (F(v, "TownIncome/silo_income") is { } si) { si.Visible = kind >= 0; si.SetValue("count", (siloBuilt && kind >= 0 ? sv[kind] : 0).ToString()); }
-        // Town hall and fort levels.
-        foreach (var (slot, type) in new[] { ("TownBuilding1", "TB_TOWN_HALL"), ("TownBuilding2", "TB_FORT") })
+        if (kind >= 0) F(v, "TownIncome/silo_income")?.SetValue("count", inc[kind].ToString());
+        // 005b6f91: TownBuilding1 = building 1 (TB_FORT), TownBuilding2 = building 0 (TB_TOWN_HALL); hidden when the lookup fails.
+        foreach (var (slot, type) in new[] { ("TownBuilding1", "TB_FORT"), ("TownBuilding2", "TB_TOWN_HALL") })
         {
             var b = F(v, slot);
+            if (b != null) b.Visible = t.MaxLevel.ContainsKey(type) || t.Level(type) > 0;
             int level = t.Level(type), max = t.MaxLevel.GetValueOrDefault(type);
             var def = _adv.Session.Db.Building(t.Type, type, Math.Max(1, level));
             TownUi.SetPicture(b, def != null && TownData.View(def).IconHref is { } ih ? Game.Instance.LoadTexture(ih) : null);
@@ -398,17 +401,25 @@ public sealed partial class MissionBoxScreen : Control
             lv?.SetValue("current", level.ToString());
             lv?.SetValue("max", max.ToString());
         }
+        // 005b72a7 / 005b7e2a: both lists are packed (tiers without a creature leave no gap); available counts of 0 are
+        // shown (005b5330 does not test the count); the weekly "plus" prefix always, its colour only when the total
+        // differs from the base part.
         var weekly = new List<(string?, int)>();
+        var weeklyColour = new List<bool>();
         var avail = new List<(string?, int)>();
         for (int tier = 1; tier <= 7; tier++)
         {
             var c = game.DwellingCreature(t, tier, t.Level($"TB_DWELLING_{tier}") >= 2 ? 1 : 0);
-            weekly.Add((c, c != null ? game.WeeklyGrowthOf(t, tier) : 0));
-            avail.Add((c, c != null ? t.Available[tier - 1] : 0));
+            if (c == null) continue;
+            int w = game.WeeklyGrowthOf(t, tier);
+            weekly.Add((c, w));
+            weeklyColour.Add(w != game.GrowthOf(t, tier).Weekly);
+            avail.Add((c, t.Available[tier - 1]));
         }
-        SetCreatures(F(v, "WeeklyCreatures"), weekly, plus: true);
-        SetCreatures(F(v, "AvailableCreatures"), avail);
-        if (F(v, "KO_TownInfo") is { } hire) hire.Clicked += _ => OpenTown(t, "fort");
+        SetCreatures(F(v, "WeeklyCreatures"), weekly, plus: true, colour: weeklyColour);
+        SetCreatures(F(v, "AvailableCreatures"), avail, showZero: true);
+        // 005b841a: KO_TownInfo enabled by 0061a390 (the hero / player may enter the fort).
+        if (F(v, "KO_TownInfo") is { } hire) { hire.Enabled = game.CanEnterFort(t); hire.Clicked += _ => OpenTown(t, "fort"); }
         if (F(v, "KO_TownPlan") is { } plan) plan.Clicked += _ => OpenTown(t, "hall");
         // Garrison (or the hero guarding the town) and the visiting hero.
         var s = _adv.Session.S;
@@ -427,8 +438,9 @@ public sealed partial class MissionBoxScreen : Control
         if (slot == null) return;
         F(slot, "TownSlotHeader")?.SetValue("SlotHeader", header);
         TownUi.SetPicture(F(slot, "TownSlotHero"), hero != null ? TownUi.HeroFace(hero, large: false) : null);
-        if (F(slot, "TownSlotHero") is { } face) face.SetTooltip(hero != null ? BioSpecTooltip(hero) : null);
-        if (F(slot, "Cast") is { } cast) cast.Visible = hero != null && hero.Spells.Count > 0;
+        // 005b81fe: TownSlotHero shown only with a hero; 005b82a5: Cast shown with a hero, enabled when he has spells (vf 0xcc).
+        if (F(slot, "TownSlotHero") is { } face) { face.Visible = hero != null; face.SetTooltip(hero != null ? BioSpecTooltip(hero) : null); }
+        if (F(slot, "Cast") is { } cast) { cast.Visible = hero != null; cast.Enabled = hero != null && hero.Spells.Count > 0; }
         // BlockCreatures lays the seven stacks out with the first one beside the hero picture.
         SetCreatures(F(slot, "BlockCreatures"), army?.Select(st => (st?.Creature, st?.Count ?? 0)).ToList() ?? new List<(string?, int)>());
     }
@@ -467,38 +479,58 @@ public sealed partial class MissionBoxScreen : Control
         name?.SetValue("HeroOwner", "");
         TownUi.SetPicture(F(v, "HeroFace"), TownUi.HeroFace(h));
         F(v, "HeroFace")?.SetTooltip(BioSpecTooltip(h));
+        // 005b8510: rows 1..4 the effective primaries (hero vf 0x10 / 0x14 / 0x18 / 0x1c), 5 / 6 morale vf 0x140 / luck
+        // vf 0x13c (clamped to −5..5), each written by 005b2c50 as a plain number with the prefix Prefix_Positive /
+        // Prefix_Negative against the bases of vf 0x23c (00b4c190), the icon by 005b2b40 (009c8b00(1 / 0 / 3 / 2),
+        // ICON_MORALE / ICON_LUCK / ICON_MANA / ICON_EXP); row 7 current mana (vf 4) "Slash" max (vf 0x12c), no prefix.
         var game = _adv.Session.Game;
-        var attrs = new (string Name, string Value)[]
+        var bases = H5.Adventure.Engine.Adventure.HeroStatBases(h);
+        string pos = T("PanelHero/Attributes/ColorPositive.txt", "<color_positive>"), neg = T("PanelHero/Attributes/ColorNegative.txt", "<color_negative>");
+        var attrs = new (string Icon, string Name, int Value, int? Base, string Second)[]
         {
-            (AdvDialogs.AttributeName("ATTACK"), h.Attack.ToString()),
-            (AdvDialogs.AttributeName("DEFENCE"), h.Defence.ToString()),
-            (AdvDialogs.AttributeName("SPELL_POWER"), h.SpellPower.ToString()),
-            (AdvDialogs.AttributeName("KNOWLEDGE"), h.Knowledge.ToString()),
-            (T("PanelHero/Attributes/Attribute_Morale.txt", "Morale"), Signed(game.ScriptHeroMorale(h))),
-            (T("PanelHero/Attributes/Attribute_Luck.txt", "Luck"), Signed(game.ScriptHeroLuck(h))),
-            (T("PanelHero/Attributes/Attribute_Mana.txt", "Mana"), $"{h.Mana}/{game.MaxMana(h)}"),
+            ("ICON_OFFENCE", AdvDialogs.AttributeName("ATTACK"), game.HeroAttack(h), bases.Attack, ""),
+            ("ICON_DEFENCE", AdvDialogs.AttributeName("DEFENCE"), game.HeroDefence(h), bases.Defence, ""),
+            ("ICON_POWER", AdvDialogs.AttributeName("SPELL_POWER"), game.HeroSpellPower(h), bases.SpellPower, ""),
+            ("ICON_KNOWLEDGE", AdvDialogs.AttributeName("KNOWLEDGE"), game.HeroKnowledge(h), bases.Knowledge, ""),
+            ("ICON_MORALE", T("PanelHero/Attributes/Attribute_Morale.txt", "Morale"), Math.Clamp(game.HeroMoraleStat(h), -5, 5), bases.Morale, ""),
+            ("ICON_LUCK", T("PanelHero/Attributes/Attribute_Luck.txt", "Luck"), Math.Clamp(game.HeroLuckStat(h), -5, 5), bases.Luck, ""),
+            ("ICON_MANA", T("PanelHero/Attributes/Attribute_Mana.txt", "Mana"), h.Mana, null, game.MaxMana(h).ToString()),
         };
         for (int i = 0; i < attrs.Length; i++)
         {
-            F(v, $"Attribute{i + 1}/AttributeName")?.SetValue("AttributeName", attrs[i].Name);
+            var (icon, nm, value, bas, second) = attrs[i];
+            SetAttributeIcon(F(v, $"Attribute{i + 1}/AttributeIcon"), icon);
+            F(v, $"Attribute{i + 1}/AttributeName")?.SetValue("AttributeName", nm);
             var val = F(v, $"Attribute{i + 1}/AttributeValue");
-            val?.SetValue("AttributeValuePrefix", "");
-            val?.SetValue("AttributeValue", attrs[i].Value);
-            val?.SetValue("AttributeSecondValuePrefix", "");
-            val?.SetValue("AttributeSecondValue", "");
+            val?.SetValue("AttributeValuePrefix", bas is { } bv ? value > bv ? pos : value < bv ? neg : "" : "");
+            val?.SetValue("AttributeValue", value.ToString());
+            val?.SetValue("AttributeSecondValuePrefix", second.Length > 0 ? T("PanelHero/Attributes/Slash.txt", "/") : "");
+            val?.SetValue("AttributeSecondValue", second);
         }
+        SetAttributeIcon(F(v, "Attribute8/AttributeIcon"), "ICON_EXP");
         if (F(v, "Attribute8/Experience") is { } xp)
         {
-            long next = Game.Instance.Db.Experience.For(h.Level + 1);
-            // TODO: fill the bar (WindowProgressBar Forward texture); the tooltip carries the numbers.
+            // 005b9845..005b98b9: n = level + 1 below the map's level cap (world vf 0x170), else level; the bar shows
+            // (exp − E(n − 1)) / (E(n) − E(n − 1)) (00b4c6b0), the tooltip ExpTooltip with next = E(n).
+            var db = Game.Instance.Db.Experience;
+            int cap = _adv.Session.Map.HeroMaxLevel > 0 ? _adv.Session.Map.HeroMaxLevel : 40;
+            int n = h.Level < cap ? h.Level + 1 : h.Level, prev = Math.Max(n - 1, 0);
+            long eN = db.For(n), eP = db.For(prev);
+            H5Reborn.Hero.HeroScreen.SetProgress(xp, eN != eP ? (float)(h.Experience - eP) / (eN - eP) : 0f);
             xp.SetTooltip(T("PanelHero/Attributes/TTHeroExperience.txt", "<smallbody><value=current>/<value=next>")
-                .Replace("<value=current>", h.Experience.ToString()).Replace("<value=next>", next.ToString()));
+                .Replace("<value=current>", h.Experience.ToString()).Replace("<value=next>", eN.ToString()));
         }
         SetCreatures(F(v, "HeroArmy"), h.Army.Select(st => (st?.Creature, st?.Count ?? 0)).ToList());
-        var machines = new[] { (h.Ballista, "WAR_MACHINE_BALLISTA"), (h.FirstAidTent, "WAR_MACHINE_FIRST_AID_TENT"), (h.AmmoCart, "WAR_MACHINE_AMMO_CART"), (true, "WAR_MACHINE_CATAPULT") }
-            .Where(m => m.Item1).Select(m => m.Item2).ToList();
+        // 005b8921..005b8ab7: fixed slots — Machine1 the ballista, 2 the first aid tent, 3 the ammo cart, 4 the catapult
+        // (every hero has one here); a slot without its machine is hidden.
+        var machines = new[] { (h.Ballista, "WAR_MACHINE_BALLISTA"), (h.FirstAidTent, "WAR_MACHINE_FIRST_AID_TENT"), (h.AmmoCart, "WAR_MACHINE_AMMO_CART"), (true, "WAR_MACHINE_CATAPULT") };
         for (int i = 1; i <= 4; i++)
-            TownUi.SetPicture(F(v, $"WarMachines/Machine{i}"), i <= machines.Count ? TownUi.CreatureIcon(machines[i - 1]) : null);
+            if (F(v, $"WarMachines/Machine{i}") is { } slot)
+            {
+                var (has, id) = machines[i - 1];
+                TownUi.SetPicture(slot, has ? TownUi.CreatureIcon(id) : null);
+                slot.Visible = has;
+            }
         _viewHeroes[v] = h;
         if (F(v, "BlockA/Cast") is { } cast) _casters[cast] = h;
         FillHeroBlocks(v, h, HeroInventory(h));
@@ -512,6 +544,15 @@ public sealed partial class MissionBoxScreen : Control
     /// without a picture is hidden); KO_HeroArtifacts is in state 1 in the inventory mode, KO_HeroAbilities in the
     /// abilities mode (both have commands in state 0 only).
     /// </summary>
+    /// <summary>005b2b40: the row's AttributeIcon gets the named RPGRoot texture and is shown (a missing texture hides it).</summary>
+    static void SetAttributeIcon(UiNode? icon, string id)
+    {
+        if (icon == null) return;
+        var tex = AdvTexts.RpgIcon(id);   // 00bcb8b0: the RPGRoot Textures table
+        TownUi.SetPicture(icon, tex);
+        icon.Visible = tex != null;
+    }
+
     void FillHeroBlocks(UiNode v, HeroState h, bool inventory)
     {
         if (F(v, "BlockA/Cast") is { } cast)
@@ -606,7 +647,6 @@ public sealed partial class MissionBoxScreen : Control
         }
     }
 
-    static string Signed(int v) => v > 0 ? $"+{v}" : v.ToString();
 
     void OpenTown(TownState t, string sub)
     {
@@ -646,7 +686,11 @@ public sealed partial class MissionBoxScreen : Control
         var item = Game.Instance.Xdb.Load(table).Root?.Element("objects")?.Elements("Item").FirstOrDefault(i => (string?)i.Element("ID") == t.Type);
         var icons = item?.Element("obj")?.Element("kingdomTownIcons")?.Element("textures")?.Elements("Item").ToList();
         if (icons is not { Count: > 0 }) return null;
-        var href = (string?)icons[Math.Clamp(t.Level("TB_TOWN_HALL") - 1, 0, icons.Count - 1)].Attribute("href");
+        // 005b67d4..005b6883: index 0 unless the fort is built, the sum of max levels (vf 0x7c) is positive and there are
+        // two or more icons: then min((n − 1) · DevLevel / Σ max + 1, n − 1), at least 0.
+        int n = icons.Count, maxSum = t.MaxLevel.Values.Sum();
+        int idx = t.Level("TB_FORT") > 0 && maxSum > 0 && n > 1 ? Math.Max(0, Math.Min((n - 1) * t.DevLevel / maxSum + 1, n - 1)) : 0;
+        var href = (string?)icons[idx].Attribute("href");
         return string.IsNullOrEmpty(href) ? null : Game.Instance.LoadTexture(H5.Core.Xdb.XdbRef.Parse(href, table).Path);
     }
 }

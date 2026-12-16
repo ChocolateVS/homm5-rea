@@ -544,6 +544,7 @@ public sealed class MapLoader
                 foreach (var b in e.Items("buildings"))
                     o.Buildings.Add(new TownBuildingInit(b.Str("Type"), UpgradeLevel(b.Str("InitialUpgrade")), UpgradeLevel(b.Str("MaxUpgrade"))));
                 o.TownSpells = e.StrItems("spellIDs");
+                o.BannedRaces = e.StrItems("BannedRaces");
                 // AdvMapTown reader 00a0a490: CreaturesUpgradesFilter at +0x130 through the same reader 00a0f620 as the Hill Fort's.
                 if (e.Element("CreaturesUpgradesFilter") is { } tf) o.TownFilter = ReadUpgradesFilter(tf);
                 // GarrisonHero is a pointer field: the hero inline (every map town) or an href to an AdvMapHero record
@@ -559,6 +560,7 @@ public sealed class MapLoader
             case ObjectKind.Prison:
                 o.OverrideMask = e.Int("OverrideMask");
                 if (o.Kind == ObjectKind.Prison) o.RandomHero = e.Bool("RandomHero");
+                else o.BannedRaces = e.StrItems("BannedRaces");
                 // AdvMapPrison (reader 00a09a70): the prisoner is the inline AdvMapHero under PrisonedHero (every campaign
                 // prison: C6M3's Godric, A1C2M3's Ottar, A2C1M5's RedHeavenHero03); it was read only from an Editable
                 // directly under the prison, which no shipped map has, so those prisons were empty.
