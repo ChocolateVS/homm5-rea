@@ -386,6 +386,16 @@ AdvMapHero without a Name is not traced (GAP). A1C2M4 MoveHeroRealTime: the walk
 ToDictionary and threw on the handler's two `for i = …` loops; fixed (5f920c5c: the first loop of a name counts), the mission
 is won again in a `--one` server run (won day 37, 78 teleports; the table keeps the sweep's exception).
 
+campaigns12: C6M5 (engine) — fortifications are combat script units (SCRIPTS.md "StartCombat", AUDIT_COMBAT "Catapult
+targets"): GetDefenderBuilding(BUILDING_MAGIC_WALL) finds FinalCombat's MAGIC_WALL, its fall runs DefenderBuildingDeath, and the
+catapult may aim at it (building vf 0x10 = 00bfc9d0; side towers below the Castle are no longer catapult targets). C1M5 / C6M2
+(driver) — the GetTownBuildingLevel rule built the raw `TOWN_BUILDING_X` name, refused cant_build (no engine fault); it builds
+TB_X now: C6M2 won day 34 (`--only C6,C1` server run; was stuck d70); C1M5 then refused TB_GRAIL with `grail` (00cd0e20: no
+Tear of Asha in Dummar — the engine is right), so the driver walks the Tear's bearer in. C5M1: the hero's +0x1c interface vf 0x3c
+(00b53150) returns the shared's id (shared +0x20, "invalid hero shared" without one) while the names table's vf 0x38 (00b4b340)
+is the raw +0x24 (hero +0x40), no fallback — the writer of hero +0x40 is still GAP. A1C2M4: the walk's executor 004308f0 hands
+the path to the walker (+0x10) vf 0x18 with +0x24; the walker's real-time step is GAP (not ported).
+
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
 BlockGame); building events checked only the owner's objectives (AUDIT_ADVENTURE "Building objective event"). Client
