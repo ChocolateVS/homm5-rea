@@ -280,8 +280,17 @@ public class CombatPGapTests(GameDataFixture f)
         Stacks(0);
         Stacks(1);
         Assert.Equal(s.Units.Count(u => !u.Removed) + s.Heroes.Count(h => h.Present), order.Count);
+        // a tower's draw is taken, then 00bfe590 sets its ATB by type (00bfea53..00bfea88): BIG 0.99, RIGHT 0.98, LEFT 0.97
+        static double? TowerAtb(string what) => what switch
+        {
+            "SIEGE_BIG_TOWER" => BitConverter.Int32BitsToSingle(0x3f7d70a4), "SIEGE_RIGHT_TOWER" => BitConverter.Int32BitsToSingle(0x3f7ae148),
+            "SIEGE_LEFT_TOWER" => BitConverter.Int32BitsToSingle(0x3f7851ec), _ => null,
+        };
         foreach (var (what, atb) in order)
-            Assert.True((double)rng.RangeX87(0f, 0.25f) == atb(), what);
+        {
+            double drawn = rng.RangeX87(0f, 0.25f);
+            Assert.True((TowerAtb(what) ?? drawn) == atb(), what);
+        }
         Assert.Equal(rng.NextU64(), s.Rng.NextU64());   // nothing else is drawn
     }
 

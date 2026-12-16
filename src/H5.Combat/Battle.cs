@@ -200,7 +200,17 @@ public sealed partial class Battle
         }
         if (S.Siege != null)
         {
-            foreach (var o in S.Units.Where(u => u.IsObject).ToList()) Draw(o);
+            foreach (var o in S.Units.Where(u => u.IsObject).ToList())
+            {
+                Draw(o);
+                // 00bfe590 after the base ctor's draw: ATB 0, then for a building with its shooter (+0xd0) 0.99 BIG_TOWER,
+                // 0.98 RIGHT_TOWER, else (LEFT_TOWER) 0.97 (00bfea53..00bfea88) — the towers act at once, big, right, left.
+                if (IsSiegeTower(o))
+                    o.Atb = BitConverter.Int32BitsToSingle(o.CreatureId switch
+                    {
+                        "SIEGE_BIG_TOWER" => 0x3f7d70a4, "SIEGE_RIGHT_TOWER" => 0x3f7ae148, _ => 0x3f7851ec,
+                    });
+            }
             Hero(1);
             foreach (var g in S.Units.Where(u => u.GuardPost).ToList()) Draw(g);
             Hero(0);

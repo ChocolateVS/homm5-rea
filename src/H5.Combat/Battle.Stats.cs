@@ -179,6 +179,8 @@ public sealed partial class Battle
         // Master of Initiative, one factor per active effect (FUN_004e4270), Storm Wind, Fog Veil — and the
         // flat bonuses are added afterwards.
         if (u.HasEffect(GatedEffect) && !u.HasEffect(H5.Combat.Fx.Frozen) && !u.HasEffect(FxSeducing)) return GatedInitiative(u);
+        // A siege tower (CCombatTownBuilding vf 0x1bc = 00bfddf0): (float) RPGStats +0x44 HeroInitiative, nothing else.
+        if (IsSiegeTower(u)) return (float)Stats.Get("HeroInitiative", 10);
         var h = HeroOf(u);
         var eh = Enemy(u.Side);
         double mult = 1;

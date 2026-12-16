@@ -168,9 +168,11 @@ public static class SiegeBuilder
         // Towers shoot as autonomous defender actors (Initiative 10, like war machines), placed off the field.
         foreach (var b in sg.Buildings.Where(b => b.IsTower))
         {
+            // 00bfdfb0: 70 BIG_TOWER, 50 LEFT / RIGHT; SPELL_TOWN_TOWERS (vf 0x28(0x94)): FILD, FMUL double 1.25, FISTP under
+            // chop; then the town's vf 0x74 factor FIMUL d, FISTP (chop); then 00bcdf10 (week of might: d + d/2).
             int baseDamage = b.Type == "BIG_TOWER" ? 70 : 50;
-            if (setup.TowersSpecialization) baseDamage = (int)(baseDamage * 1.25);
-            int damage = MoonWeek.MightDamage((int)(sg.TownLevelRatio * baseDamage), s.Week);   // exe 00bfdfb0 → 00bcdf10
+            if (setup.TowersSpecialization) baseDamage = (int)X87.Mul(baseDamage, 1.25f);
+            int damage = MoonWeek.MightDamage((int)X87.Mul((float)sg.TownLevelRatio, baseDamage), s.Week);
             var u = new Unit
             {
                 Id = s.NextId++, Side = 1, Kind = UnitKind.Obstacle, CreatureId = "SIEGE_" + b.Type,
@@ -420,7 +422,8 @@ public sealed partial class Battle
 
     void TowerTurn(Unit tower)
     {
-        // Same choice as an automatic Ballista: the most valuable visible attacking stack.
+        // GAP: in the exe the CombatAI think picks the target on both sides (the human side's towers too: think level 5;
+        // 008d6940 → 008d3950(0), scored by 008d5eb0); here a tower without a computer owner keeps the most valuable stack.
         var target = TowerTargets(tower).OrderByDescending(o => (double)o.Count * o.Power).ThenBy(o => o.Id).FirstOrDefault();
         if (target != null) TowerShot(tower, target);
         if (S.Phase != BattlePhase.Finished) FinishTurn(tower, 0, allowMorale: false);
@@ -429,8 +432,11 @@ public sealed partial class Battle
     void TowerShot(Unit tower, Unit target)
     {
         Emit(new AttackStarted(tower.Id, target.Id, AttackKind.Ranged, "TOWER"));
-        // Tower damage ignores Defence and Evasion (fan manual p.308).
-        DealDamage(target, tower.BaseMinDamage, tower.Id, AttackKind.Other, "TOWER");
+        // The shot 00b3bd40 (from the shot command 00b3bfc0 for a unit of kind 4; one per turn): dmg = the building's vf 0xc
+        // (00bfdfb0, flat: no attack / defence, luck, distance, wall or 00a58de0 multipliers), the incorporeal test
+        // 00a5c1c0, then on a hit the stack damage pipeline 00a616e0.
+        if (IncorporealMiss(target)) Emit(new Missed(tower.Id, target.Id, "incorporeal"));
+        else DealDamage(target, tower.BaseMinDamage, tower.Id, AttackKind.Other, "TOWER");
         CheckEnd();
     }
 
