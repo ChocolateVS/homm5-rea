@@ -360,13 +360,16 @@ public sealed partial class Adventure
     void VisitObelisk(HeroState h, PlayerState p, MapObject o)
     {
         if (p.VisitedObjects.Contains(o.Index)) { Emit(new ObjectVisited(h.Id, o.Index, "fly:3")); return; }
-        int before = PuzzlePiecesOpen(p);
+        int before = PuzzlePiecesOpen(p), counted = PuzzleVisitCount(p);
         p.VisitedObjects.Add(o.Index);
         if (S.Grail == null || S.GrailFound && !S.Heroes.Any(x => x.Alive && x.Owner >= 0 && (x.Artifacts.Contains(GrailArtifact) || x.Backpack.Contains(GrailArtifact))))
         {
+            // 00a7f880 is not reached: the puzzle's count stays where it was.
+            if (S.Grail != null) p.PuzzleVisits = counted;
             Emit(new ObjectVisited(h.Id, o.Index, "fly:3"));
             return;
         }
+        if (p.PuzzleVisits is { } n) p.PuzzleVisits = Math.Min(n + 1, PuzzleObelisks);
         Emit(new ObjectVisited(h.Id, o.Index, "obelisk:" + (PuzzlePiecesOpen(p) - before)));
     }
 

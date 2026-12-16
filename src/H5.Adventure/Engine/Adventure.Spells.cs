@@ -190,6 +190,10 @@ public sealed partial class Adventure
             {
                 if (h.Mana < mana) return "not enough mana";
                 if (h.InBoat) return "cannot cast at sea";
+                // The check 008652f0 case 0x33 (also run first by the cast 008656e0) needs hero vf 0x1c = 0: 008e50e0 reads the
+                // field −0x40 that vf 0x20 = 008e5230 sets together with CHero +0x17c (vf 0x58 = 00b4feb0), the town the hero
+                // stands in, visitor or garrison hero (the new day 00b50470 refills mana from it) — no Town Portal from a town.
+                if (h.InTown != -1) return "the hero is in a town";
                 var town = PortalTown(h);
                 if (town == null) return "no friendly town";
                 var to = EntranceOf(town);

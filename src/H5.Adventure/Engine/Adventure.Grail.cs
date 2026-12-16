@@ -36,7 +36,14 @@ public sealed partial class Adventure
     /// 00a7f880) uncovers (36 − already open) / (obelisks still unvisited), integer division — the last one opens the
     /// rest. No pieces when the map has no Tear of Asha.
     /// </summary>
-    public int PuzzlePiecesOpen(PlayerState p) => PuzzlePiecesFor(Math.Min(ObelisksVisited(p), ObeliskCount), ObeliskCount, S.Grail != null);
+    public int PuzzlePiecesOpen(PlayerState p) => PuzzlePiecesFor(PuzzleVisitCount(p), PuzzleObelisks, S.Grail != null);
+
+    /// <summary>The puzzle's N: the map's obelisks (009960e0 counts BUILDING_OBELISK, type 0x39), clamped to 0..36 by the ctor 00a7fb20.</summary>
+    public int PuzzleObelisks => Math.Clamp(ObeliskCount, 0, PuzzlePieces);
+
+    /// <summary>The puzzle's visit count for the player (00a7f880 raises it while below N): the obelisks visited, unless a
+    /// visit went uncounted (<see cref="PlayerState.PuzzleVisits"/>).</summary>
+    public int PuzzleVisitCount(PlayerState p) => Math.Min(p.PuzzleVisits ?? ObelisksVisited(p), PuzzleObelisks);
 
     public static int PuzzlePiecesFor(int visited, int obelisks, bool hasGrail = true)
     {

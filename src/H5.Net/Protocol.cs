@@ -90,8 +90,10 @@ public static class ProtocolInfo
     /// <c>phases</c> (0098e690) and every target's <c>enemyEnchanters</c> / <c>enemyGuards</c>; a touch / dispel / guard walks
     /// the ghost from any distance; unspent energy goes into the default skill at the handover.
     /// 43: the town's siege effects (side attack / defence / morale / luck, the Loom's luck) on the stacks made in the battle
-    /// as on the deployed ones (00c565e0 → 00c561a0); the tavern's morale term kept apart (<c>SideBonus.Tavern</c>).</summary>
-    public const int Version = 43;
+    /// as on the deployed ones (00c565e0 → 00c561a0); the tavern's morale term kept apart (<c>SideBonus.Tavern</c>).
+    /// 44: the puzzle's frozen visit count (<c>PlayerState.PuzzleVisits</c>, 00a7f880 not reached without a live Tear) and
+    /// no Town Portal from a town (008652f0 case 0x33, hero vf 0x1c).</summary>
+    public const int Version = 44;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

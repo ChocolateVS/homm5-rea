@@ -133,11 +133,27 @@ public class AdventureSpellTests(Fixture f)
                     if (f0.InBounds(t.X, t.Y) && !f0.IsBlocked(t.X, t.Y) && !f0.IsWater(t.X, t.Y)) { h.Pos = t; break; }
         }
         Assert.NotEqual(entrance, h.Pos);
+        h.InTown = -1;   // stepped out of the town by hand
         var r = g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellTownPortal) { Player = g.Current.Index });
         Assert.True(r.Ok, r.Error);
         Assert.Equal(entrance, h.Pos);
         Assert.Equal(0, h.MovePoints);
         Assert.Equal(80, h.Mana);
+    }
+
+    [Fact]
+    public void TownPortalCannotBeCastFromATown()
+    {
+        // 008652f0 case 0x33: hero vf 0x1c (008e50e0, field −0x40 = CHero +0x17c, the town the hero stands in) must be 0.
+        var (g, h) = Setup(f, Engine.Adventure.SpellTownPortal);
+        var town = g.PortalTown(h)!;
+        h.Pos = g.EntranceOf(town);
+        h.InTown = town.Object;
+        int mana = h.Mana, move = h.MovePoints;
+        var r = g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellTownPortal) { Player = g.Current.Index });
+        Assert.False(r.Ok);
+        Assert.Equal(mana, h.Mana);
+        Assert.Equal(move, h.MovePoints);
     }
 
     [Fact]

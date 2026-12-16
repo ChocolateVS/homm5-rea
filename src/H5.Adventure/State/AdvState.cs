@@ -136,6 +136,13 @@ public sealed class PlayerState
     /// <summary>Objects already visited by any hero of this player (e.g. Eye/Hut of Magi reveals, Keymaster tents).</summary>
     public HashSet<int> VisitedObjects = new();
     /// <summary>
+    /// The puzzle's own visit count for this player (CPuzzleMap +0x28 array, raised by 00a7f880) once it differs from the
+    /// obelisks visited: null while every obelisk visit was counted (the count is then derived from <see cref="VisitedObjects"/>);
+    /// set when a visit is marked but not counted (no live Tear of Asha, 00b0535d), so the pieces stay frozen there.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PuzzleVisits;
+    /// <summary>
     /// CPlayer +0x138: the Cartographer maps bought, bit 1 land, 2 sea, 3 underground (set by vf 0x120 = 004fbaf0, read by
     /// vf 0x11c = 004fb700); written only once set, so games without a purchase hash as before.
     /// </summary>

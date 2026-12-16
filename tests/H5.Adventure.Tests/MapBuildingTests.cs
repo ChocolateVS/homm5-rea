@@ -553,6 +553,18 @@ public class GrailTests(Fixture f)
         Assert.Contains(ev, e => e.What == "fly:3");
         Assert.DoesNotContain(ev, e => e.What.StartsWith("obelisk:"));
         Assert.Contains(obelisks[1].Index, p.VisitedObjects);
+        // 00a7f880 not reached: the puzzle's count (and its pieces) stays at the one counted visit.
+        Assert.Equal(1, g.PuzzleVisitCount(p));
+        Assert.Equal(Engine.Adventure.PuzzlePiecesFor(1, g.PuzzleObelisks), g.PuzzlePiecesOpen(p));
+        // The Tear carried again: the next visit counts from there.
+        h.Artifacts.Add(Engine.Adventure.GrailArtifact);
+        if (obelisks.Count >= 3)
+        {
+            ev = Visit(obelisks[2]);
+            Assert.Contains(ev, e => e.What.StartsWith("obelisk:"));
+            Assert.Equal(2, g.PuzzleVisitCount(p));
+        }
+        h.Artifacts.Remove(Engine.Adventure.GrailArtifact);
         // No puzzle at all.
         g.S.Grail = null;
         g.S.GrailFound = false;
