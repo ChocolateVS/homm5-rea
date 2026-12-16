@@ -68,13 +68,15 @@ public sealed partial class Adventure
     /// the node cost (+8) is the sum of the step costs. Our hero Dijkstra with a skill-less proxy hero whose movement
     /// points are the caravan speed computes exactly that. The modes' blocking flags (+0x43 .. +0x65: e.g. mode 9
     /// clears +0x41, so 009d19a0 blocks a step onto any object) are left to our hero passability (UNVERIFIED in detail).
+    /// Both modes set +0x48, the fog gate (<see cref="FogGate"/>; 00ce4960 / 00ce49b0 install the owner's evaluator,
+    /// 009d25b0(owner, 0)): the route does not go through cells the owner has not explored.
     /// </summary>
     public (List<Tile> Path, List<int> Cost)? CaravanRoute(int owner, Tile from, Tile to)
     {
         if (to.X < 0) return null;
         int speed = CaravanSpeed();
         var proxy = new HeroState { Id = -1, Owner = owner, Pos = from, Alive = true, MovePoints = speed };
-        var path = FindPath(proxy, to);
+        var path = FindPath(proxy, to, fog: true);
         if (path == null || path.Count == 0) return null;
         var cost = new List<int> { 0 };
         for (int i = 1; i < path.Count; i++) cost.Add(cost[i - 1] + StepCost(proxy, path[i - 1], path[i], speed - cost[i - 1]));
@@ -120,7 +122,7 @@ public sealed partial class Adventure
         // own, see SpellFlood); a source the port does not reach keeps its place after the others.
         var proxy = new HeroState { Id = -1, Owner = dest.Owner, Pos = target, Alive = true, MovePoints = CaravanSpeed() };
         var rank = new Dictionary<Tile, int>();
-        foreach (var at in SpellFlood(proxy, 0, default).Nodes.Keys) rank[at] = rank.Count;
+        foreach (var at in SpellFlood(proxy, 0, default, fog: true).Nodes.Keys) rank[at] = rank.Count;
         Tile At(CaravanSource s) => s.IsTown ? EntranceOf(S.Town(s.Object)!) : O(s.Object).ActiveTiles.FirstOrDefault(O(s.Object).Pos);
         return list.Select((s, i) => (s, i)).OrderBy(x => rank.GetValueOrDefault(At(x.s), int.MaxValue)).ThenBy(x => x.i)
                    .Select(x => x.s).ToList();

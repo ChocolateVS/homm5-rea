@@ -113,6 +113,7 @@ public class RouteDisplayTests(Fixture f)
     {
         var g = f.NewGame("A2M1");
         var h = MyHero(g);
+        foreach (var ex in g.S.Players.First(p => p.Index == h.Owner).Explored) Array.Fill(ex, true);   // the click route is fog-gated (path mode 0)
         var m = LoneMonster(g);
         h.Pos = m.Pos.Offset(3, 0);
         Assert.Equal(AdvAction.Attack, g.Target(h.Owner, h, m.Pos, m).Action);
@@ -130,6 +131,7 @@ public class RouteDisplayTests(Fixture f)
     {
         var g = f.NewGame("A2M1");
         var h = MyHero(g);
+        foreach (var ex in g.S.Players.First(p => p.Index == h.Owner).Explored) Array.Fill(ex, true);   // the click route is fog-gated (path mode 0)
         var town = g.S.Towns.First(t => t.Owner != h.Owner);
         var o = g.Map.Objects[town.Object];
         town.Owner = -1;

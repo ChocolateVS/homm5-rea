@@ -133,7 +133,7 @@ public sealed partial class Adventure
     /// danger tuple into its own tuple (node +0x20, 009d1250 on the caller's tuple); the replacement compares
     /// merge(+0x20, +0x30) of both nodes.
     /// </summary>
-    public SpellFloodResult SpellFlood(HeroState h, int limit, DimensionDoorSettings dd, AiFloodSettings? ai = null, Tile? from = null)
+    public SpellFloodResult SpellFlood(HeroState h, int limit, DimensionDoorSettings dd, AiFloodSettings? ai = null, Tile? from = null, bool fog = false)
     {
         // <paramref name="from"/>: the start node's tile (00c07110 takes only the position of the node it is given; the
         // boat state and w4 stay the hero's, w2 = w3 = 0), as the route re-search of 008675f0 floods from a route node.
@@ -175,6 +175,8 @@ public sealed partial class Adventure
         bool levitates = WaterWalks(h), flies = Flies(h);
         if (f == null) return Collect(res, order, Main, h.MovePoints);
         var memo = new TileMemo(this, h, f);
+        bool[]? gate = fog ? FogGate(h.Owner, at.Floor) : null;
+        if (gate != null && gate.Length != f.Width * f.Height) gate = null;
 
 
         // Whether a node with these values would enter the main grid (checked before it is built).
@@ -259,6 +261,8 @@ public sealed partial class Adventure
                 continue;
             }
             if (Main(cur.T) != cur) continue;
+            // 00c08a32 (path modes 0 / 8 / 9, <paramref name="fog"/>): a main-grid node the owner has not explored is not expanded.
+            if (gate != null && OnGrid(cur.T) && !gate[cur.T.Y * f.Width + cur.T.X]) continue;
             bool wasBoat = h.InBoat;
             try { Expand(cur); }
             finally { h.InBoat = wasBoat; }

@@ -49,6 +49,8 @@ public class CaravanRulesTests(Fixture f)
         foreach (var o in g.Map.Objects.Where(o => o.Kind == Map.ObjectKind.Dwelling && o.ActiveTiles.Any()))
             g.S.Obj(o.Index).Owner = dest.Owner;
         foreach (var t in g.S.Towns) t.Owner = dest.Owner;
+        // Mode 8 is fog-gated (00c08a32): the whole map explored, so every source is reached.
+        foreach (var ex in g.Current.Explored) Array.Fill(ex, true);
         var sources = g.CaravanSources(dest);
         Assert.True(sources.Count >= 2);
         var proxy = new HeroState { Id = -1, Owner = dest.Owner, Pos = g.EntranceOf(dest), Alive = true, MovePoints = g.CaravanSpeed() };

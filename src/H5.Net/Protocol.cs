@@ -124,8 +124,10 @@ public static class ProtocolInfo
     /// 63: SetObjectOwner on a hero runs objective slot 2 for the new owner (00426fe0 → player vf 0xb8 → 004fea50).
     /// 64: ghosts keep a route (CSetWalkPathCmd / CMoveCmd, 006007f0) searched by the ghost flood (00ceb540, kind 3); the ghost
     /// layer is saved.
-    /// 65: siege buildings are combat script units (DefenderBuildingDeath); catapult targets per 00b3b560 / 00bfc9d0.</summary>
-    public const int Version = 65;
+    /// 65: siege buildings are combat script units (DefenderBuildingDeath); catapult targets per 00b3b560 / 00bfc9d0.
+    /// 66: the human's route searches (SetWalkPath, cursor / click, path mode 0) and the caravans' (modes 8 / 9) do not go
+    /// through cells the owner has not explored (fog gate 00c08a32).</summary>
+    public const int Version = 66;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

@@ -174,7 +174,7 @@ public sealed partial class Adventure
         foreach (var (t, _) in order)
         {
             if (hero.Pos == t) return new(act, t, new List<Tile> { t }, 0, o.Index, -1);
-            if (FindPath(hero, t) is { Count: > 0 } path) return new(act, t, path, DaysFor(hero, path), o.Index, -1);
+            if (FindPath(hero, t, fog: true) is { Count: > 0 } path) return new(act, t, path, DaysFor(hero, path), o.Index, -1);
         }
         return new(AdvAction.NoPath, entrances[0], null, 0, o.Index, -1);
     }
@@ -182,7 +182,8 @@ public sealed partial class Adventure
     AdvTarget Routed(HeroState hero, AdvAction act, Tile dest, Tile pointed, int obj, int heroId)
     {
         if (hero.Pos == dest) return new(act, dest, new List<Tile> { dest }, 0, obj, heroId);
-        var path = FindPath(hero, dest);
+        // The cursor / click searches (00600060, 006007f0 → 00ceb710 / 00cebd50) run path mode 0: the fog gate is on.
+        var path = FindPath(hero, dest, fog: true);
         if (path == null || path.Count == 0) return new(AdvAction.NoPath, dest, null, 0, obj, heroId);
         return new(act, dest, path, DaysFor(hero, path), obj, heroId);
     }

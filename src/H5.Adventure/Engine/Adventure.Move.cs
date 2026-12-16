@@ -418,13 +418,17 @@ public sealed partial class Adventure
     /// case 3, settings +0x58 with the threshold +0x5c = 1.0f; the AI's walk to its remembered target 00868f70 → 00cebcb0):
     /// a cell guarded by a neutral stack only is passed when the hero's army is at least as strong (004eabb0 ≥ 1.0,
     /// 009d19a0 0x009d1adc); an enemy hero's zone (settings +0x45 = 0 in mode 3) still ends the walk.
+    /// <paramref name="fog"/>: the fog gate of path modes 0 / 8 / 9 (<see cref="FogGate"/>): a popped node the owner has not
+    /// explored is not expanded, so the route goes round the black fog; an unexplored target is still reached (its node
+    /// is recorded when a neighbour expands) and ends the route.
     /// </summary>
-    public List<Tile>? FindPath(HeroState h, Tile target, bool guardRatio = false)
+    public List<Tile>? FindPath(HeroState h, Tile target, bool guardRatio = false, bool fog = false)
     {
         if (target.Floor != h.Pos.Floor) return null;
         var f = Map.Floor(target.Floor);
         if (f == null || !f.InBounds(target.X, target.Y)) return null;
-        if (!f.InBounds(h.Pos.X, h.Pos.Y)) return FindPathSlow(h, target, guardRatio);
+        bool[]? gate = fog ? FogGate(h.Owner, target.Floor) : null;
+        if (!f.InBounds(h.Pos.X, h.Pos.Y)) return FindPathSlow(h, target, guardRatio, gate);
         // The same Dijkstra on pooled per-tile arrays (FloodScratch): the queue sees the same operations in the same order,
         // so ties break as before; the tile tests are memoised (the state does not change during the search).
         var fs = FloodScratch.Rent(f.Width * f.Height);
@@ -447,6 +451,8 @@ public sealed partial class Adventure
             {
                 if (ci == goal) break;
                 if (pri.Item1 > fs.Dist[ci]) continue;
+                // 00c08a32: with pathfinder +0x68 (settings +0x48) a node the fog evaluator answers 0 for is not expanded.
+                if (gate != null && ci < gate.Length && !gate[ci]) continue;
                 var cur = new Tile(ci % w, ci / w, fl);
                 // Stepping into a guarded tile ends the move there: don't route through it
                 // (except onto the target itself, e.g. the monster being attacked).
@@ -498,8 +504,27 @@ public sealed partial class Adventure
         finally { FloodScratch.Return(fs); }
     }
 
+    /// <summary>
+    /// The fog gate of the path floods (00c08890 at 00c08a32): pathfinder +0x68 is settings +0x48 (copied by 00c08be0 →
+    /// 00c09c20), which 00c076d0 sets only in path modes 0 (the human's clicks and cursor: 00600060, 006007f0, 00600e70,
+    /// and the kept route's refresh 008dc0c0 of a human's hero), 8 (caravan sources 00ce6110) and 9 (the caravan's walk
+    /// 00ce49b0); modes 1 - 7 clear it (the AI 0086c010 / 008675f0 / 0086cd10 / 00872330 / 00a79700 / 00a79bf0 / 00868f70
+    /// mode 3, the scripts' paths 005c0b00 / 005cee16 mode 3 and MoveHeroRealTime 005cf310 mode 7, GetObjectsFromPath
+    /// 005d0cf0 mode 3, 0041e600 mode 7, 009c26ca mode 6). The node test 009d1350 asks the evaluator at pathfinder +0xc
+    /// (00ceb710 / 00ce4960 / 00ce49b0 install 009d25b0(owner, player vf 0x44 == 2) → 009d2620; slot 0 = 009d2550): the
+    /// byte at the cell of the owner's grid 004fbf80 = the explored grid +0xbc (the IPlayer at CPlayer +0x1c), with the
+    /// fog flag +0x21c that the CPlayer constructor sets (004ff5cb, CPlayer +0x238) — without it the all-open +0xd4; the
+    /// ghost layer +0xc8 only for a player in ghost mode, who moves no hero. No player (009d25b0 returns 0): no evaluator,
+    /// every node passes (009d1350). Null = no gate.
+    /// </summary>
+    bool[]? FogGate(int owner, int floor)
+    {
+        if (PlayerByIndex(owner) is not { } p) return null;
+        return floor >= 0 && floor < p.Explored.Count && p.Explored[floor].Length > 0 ? p.Explored[floor] : null;
+    }
+
     /// <summary>The dictionary form of <see cref="FindPath"/>, kept for a hero standing outside its floor.</summary>
-    List<Tile>? FindPathSlow(HeroState h, Tile target, bool guardRatio = false)
+    List<Tile>? FindPathSlow(HeroState h, Tile target, bool guardRatio = false, bool[]? gate = null)
     {
         if (target.Floor != h.Pos.Floor) return null;
         var f = Map.Floor(target.Floor);
@@ -515,6 +540,7 @@ public sealed partial class Adventure
         {
             if (cur == target) break;
             if (pri.Item1 > dist[cur]) continue;
+            if (gate != null && f.InBounds(cur.X, cur.Y) && cur.Y * w + cur.X < gate.Length && !gate[cur.Y * w + cur.X]) continue;
             // Stepping into a guarded tile ends the move there: don't route through it
             // (except onto the target itself, e.g. the monster being attacked).
             bool guarded = cur != h.Pos && GuardStops(cur, h) && !(guardRatio && WeakGuardOnly(cur, h));
@@ -640,13 +666,14 @@ public sealed partial class Adventure
 
     /// <summary>
     /// CSetWalkPathCmd 004308f0: the hero's stored path becomes the route to the target (none: cleared). The path is
-    /// state, so it travels with the command to every peer and is saved with the game.
+    /// state, so it travels with the command to every peer and is saved with the game. The click handlers search it in
+    /// path mode 0 (00600060 / 006007f0 / 00600e70 → 00ceb710): with the fog gate (<see cref="FogGate"/>).
     /// </summary>
     string? DoSetWalkPath(SetWalkPathCmd c)
     {
         var h = S.Hero(c.HeroId);
         if (h == null || h.Owner != Current.Index) return "not your hero";
-        var path = c.To == h.Pos ? null : FindPath(h, c.To);
+        var path = c.To == h.Pos ? null : FindPath(h, c.To, fog: true);
         h.WalkPath = path is { Count: > 1 } ? path : null;
         return null;
     }

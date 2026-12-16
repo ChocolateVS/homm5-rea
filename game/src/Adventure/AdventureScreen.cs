@@ -760,7 +760,7 @@ public partial class AdventureScreen : Control
     /// </summary>
     void Plot(HeroState hero, Tile dest)
     {
-        var path = Session.Game.FindPath(hero, dest);
+        var path = Session.Game.FindPath(hero, dest, fog: true);   // path mode 0: not through unexplored cells
         if (Verbose) GD.Print($"[H5] plot hero {hero.Id} at {hero.Pos} → {dest}: {(path == null ? "no path" : $"{path.Count} steps")}");
         if (path == null || path.Count == 0) { World.ClearPath(); _plotted = null; ClearWalkPath(hero); return; }
         _plotted = dest;
