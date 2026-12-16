@@ -105,6 +105,7 @@ public static class CombatLauncher
         }
         if (arg.StartsWith("--duel-perks=")) { DuelPerks = arg["--duel-perks=".Length..].Split(','); return true; }
         if (arg.StartsWith("--duel-spells=")) { DuelSpells = arg["--duel-spells=".Length..].Split(','); return true; }
+        if (arg.StartsWith("--force-cast=")) { ForceCast = arg["--force-cast=".Length..]; return true; }
         if (arg.StartsWith("--combat-seed=")) { _seed = ulong.Parse(arg["--combat-seed=".Length..]); return true; }
         if (arg.StartsWith("--camera-script=")) { CombatCamera.DevScript = arg["--camera-script=".Length..]; return true; }
         if (arg == "--no-cinematic") { CinematicCameras.Enabled = false; return true; }
@@ -287,6 +288,9 @@ public static class CombatLauncher
     public static string[]? DuelPerks;
     /// <summary>`--duel-spells=SPELL,...`: dev aid, the local duel hero (side 0) also knows these spells (e.g. SPELL_TELEPORT).</summary>
     public static string[]? DuelSpells;
+    /// <summary>`--force-cast=SPELL`: dev aid (with `--autoplay`), the first time a local hero may cast this spell it does, at the
+    /// strongest legal target, instead of the auto-combat AI's choice (spell-visual captures).</summary>
+    public static string? ForceCast;
 
     public static void StartVsAi(int presetA, int presetB, ulong seed)
     {

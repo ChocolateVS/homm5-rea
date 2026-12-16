@@ -533,10 +533,32 @@ public partial class CombatScreen : Control
             // through the normal command path once the previous one has played. The AI thinks on a copy off the
             // render thread, or in steps over several frames in the browser (AiThinking), so the animations around
             // the decision do not freeze and jump.
+            if (CombatLauncher.ForceCast is { } force && _autoDecision is null && ForcedCast(b, s, force) is { } fc)
+            {
+                CombatLauncher.ForceCast = null;
+                Session.Submit(fc);
+                return;
+            }
             if (AiThinking.Poll(ref _autoDecision, b, s, _autoAi, "auto-combat AI") is not { } cmd) return;
             Session.Submit(cmd);
             if (!Autoplay && CombatLauncher.AutoplayTurns > 0) CombatLauncher.AutoplayTurns--;
         }
+    }
+
+    /// <summary>`--force-cast`: the spell cast at its strongest legal target, when the side's hero may cast it now.</summary>
+    static BattleCommand? ForcedCast(Battle b, int side, string spell)
+    {
+        if (b.GetLegalActions() is not { IsHero: true } la || la.Spells.FirstOrDefault(p => p.Spell == spell) is not { } sp) return null;
+        var s = b.State;
+        double value(Unit u) => (double)u.Count * u.Power;
+        return sp.Targeting switch
+        {
+            Battle.SpellTargeting.None => new CastSpellCmd(la.Actor, sp.Spell) { Side = side, Wand = sp.Wand },
+            Battle.SpellTargeting.Cell => s.Living.Where(u => b.Controller(u) != side && !u.IsObject).OrderByDescending(value).FirstOrDefault() is { } t
+                ? new CastSpellCmd(la.Actor, sp.Spell, null, t.Pos) { Side = side, Wand = sp.Wand } : null,
+            _ => sp.Targets.Select(s.Unit).Where(u => u!.Alive).OrderByDescending(u => value(u!)).FirstOrDefault() is { } t
+                ? new CastSpellCmd(la.Actor, sp.Spell, t.Id) { Side = side, Wand = sp.Wand } : null,
+        };
     }
 
     /// <summary>The auto-combat decision being worked out, if any.</summary>
