@@ -481,6 +481,7 @@ public partial class CombatScreen : Control
                 _ = RunPlayback();
                 return;
             }
+            SyncAutoCombat();
             if (Autoplay || CombatLauncher.AutoplayTurns > 0) AutoplayStep();
             else if (CombatLauncher.OpenSpellbook && !Session.Busy && MySideToAct() is int me)
             {
@@ -493,6 +494,22 @@ public partial class CombatScreen : Control
             Hud.UpdateCursorPrediction(MousePos);
         }
         Hud.SetDesync(Session.Desynced, Session.DesyncText);
+    }
+
+    /// <summary>
+    /// Tells the battle when a local side's auto combat changes (exe FUN_0054b930: the screen's per-player byte that
+    /// FUN_0053f400 reads), so the side's war machines and towers go to the combat AI while it is on.
+    /// </summary>
+    void SyncAutoCombat()
+    {
+        if (Session.Busy || Session.Ended) return;
+        var st = Session.Battle.State;
+        foreach (var side in Session.LocalSides)
+            if (!st.AiControlled[side] && (st.AutoCombat?[side] ?? false) != Autoplay)
+            {
+                Session.Submit(new H5.Combat.AutoCombatCmd(Autoplay) { Side = side });
+                return;
+            }
     }
 
     void AutoplayStep()
@@ -2357,8 +2374,7 @@ public partial class CombatScreen : Control
     {
         const string desc = "UI/CombatArena-Heavy/SelectionDesc.(CombatSelectionDesc).xdb";
         var e = Game.Instance.Fs.Exists(desc) ? Game.Instance.Xdb.Load(desc).Root?.Element("SelectedCreature") : null;
-        float F(string n) => float.TryParse((string?)e?.Element(n), System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0f;
+        float F(string n) => H5.Core.Data.XmlHelpers.FloatValue(e?.Element(n));
         return new Color(F("x"), F("y"), F("z"));
     }
 
