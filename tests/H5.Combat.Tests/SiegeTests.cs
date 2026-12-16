@@ -90,6 +90,17 @@ public class SiegeTests(GameDataFixture f)
         Assert.Equal(2, citadel.Buildings.Count(b => b.IsSideTower));
         Assert.NotEmpty(citadel.Moat);
         Assert.Equal(citadel.Buildings.Select(b => b.Type).Order(), Siege("TOWN_HEAVEN", 3).Siege!.Buildings.Select(b => b.Type).Order());
+        // Shooters (exe 00bfe590 00bfe838: side towers get a shooter only at level >= 3; 00b3b330 case 3 needs it): the Fort none,
+        // the Citadel the central tower, the Castle all three.
+        string[] Shooting(int level)
+        {
+            var st = Siege("TOWN_HEAVEN", level);
+            return st.Siege!.Buildings.Where(b => b.TowerUnit >= 0).Select(b => b.Type).Order().ToArray();
+        }
+        Assert.Empty(Shooting(1));
+        Assert.Equal(new[] { "BIG_TOWER" }, Shooting(2));
+        Assert.Equal(new[] { "BIG_TOWER", "LEFT_TOWER", "RIGHT_TOWER" }, Shooting(3));
+        Assert.Single(Siege("TOWN_HEAVEN", 2).Units, u => u.CreatureId.StartsWith("SIEGE_"));
         var none = Siege("TOWN_HEAVEN", 0);
         Assert.Null(none.Siege);
         Assert.Equal((12, 10), (none.Width, none.Height));
@@ -321,10 +332,11 @@ public class SiegeTests(GameDataFixture f)
         footman.Count = 10; footman.TopHealth = footman.MaxHealthCache;
         int before = footman.TotalHealth;
         s.Active = Actor.Hero(0);
+        h.Atb = 1.125;   // exe 009850be: the new ATB is chop(current ATB − MeltArtifact_ATBUsage), not 1 − usage
         var r = b.Apply(new UseAbilityCmd(Actor.Hero(0), "CONSUME_ARTIFACT", footman.Id) { Side = 0 });
         Assert.True(r.Ok, r.Error);
         Assert.Equal(before + 10 * h.Level * 3, footman.TotalHealth);   // 10 × level × (1 + 2 effects), resurrecting
         Assert.Equal(-1, footman.ArtifactEffects);
-        Assert.Contains(r.Events, e => e is AtbChanged a && a.Actor == Actor.Hero(0) && Math.Abs(a.Atb - 0.75) < 1e-9);   // 0.25 turn spent
+        Assert.Contains(r.Events, e => e is AtbChanged a && a.Actor == Actor.Hero(0) && Math.Abs(a.Atb - 0.875) < 1e-9);   // 1.125 − 0.25
     }
 }

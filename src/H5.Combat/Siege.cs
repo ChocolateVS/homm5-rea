@@ -166,7 +166,11 @@ public static class SiegeBuilder
         RebuildObstacles(s);
 
         // Towers shoot as autonomous defender actors (Initiative 10, like war machines), placed off the field.
-        foreach (var b in sg.Buildings.Where(b => b.IsTower))
+        // exe FUN_00bfe590 (00bfe825..00bfe83d, arg 7 = the fort level from 00855080 → 008543c0): a LEFT_TOWER / RIGHT_TOWER
+        // gets its shooter (+0xd0, and with it the shooter object +0xcc and the start ATB) only at level ≥ 3, the BIG_TOWER
+        // always; vf 0x1e0 (00bfca30: +0xcc set and alive) is the "is shooter" test of the kind-4 shot command (00b3b330
+        // case 3), so a side tower below the Castle stands as a building that never shoots.
+        foreach (var b in sg.Buildings.Where(b => ShootsAt(b.Type, sg.FortLevel)))
         {
             // 00bfdfb0: 70 BIG_TOWER, 50 LEFT / RIGHT; SPELL_TOWN_TOWERS (vf 0x28(0x94)): FILD, FMUL double 1.25, FISTP under
             // chop; then the town's vf 0x74 factor FIMUL d, FISTP (chop); then 00bcdf10 (week of might: d + d/2).
@@ -189,11 +193,19 @@ public static class SiegeBuilder
         }
     }
 
+    /// <summary>Which tower types shoot at a fortification level: see <see cref="Prepare"/> (exe FUN_00bfe590, 00b3b330, 00bfca30).</summary>
+    public static bool ShootsAt(string type, int fortLevel) => type switch
+    {
+        "BIG_TOWER" => fortLevel >= 2,
+        "LEFT_TOWER" or "RIGHT_TOWER" => fortLevel >= 3,
+        _ => false,
+    };
+
     /// <summary>
     /// Which building types exist at a fortification level (exe FUN_00855080 from 008556a0, level = town vf 0x34(1) TB_FORT,
     /// called only when it is ≥ 1): MOAT (type 5, 008550f7) and BIG_TOWER (type 4, 00855117) need level ≥ 2; every other
-    /// building of the town's list — walls, gate, LEFT_TOWER / RIGHT_TOWER, MAGIC_WALL — is built from level 1. No type needs
-    /// level 3. (The engine followed the fan manual's p.308 table: side towers only at level 3.)
+    /// building of the town's list — walls, gate, LEFT_TOWER / RIGHT_TOWER, MAGIC_WALL — is built from level 1. Side towers
+    /// shoot only from level 3 (<see cref="ShootsAt"/>). (The engine followed the fan manual's p.308 table: side towers only at level 3.)
     /// </summary>
     public static bool Present(string type, int fortLevel) => type switch
     {
@@ -620,17 +632,20 @@ public sealed partial class Battle
     // ------------------------------------------------------------------ Consume Artifact
 
     /// <summary>
-    /// Consume Artifact (HERO_SKILL_MELT_ARTIFACT): heals and resurrects a friendly stack carrying a creature
-    /// artifact by MeltArtifact_HealPerArtifactEffectPerHeroLevel × level × (1 + crafted effects); the hero spends
-    /// MeltArtifact_ATBUsage of a turn. GAP (combat_sweep_21.md): exe 00984a00 case 0x40 (00984ecf..) not fully ported — its
-    /// ATB is the hero's current ATB (vf 0x184 +0x1c) − RPGStats +0x688, its heal goes through FUN_009789b0 / FUN_00c0a870.
+    /// Consume Artifact (HERO_SKILL_MELT_ARTIFACT), exe 00984a00 case 0x40 (00984ec8..009850d3). The amount is FUN_009789b0
+    /// case 0x40: n = the effect count (FUN_00c0a440) of the target creature's artifact; n &gt; 0 → hero level (vf 0x23c) ·
+    /// RPGStats +0x684 (MeltArtifact_HealPerArtifactEffectPerHeroLevel, an int) · (n + 1), all integer; else 0. The artifact is
+    /// then cleared (FUN_00c0a870 empty set → FUN_004bcb50) and the amount heals / resurrects the stack. The hero's ATB becomes
+    /// chop(ATB (vf 0x184 +0x1c) − RPGStats +0x688 MeltArtifact_ATBUsage) (vf 0x18c), not 1 − usage. GAP-details: the
+    /// vf 0x1d4 / 0x1a8 / 0x1f4 step after the clear and the heal's own path (vf 0x130 / 0x1f8 / 0x280) are not compared.
     /// </summary>
     void ConsumeArtifact(HeroState h, Unit t, ref double reset)
     {
-        int heal = (int)(Stats.Get("combat/HeroSkills/Wizard/MeltArtifact_HealPerArtifactEffectPerHeroLevel", 10) * h.Level * (1 + Math.Max(0, t.ArtifactEffects)));
+        int n = Math.Max(0, t.ArtifactEffects);
+        int heal = n > 0 ? h.Level * (int)Stats.Get("combat/HeroSkills/Wizard/MeltArtifact_HealPerArtifactEffectPerHeroLevel", 10) * (n + 1) : 0;
         t.ArtifactEffects = -1;
         Emit(new AbilityTriggered(Actor.Hero(h.Side), "CONSUME_ARTIFACT", t.Id));
-        Heal(t, heal, resurrect: true, "CONSUME_ARTIFACT");
-        reset = 1 - Stats.Get("combat/HeroSkills/Wizard/MeltArtifact_ATBUsage", 0.25);
+        if (heal > 0) Heal(t, heal, resurrect: true, "CONSUME_ARTIFACT");
+        reset = Math.Max(0, X87.Sub((float)h.Atb, (float)Stats.Get("combat/HeroSkills/Wizard/MeltArtifact_ATBUsage", 0.25)));
     }
 }

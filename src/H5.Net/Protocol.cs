@@ -68,8 +68,10 @@ public static class ProtocolInfo
     /// 33: a human side's war machine without its perk plays itself through the combat AI's think inside the battle
     /// (unit vf 0xd8 = 00a75f10, 00af2c60 → 00bbcb40), as does a human defender's siege tower; war machines may defend (no posture); the AI's "Chose defend" is a wait.
     /// 34: a computer player answers a monster's join offer as the exe does (00cdf1b0): AnswerChoiceCmd Option 2 (refuse:
-    /// the monster is removed, CRefuseJoinMonsterCmd +0x34 = 1) and Option 10 + slot (join after emptying that slot).</summary>
-    public const int Version = 34;
+    /// the monster is removed, CRefuseJoinMonsterCmd +0x34 = 1) and Option 10 + slot (join after emptying that slot).
+    /// 35: siege side towers shoot only at fort level 3 (00bfe590 00bfe838; built from level 1 as before); Consume Artifact's
+    /// amount and ATB (00984a00 case 0x40, 009789b0).</summary>
+    public const int Version = 35;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
