@@ -573,15 +573,11 @@ public sealed partial class AdventureScripting
     }
 
     /// <summary>
-    /// Hero vf 0x18c (0x00b4e510): the perk is in the hero's learnable list (vf 0x188). Approximation:
-    /// not yet learned, its basic skill known, and the class prerequisites met.
+    /// Hero vf 0x18c (0x00b4e510): true when vf 0x188 (0x00b4f150: the perk entries of the hero's skill list +0x90,
+    /// SkillType 008753a0 not 0) holds the perk with mastery 0 — an open perk. 00b50ff0 keeps those open entries (the loss
+    /// path 00b56050 drops the ones whose skill was lost), so the list is <see cref="H5.Adventure.Engine.Adventure.OpenPerks"/>.
     /// </summary>
-    bool PerkLearnable(HeroState h, SkillDef perk)
-    {
-        if (h.Perks.Contains(perk.Id)) return false;
-        if (perk.BasicSkillId.Length > 0 && h.MasteryOf(perk.BasicSkillId) == Mastery.None) return false;
-        return perk.Prerequisites.All(h.Perks.Contains);
-    }
+    bool PerkLearnable(HeroState h, SkillDef perk) => Game.OpenPerks(h).Contains(perk.Id);
 
     /// <summary>GiveHeroExperience: hero vf 0x198 (0x00b50220) caps the total at the max-level experience.</summary>
     void AddExperienceCapped(HeroState h, long amount)

@@ -98,8 +98,11 @@ public static class ProtocolInfo
     /// 47: War Machine Factory charges the record's gold only (00cd3f50), a Cartographer without Cost asks 0 (004b9330),
     /// BUILDING_NAGA_TEMPLE is a creature bank (BankNagaTemple, 009cc570), the siege tower / moat factor is the chopped
     /// FDIV of 00cd21c0 with no minimum town level.
-    /// 48: CastAdventureSpellCmd has no TownObject / Stacks: the legacy one-step Summon Creatures is gone (the screen only).</summary>
-    public const int Version = 48;
+    /// 48: CastAdventureSpellCmd has no TownObject / Stacks: the legacy one-step Summon Creatures is gone (the screen only).
+    /// 49: Warpath adds RPGStats PathOfWar_MovePointsBonus (00af3670; was 350), the warcry hero-level gate is the spell's
+    /// RequiredHeroLevel, GiveHeroSkill gives only an open perk (hero vf 0x18c = 00b4e510), and the battle hand-off's
+    /// grail terms are the hero getters' (00b4cc50 / 00b4ca10): per-race flags, not per town.</summary>
+    public const int Version = 49;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

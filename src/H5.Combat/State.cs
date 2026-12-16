@@ -305,8 +305,9 @@ public sealed class BattleState
     public bool MidBattleTactics;
     /// <summary>
     /// Bonuses for all creatures of a side that do not depend on a hero being present: town buildings and
-    /// town specialisations for the troops guarding (or assaulting) a town (fan manual p.244, DefaultStats
-    /// TownBuildingBonuses). Filled by the adventure layer; zero in duels.
+    /// town specialisations for the troops guarding (or assaulting) a town: the SPELL_TOWN_* effects of 00c54880 /
+    /// 00c54a80 and the deploy-time tavern morale (004dc0d0), amounts from the getters or RPGStats TownBuildingBonuses
+    /// (AUDIT_TOWN "Town siege effects"). Filled by the adventure layer (Adventure.TownBonuses); zero in duels.
     /// </summary>
     public SideBonus[] SideBonuses = { new(), new() };
     public List<FieldObject> Fields = new();

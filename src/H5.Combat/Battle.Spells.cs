@@ -371,11 +371,12 @@ public sealed partial class Battle
         return Math.Max(0, c + adjust);
     }
 
-    bool CanCastWarcry(HeroState h, SpellDef sp)
+    internal bool CanCastWarcry(HeroState h, SpellDef sp)
     {
         if (sp.School != "MAGIC_SCHOOL_WARCRIES") return true;
-        int need = sp.Level switch { 1 => 2, 2 => 6, _ => 11 };   // required hero level (p.185)
-        return h.Level >= need;
+        // The spell record's RequiredHeroLevel (2 / 6 / 11 in the data), the learning gate of CanLearnSpell; whether the
+        // exe tests it again at cast time is not traced (GAP, docs/rules/audit/manual_sweep.md; was a fixed table).
+        return h.Level >= sp.RequiredHeroLevel;
     }
 
     // ------------------------------------------------------------------ commands
@@ -515,7 +516,9 @@ public sealed partial class Battle
 
     string? RuneError(HeroState h, SpellDef sp, int? target)
     {
-        int need = sp.Level <= 2 ? 1 : sp.Level <= 4 ? 2 : 3;   // Runelore circles (p.143)
+        // The learning gate (Adventure.CanLearnSpell: Runelore mastery 1 / 2 / 3 for circles 1-2 / 3-4 / 5); whether the
+        // exe tests it again at cast time is not traced (GAP, docs/rules/audit/manual_sweep.md).
+        int need = sp.Level <= 2 ? 1 : sp.Level <= 4 ? 2 : 3;
         if ((int)h.SkillLevel(Sk.Runelore) < need) return "runelore mastery too low";
         if (RuneHasRecords(target) && RuneUsedUp(h, sp, target)) return "rune already used on this stack";   // exe FUN_00419f00 / FUN_00989190 (Battle.Sweep12.cs, Sweep14.cs)
         if (RuneUsedThisTurn(target)) return "COMBAT_RUNIC_SPELL_ALREADY_USED_THIS_TURN";   // exe FUN_00989190 flag 1 (Battle.Sweep13.cs)

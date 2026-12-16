@@ -6,8 +6,10 @@ namespace H5.Adventure.Engine;
 
 // Town assaults: the SiegeSetup handed to the combat engine and the combat bonuses that
 // town buildings and town specialisations give to the troops guarding (or assaulting) a
-// town. TownBonuses is NOT traced in the exe (GAP, docs/rules/AUDIT_COMBAT.md "Town combat bonuses"): its values
-// are DefaultStats `adventure/TownBuildingBonuses` and the stock building / specialisation texts.
+// town. TownBonuses is the exe's siege effects (00c54880 / 00c54a80 / 00c55450, AUDIT_TOWN "Town siege effects") and the
+// deploy-time tavern morale (004dc0d0, AUDIT_COMBAT "Town building combat bonuses"); its amounts are the getters' fixed
+// values or RPGStats `adventure/TownBuildingBonuses` fields (a missing field reads 0). The kingdom-wide grail terms of the
+// heroes' own getters (00b4cc50 attack, 00b4ca10 luck) are GrailAttackTerm / GrailLuckTerm (Adventure.HeroStats.cs).
 public sealed partial class Adventure
 {
     /// <summary>Stat modifiers for one battle side, split by what the engine applies them to.</summary>
@@ -111,36 +113,36 @@ public sealed partial class Adventure
             // Town ability 0xd (Preserve TB_SPECIAL_2 level 2, table 00f7c998): 00c549d4 → SPELL_TOWN_SPARKLING_FOUNTAIN 0x97
             // on each defending unit; 00989c40 adds RPGStats +0x13c (Sylvian_SparklingFountainDefenderLuckBonus) unclamped.
             case Towns.Sylvan when t.Level("TB_SPECIAL_2") >= 2:
-                d.Luck += (int)V("Sylvian_SparklingFountainDefenderLuckBonus", 2); break;
+                d.Luck += (int)V("Sylvian_SparklingFountainDefenderLuckBonus", 0); break;
             // Ability 5 (Inferno TB_SPECIAL_1): 00c54bed → 0x99 on each assailing unit (00989c40: − RPGStats +0x134,
             // unclamped) and 00c55621 on the assailing hero (00bbff00: − clamp(+0x134, −5, 5), the summoned stacks' base).
             case Towns.Inferno when t.Level("TB_SPECIAL_1") > 0:
-                a.InfernalLoom = (int)V("Inferno_InfernalLoomEnemyLuckPenalty", 2); a.Luck -= a.InfernalLoom; break;
+                a.InfernalLoom = (int)V("Inferno_InfernalLoomEnemyLuckPenalty", 0); a.Luck -= a.InfernalLoom; break;
             // Ability 0x12 (Necropolis TB_SPECIAL_2): 00c54bc2 → 0x95 on each assailing unit that has morale (00c54820);
             // 00989fd0 subtracts clamp(RPGStats +0x144 Necropolis_UnholyTempleEnemyMoralePenalty, 0, 5).
             case Towns.Necropolis when t.Level("TB_SPECIAL_2") > 0:
-                a.Morale -= Math.Clamp((int)V("Necropolis_UnholyTempleEnemyMoralePenalty", 2), 0, 5); break;
+                a.Morale -= Math.Clamp((int)V("Necropolis_UnholyTempleEnemyMoralePenalty", 0), 0, 5); break;
         }
         if (t.Level("TB_GRAIL") > 0)
             switch (t.Type)
             {
                 // 00c55450 on the defending hero: Inferno (8) 0x98 DIETY_OF_FIRE / Dungeon (6) 0x96 DARK_GUARDIAN; the hero's
                 // spell power adds clamp(RPGStats +0x138 / +0x150, 0, 1000) (00bc0129..00bc0154, 00bc0166..00bc018b).
-                case Towns.Inferno: d.HeroSpellPower += Clamp1000("Inferno_GrailDefenderSpellpowerBonus", 10); break;
-                case Towns.Dungeon: d.HeroSpellPower += Clamp1000("Dungeon_GrailDefenderSpellpowerBonus", 10); break;
+                case Towns.Inferno: d.HeroSpellPower += Clamp1000("Inferno_GrailDefenderSpellpowerBonus", 0); break;
+                case Towns.Dungeon: d.HeroSpellPower += Clamp1000("Dungeon_GrailDefenderSpellpowerBonus", 0); break;
                 // Academy (5): no effect id; 00c55547..00c55592 fills a six-int stat record with clamp(RPGStats +0x148
                 // Academy_GrailDefenderKnowledgeBonus, 0, 1000) in its knowledge slot (record +0xc) and hands it to the
                 // combat hero's stats object (vf 0x74 = 00bc2b20) vf 0x38(record, 0); if that raised the maximum mana
                 // (vf 0x238 before / after, 00c5571c..), the current mana goes up by the difference (vf 0x22c(vf 0x234 + d)).
-                case Towns.Academy: d.HeroKnowledge += Clamp1000("Academy_GrailDefenderKnowledgeBonus", 10); break;
+                case Towns.Academy: d.HeroKnowledge += Clamp1000("Academy_GrailDefenderKnowledgeBonus", 0); break;
                 case Towns.Fortress:
                     // Blazing Anvil 0x121: on each defending unit (00c54a26): defence + RPGStats +0x180 unclamped (00989790)
                     // and runes cast on it are free (00419ad0); on the defending hero (00c555eb): its defence (vf 0x19c =
                     // 00bbfe60) + clamp(+0x180, 0, 1000) — which the units' defence takes again — and spell power
                     // + clamp(+0x184, 0, 1000) (00bc019d).
-                    d.HeroSpellPower += Clamp1000("Fortress_BlazingAnvil_DefenderSpellPowerBonus", 6);
-                    d.HeroDefence += Clamp1000("Fortress_BlazingAnvil_DefenderDefenceBonus", 6);
-                    d.Defence += (int)V("Fortress_BlazingAnvil_DefenderDefenceBonus", 6);
+                    d.HeroSpellPower += Clamp1000("Fortress_BlazingAnvil_DefenderSpellPowerBonus", 0);
+                    d.HeroDefence += Clamp1000("Fortress_BlazingAnvil_DefenderDefenceBonus", 0);
+                    d.Defence += (int)V("Fortress_BlazingAnvil_DefenderDefenceBonus", 0);
                     d.BlazingAnvil = true;
                     break;
             }
@@ -177,24 +179,6 @@ public sealed partial class Adventure
             case "TOWN_BONUS_MINUS_MORALE": a.Morale -= 1; break;                                   // 22 → 0x91
             case "TOWN_BONUS_MINUS_LUCK": a.Luck -= 1; break;                                       // 24 → 0x8f
         }
-    }
-
-    /// <summary>
-    /// Kingdom-wide grail effects on a player's heroes in every battle: Haven (Elrath's Sentinel)
-    /// and Sylvan grails +2 Luck (DefaultStats Heaven/Sylvian_GrailLuckBoost), Stronghold Tower of
-    /// Heroes +4 Attack (Stronghold_TowerOfHeroes_OffenceBonus).
-    /// </summary>
-    public (int Attack, int Luck) GrailHeroBonus(int player)
-    {
-        int attack = 0, luck = 0;
-        foreach (var t in S.Towns.Where(t => t.Owner == player && t.Level("TB_GRAIL") > 0))
-            switch (t.Type)
-            {
-                case Towns.Haven: luck += (int)Core.Stats.Get("adventure/TownBuildingBonuses/Heaven_GrailLuckBoost", 2); break;
-                case Towns.Sylvan: luck += (int)Core.Stats.Get("adventure/TownBuildingBonuses/Sylvian_GrailLuckBoost", 2); break;
-                case Towns.Stronghold: attack += (int)Core.Stats.Get("adventure/TownBuildingBonuses/Stronghold_TowerOfHeroes_OffenceBonus", 4); break;
-            }
-        return (attack, luck);
     }
 
     static void AddSide(SideBonus s, TownCombatBonus b)

@@ -268,18 +268,20 @@ public class SiegeHandOffTests(Fixture f)
         Assert.Equal(0, g.GuardPostCount(new TownState { Type = "TOWN_HEAVEN", Owner = 0, Built = { ["TB_SPECIAL_3"] = 1 } }));
     }
 
-    [Fact]
+    [SkippableFact]
     public void GrailsBoostTheOwnersHeroesEverywhere()
     {
+        // The grail terms of hero vf 0x10 = 00b4cc50 / vf 8 = 00b4ca10 (player record flags of 004fcc70).
         var g = f.NewGame();
         var town = g.S.Towns.First(t => t.Owner >= 0);
-        Assert.Equal((0, 0), g.GrailHeroBonus(town.Owner));
+        var hero = new HeroState { Owner = town.Owner };
+        Assert.Equal((0, 0), (g.GrailAttackTerm(hero), g.GrailLuckTerm(hero)));
         town.Built["TB_GRAIL"] = 1;
         // Every case, not only the first town's race on the test map.
         foreach (var type in new[] { town.Type, "TOWN_HEAVEN", "TOWN_PRESERVE", "TOWN_STRONGHOLD", "TOWN_ACADEMY", "TOWN_INFERNO" })
         {
             town.Type = type;
-            var (atk, luck) = g.GrailHeroBonus(town.Owner);
+            var (atk, luck) = (g.GrailAttackTerm(hero), g.GrailLuckTerm(hero));
             switch (type)
             {
                 case "TOWN_HEAVEN" or "TOWN_PRESERVE": Assert.Equal((0, 2), (atk, luck)); break;
@@ -287,5 +289,25 @@ public class SiegeHandOffTests(Fixture f)
                 default: Assert.Equal((0, 0), (atk, luck)); break;
             }
         }
+        // Flags, not counts: a second Haven grail town adds nothing; a hero without an owner gets none.
+        town.Type = "TOWN_HEAVEN";
+        var second = g.S.Towns.FirstOrDefault(t => t != town);
+        Require.That(second != null, "a second town on the test map");
+        second!.Owner = town.Owner; second.Type = "TOWN_HEAVEN"; second.Built["TB_GRAIL"] = 1;
+        Assert.Equal(2, g.GrailLuckTerm(hero));
+        Assert.Equal(0, g.GrailLuckTerm(new HeroState { Owner = -1 }));
+    }
+
+    [Fact]
+    public void WarpathAddsTheRpgStatsMovement()
+    {
+        // 00af3670 @ 00af382f: vf 0x100(vf 0xf4 + RPGStats +0x700 PathOfWar_MovePointsBonus), not the manual's 350.
+        var g = f.NewGame();
+        var h = new HeroState { Owner = 0, MovePoints = 100 };
+        g.WarpathMovement(h);
+        Assert.Equal(100, h.MovePoints);
+        h.Perks.Add("HERO_SKILL_PATH_OF_WAR");
+        g.WarpathMovement(h);
+        Assert.Equal(100 + DataFixture.Pick(250, 150), h.MovePoints);
     }
 }

@@ -125,6 +125,24 @@ public class AuditRuneWarcryTests(GameDataFixture f)
         }
     }
 
+    // The warcry hero-level gate is the spell record's RequiredHeroLevel (stock 2 / 6 / 11, MMH 5.5 0), not the fan
+    // manual's fixed 2 / 6 / 11 table (which kept MMH 5.5's re-circled warcries from low-level heroes).
+    [Fact]
+    public void WarcryHeroLevelIsTheSpellRecords()
+    {
+        var b = new Battle(f.Db, Setup(new[] { ("CREATURE_FOOTMAN", 10) }, new[] { ("CREATURE_PEASANT", 10) }));
+        var h = b.State.Heroes[0];
+        var cries = f.Db.Spells.Values.Where(sp => sp.School == "MAGIC_SCHOOL_WARCRIES").ToList();
+        Assert.NotEmpty(cries);
+        foreach (var sp in cries)
+        {
+            h.Level = Math.Max(1, sp.RequiredHeroLevel);
+            Assert.True(b.CanCastWarcry(h, sp), sp.Id);
+            h.Level = 1;
+            Assert.Equal(sp.RequiredHeroLevel <= 1, b.CanCastWarcry(h, sp));
+        }
+    }
+
     // exe FUN_009bdbd0: army rage per warcry level ×Voice of Rage, Call of Blood level·perLevel·m, + hero level for War Leader.
     [Fact]
     public void WarcryRagePointsFollowTheExe()

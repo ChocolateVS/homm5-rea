@@ -56,8 +56,7 @@ public sealed partial class Adventure
     public int HeroAttack(HeroState h)
     {
         int v = h.Attack + WornSum(Core, h, a => a.WornAttackDefence(h.Town).Attack);
-        if (KingdomTerms(h) && GrailFlag(h, Towns.Stronghold) > 0)
-            v += (int)Core.Stats.Get("adventure/TownBuildingBonuses/Stronghold_TowerOfHeroes_OffenceBonus", 4);
+        v += GrailAttackTerm(h);
         v -= GhostCurse(h, 0x38);
         return v < 1 ? 0 : v;
     }
@@ -117,13 +116,23 @@ public sealed partial class Adventure
     public int HeroLuckStat(HeroState h)
     {
         int v = h.ScriptLuck + WornSum(Core, h, a => a.Luck) + Math.Max(0, (int)h.MasteryOf("HERO_SKILL_LUCK")) - GhostCurse(h, 0x40);
-        if (KingdomTerms(h))
-        {
-            const string k = "adventure/TownBuildingBonuses/";
-            v += Math.Clamp((int)Core.Stats.Get(k + "Heaven_GrailLuckBoost", 2), 0, 5) * GrailFlag(h, Towns.Haven);
-            v += Math.Clamp((int)Core.Stats.Get(k + "Sylvian_GrailLuckBoost", 2), 0, 5) * GrailFlag(h, Towns.Sylvan);
-        }
-        return v;
+        return v + GrailLuckTerm(h);
+    }
+
+    /// <summary>The grail term of vf 0x10 = 00b4cc50: + Stronghold_TowerOfHeroes_OffenceBonus (RPGStats +0x188, unclamped) once
+    /// when the hero has an owner and the player's record +0x2c flag is set (004fcc70).</summary>
+    public int GrailAttackTerm(HeroState h) =>
+        KingdomTerms(h) && GrailFlag(h, Towns.Stronghold) > 0
+            ? (int)Core.Stats.Get("adventure/TownBuildingBonuses/Stronghold_TowerOfHeroes_OffenceBonus", 0) : 0;
+
+    /// <summary>The grail terms of vf 8 = 00b4ca10: with an owner, clamp(+0x130, 0, 5) × record +8 (Haven) + clamp(+0x140, 0, 5)
+    /// × record +0xc (Sylvan) — flags, so a second grail town of the same race adds nothing.</summary>
+    public int GrailLuckTerm(HeroState h)
+    {
+        if (!KingdomTerms(h)) return 0;
+        const string k = "adventure/TownBuildingBonuses/";
+        return Math.Clamp((int)Core.Stats.Get(k + "Heaven_GrailLuckBoost", 0), 0, 5) * GrailFlag(h, Towns.Haven)
+             + Math.Clamp((int)Core.Stats.Get(k + "Sylvian_GrailLuckBoost", 0), 0, 5) * GrailFlag(h, Towns.Sylvan);
     }
 
     /// <summary>vf 0x23c = 00b4c190: base attack / defence (below 0 → 0), spell power / knowledge (below 1 → 1), morale (+0x44), luck (+0x40).</summary>

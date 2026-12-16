@@ -402,12 +402,13 @@ public sealed partial class Adventure
         if (pb.MirrorOfAttacker) { state.Heroes[1].Morale += att.NextBattleMorale; state.Heroes[1].Luck += att.NextBattleLuck; }
         if (defBonus != null) AddSide(state.SideBonuses[1], defBonus);
         if (attBonus != null) AddSide(state.SideBonuses[0], attBonus);
+        // The grail terms of the adventure hero's getters the combat hero reads (00bbff00 luck → hero vf 8 = 00b4ca10;
+        // attack vf 0x10 = 00b4cc50): the combat side builds the other terms itself (BattleSetup.MakeHero).
         foreach (var (side, h) in new[] { (0, (HeroState?)att), (1, defHero) })
         {
             if (h == null) continue;
-            var (ga, gl) = GrailHeroBonus(h.Owner);
-            state.Heroes[side].Attack += ga;
-            state.Heroes[side].Luck += gl;
+            state.Heroes[side].Attack += GrailAttackTerm(h);
+            state.Heroes[side].Luck += GrailLuckTerm(h);
         }
         // DenyAIHeroFlee & co. (exe FUN_00c972d0): the AI hero neither flees nor surrenders; the denial reaches the
         // combat AI's flee decision (OriginalBattleAI.RetreatDecision) through the side's retreat gate.
@@ -604,6 +605,17 @@ public sealed partial class Adventure
         h.VisitedSinceBattle.Clear();
         h.NextBattleMorale = h.NextBattleLuck = 0;
         h.NextBattleAttack = h.NextBattleDefence = h.NextBattleHitPoints = h.NextBattleInitiative = h.NextBattleSpeed = 0;
+    }
+
+    /// <summary>
+    /// Warpath after a won battle (00af3670 @ 00af382f..00af385e): a hero with HERO_SKILL_PATH_OF_WAR (vf 0x174(0xb1) &gt; 0)
+    /// gets movement vf 0x100(vf 0xf4 + RPGStats +0x700 PathOfWar_MovePointsBonus: stock 250, MMH 5.5 150). Was the fan
+    /// manual's fixed 350.
+    /// </summary>
+    public void WarpathMovement(HeroState h)
+    {
+        if (h.Perks.Contains("HERO_SKILL_PATH_OF_WAR"))
+            h.MovePoints += (int)Core.Stats.Get("combat/HeroSkills/Barbarian/PathOfWar_MovePointsBonus", 0);
     }
 
     HeroInstance ToInstance(HeroState h)
@@ -806,7 +818,7 @@ public sealed partial class Adventure
             NecromancyRaise(att, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));   // exe FUN_00c26be0
             SpoilsOfWar(att, lost);   // exe FUN_00af4010
             if (att.Army.StackCount() == 0) RemoveHero(att, "army destroyed");
-            if (att.Perks.Contains("HERO_SKILL_PATH_OF_WAR")) att.MovePoints += 350;   // Warpath (p.300)
+            WarpathMovement(att);
             ApplyPendingTeleport(att);   // 00af3670: the winner's held teleport (a monster stood on the exit)
         }
         else
@@ -881,7 +893,7 @@ public sealed partial class Adventure
             var lost = KillList(c.Kills, 1, killed);
             NecromancyRaise(att, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));
             SpoilsOfWar(att, lost);
-            if (att.Perks.Contains("HERO_SKILL_PATH_OF_WAR")) att.MovePoints += 350;   // as any won battle (p.300)
+            WarpathMovement(att);   // as any won battle
             return;
         }
         Emit(new BattleResolved(1, 0) { Result = combatResult, Armies = savedArmies });
