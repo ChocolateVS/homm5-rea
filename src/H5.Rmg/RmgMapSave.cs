@@ -97,7 +97,8 @@ public static class RmgMapSave
         {
             e[$"caption-text-{i}.txt"] = Text(t.MapName);
             e[$"desc-text-{i}.txt"] = Text(desc);
-            for (int s = 1; s <= save.Saves; s++) e[$"caption-text-{players * s + i}.txt"] = Text(save.MapName);
+            for (int s = 1; s <= save.Saves; s++)
+                e[$"caption-text-{players * s + i}.txt"] = Text(save.Earlier is { } earlier && s <= earlier.Count ? earlier[s - 1].Name : save.MapName);
         }
         map ??= r.ToAdvMap(new SharedCatalog(xdb));
         e["GroundTerrain.bin"] = H5.Assets.Terrain.TerrainWriter.Write(map.Floors[0]!.Data!);
@@ -115,23 +116,73 @@ public static class RmgMapSave
     }
 
     /// <summary>
-    /// The .h5m name: the map name with spaces as underscores (0x00798040, the reference maps' "T I2 RMG Map 002" →
-    /// T_I2_RMG_Map_002.h5m; what else that function changes is not traced), in "Maps/"; while the file exists
-    /// "&lt;name&gt;.%d.h5m" from 1 (0x00908da0, format 0x00e55a84 ".%d", suffix global 0x00ff7ed0 ".h5m").
+    /// The .h5m file name of a map name (0x00798290 → 0x00797740): 0x00797000 turns every one of
+    /// <c>' ' . &lt; &gt; : " / \ | * ?</c> and ESC (the UTF-16 list at 0x00e40e7c) into '_'; the result is used when
+    /// 0x004837d0 finds it a valid file name — 1..250 bytes, none below 0x21 nor one of <c>&lt; &gt; : " / \ | * ?</c>, and
+    /// lower-cased (tolower) not one of the device names at 0x00f2d7d0 (con prn aux clock$ nul com1..9 lpt1..9) —
+    /// else null (the screen then takes its GoodMapFileNamePattern name, +0x258). The exe converts the name to its ANSI
+    /// code page first (0x00a490a0, WideCharToMultiByte with the code page at 0x01022b68); ours checks the UTF-16 text.
     /// </summary>
-    public static string PathFor(string mapsDir, string mapName)
+    public static string? FileName(string mapName)
     {
-        string name = mapName.Replace(' ', '_');
+        const string replaced = " .<>:\"/\\|*?\u001b";
+        var sb = new StringBuilder(mapName.Length);
+        foreach (var c in mapName) sb.Append(replaced.Contains(c) ? '_' : c);
+        var name = sb.ToString();
+        if (name.Length == 0 || name.Length > 250) return null;
+        foreach (var c in name) if (c < 0x21 || "<>:\"/\\|*?".Contains(c)) return null;
+        string[] devices = { "con", "prn", "aux", "clock$", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+            "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9" };
+        return devices.Contains(name.ToLowerInvariant()) ? null : name;
+    }
+
+    /// <summary>
+    /// The .h5m path: <see cref="FileName"/> of the map name (or <paramref name="fallback"/>, the screen's
+    /// GoodMapFileNamePattern name, when that is invalid) in "Maps/"; while the file exists "&lt;name&gt;.%d.h5m" from 1
+    /// (0x00908da0, format 0x00e55a84 ".%d", suffix global 0x00ff7ed0 ".h5m"): an existing map is never overwritten.
+    /// </summary>
+    public static string PathFor(string mapsDir, string mapName, string fallback = "rmg_map_001")
+    {
+        string name = FileName(mapName) ?? fallback;
         string path = Path.Combine(mapsDir, name + ".h5m");
         for (int i = 1; File.Exists(path); i++) path = Path.Combine(mapsDir, name + "." + i.ToString(CultureInfo.InvariantCulture) + ".h5m");
         return path;
     }
 
     /// <summary>
+    /// The files 0x0090cb00 writes into the map folder when the map is generated (the rest is written by each save):
+    /// 1.test, caption-text-i / desc-text-i of the first <paramref name="players"/>, mapdesc-text-0 and the objective
+    /// caption / description — their times in the exe's saved maps are the generation's.
+    /// </summary>
+    public static bool WrittenAtGeneration(string entry, int players)
+    {
+        if (entry is "1.test" or "mapdesc-text-0.txt" or "objective-caption-text-0.txt" or "objective-desc-text-0.txt") return true;
+        var m = System.Text.RegularExpressions.Regex.Match(entry, @"^(caption|desc)-text-(\d+)\.txt$");
+        return m.Success && int.Parse(m.Groups[2].ValueSpan, provider: CultureInfo.InvariantCulture) < players;
+    }
+
+    /// <summary>
+    /// The time of an entry: 0x00908da0 zips the map folder's files with each file's own last-write time
+    /// (GetFileAttributesExA → FileTimeToLocalFileTime → FileTimeToDosDateTime, 0x009096d4..0x00909722): the generation's
+    /// for <see cref="WrittenAtGeneration"/> files, an earlier save's for that save's caption files, else this save's.
+    /// </summary>
+    public static DateTime EntryTime(string entry, RmgSaveInfo save, int players, DateTime now)
+    {
+        if (WrittenAtGeneration(entry, players)) return save.GeneratedAt ?? now;
+        var m = System.Text.RegularExpressions.Regex.Match(entry, @"^caption-text-(\d+)\.txt$");
+        if (m.Success && save.Earlier is { } earlier)
+        {
+            int s = int.Parse(m.Groups[1].ValueSpan, provider: CultureInfo.InvariantCulture) / players;
+            if (s >= 1 && s <= earlier.Count) return earlier[s - 1].Time;
+        }
+        return now;
+    }
+
+    /// <summary>
     /// Saves the map: refuses below <see cref="MinFreeBytes"/> free, writes the .h5m with the entries under
     /// Maps/RMG/&lt;GUID&gt;/ and returns its path (null when there was no room).
     /// </summary>
-    public static string? Save(RmgResult r, RmgSaveInfo save, XdbLoader xdb, string mapsDir, DateTime? time = null)
+    public static string? Save(RmgResult r, RmgSaveInfo save, XdbLoader xdb, string mapsDir, DateTime? time = null, string fallback = "rmg_map_001")
     {
         Directory.CreateDirectory(mapsDir);
         try
@@ -141,9 +192,11 @@ public static class RmgMapSave
         }
         catch (ArgumentException) { }
         catch (IOException) { }
-        var path = PathFor(mapsDir, save.MapName);
+        var path = PathFor(mapsDir, save.MapName, fallback);
         var entries = Entries(r, save, xdb);
-        File.WriteAllBytes(path, Zip(entries.Select(kv => ("Maps/RMG/" + save.Guid + "/" + kv.Key, kv.Value)), time ?? DateTime.Now));
+        var now = time ?? DateTime.Now;
+        int players = r.Generator.Players;
+        File.WriteAllBytes(path, Zip(entries.Select(kv => ("Maps/RMG/" + save.Guid + "/" + kv.Key, kv.Value, EntryTime(kv.Key, save, players, now)))));
         return path;
     }
 
@@ -159,44 +212,48 @@ public static class RmgMapSave
     {
         var xdb = new XdbLoader(fs);
         var entries = Entries(r, new RmgSaveInfo(mapName, "", Minimap: false, Saves: 0), xdb);
-        var bytes = Zip(entries.Select(kv => (folder + kv.Key, kv.Value)), new DateTime(2000, 1, 1), CompressionLevel.NoCompression);
+        var bytes = Zip(entries.Select(kv => (folder + kv.Key, kv.Value, new DateTime(2000, 1, 1))), store: true);
         var files = MapFiles.GeneratedFrom(fs, bytes, folder + "map.xdb");
         return (new MapLoader(db, new SharedCatalog(xdb)).Load(files), files);
     }
 
     /// <summary>
-    /// The zip as the exe's writer (0x00aaaae0 / 0x00aaaba0) lays it out: version 20, flags 2, DEFLATE, the file's
-    /// local time as the DOS time, external attributes 0x20, no extra fields; entries in the given order.
+    /// The zip as the exe's writer (0x00aaaae0 / 0x00aaaba0) lays it out: version 20, flags 2, DEFLATE by zlib 1.2.3 at
+    /// level 9 (<see cref="ZlibDeflate"/>), each entry's own local time as the DOS time (seconds halved), external
+    /// attributes 0x20 (the file's, FILE_ATTRIBUTE_ARCHIVE for a freshly written one), no extra fields; entries in the
+    /// given order. <paramref name="store"/>: .NET's fastest DEFLATE without compression, for in-memory maps only.
     /// </summary>
-    public static byte[] Zip(IEnumerable<(string Name, byte[] Data)> entries, DateTime time, CompressionLevel level = CompressionLevel.SmallestSize)
+    public static byte[] Zip(IEnumerable<(string Name, byte[] Data, DateTime Time)> entries, bool store = false)
     {
         using var ms = new MemoryStream();
         var bw = new BinaryWriter(ms);
-        var central = new List<(string Name, uint Crc, int Csize, int Size, int Offset)>();
-        ushort dosTime = (ushort)((time.Hour << 11) | (time.Minute << 5) | (time.Second / 2));
-        ushort dosDate = (ushort)(((time.Year - 1980) << 9) | (time.Month << 5) | time.Day);
-        foreach (var (name, data) in entries)
+        var central = new List<(string Name, uint Crc, int Csize, int Size, int Offset, ushort Time, ushort Date)>();
+        foreach (var (name, data, time) in entries)
         {
+            ushort dosTime = (ushort)((time.Hour << 11) | (time.Minute << 5) | (time.Second / 2));
+            ushort dosDate = (ushort)(((time.Year - 1980) << 9) | (time.Month << 5) | time.Day);
             byte[] packed;
-            using (var cs = new MemoryStream())
+            if (store)
             {
-                using (var d = new DeflateStream(cs, level, leaveOpen: true)) d.Write(data);
+                using var cs = new MemoryStream();
+                using (var d = new DeflateStream(cs, CompressionLevel.NoCompression, leaveOpen: true)) d.Write(data);
                 packed = cs.ToArray();
             }
+            else packed = ZlibDeflate.Compress(data);
             uint crc = Crc32(data);
             var nb = Encoding.ASCII.GetBytes(name);
             int offset = (int)ms.Position;
             bw.Write(0x04034b50u); bw.Write((ushort)20); bw.Write((ushort)2); bw.Write((ushort)8);
             bw.Write(dosTime); bw.Write(dosDate); bw.Write(crc); bw.Write(packed.Length); bw.Write(data.Length);
             bw.Write((ushort)nb.Length); bw.Write((ushort)0); bw.Write(nb); bw.Write(packed);
-            central.Add((name, crc, packed.Length, data.Length, offset));
+            central.Add((name, crc, packed.Length, data.Length, offset, dosTime, dosDate));
         }
         int cdStart = (int)ms.Position;
         foreach (var c in central)
         {
             var nb = Encoding.ASCII.GetBytes(c.Name);
             bw.Write(0x02014b50u); bw.Write((ushort)20); bw.Write((ushort)20); bw.Write((ushort)2); bw.Write((ushort)8);
-            bw.Write(dosTime); bw.Write(dosDate); bw.Write(c.Crc); bw.Write(c.Csize); bw.Write(c.Size);
+            bw.Write(c.Time); bw.Write(c.Date); bw.Write(c.Crc); bw.Write(c.Csize); bw.Write(c.Size);
             bw.Write((ushort)nb.Length); bw.Write((ushort)0); bw.Write((ushort)0); bw.Write((ushort)0); bw.Write((ushort)0);
             bw.Write(0x20u); bw.Write(c.Offset); bw.Write(nb);
         }

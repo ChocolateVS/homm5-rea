@@ -653,7 +653,7 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
             Assert.Fail($"{name}: map.xdb differs at line {l + 1} of {a.Length} (ours {b.Length}): exe '{a.ElementAtOrDefault(l)}', ours '{b.ElementAtOrDefault(l)}'" +
                 $" near '{string.Join(" | ", a.Skip(Math.Max(0, l - 12)).Take(12).Select(s => s.Trim()))}'");
         }
-        SaveMatches(name, zip, r, save);
+        SaveMatches(name, file, zip, r, save);
     }
 
     /// <summary>
@@ -661,7 +661,7 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
     /// map-tag.xdb, minimap_floor_01.xdb and the terrain byte for byte, the minimap pixels where the map has no random
     /// towns (AUDIT_RMG "Save minimap: True Random Towns"); caption files of earlier saves (another name) are not compared.
     /// </summary>
-    void SaveMatches(string name, System.IO.Compression.ZipArchive zip, RmgResult r, RmgSaveInfo save)
+    void SaveMatches(string name, string file, System.IO.Compression.ZipArchive zip, RmgResult r, RmgSaveInfo save)
     {
         var ours = RmgMapSave.Entries(r, save, f.Xdb);
         var prefix = zip.Entries[0].FullName[..(zip.Entries[0].FullName.LastIndexOf('/') + 1)];
@@ -675,10 +675,20 @@ public class GeneratorRoadTests(RmgFixture f) : IClassFixture<RmgFixture>
             var exe = ReadBytes(zip, "/" + key);
             Assert.True(exe.AsSpan().SequenceEqual(ours[key]), $"{name}: {key} differs (exe {exe.Length} bytes, ours {ours[key].Length})");
         }
-        var bytes = RmgMapSave.Zip(ours.Select(kv => (prefix + kv.Key, kv.Value)), new DateTime(2022, 7, 27, 21, 1, 32));
-        using var back = new System.IO.Compression.ZipArchive(new MemoryStream(bytes));
-        // Entry times are each file's own (written at generation or at the save), ours all the save's: names and sizes only.
-        Assert.Equal(zip.Entries.Select(e => (e.FullName, e.Length)), back.Entries.Select(e => (e.FullName, e.Length)));
+        // The whole .h5m byte for byte (ZlibDeflate, the layout): each entry with the reference's time (each file's own
+        // write time, RmgMapSave.EntryTime) and, where not compared above, the reference's content.
+        var entries = zip.Entries.Select(e =>
+        {
+            var key = e.FullName[prefix.Length..];
+            bool compared = !(Regex.Match(key, @"^caption-text-(\d+)\.txt$") is { Success: true } cm && int.Parse(cm.Groups[1].Value) is var ci && ci >= players && ci < players * save.Saves)
+                && !(key.EndsWith(".dds") && r.Generator.Options.RandomTowns);
+            return (e.FullName, compared ? ours[key] : ReadBytes(zip, "/" + key), e.LastWriteTime.DateTime);
+        }).ToList();
+        Assert.True(File.ReadAllBytes(file).AsSpan().SequenceEqual(RmgMapSave.Zip(entries)), $"{name}: the .h5m differs from ours");
+        // Generation files (0x0090cb00) carry the generation's time, the save's files the save's (or later).
+        var gen = zip.Entries.Where(e => RmgMapSave.WrittenAtGeneration(e.FullName[prefix.Length..], players)).Select(e => e.LastWriteTime).ToList();
+        Assert.Single(gen.Distinct());
+        Assert.All(zip.Entries, e => Assert.True(e.LastWriteTime >= gen[0], $"{name}: {e.FullName} older than the generation"));
     }
 
     static byte[] ReadBytes(System.IO.Compression.ZipArchive zip, string suffix)

@@ -30,10 +30,6 @@ public static class RmgMinimap
     /// <summary>The minimap's icon set (0x00dc77f0: the static resource 0x00ff8978).</summary>
     public const string IconList = "UI/AdventureScreen-FPP-2/MinimapTextures.(WindowRelatedTextures).xdb";
 
-    /// <summary>
-    /// The water colour of 0x00c1c520's fourth argument, which the save takes from its caller's +0xa0 (0x0090a4f3).
-    /// </summary>
-    public static uint WaterColour = 0xff027df9;
 
     /// <summary>The data the build reads: tile minimap colours and the icon images.</summary>
     public sealed class Sources
@@ -43,6 +39,16 @@ public static class RmgMinimap
         Dictionary<string, RgbaImage?>? _icons;
 
         public Sources(XdbLoader xdb) => _xdb = xdb;
+
+        uint? _water;
+        /// <summary>
+        /// The water colour of 0x00c1c520's fourth argument: the save passes the generator's +0xa0 (0x0090a4f3), InitialParams
+        /// +0x90 (copied by 0x00910880), which the screen's Create 0x007993a0 sets from UIGameRoot +0x260 =
+        /// MinimapPanelParams.DeepWaterColor (reader 0x00522ac0; -16613895 = 0xff027df9 in both data sets). The HUD's own
+        /// colour is the constant 0x00f349f8 (0x005acd00).
+        /// </summary>
+        public uint WaterColour => _water ??= (string?)_xdb.Load("UI/UIGameRoot.(UIGameRoot).xdb").Root?
+            .Element("MinimapPanelParams")?.Element("DeepWaterColor") is { } v ? (uint)X87.ParseInt(v) : 0xff027df9u;
 
         /// <summary>
         /// An AdvMapTile's MinimapColor as 0x00c1c520 packs it: each channel (int)(c·255) under the game's control word
@@ -119,7 +125,7 @@ public static class RmgMinimap
         var f = m.Floor(floor);
         if (f?.Data == null) return buf;
         var t = f.Data;
-        var px = TerrainPassability.MinimapColours(f, li => src.TileColour(t.Layers[li].TilePath), WaterColour,
+        var px = TerrainPassability.MinimapColours(f, li => src.TileColour(t.Layers[li].TilePath), src.WaterColour,
             m.Objects.Where(o => o.Pos.Floor == floor).SelectMany(o => o.BlockedTiles).Select(p => (p.X, p.Y)));
         for (int y = 0; y < n; y++)
             for (int x = 0; x < n; x++)
@@ -157,8 +163,9 @@ public static class RmgMinimap
     /// warrens, garrisons, dwellings, and the buildings BUILDING_LIGHTHOUSE / BUILDING_DEN_OF_THIEVES, ctor 00bca960) —
     /// except the single-creature dwellings (shared type 0x54 BUILDING_FIRE_LAKE, 0x5e BUILDING_REFUGEE_CAMP, 0x5f
     /// BUILDING_ELEMENTAL_CONFLUX), which the exe's tooltip 009a6660 also shows unflagged and which the reference
-    /// minimaps leave out (T_I2_RMG_Map_002: the Elemental Conflux at 5,11 has no icon). The test in 0x00c1d2c0 that
-    /// drops them (the object's vf 4 / vf 0x38) is not traced.
+    /// minimaps leave out (T_I2_RMG_Map_002: the Elemental Conflux at 5,11 has no icon). 0x00c1d2c0 (0x00c1d3a7..0x00c1d44f)
+    /// lists an object whose flagged interface (vf 0x04) is live when its vf 0x18 part is null or that part's vf 0x08 says
+    /// so; for a dwelling that is 0x009a5910: shared Type (+0xec) not 0x54 and not 0x5e..0x5f.
     /// </summary>
     public static bool IsFlagged(MapObject o) => o.Kind is ObjectKind.Town or ObjectKind.Mine or ObjectKind.AbandonedMine
         or ObjectKind.DwarvenWarren or ObjectKind.Garrison

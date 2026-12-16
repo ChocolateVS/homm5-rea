@@ -286,7 +286,8 @@ public partial class RmgDialog : UiScreen
             _generated = RmgSettings.From(o);
             _result = r.Value.Result;
             _resultMinimap = minimap;
-            _saves = 0;
+            _earlierSaves.Clear();
+            _generatedAt = DateTime.Now;
             _guid = Guid.NewGuid().ToString().ToUpperInvariant();
             if (Find("SaveBtn") is { } save) save.Enabled = true;
         }
@@ -306,13 +307,15 @@ public partial class RmgDialog : UiScreen
     bool _busy, _sync;
     RmgResult? _result;
     bool _resultMinimap;
-    int _saves;
+    readonly List<(string Name, DateTime Time)> _earlierSaves = new();
+    DateTime _generatedAt;
     string _guid = "";
 
     /// <summary>
     /// Save Map (0x00798790 → 0x00798530 → 0x00908da0): the name typed in MapNameEdit, else "RMG Map"; the .h5m goes to
-    /// the install's Maps folder as the name with underscores (".1", ".2" … while taken). Each save of the same map adds
-    /// its caption files (RmgSaveInfo.Saves). Below 10 MB free the save is refused (NotEnoughDiskSpace texts).
+    /// the install's Maps folder under RmgMapSave.FileName of the name (".1", ".2" … while taken). Each save of the same map
+    /// adds its caption files (RmgSaveInfo.Saves; the earlier saves' keep their names and times). Below 10 MB free the save
+    /// is refused (NotEnoughDiskSpace texts).
     /// </summary>
     void SaveMap()
     {
@@ -321,9 +324,11 @@ public partial class RmgDialog : UiScreen
         try
         {
             var dir = H5.Core.IO.InstallPath.ResolveOrCombine(Game.Instance.Install.Root, "Maps");
-            var path = RmgMapSave.Save(_result, new RmgSaveInfo(name, _guid, _resultMinimap, _saves + 1), new XdbLoader(Game.Instance.Fs), dir);
+            var now = DateTime.Now;
+            var info = new RmgSaveInfo(name, _guid, _resultMinimap, _earlierSaves.Count + 1, _earlierSaves.ToList(), _generatedAt);
+            var path = RmgMapSave.Save(_result, info, new XdbLoader(Game.Instance.Fs), dir, now);
             if (path == null) { UiNavigator.ShowOverlay(new MessageNotice(AdvNetScreens.Text("UI/RMGScreen/NotEnoughDiskSpaceText.txt"))); return; }
-            _saves++;
+            _earlierSaves.Add((name, now));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

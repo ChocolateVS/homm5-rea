@@ -63,9 +63,12 @@ public sealed class XdbXmlWriter
 /// <summary>
 /// What the save adds to a generated map: the map name (screen MapNameEdit, else the MapNamePattern name; 0x00798290),
 /// the folder GUID (sRMGProps.RMGguid), the EP_GENERATE_MINIMAP option, and how often the screen has saved this map
-/// (each save 0x00908da0 makes `players` new caption files, numbered on from the earlier ones).
+/// (each save 0x00908da0 makes `players` new caption files, numbered on from the earlier ones). <c>Earlier</c>: the name
+/// and time of each earlier save of this map — their caption files stay in the map folder as written then;
+/// <c>GeneratedAt</c>: when the generation wrote its files (the zip's entry times, RmgMapSave.EntryTime).
 /// </summary>
-public sealed record RmgSaveInfo(string MapName, string Guid, bool Minimap = true, int Saves = 1);
+public sealed record RmgSaveInfo(string MapName, string Guid, bool Minimap = true, int Saves = 1,
+    IReadOnlyList<(string Name, DateTime Time)>? Earlier = null, DateTime? GeneratedAt = null);
 
 /// <summary>
 /// map.xdb of a generated map, as 0x0090cb00 builds the AdvMapDesc (its fields set by path on a default-constructed
@@ -184,13 +187,18 @@ public static class RmgMapXdb
                 WriteTown(w, x, owner);
                 break;
             case "AdvMapAbanMine":
-                // Field order from the data's authored maps; the generator writes nothing here and the SAdvMapAbanMine
-                // constructor's AvailableResources is not traced (no reference map has one): written empty (GAP).
-                w.Empty("AvailableResources").Trigger("CaptureTrigger");
+                // The placer 0x00920630 → 0x009151c0 (after the common writer 0x009145b0) sets "AvailableResources" to 7
+                // items 0, 0, 1, 1, 1, 1, 1 (no wood or ore); descriptor 0x00a01fa0; field order from the authored maps.
+                w.List("AvailableResources", new[] { 0, 0, 1, 1, 1, 1, 1 }, v => w.Leaf("Item", v)).Trigger("CaptureTrigger");
+                break;
+            case "AdvMapCartographer":
+                // Descriptor 0x00a01350 (Shared, CaptureTrigger, Cost); constructor 0x00a19450 sets Cost (+0x98) to 4000;
+                // the generator sets neither (no "Cost" path outside the descriptor).
+                w.Trigger("CaptureTrigger").Leaf("Cost", 4000);
                 break;
             default:
-                // A type no reference map holds (e.g. AdvMapCartographer): its own fields are not traced (GAP), the
-                // object keeps the common part and the loader's defaults.
+                // No other type comes out of the generator (every template at its listed sizes, both data sets): the
+                // common part only.
                 break;
         }
         w.Close(type);

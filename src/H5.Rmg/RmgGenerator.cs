@@ -228,7 +228,8 @@ public sealed partial class RmgGenerator
     public RmgDatabase Database => _db;
     /// <summary>"GroundAmbientLights.[0]" of the saved map (Params GroundTerrainLights[Next(n)], 0x0090cb00).</summary>
     public string? AmbientLight { get; private set; }
-    /// <summary>"UndergroundAmbientLights.[0]": 0x0090cb00 sets it from FUN_004a6330() +0xc with underground; not traced (GAP).</summary>
+    /// <summary>"UndergroundAmbientLights.[0]": 0x0090cb00 (0x0090d4e0..0x0090d68a) sets it with underground (+0x1d) to Params
+    /// UndergroundTerrainLight (+0xa0, through FUN_004a6330 +0xc, the resource's path), no draw.</summary>
     public string? UndergroundAmbientLight { get; private set; }
     /// <summary>"Birds" = /MapObjects/_(AdvMapBirds)/Pigeons_Adv.xdb when the CreateMap draw Next(10) &gt; 6.</summary>
     public bool Birds { get; private set; }
@@ -364,10 +365,12 @@ public sealed partial class RmgGenerator
         BuilderAngle = Rng.Float(0, 6.2831855f);   // builder +0x5c
         BuilderDraw = Rng.Advance();               // builder +0x88; +0x8c = odd (dwarven underground zones, 0x0090bd80)
         // Ambient light choice and the random-moons roll.
-        // 0x0090cb00 sets "GroundAmbientLights.[0]" to the drawn entry (an empty list: a default the save writes as
-        // nothing we have traced), and "Birds" to Pigeons_Adv (global 0x00ff7f94) when Next(10) > 6.
-        if (_db.Params.GroundTerrainLights.Count == 0) Rng.Advance();
+        // 0x0090cb00 sets "GroundAmbientLights.[0]" to the drawn entry (an empty list: one raw LCG step 0x00ba6680, then
+        // Params GroundTerrainLight +0x98), with underground "UndergroundAmbientLights.[0]" to UndergroundTerrainLight
+        // (+0xa0, no draw), and "Birds" to Pigeons_Adv (global 0x00ff7f94) when Next(10) > 6.
+        if (_db.Params.GroundTerrainLights.Count == 0) { Rng.Advance(); AmbientLight = _db.Params.GroundTerrainLight; }
         else AmbientLight = _db.Params.GroundTerrainLights[Rng.Next(_db.Params.GroundTerrainLights.Count)];
+        if (HasUnderground) UndergroundAmbientLight = _db.Params.UndergroundTerrainLight;
         Birds = Rng.Next(10) > 6;
         for (int f = 0; f < (HasUnderground ? 2 : 1); f++) Floors.Add(new RmgFloor(f, W, H));
     }

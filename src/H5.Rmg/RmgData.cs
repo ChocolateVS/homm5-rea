@@ -104,6 +104,9 @@ public sealed class RmgParams
     /// zones' point lights draw Next(zMax − zMin) and Next(LightRadiusMax − LightRadiusMin) (0x00bab980 etc.).</summary>
     public int LightZMin, LightZMax, LightRadiusMin, LightRadiusMax;
     public List<string> GroundTerrainLights = new();       // +0x1f4
+    /// <summary>GroundTerrainLight (+0x98: the ground light when GroundTerrainLights is empty) and UndergroundTerrainLight
+    /// (+0xa0: an underground map's light), reader 0x004a2470; 0x0090cb00 writes them through FUN_004a6330 (+0xc = the path).</summary>
+    public string GroundTerrainLight = "", UndergroundTerrainLight = "";
     public string? Obelisk, Grail;
     public List<string> WaterTreasures = new();
     /// <summary>The text references of SRMGParams the map save uses (0x0090cb00, 0x00906660), read from the data.</summary>
@@ -366,6 +369,7 @@ public sealed class RmgDatabase
         LightZMin = I(r.Element("PointLightParams"), "zMin"), LightZMax = I(r.Element("PointLightParams"), "zMax"),
         LightRadiusMin = I(r.Element("PointLightParams"), "LightRadiusMin"), LightRadiusMax = I(r.Element("PointLightParams"), "LightRadiusMax"),
         GroundTerrainLights = Refs(r.Element("GroundTerrainLights"), path),
+        GroundTerrainLight = Ref(r.Element("GroundTerrainLight"), path), UndergroundTerrainLight = Ref(r.Element("UndergroundTerrainLight"), path),
         Obelisk = Ref(r.Element("Obelisk"), path) is { Length: > 0 } o ? o : null,
         Grail = Ref(r.Element("Grail"), path) is { Length: > 0 } g ? g : null,
         WaterTreasures = Refs(r.Element("WaterTreasures"), path),
