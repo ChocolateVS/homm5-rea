@@ -320,6 +320,31 @@ public class InteractionTests(Fixture f)
         Assert.Fail("no prison with a hero on the test maps");
     }
 
+    [Fact]
+    public void FreeingAPrisonerChecksAdvanceHeroes()
+    {
+        // 00455860 → player vf 0xb8 = 004ff8b0 → 004fea50: the freed hero joins the list and checker slot 2 (afdb10) checks
+        // the player's kinds 6 / 14 / 16 with him — here ADVANCE_HEROES asking for one hero more than the player has.
+        foreach (var id in PrisonMaps)
+        {
+            var g = f.NewGame(id);
+            var prison = g.Map.Objects.FirstOrDefault(o => o.Kind == ObjectKind.Prison && o.Hero != null && o.ActiveTiles.Any());
+            if (prison == null) continue;
+            var h = MyHero(g);
+            int have = g.S.Heroes.Count(x => x.Alive && x.Owner == h.Owner);
+            var adv = new ObjectiveRt
+            {
+                Name = "testprison", Player = h.Owner, Kind = Engine.Adventure.KindAdvanceHeroes, State = Engine.Adventure.ObjActive,
+                Visible = true, NeedComplete = false, Secondary = true, ShowCompleted = true, Params = { (have + 1).ToString(), "1" },
+            };
+            g.S.Objectives.Add(adv);
+            Assert.Contains(VisitFromEntrance(g, h, prison), e => e is HeroHired);
+            Assert.Equal(Engine.Adventure.ObjCompleted, adv.State);
+            return;
+        }
+        Assert.Fail("no prison with a hero on the test maps");
+    }
+
     /// <summary>Maps of both data sets with a prison holding a hero (the multiplayer maps have none: until 2026-12-10
     /// the two prison tests sampled four of those and passed without a check).</summary>
     static readonly string[] PrisonMaps = { "A2S2", "A2S5", "A2S1", "A2S4" };

@@ -764,7 +764,8 @@ public sealed partial class Adventure
     /// Prison (CAdvMapPrison visit 00455860). No prisoner (+0x30) → [2] in a box (CDialogMsgBoxEntry); the player
     /// cannot take another hero (player vfunc 0xb4 = 004fbce0: heroes &lt; 0098de60, 8 by default) → [3] in a box;
     /// no exit tile (00cec8e0) → the RPGRoot ADVENTURE_HERO_CANT_EXIT_BUILDING flyoff; otherwise the prisoner
-    /// joins (world vfunc 0x18, failing → [3]), the prison's hero is cleared and the hero is placed on the exit
+    /// joins (world vfunc 0x18, failing → [3]; then player vf 0xb8 = 004ff8b0 → 004fea50, which checks objective
+    /// slot 2 — kinds 6 / 14 / 16 with the hero), the prison's hero is cleared and the hero is placed on the exit
     /// tile (008e36c0). No text is shown on success and the prison stays on the map (its next visit says [2]);
     /// [4] (NoExit.txt) is not used by this function.
     /// </summary>
@@ -786,6 +787,7 @@ public sealed partial class Adventure
             RejoinHeroList(held);
             S.HeroPool.Remove(held.DefId);
             os.PrisonerFreed = true;
+            ObjEventHeroJoined(held);   // player vf 0xb8 = 004ff8b0 → 004fea50: checker slot 2
             Emit(new HeroHired(held.Id, held.DefId, -1));
             return;
         }
@@ -803,6 +805,7 @@ public sealed partial class Adventure
         S.Heroes.Add(freed);
         S.HeroPool.Remove(freed.DefId);
         os.PrisonerFreed = true;
+        ObjEventHeroJoined(freed);   // player vf 0xb8 = 004ff8b0 → 004fea50: checker slot 2
         Emit(new HeroHired(freed.Id, freed.DefId, -1));
     }
 
