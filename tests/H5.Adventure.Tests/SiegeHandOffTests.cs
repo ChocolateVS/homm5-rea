@@ -150,6 +150,20 @@ public class SiegeHandOffTests(Fixture f)
         Assert.Equal(2, g.PileOfSkullsTowns(0));
     }
 
+    /// <summary>Player +0x19c (recount 004fcc70 at 004fcd2c): +1 per owned town with ability 0x1b (Dungeon TB_SPECIAL_1 level 2).</summary>
+    [Fact]
+    public void PrimalChaosAltarsCountThePlayersTowns()
+    {
+        var g = f.NewGame();
+        g.S.Towns.RemoveAll(t => t.Owner == 0);
+        g.S.Towns.Add(new TownState { Type = H5.Combat.Towns.Dungeon, Owner = 0, Built = { ["TB_SPECIAL_1"] = 2 } });
+        g.S.Towns.Add(new TownState { Type = H5.Combat.Towns.Dungeon, Owner = 0, Built = { ["TB_SPECIAL_1"] = 2 } });
+        g.S.Towns.Add(new TownState { Type = H5.Combat.Towns.Dungeon, Owner = 0, Built = { ["TB_SPECIAL_1"] = 1 } });
+        g.S.Towns.Add(new TownState { Type = H5.Combat.Towns.Academy, Owner = 0, Built = { ["TB_SPECIAL_1"] = 2 } });
+        g.S.Towns.Add(new TownState { Type = H5.Combat.Towns.Dungeon, Owner = 1, Built = { ["TB_SPECIAL_1"] = 2 } });
+        Assert.Equal(2, g.PrimalChaosAltars(0));
+    }
+
     /// <summary>
     /// FUN_00cd0a30: town vf 0x78 (sum of building levels) × CreaturesPerTownLevelPerMonth (5) × (day counter / 28 + 1),
     /// the day counter being 0-based (day 28 is still month 1, day 29 month 2).
