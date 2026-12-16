@@ -649,6 +649,8 @@ public sealed class MapLoader
         EnsureHeroDef(e, files, heroes);
         var hi = _db.LoadHeroInstance(e, files.MapXdbPath, heroes);
         hi.ExeArmyCreatures = e.Items("armySlots").Take(7).Count(s => s.Str("Creature") is { Length: > 0 } c && c != "CREATURE_UNKNOWN" && s.Int("Count") > 0);
+        hi.OverrideMask = e.Int("OverrideMask");
+        (hi.EditableBallista, hi.EditableFirstAidTent, hi.EditableAmmoCart) = (hi.Ballista, hi.FirstAidTent, hi.AmmoCart);
         // A placed hero only overrides the shared hero's editable data where the map
         // author changed it; empty sections fall back to the shared definition.
         // TODO(exe): confirm the exact OverrideMask bit meanings (observed: 1 = name).

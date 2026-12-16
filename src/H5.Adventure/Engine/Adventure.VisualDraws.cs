@@ -200,6 +200,12 @@ public sealed partial class Adventure
         return sh;
     }
 
+    /// <summary>The shared hero of the CHero a map hero object makes at a new game (0041ce20): the map's for a player in
+    /// the game, the campaign extra's for a filled placeholder (0041cc60), null when none is made.</summary>
+    HeroDef? MapHeroDef(MapObject o) =>
+        o.Kind != ObjectKind.Hero || PlayerByIndex(o.Owner) == null || o.Hero is not { Shared: { } d } hi || hi.Class == "" ? null
+        : hi.Class == "HERO_CLASS_NONE" ? PlaceholderExtra(o)?.Def : d;
+
     /// <summary>
     /// 0041ad00 (after the regions and CTileGameInfoMap, before the reserve heroes): per map-hero object of the world's
     /// list (world vf 0x88, creation order) whose tile game info +8 is 2 (water; taken as our water tiles), 008e3500.
@@ -207,8 +213,7 @@ public sealed partial class Adventure
     void PassHeroShipVisuals()
     {
         foreach (var o in Map.Objects)
-            if (o.Kind == ObjectKind.Hero && PlayerByIndex(o.Owner) != null && o.Hero is { Shared: { } d } hi
-                && hi.Class is not ("" or "HERO_CLASS_NONE") && IsWaterTile(o.Pos))
+            if (MapHeroDef(o) is { } d && IsWaterTile(o.Pos))
                 ShipUnderHeroVisuals(d.Town);
     }
 
@@ -258,9 +263,9 @@ public sealed partial class Adventure
     string? VisualGap(MapObject o) => o.Kind switch
     {
         ObjectKind.Monster when o.Creature == null && !RandomMonsterVisualsTraced => "a random monster: a group without entries",
-        // A placeholder no campaign extra fills makes nothing (0041cc60 returns 0 first); a filled one is not followed.
-        ObjectKind.Hero when PlayerByIndex(o.Owner) != null && (o.Hero == null || o.Hero.Class == ""
-            || o.Hero.Class == "HERO_CLASS_NONE" && PlaceholderFilled(o)) => "a placeholder hero filled by a campaign extra hero (0041cc60)",
+        // A placeholder no campaign extra fills makes nothing (0041cc60 returns 0 first); a filled one makes the extra's hero
+        // and his map object (PassCtorVisuals, worldid10).
+        ObjectKind.Hero when PlayerByIndex(o.Owner) != null && (o.Hero == null || o.Hero.Class == "") => "a map hero without a shared hero",
         _ => null,
     };
 
@@ -328,6 +333,9 @@ public sealed partial class Adventure
                 break;
             case ObjectKind.Hero:
                 if (PlayerByIndex(o.Owner) != null && o.Hero is { } hi && hi.Class is not ("" or "HERO_CLASS_NONE")) HeroObjectVisuals(o.Shared);
+                // 0041cf10 at a new game: 008e2640 on hero vf 0x250 — the filled placeholder's CHero is the extra's hero.
+                else if (PlayerByIndex(o.Owner) != null && o.Hero is { Class: "HERO_CLASS_NONE" } && PlaceholderExtra(o) is { } px)
+                    HeroObjectVisuals(Db.Catalog.Get(px.Def.SourcePath));
                 break;
             case ObjectKind.Building: case ObjectKind.Shrine: case ObjectKind.Prison: case ObjectKind.Shipyard: case ObjectKind.Tent:
             case ObjectKind.Sign: case ObjectKind.HillFort: case ObjectKind.SeerHut: case ObjectKind.Cartographer: case ObjectKind.Sphinx:

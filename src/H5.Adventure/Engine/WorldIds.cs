@@ -121,6 +121,12 @@ public static class WorldIds
         /// <summary>A HERO_CLASS_NONE placeholder map hero (0041ce20 → 0041cc60): whether it is filled by a campaign extra
         /// hero (game vf 0x54 and an extra left: the campaign record count +0x28); false = no hero, no object, no id.</summary>
         bool? PlaceholderFilled(MapObject o) => null;
+        /// <summary>A filled placeholder (0041cc60): its registrations before the map object — the chain 009aafa0 → 009aa5f0,
+        /// the army pass 009aa580 → 009aa440(…, 1) with the generated army when it is empty, the machines 009aa5a0 adds —,
+        /// null when not known.</summary>
+        int? PlaceholderHero(MapObject o) => null;
+        /// <summary>The shared hero of the campaign extra that fills a placeholder (the CHero's, hero vf 0x250).</summary>
+        HeroDef? PlaceholderDef(MapObject o) => null;
         /// <summary>0041ad00: the map heroes on a water tile (tile game info +8 == 2) whose town's ship shared exists
         /// (008e3500 → 008e3320, 11 registrations each).</summary>
         int? HeroShips() => null;
@@ -315,6 +321,11 @@ public static class WorldIds
                 // hero left for the placeholder (vf 0x54, record count +0x28); 0041ce20 then returns 0 (worldid7).
                 if (o.Hero is { } ph && ph.Shared != null && ph.Class == "HERO_CLASS_NONE" && facts.PlaceholderFilled(o) == false)
                     return (0, 0, "0041ce20 / 0041cc60", null);
+                // A filled one (worldid10): the hero 0041cc60 makes, then 0041cf10's map object 008e2640 (base 4) + 008df730 (2).
+                if (o.Hero is { Shared: not null, Class: "HERO_CLASS_NONE" } && facts.PlaceholderFilled(o) == true)
+                    return facts.PlaceholderHero(o) is { } ph2
+                        ? (ph2 + Base + 2, ph2, "0041cc60 -> 009aafa0 / 009aa580 / 009aa5a0; 008e2640 / 008df730", null)
+                        : (0, 0, "0041cc60 / 009a96d0", "a placeholder filled by a campaign extra: a generated stack count depends on its tracker draw");
                 if (o.Hero == null || HeroChain(o.Hero, 2) is not { } chain)
                     return (0, 0, "0041ce20 / 0041cc60", "a map hero: a HERO_CLASS_NONE placeholder (0041cc60) or an unread hero");
                 // 009aaed0's second army pass (009aa440 flag 1) → 009a96d0: an empty army is generated (vf 0x1f0(1)) in the chain.
@@ -410,7 +421,7 @@ public static class WorldIds
     {
         switch (o.Kind)
         {
-            case ObjectKind.Hero when o.Hero?.Shared is { } d:
+            case ObjectKind.Hero when (o.Hero?.Class == "HERO_CLASS_NONE" ? facts.PlaceholderDef(o) : o.Hero?.Shared) is { } d:
                 t.HeroIds.TryAdd(d.Id, first);
                 t.Pool.Add(d.SourcePath);                           // 0041ce20: pool vf 0
                 break;
@@ -450,12 +461,10 @@ public static class WorldIds
     static void AfterPasses(Trace t, AdvMap map, IFacts f)
     {
         if (t.Gap != null) return;
-        int regions = 0;
-        foreach (int floor in map.RegionFloors)
-        {
-            if (floor == 0 || floor == 1 && map.HasUnderground) regions++;
-            else { t.AfterGap = $"a region on floor {floor}: world vf 0x28 on a floor the map does not have is not traced"; return; }
-        }
+        // 0041e903..0041e92a: world vf 0x28(record +4) = 0098d230 indexes the floor list world +0x30 (empty from the world
+        // constructor 009978d0; 00999a60 appends each floor it makes, 0099d300 at 00999ac4), so a floor the map does not
+        // have (floor 1 without the underground byte, or any other) is null and the region is skipped: nothing made.
+        int regions = map.RegionFloors.Count(floor => floor == 0 || floor == 1 && map.HasUnderground);
         t.Add($"{regions} regions (map +0xb0)", "0041e942 -> 00999040 -> 009972e0", 4 * regions);
         t.Add("CTileGameInfoMap (world vf 0x148)", "0041e9b1", 1);
         if (f.HeroShips() is not { } ships) { t.AfterGap = "the map heroes' ships (0041ad00)"; return; }

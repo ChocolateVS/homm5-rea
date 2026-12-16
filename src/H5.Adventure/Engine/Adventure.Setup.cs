@@ -344,6 +344,17 @@ public sealed partial class Adventure
             // there, vf 0x1f0(1), on the tracker — before the hero's map object (008e23a0) and its visuals.
             if (o.Kind == ObjectKind.Hero && PlayerByIndex(o.Owner) != null && o.Hero is { Shared: not null } mh && mh.Class is not ("" or "HERO_CLASS_NONE"))
                 PreRollArmy(mh);
+            // 0041cc60 (a placeholder a campaign extra fills): 009aa580 → 009aa440(…, 1) gives the new CHero the placeholder
+            // record's army and, when it is empty, the generated army (009a96d0 → vf 0x1f0(1), on the tracker) of the extra's
+            // hero (his town and specialization), before the map object.
+            if (o.Kind == ObjectKind.Hero && PlayerByIndex(o.Owner) != null && o.Hero is { Class: "HERO_CLASS_NONE" } ph
+                && PlaceholderExtra(o) is { } px && !ph.Army.Any(a => a.Count > 0 && a.Creature.Length > 0))
+            {
+                var tmp = new HeroState { DefId = px.Def.Id, Town = px.Def.Town, Specialization = px.Def.Specialization ?? "" };
+                GiveStartingArmy(tmp);
+                _preRolledArmies[ph] = tmp.Army;
+                _generatedCreatures[ph] = tmp.Army.Count(x => x != null);
+            }
             PassCtorVisuals(o);   // the kinds whose visual starts all come before their own draws
         }
         // 00455ea0: a prison's editor hero is made in the constructor; an empty army is generated at once (0045a320 < 1 →
@@ -379,7 +390,8 @@ public sealed partial class Adventure
     /// a prison's editor hero (00456134), a town's garrison hero with a live owner (00cd79d0).</summary>
     HeroInstance? HeroMadeAtLoad(MapObject o) => o.Kind switch
     {
-        ObjectKind.Hero when PlayerByIndex(o.Owner) != null => o.Hero,
+        // A placeholder's CHero (0041cc60 → 009aafa0) gets no artifacts; one no extra fills makes none.
+        ObjectKind.Hero when PlayerByIndex(o.Owner) != null && o.Hero?.Class != "HERO_CLASS_NONE" => o.Hero,
         ObjectKind.Prison when !o.RandomHero => o.Hero,
         ObjectKind.Town when PlayerByIndex(o.Owner) != null => o.GarrisonHero,
         _ => null,
@@ -555,6 +567,13 @@ public sealed partial class Adventure
             {
                 if (NextCampaignExtra(owner, o.Pos) is { } extra)
                 {
+                    // 009aa580 → 009aa440(…, 1): the placeholder record's army, or the one the pass generated (009a96d0);
+                    // 009aa5a0: the war machines the placeholder record (or its shared hero) has.
+                    for (int i = 0; i < extra.Army.Length; i++) extra.Army[i] = null;
+                    foreach (var a in o.Hero.Army.Where(a => a.Count > 0 && a.Creature.Length > 0).Take(7)) extra.Army.TryAdd(a.Creature, a.Count);
+                    if (extra.Army.StackCount() == 0 && _preRolledArmies.Remove(o.Hero, out var pre)) extra.Army = pre;
+                    if (Heroes.TryGetValue(extra.DefId, out var xd))
+                        (extra.Ballista, extra.FirstAidTent, extra.AmmoCart) = PlaceholderMachines(o.Hero, xd).Final;
                     if (TownAt(o.Pos) is { } et && et.Owner == owner) extra.InTown = et.Object;
                     S.Heroes.Add(extra);
                 }
@@ -582,15 +601,22 @@ public sealed partial class Adventure
         // 0041ad00 (before the reserve heroes): the map heroes on water get their ship (its visual starts draw).
         PassHeroShipVisuals();
         // Player reserves exist from the start but stay off the map until scripts deploy them. 0041c600 (game start
-        // 0041ecd0): each player's ReserveHeroes (map player +0x34, stride 8) are built through 0041c4b0, handed to the
-        // player (vf 0x16c) and then given hero vfunc 0x1f0(true): a generated full army replaces the editor's army.
-        foreach (var p in S.Players)
+        // 0041ecd0): per map player 1..8 — every slot, in the game or not (a player whose vf 0x6c is 4 is set to 0 by
+        // vf 0x70(0)) — each ReserveHeroes entry 00420bd0 resolves (map player +0x34, stride 8) is built through
+        // 0041c4b0 — no check against a hero of the game with the same shared: 009aaed0 → 009aacb0 → 009aa5f0 always makes
+        // a new CHero —, handed to the player (vf 0x16c) and given hero vfunc 0x1f0(true): a generated full army replaces
+        // the editor's army. A reserve of a player not in our game, or one that is already a hero of the game (a map hero,
+        // an earlier reserve), is not kept (GAP: the exe's second CHero of the same shared and the absent player's
+        // reserve are not modelled), but his armies are rolled all the same: their draws are on the tracker.
+        for (int pi = 0; pi < Math.Min(Map.Players.Count, 8); pi++)
         {
-            if (p.Index >= Map.Players.Count) continue;
-            foreach (var hi in Map.Players[p.Index].ReserveHeroInstances)
+            var p = PlayerByIndex(pi);
+            foreach (var hi in Map.Players[pi].ReserveHeroInstances)
             {
-                if (hi.Shared == null || S.Heroes.Any(x => x.DefId == hi.Shared.Id) || S.OffMapHeroes.Any(x => x.DefId == hi.Shared.Id)) continue;
-                var h = HeroFromInstance(hi, p.Index, default);
+                if (hi.Shared == null) continue;
+                bool keep = p != null && !S.Heroes.Any(x => x.DefId == hi.Shared.Id) && !S.OffMapHeroes.Any(x => x.DefId == hi.Shared.Id);
+                var h = keep ? HeroFromInstance(hi, pi, default)
+                    : new HeroState { DefId = hi.Shared.Id, Town = hi.Town, Specialization = hi.Shared.Specialization ?? "" };
                 // 0041c4b0 → 009aaed0: with an empty army its second army pass (009aa440 flag 1) generates one (009a96d0 →
                 // vf 0x1f0(1), its draws on the tracker) before 0041c600's own vf 0x1f0(1) replaces it.
                 int chainArmy = 0;
@@ -601,6 +627,7 @@ public sealed partial class Adventure
                 }
                 GiveStartingArmy(h);
                 _reserveArmies[hi] = chainArmy + h.Army.Count(x => x != null);   // world ids: one CCreature per stack (0045a290)
+                if (!keep) continue;
                 S.OffMapHeroes.Add(h);
                 S.HeroPool.Remove(h.DefId);
             }

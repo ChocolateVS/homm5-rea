@@ -179,7 +179,8 @@ public class WorldIdsTests(Fixture f, Xunit.Abstractions.ITestOutputHelper outpu
     /// <summary>
     /// Coverage probe (both data sets): every playable stock / user map's new game is traced through the game start —
     /// the world ids to the last map object and the tracker stream to the end of the start heroes (their map objects'
-    /// visual starts included; 008da670 gates on the world's visuals-off flag, clear at the start).
+    /// visual starts included; 008da670 gates on the world's visuals-off flag, clear at the start) — and the ids after the
+    /// passes through the pool fill (every hero's id).
     /// </summary>
     [SkippableFact]
     public void EveryMapIsTracedThroughTheGameStart()
@@ -200,9 +201,9 @@ public class WorldIdsTests(Fixture f, Xunit.Abstractions.ITestOutputHelper outpu
             if (g.WorldIdTrace?.Gap is { } gap) failed.Add($"{r.Id}: ids: {gap}"); else ids++;
             if (g.StartTrackerGap is { } tg) failed.Add($"{r.Id}: tracker: {tg}"); else tracker++;
             if (g.S.ScriptRandom == g.S.WorldSeed) scripts++;
-            // The ids after the passes through the pool fill (the heroes' ids): reported, not required.
+            // The ids after the passes through the pool fill (the heroes' ids): every map since worldid10.
             if (g.WorldIdTrace is { Gap: null, AfterGap: null }) heroIds++;
-            else if (g.WorldIdTrace?.AfterGap is { } ag) afterGaps.Add($"{r.Id}: {ag}");
+            else if (g.WorldIdTrace?.AfterGap is { } ag) { afterGaps.Add($"{r.Id}: {ag}"); failed.Add($"{r.Id}: after the passes: {ag}"); }
         }
         // Coverage per data set (run once per set): ids through the passes, the tracker through the start heroes, and the
         // scripts' own generator seeded with the world seed (00992d00).

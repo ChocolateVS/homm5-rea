@@ -46,6 +46,17 @@ public class CampaignExtraHeroTests(Fixture f)
         Assert.Equal(id, h.DefId);
         Assert.Equal(exp, h.Experience);
         Assert.DoesNotContain(g.S.Heroes, x => x.DefId == "EntryPoint");
+        // worldid10: the filled placeholder is traced — the world ids through the pool fill and the tracker stream (its army
+        // pass 009aa580 → 009aa440(…, 1), its map object's visual starts); the hero keeps the placeholder record's army.
+        Assert.Null(g.WorldIdTrace!.Gap);
+        Assert.Null(g.WorldIdTrace.AfterGap);
+        Assert.Null(g.StartTrackerGap);
+        Assert.True(g.WorldIdTrace.HeroIds.ContainsKey(id));
+        var place = g.Map.OfKind(ObjectKind.Hero).First(x => x.Pos == pos && x.Owner == owner).Hero!;
+        if (place.ExeArmyCreatures > 0)
+            Assert.Equal(place.Army.Where(a => a.Count > 0).Take(7).Select(a => (a.Creature, a.Count)),
+                h.Army.Where(s => s != null).Select(s => (s!.Creature, s.Count)));
+        else Assert.True(h.Army.Any(s => s != null));
 
         var (g2, pos2, owner2) = Start();
         Assert.DoesNotContain(g2.S.Heroes, x => x.Alive && x.Pos == pos2 && x.Owner == owner2);

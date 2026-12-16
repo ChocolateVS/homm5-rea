@@ -292,6 +292,10 @@ public sealed class HeroInstance
     public List<string> Perks = new();
     public List<string> Spells = new();
     public bool Ballista, FirstAidTent, AmmoCart;
+    /// <summary>The record's OverrideMask (AdvMapHero +0x114) and its own Editable's war machines (+0xb0 +0x50..+0x52), as
+    /// read before any fallback to the shared hero (009aa5a0 picks between them and the shared's by mask bit 0x10).</summary>
+    public int OverrideMask;
+    public bool EditableBallista, EditableFirstAidTent, EditableAmmoCart;
     /// <summary>
     /// Editable TalismanLevel (SAdvMapHeroEditable +0x60, reader 00a08b50); on a map hero combined with the shared hero's
     /// by the map loader (009a9cf0).

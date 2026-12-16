@@ -1,3 +1,4 @@
+using H5.Core.Data;
 using H5.Adventure.Map;
 
 namespace H5.Adventure.Engine;
@@ -32,10 +33,11 @@ public sealed partial class Adventure
 
     /// <summary>
     /// 0041ce20 → 0041cc60 for a HERO_CLASS_NONE map hero of a player in the game: the next campaign extra hero fills it
-    /// while one is left (game vf 0x54, record count +0x28, in pass order as <see cref="NextCampaignExtra"/>); with none
-    /// left 0041cc60 returns 0 before it makes anything, and 0041ce20 makes no hero and no map object.
+    /// while one is left (game vf 0x54, record count +0x28, in pass order as <see cref="NextCampaignExtra"/>) and its
+    /// key resolves to a shared hero (004a6740; else the counter still advances and no hero is made); with none left
+    /// 0041cc60 returns 0 before it makes anything, and 0041ce20 makes no hero and no map object. Null = not filled.
     /// </summary>
-    bool PlaceholderFilled(MapObject o)
+    (HeroDef Def, CampaignHeroRecord Record)? PlaceholderExtra(MapObject o)
     {
         int k = 0;
         foreach (var x in Map.Objects)
@@ -43,7 +45,27 @@ public sealed partial class Adventure
             if (ReferenceEquals(x, o)) break;
             if (x.Kind == ObjectKind.Hero && x.Hero?.Class == "HERO_CLASS_NONE" && PlayerByIndex(x.Owner) != null) k++;
         }
-        return k < _campaignExtras.Count;
+        if (k >= _campaignExtras.Count) return null;
+        var r = _campaignExtras[k];
+        return Heroes.TryGetValue(r.ScriptName, out var d) ? (d, r) : null;
+    }
+
+    bool PlaceholderFilled(MapObject o) => PlaceholderExtra(o) != null;
+
+    /// <summary>
+    /// The war machines of a filled placeholder (0041cc60): the chain 009aafa0 → 009aa5f0 builds them from the extra's
+    /// editable combined with its shared hero's (009a9cf0 under the record's mask 0xec, bit 0x10 clear: the shared's
+    /// Ballista / FirstAidTent / AmmoCart), then 009aa5a0(hero, placeholder record) sets them again (009a94e0: vf 0x68 adds
+    /// a missing one, vf 0x6c removes one) from the placeholder record's own Editable when its OverrideMask has bit 0x10,
+    /// else from the record's shared hero (+0x7c → +0x168). Returns both sets (ballista, tent, cart).
+    /// </summary>
+    static ((bool B, bool T, bool C) Chain, (bool B, bool T, bool C) Final) PlaceholderMachines(HeroInstance place, HeroDef extra)
+    {
+        var chain = (extra.Ballista, extra.FirstAidTent, extra.AmmoCart);
+        var final = (place.OverrideMask & 0x10) != 0
+            ? (place.EditableBallista, place.EditableFirstAidTent, place.EditableAmmoCart)
+            : place.Shared is { } ps ? (ps.Ballista, ps.FirstAidTent, ps.AmmoCart) : (false, false, false);
+        return (chain, final);
     }
 
     sealed class WorldFacts(Adventure g, bool optimistic = false) : WorldIds.IFacts
@@ -78,8 +100,32 @@ public sealed partial class Adventure
         }
         public int SkillIndex(string id) => g.Db.Perks.TryGetValue(id, out var p) ? p.Index : -1;
         public bool? PlaceholderFilled(MapObject o) => g.PlaceholderFilled(o);
-        public int? HeroShips() => g.Map.Objects.Count(o => o.Kind == ObjectKind.Hero && g.PlayerByIndex(o.Owner) != null
-            && o.Hero is { Shared: { } d } hi && hi.Class is not ("" or "HERO_CLASS_NONE") && g.IsWaterTile(o.Pos)
+        public int? PlaceholderHero(MapObject o)
+        {
+            if (o.Hero is not { } place || g.PlaceholderExtra(o) is not { } x) return null;
+            // 009aafa0 → 009aa5f0: CHero, CRandomGenerator, CKillsCounter (+ CKillsCounter, CAvenger with HERO_SKILL_AVENGER
+            // among the combined editable's skills / perks: the record's, mask 0xec bit 0x08), CArmyPlacement, the catapult and
+            // the chain's machines; no artifacts. Then 009aa580 → 009aa440(…, 1): one CCreature per stack of the placeholder
+            // record's army, the generated army when it is empty (009a96d0); then 009aa5a0's added machines.
+            const string Avenger = "HERO_SKILL_AVENGER";
+            bool avenger = x.Def.PrimarySkill?.SkillId == Avenger || x.Record.Perks.Contains(Avenger)
+                || x.Record.Skills.Any(k => k.SkillId == Avenger && k.Mastery != 0);
+            var (c, fin) = PlaceholderMachines(place, x.Def);
+            int machines = 1 + (c.B ? 1 : 0) + (c.T ? 1 : 0) + (c.C ? 1 : 0);
+            int added = (fin.B && !c.B ? 1 : 0) + (fin.T && !c.T ? 1 : 0) + (fin.C && !c.C ? 1 : 0);
+            int army = place.ExeArmyCreatures;
+            if (army < 0) return null;
+            if (army == 0)
+            {
+                if (!g.TrackerTracedAt(o)) return null;
+                if (optimistic) army = 0;
+                else if (g._generatedCreatures.TryGetValue(place, out var n)) army = n;
+                else return null;
+            }
+            return 5 + (avenger ? 2 : 0) + machines + army + added;
+        }
+        public HeroDef? PlaceholderDef(MapObject o) => g.PlaceholderExtra(o)?.Def;
+        public int? HeroShips() => g.Map.Objects.Count(o => g.MapHeroDef(o) is { } d && g.IsWaterTile(o.Pos)
             && g.Db.Catalog.Get(State.BoatState.ModelShared[ShipModelFor(d.Town)]).Raw != null);
         // vf 0x1f0(1) after the passes: the rolled army's stacks while the pass replays every draw; else only a count that
         // does not hang on the draw.
