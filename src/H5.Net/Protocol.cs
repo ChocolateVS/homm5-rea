@@ -58,8 +58,11 @@ public static class ProtocolInfo
     /// as saved, random towns / dwellings hashed from those names).
     /// 30: Arcane Forge artifacts carry their shell (<c>MicroArtifact.Shell</c>, exe +0x1c; the AI's forge 00bc4e80 sets it;
     /// written only when set, so older states read as 0); players carry the AI information's notice list of strong heroes
-    /// that left (<c>PlayerState.AiNoticeHeroes</c>, 00c288a0; written only when non-empty).</summary>
-    public const int Version = 30;
+    /// that left (<c>PlayerState.AiNoticeHeroes</c>, 00c288a0; written only when non-empty).
+    /// 31: Deadeye Shot's favoured doubling before Offender (00bc1c7d), Set Snares' roll (009bb340 → 00c506f0), siege side
+    /// towers from fort level 1 (00855080), Ballista-only hero damage multiplier (004bc710), native terrain by the battle's
+    /// ground type (00af1380; BattleState.GroundType).</summary>
+    public const int Version = 31;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

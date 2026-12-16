@@ -1125,7 +1125,7 @@ public sealed partial class Battle
         int total = t.TotalHealth - amount;
         // Last Stand (exe FUN_00a59490, applied by the damage pipeline FUN_00a61600 → FUN_00a594f0): a stack of
         // 2+ creatures hit for at least its total HP keeps 1 HP. There is no once-per-combat flag — it triggers
-        // again whenever the stack is back to 2+ creatures (fan manual p.111 "for each stack ... before the last blow").
+        // again whenever the stack is back to 2+ creatures.
         if (rage == RageAbsorb.Reduce && total <= 0 && before >= 2 && HeroOf(t).HasPerk(Sk.LastStand) && t.Kind == UnitKind.Creature)
         {
             total = 1;

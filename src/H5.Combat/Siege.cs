@@ -189,13 +189,16 @@ public static class SiegeBuilder
         }
     }
 
-    /// <summary>Which building types exist at a fortification level (fan manual p.308 table).</summary>
+    /// <summary>
+    /// Which building types exist at a fortification level (exe FUN_00855080 from 008556a0, level = town vf 0x34(1) TB_FORT,
+    /// called only when it is ≥ 1): MOAT (type 5, 008550f7) and BIG_TOWER (type 4, 00855117) need level ≥ 2; every other
+    /// building of the town's list — walls, gate, LEFT_TOWER / RIGHT_TOWER, MAGIC_WALL — is built from level 1. No type needs
+    /// level 3. (The engine followed the fan manual's p.308 table: side towers only at level 3.)
+    /// </summary>
     public static bool Present(string type, int fortLevel) => type switch
     {
-        "WALL" or "GATE" => fortLevel >= 1,
         "MOAT" or "BIG_TOWER" => fortLevel >= 2,
-        "LEFT_TOWER" or "RIGHT_TOWER" => fortLevel >= 3,
-        _ => false,
+        _ => fortLevel >= 1,
     };
 
     /// <summary>Static obstacles = solid buildings except the gate, whose passability depends on the mover.</summary>
@@ -638,7 +641,8 @@ public sealed partial class Battle
     /// <summary>
     /// Consume Artifact (HERO_SKILL_MELT_ARTIFACT): heals and resurrects a friendly stack carrying a creature
     /// artifact by MeltArtifact_HealPerArtifactEffectPerHeroLevel × level × (1 + crafted effects); the hero spends
-    /// MeltArtifact_ATBUsage of a turn (DefaultStats; fan manual p.137).
+    /// MeltArtifact_ATBUsage of a turn. GAP (combat_sweep_21.md): exe 00984a00 case 0x40 (00984ecf..) not fully ported — its
+    /// ATB is the hero's current ATB (vf 0x184 +0x1c) − RPGStats +0x688, its heal goes through FUN_009789b0 / FUN_00c0a870.
     /// </summary>
     void ConsumeArtifact(HeroState h, Unit t, ref double reset)
     {

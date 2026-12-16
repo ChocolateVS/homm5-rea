@@ -79,15 +79,17 @@ public class SiegeTests(GameDataFixture f)
     }
 
     [Fact]
-    public void FortificationLevelsAddBuildingsAsInTheManual()
+    // exe FUN_00855080 (level = TB_FORT, 008556a0): MOAT and BIG_TOWER from level 2, every other building from level 1.
+    public void FortificationLevelsAddBuildingsPerTheExe()
     {
         var fort = Siege("TOWN_HEAVEN", 1).Siege!;
-        Assert.Equal(new[] { "GATE", "WALL" }, fort.Buildings.Select(b => b.Type).Distinct().Order());
+        Assert.Equal(new[] { "GATE", "LEFT_TOWER", "RIGHT_TOWER", "WALL" }, fort.Buildings.Select(b => b.Type).Distinct().Order());
         Assert.Empty(fort.Moat);
         var citadel = Siege("TOWN_HEAVEN", 2).Siege!;
         Assert.Contains(citadel.Buildings, b => b.Type == "BIG_TOWER");
-        Assert.DoesNotContain(citadel.Buildings, b => b.IsSideTower);
+        Assert.Equal(2, citadel.Buildings.Count(b => b.IsSideTower));
         Assert.NotEmpty(citadel.Moat);
+        Assert.Equal(citadel.Buildings.Select(b => b.Type).Order(), Siege("TOWN_HEAVEN", 3).Siege!.Buildings.Select(b => b.Type).Order());
         var none = Siege("TOWN_HEAVEN", 0);
         Assert.Null(none.Siege);
         Assert.Equal((12, 10), (none.Width, none.Height));

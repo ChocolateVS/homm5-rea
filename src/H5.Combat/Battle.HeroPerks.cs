@@ -65,11 +65,12 @@ public sealed partial class Battle
                 return true;
             case "MARK_OF_WIZARD":
                 h.Links[LinkMarkOfWizard] = t!.Id;
-                reset = 0.5;                                          // fan manual p.312
+                reset = 0.5;   // exe 00984a00 case 0x3f → the link tail 009879a1..: hero vf 0x18c(0x3f000000 = 0.5f)
                 return true;
             case "BANISH":
             {
-                // 10*(Level + Summoning mastery) to every enemy summoned or gated stack (fan manual, Banish).
+                // exe 00984a00 case 0x42 (0098517c..009851a0): level (vf 0x23c) · RPGStats +0x67c + Summoning Magic level
+                // (vf 0x174(0xc)) · +0x680, integer IMULs — to every enemy summoned or gated stack.
                 int dmg = (int)(Stats.Get("combat/HeroSkills/Wizard/Unsummon_DamagePerHeroLevel", 10) * h.Level
                               + Stats.Get("combat/HeroSkills/Wizard/Unsummon_DamagePerSkillMastery", 10) * (int)h.SkillLevel(Sk.Summoning));
                 // exe 00984a00 case 0x42: the opposing army's (vf 0x10 → vf 0x64) summoned stacks and spawns, by army not controller.
@@ -217,7 +218,7 @@ public sealed partial class Battle
         }
     }
 
-    /// <summary>Seduction (fan manual p.181): duration 2 + log2(seducer power / target power) turns; unusable if ≤ 0.</summary>
+    /// <summary>Seduction (exe 0097f610 case 0x148, 00985b4e): duration <see cref="SeduceDuration"/> (FUN_009774a0); nothing when 0.</summary>
     string? Seduce(Unit u, Unit t)
     {
         // exe 0097f610 case 0x148: not Immunity to Mind Control (derived flag), a creature not of the CREATURE_SUCCUBUS family

@@ -146,7 +146,12 @@ public sealed partial class Battle
         }
         if (total <= 0) return 0;
         int nt = DefileCasterTerm(caster) + Math.Max(1, caster.Count / Math.Max(1, caster.WeeklyGrowth));
-        var p = new[] { 10, 40, 40, 10 };
+        return ShiftedRoll(nt, ng, new[] { 10, 40, 40, 10 });
+    }
+
+    /// <summary>FUN_00c506f0(N(t), N(g), table, battle RNG) — the four-outcome roll of Defile Magic and Set Snares (1..4).</summary>
+    internal int ShiftedRoll(int nt, int ng, int[] p)
+    {
         int diff = Math.Abs(nt - ng);
         for (int k = 0; k < diff; k++)
         {

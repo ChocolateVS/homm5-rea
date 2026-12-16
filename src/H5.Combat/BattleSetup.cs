@@ -51,10 +51,11 @@ public static class BattleSetup
         }
 
         if (s.Arena != null && TerrainOfArena(db, s.Arena) is int terrain) s.Terrain = terrain;
+        if (ground is { } gt) s.GroundType = gt.GroundType;
         if (siege != null) SiegeBuilder.Prepare(db, s, siege);
         s.CellHeights = CellHeightsOf(db, s);
 
-        // Tactics: a third deployment column, cancelled if both heroes have it (fan manual p.108).
+        // Tactics: a third deployment column, cancelled if both heroes have it (exe 004d8c10).
         (s.DeployColumns0, s.DeployColumns1) = TacticsColumns(s.Heroes[0], s.Heroes[1]);
 
         var placedSlots = new List<ArmySlot>[2];
@@ -272,7 +273,7 @@ public static class BattleSetup
         h.Attack += all; h.Defence += all; h.SpellPower += all; h.Knowledge += all;
         if (Specials.Pieces(h, Specials.Demonic) >= 2) h.Attack += (int)db.Stats.Get("ArtifactsSetsEffectsConsts/Demonic_2_Attack", 5);
         if (hi.Shared != null) h.SpecFamily = Specials.FamilyFromDescription(db, hi.Shared.SpecializationDescription);
-        // Leadership and Luck skills (fan manual p.118, p.124).
+        // Leadership and Luck masteries (exe 00b4cae0 morale, 00b4ca10 luck).
         h.Morale += (int)h.SkillLevel(Sk.Leadership);
         h.Luck += (int)h.SkillLevel(Sk.Luck);
         if (h.HasPerk(Sk.FallenKnight)) h.Morale -= 1;
@@ -333,7 +334,7 @@ public static class BattleSetup
         MicroArtifacts.ApplyToBase(u, micro);
         if (h.Present)
         {
-            // Vitality: +2 HP per creature (fan manual p.112).
+            // Vitality: +2 HP per creature when the Toughness mastery is > 0 (exe 004bc470).
             if (h.HasPerk(Sk.Toughness)) u.BaseHealth += 2;
             // Ring of Life (artifact 21): +2 HP per equipped copy (exe FUN_004bc470: 2 x CountArtifact(21),
             // FUN_00ca6680 counts the hero's equipped artifacts of that id).
@@ -424,10 +425,12 @@ public static class BattleSetup
         int att = wm != null && wm.Offense.Length > 0 ? wm.Offense[Math.Min(m, wm.Offense.Length - 1)] : 0;
         if (machineId == "WAR_MACHINE_BALLISTA" && h.Specialization == "HERO_SPEC_WAR_MACHINES") att += h.Level;   // +1 Attack per level
         int def = wm != null && wm.Defense.Length > 0 ? wm.Defense[Math.Min(m, wm.Defense.Length - 1)] : 0;
-        // Ballista damage is (min..max factor) x (hero Attack + Knowledge) (fan manual p.307).
-        double mult = h.Attack + h.Knowledge;
-        int minD = wm != null && wm.MinDamageFactor.Length > 0 ? (int)Math.Round(wm.MinDamageFactor[Math.Min(m, wm.MinDamageFactor.Length - 1)] * mult) : 0;
-        int maxD = wm != null && wm.MaxDamageFactor.Length > 0 ? (int)Math.Round(wm.MaxDamageFactor[Math.Min(m, wm.MaxDamageFactor.Length - 1)] * mult) : 0;
+        // exe 004bc710 / 004bc780: the integer factor of the War Machines mastery (hero vf 0x174(2); 004bb8c0 clamps the index to
+        // the list, 0 without a hero), multiplied (IMUL, 004bc768) by hero vf 0x1c + vf 0x10 (Knowledge + Attack) for the
+        // Ballista (machine id 1) only; other machines keep the bare factor. (The engine multiplied every machine.)
+        int mult = h.Present && machineId == "WAR_MACHINE_BALLISTA" ? h.Attack + h.Knowledge : 1;
+        int minD = wm != null && wm.MinDamageFactor.Length > 0 ? (int)wm.MinDamageFactor[Math.Min(m, wm.MinDamageFactor.Length - 1)] * mult : 0;
+        int maxD = wm != null && wm.MaxDamageFactor.Length > 0 ? (int)wm.MaxDamageFactor[Math.Min(m, wm.MaxDamageFactor.Length - 1)] * mult : 0;
         minD = MoonWeek.MightDamage(minD, s.Week); maxD = MoonWeek.MightDamage(maxD, s.Week);   // exe 004bc710 / 004bc780
         double init = SkillAuditH.WarMachineInitiative(db, h, wm?.Initiative ?? 10);   // exe 00a75930 → 004bae60
         int size = Math.Max(1, wm?.CombatSize ?? 1);

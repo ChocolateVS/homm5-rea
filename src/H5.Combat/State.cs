@@ -269,6 +269,9 @@ public sealed class BattleState
     /// <summary>Terrain type of the battlefield (CombatArenaTable.Terrain*: 0 dirt, 1 grass, 2 sand, 3 snow, 4 lava,
     /// 5 subterranean, 6 water, 7 dwarven, 8–9 orcish); drives terrain-dependent elementals.</summary>
     public int Terrain = 1;
+    /// <summary>The adventure ground type (TT_* index, exe combat +0xb8) of an adventure battle; null = none given (duels).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? GroundType;
     /// <summary>
     /// The battlefield's cell points with the terrain height under each cell (exe CCombat vf 0x6c = FUN_00af14e0): the
     /// scene's table from the data (<see cref="BattleSetup.CellHeightsOf"/>), so every peer — the headless server

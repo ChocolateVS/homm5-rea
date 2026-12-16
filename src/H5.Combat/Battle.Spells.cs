@@ -1004,8 +1004,7 @@ public sealed partial class Battle
         int eternal = EternalLightResistance(t, sp);   // exe 004e41c0: 50 + the resistance additions, one roll
         if (resistible && !physical && (eternal > 0 || !irresistible) && RollResistance(t, eternal + (irresistible ? 0 : MagicResistanceChance(t))))
         {
-            // A resisted damage spell is 100 % protection; Irresistible Magic still lets its share through (0097d2a0,
-            // fan manual p.322).
+            // A resisted damage spell is 100 % protection; Irresistible Magic still lets its share through (0097d2a0).
             if (IsDamageSpell(id) && hero != null && hero.SkillLevel(Sk.Invocation) > Mastery.None) { _resistedFullProtection = true; return true; }
             Emit(new SpellResisted(t.Id, sp.Id));
             return false;

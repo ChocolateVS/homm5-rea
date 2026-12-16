@@ -200,7 +200,7 @@ public sealed partial class Battle
     }
 
     /// <summary>
-    /// Defile Magic (fan manual p.324): resolve on the defiled caster's next spell. Returns the outcome:
+    /// Defile Magic (exe FUN_00983790 → FUN_00c50a30 → FUN_0097efd0): resolve on the defiled caster's next spell. Returns the outcome:
     /// 1 fail, 2 half spell power, 3 double cost, 4 backfire (goblins' ATB reset; non-area hostile spell hits them).
     /// </summary>
     int DefileOutcome(Unit caster, H5.Core.Data.SpellDef sp)
@@ -220,13 +220,18 @@ public sealed partial class Battle
     }
 
     /// <summary>
-    /// Set Snares outcome (fan manual p.324): 0 stop, 1 two tiles less, 2 one tile less, 3 misfire (setter's ATB → 0).
+    /// Set Snares outcome (exe FUN_009bb400 → FUN_009bb340 → FUN_00c506f0): N(t) = [record +0x100 BaseCreature ≠ 0
+    /// (FUN_004babd0, NEG/SBB/NEG on that bool alone, 009bb36a)] + the creature interface's vf 0x1c (tier; 8 for a unique
+    /// summon) + max(1, count / max(1, weekly growth)); N(g) = the snare's power (+0x68); table {25, 25, 25, 25}.
+    /// Roll 1 → 0 stop (vf 0x48), 2 → 1 two tiles less (returns 2), 3 → 2 one tile less (returns 1), 4 → 3 misfire
+    /// (setter's vf 0x18c(0): ATB 0, returns 0). The engine used the fan manual's ceil(tier + upgraded − 1 + N / growth).
     /// </summary>
-    int SnareOutcome(Unit victim, FieldObject snare)
+    internal int SnareOutcome(Unit victim, FieldObject snare)
     {
-        int ng = (int)snare.Power;
-        int nt = (int)Math.Ceiling(victim.Tier + (victim.Upgraded ? 1 : 0) - 1 + victim.Count / (double)Math.Max(1, victim.WeeklyGrowth));
-        return RollShifted(new[] { 25, 25, 25, 25 }, ng - nt);
+        bool hasBase = Db.Creatures.TryGetValue(victim.CreatureId, out var d) && d.BaseCreature is { Length: > 0 } bc && bc != "CREATURE_UNKNOWN";
+        int tier = victim.AbilityUses.ContainsKey(AvatarOfDeathMark) ? 8 : d?.Tier ?? victim.Tier;
+        int nt = (hasBase ? 1 : 0) + tier + Math.Max(1, victim.Count / Math.Max(1, victim.WeeklyGrowth));
+        return ShiftedRoll(nt, (int)snare.Power, new[] { 25, 25, 25, 25 }) - 1;
     }
 
     /// <summary>
@@ -260,30 +265,6 @@ public sealed partial class Battle
         // The creature cannot end on an occupied cell; step back until it fits.
         while (end > 0 && !Fits(u, path[end])) end--;
         return path.Take(end + 1).ToList();
-    }
-
-    /// <summary>
-    /// Four-outcome roll where each point of advantage moves 5% from the last outcome towards the first
-    /// (never below 5%), and each point of disadvantage the other way (p.324).
-    /// </summary>
-    int RollShifted(int[] baseChances, int advantage)
-    {
-        var p = baseChances.ToArray();
-        for (int step = 0; step < Math.Abs(advantage); step++)
-        {
-            bool goblins = advantage > 0;
-            int to = goblins ? 0 : p.Length - 1;
-            // take 5% from the furthest outcome that still has more than 5%
-            for (int k = 0; k < p.Length; k++)
-            {
-                int from = goblins ? p.Length - 1 - k : k;
-                if (from == to) break;
-                if (p[from] > 5) { p[from] -= 5; p[to] += 5; break; }
-            }
-        }
-        int roll = S.Rng.Next(100);
-        for (int i = 0, acc = 0; i < p.Length; i++) { acc += p[i]; if (roll < acc) return i; }
-        return p.Length - 1;
     }
 
     /// <summary>

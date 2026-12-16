@@ -57,7 +57,8 @@ public class CombatOGapTests(GameDataFixture f)
     [Fact]
     public void APlainMoatStaysAndHitsAgain()   // CArenaMoat vf 0x2c = 00aa2e60 (nothing)
     {
-        var (b, s, walker) = Siege("TOWN_HEAVEN");
+        // 200 footmen: the side towers (present from fort level 1, 00855080) shoot before the hero's turn.
+        var (b, s, walker) = Siege("TOWN_HEAVEN", count: 200);
         var sg = s.Siege!;
         Assert.Empty(sg.MineEntries);
         var c = sg.Moat.First(x => s.At(x) == null);

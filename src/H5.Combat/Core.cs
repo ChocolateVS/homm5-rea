@@ -112,6 +112,4 @@ public static class Towns
     public static bool IsEvil(string t) => t is Dungeon or Inferno or Necropolis or Stronghold;
     public static bool IsNeutral(string t) => !IsGood(t) && !IsEvil(t);
 
-    /// <summary>Faction relation (fan manual p.314): neutrals are allies with everyone.</summary>
-    public static bool Allied(string a, string b) => a == b || IsNeutral(a) || IsNeutral(b) || IsGood(a) == IsGood(b);
 }

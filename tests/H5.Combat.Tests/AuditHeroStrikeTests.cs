@@ -72,6 +72,31 @@ public class AuditHeroStrikeTests(GameDataFixture f)
         Assert.Equal(expected, before - imp.TotalHealth);
     }
 
+    // exe 00bc1c7d..00bc1d05: Deadeye Shot at a favoured enemy (plain strike only) makes the strike max(2·dmg, the target's
+    // top-creature health vf 0x1d4) after the Might week and BEFORE Offender (00bc1d20); the critical roll (008cf3f8)
+    // doubles that afterwards. The engine used max(2·dmg, full creature health) after the critical (fan manual p.138).
+    [Fact]
+    public void DeadeyeShotFavouredDoublingComesBeforeOffender()
+    {
+        var (b, s) = Setup();
+        var h = s.Heroes[0];
+        var imp = s.Units.First(u => u.CreatureId == "CREATURE_IMP");
+        h.Specialization = "";
+        h.Perks.Add("HERO_SKILL_SNIPE_DEAD");
+        h.FavoriteEnemies.Clear();
+        int baseDmg = b.HeroStrikeDamage(h, imp, 3);
+        h.FavoriteEnemies.Add("CREATURE_IMP");
+        Assert.Equal(baseDmg, b.HeroStrikeDamage(h, imp, 3));                       // not a plain strike: unchanged
+        Assert.Equal(Math.Max(2 * baseDmg, imp.TopHealth), b.HeroStrikeDamage(h, imp, 3, plain: true));
+        h.Specialization = "HERO_SPEC_OFFENDER";
+        float per = (float)f.Db.Stats.Get("combat/HeroSpecializations/Barbarian/Offender_HeroAttackDamageBonusPerLevel", 0.05);
+        Assert.Equal((int)(((float)h.Level * per + 1f) * Math.Max(2 * baseDmg, imp.TopHealth)),
+            b.HeroStrikeDamage(h, imp, 3, plain: true));
+        imp.TopHealth = 1;   // a wounded top creature: the doubled strike wins
+        h.Specialization = "";
+        Assert.Equal(2 * baseDmg, b.HeroStrikeDamage(h, imp, 3, plain: true));
+    }
+
     // exe FUN_004bc470: +2 HP per equipped Ring of Life (2 x CountArtifact(21) via FUN_00ca6680) — was missing.
     [Fact]
     public void RingOfLifeAddsTwoHealthPerRing()

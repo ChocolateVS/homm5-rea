@@ -30,12 +30,16 @@ public sealed partial class Battle
     /// Hero strike base damage (exe FUN_00bc1b90): kills fraction for (level + bonus) x target health, then the
     /// Offender specialisation trunc((level x Offender_HeroAttackDamageBonusPerLevel + 1) x damage); at least 1.
     /// </summary>
-    public int HeroStrikeDamage(HeroState h, Unit t, int levelBonus, bool holyCharge = false)
+    public int HeroStrikeDamage(HeroState h, Unit t, int levelBonus, bool holyCharge = false, bool plain = false)
     {
         // 00bc1b58..00bc1b64: FIMUL health, FISTP under an explicit chop control word
         int dmg = Math.Max(1, X87.Fist(X87.Mul(HeroKills(h.Level + levelBonus, t.IsObject ? 8 : t.Tier), MaxHealthOf(t))));
         if (holyCharge) dmg = HolyChargeDamage(h, dmg);   // exe 00bc1dc9..00bc1e5f: before the week and Offender
         dmg = MoonWeek.MightDamage(dmg, S.Week);   // exe 00bc1c78: Might weeks, after the base strike
+        // exe 00bc1c7d..00bc1d05: Deadeye Shot (perk 0x41) on a plain strike (param 0) at a favoured enemy: max(2·dmg, the
+        // target's top-creature health vf 0x1d4) — before Offender and before 008cf270's critical roll.
+        if (plain && h.HasPerk(Sk.DeadeyeShot) && h.FavoriteEnemies.Count > 0 && IsFavoredEnemy(h, t))
+            dmg = Math.Max(dmg * 2, t.TopHealth);
         if (h.Specialization == "HERO_SPEC_OFFENDER")
             dmg = X87.Fist(X87.Mul(X87.Add(X87.Mul(h.Level, (float)Stats.Get("combat/HeroSpecializations/Barbarian/Offender_HeroAttackDamageBonusPerLevel", 0.05)), 1f), dmg));   // 00bc1d5a..00bc1d7f
         return Math.Max(1, dmg);
@@ -96,7 +100,7 @@ public sealed partial class Battle
         // exe 008cf2ef: the incorporeal test 00a5c1c0 first; a miss skips the whole strike (008cf385 → 008cfaf5: no
         // critical / favoured roll, no damage, no imbued cast, none of the strike's riders).
         if (IncorporealMiss(t)) { Emit(new Missed(actor, t.Id, "incorporeal")); return; }
-        double dmg = HeroStrikeDamage(h, t, levelBonus, holyCharge) * extraMult;
+        double dmg = HeroStrikeDamage(h, t, levelBonus, holyCharge, plain) * extraMult;
         if (!friendly)
         {
             // exe 008cf3f8-008cf470: one critical roll, chance = Critical Strike's CriticalStrike_ChanceToWork (if
@@ -105,15 +109,12 @@ public sealed partial class Battle
             { dmg *= 2; if (h.HasPerk(Sk.ExcruciatingStrike)) Emit(new AbilityTriggered(actor, Sk.ExcruciatingStrike, t.Id)); }
             if (plain && h.FavoriteEnemies.Count > 0 && IsFavoredEnemy(h, t))
             {
-                // exe FUN_00bc1b90 tail: Deadeye Shot's guaranteed critical applies to the plain strike only
-                // (fan manual p.138: doubled, always kills at least one).
-                if (h.HasPerk(Sk.DeadeyeShot))
-                    dmg = Math.Max(dmg * 2, MaxHealthOf(t));
+                // Deadeye Shot's doubling is in HeroStrikeDamage (00bc1b90); 008cf4a1 skips the favoured roll with it.
                 // exe 008cf48d-008cf511: a plain strike without Deadeye Shot doubles against a favoured enemy on a
                 // fixed 40% (EDX = 0x28) ability roll.
                 // The flag (008cf50c) picks the favoured texts of the strike's entry: AttackFavored (00c9a590) or
                 // Critical Strike's index 1 (00c9b210).
-                else if (HeroRoll(40))
+                if (!h.HasPerk(Sk.DeadeyeShot) && HeroRoll(40))
                 { dmg *= 2; Emit(new AbilityTriggered(actor, "FAVOURED_ENEMY_CRITICAL", t.Id)); }
             }
         }

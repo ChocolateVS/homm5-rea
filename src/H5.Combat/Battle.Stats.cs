@@ -144,23 +144,30 @@ public sealed partial class Battle
     }
 
     /// <summary>
-    /// Native terrain (exe FUN_008a4800 / FUN_008a22f0: battlefield vfunc 0x54(race) → +1 attack and +1 defence;
-    /// fan manual p.260 for the race ↔ terrain table). Terrain indices per <see cref="BattleState.Terrain"/>.
+    /// Native terrain (exe FUN_008a4800 / FUN_008a22f0: combat vf 0x54(creature race FUN_004ba910) = FUN_00af1380 → +1 attack
+    /// and +1 defence). 00af1380: none while vf 0x64 (00af2230: the siege town's fortification level &gt; 0) holds; else by the
+    /// battle's ground type (combat +0xb8, TT_*): TT_GRASS → Haven / Sylvan, TT_SAND → Academy, TT_SNOW / TT_DWARVENMINES →
+    /// Fortress, TT_LAVA → Inferno, TT_SUBTERRANEAN → Dungeon, TT_TAIGA / TT_WASTELAND → Stronghold, TT_BIG_WATER → none,
+    /// every other ground (TT_DIRT, the three roads, TT_NONE, TT_SMALL_WATER) → Necropolis. The engine mapped the arena
+    /// table index instead (roads gave water / dwarven / orcish, per the fan manual p.260).
     /// </summary>
     public int NativeTerrainBonus(Unit u)
     {
         // Only on a real battlefield (an arena was chosen); synthetic battles without an arena have no terrain.
         if (S.Arena == null || u.Kind != UnitKind.Creature || u.IsWarMachine || u.IsObject) return 0;
-        bool native = S.Terrain switch
+        if (S.Siege is { FortLevel: > 0 }) return 0;
+        // A battle without an adventure ground (duels): the TT of its arena's table entry (inverse of TableArena's map).
+        int tt = S.GroundType ?? S.Terrain switch { 6 => 0xb, 7 => 0xc, 8 => 0xd, 9 => 0xe, var t => t };
+        bool native = tt switch
         {
-            0 => u.Town == Towns.Necropolis,
             1 => u.Town is Towns.Haven or Towns.Sylvan,
             2 => u.Town == Towns.Academy,
-            3 or 7 => u.Town == Towns.Fortress,
+            3 or 0xc => u.Town == Towns.Fortress,
             4 => u.Town == Towns.Inferno,
             5 => u.Town == Towns.Dungeon,
-            8 or 9 => u.Town == Towns.Stronghold,
-            _ => false,
+            0xd or 0xe => u.Town == Towns.Stronghold,
+            0xb => false,
+            _ => u.Town == Towns.Necropolis,
         };
         return native ? 1 : 0;
     }
@@ -589,22 +596,5 @@ public sealed partial class Battle
         int g = Math.Max(1, weeklyGrowth);
         double inner = 10 + Math.Floor(10.0 * stackSize / g);
         return Math.Max(1, (int)(21 * DetMath.Log10(inner) - 22 + (double)0.01f));
-    }
-
-    /// <summary>Ability trigger chance (fan manual p.315), scaled by the per-ability ProcFactor from DefaultStats.</summary>
-    double ProcChance(Unit attacker, Unit target, double procFactor = 1, int? targetHpOverride = null)
-    {
-        double a = Math.Max(1, attacker.TotalHealth);
-        double t = Math.Max(1, targetHpOverride ?? target.TotalHealth);
-        double c = a > t ? 0.25 + 0.03 * (a / t) : 0.25 - 0.03 * (t / a);
-        c = Math.Clamp(c, 0.05, 0.75);
-        return Math.Clamp(c * procFactor, 0, 1);
-    }
-
-    bool RollProc(Unit attacker, double chance)
-    {
-        if (S.Rng.Chance(chance)) return true;
-        // Soldier's Luck: a second chance (p.124 / p.315).
-        return HeroOf(attacker).HasPerk(Sk.SoldiersLuck) && S.Rng.Chance(chance);
     }
 }
