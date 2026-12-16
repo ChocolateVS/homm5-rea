@@ -145,7 +145,12 @@ public partial class ArenaScene : Node3D
         }
     }
 
-    (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag)? GetMesh(ModelLoader loader, string modelPath)
+    /// <summary>
+    /// A static model's mesh, cached per path, its CragTerrain surfaces split off into <c>Crag</c> with the terrain's
+    /// world-mapped material (scenery and the random obstacles: MMH 5.5's grass anthills carry an AM_OVERLAY +
+    /// ProjectOnTerrain mound over such a ground copy).
+    /// </summary>
+    public (ArrayMesh Mesh, ModelAsset Model, ArrayMesh? Crag)? GetMesh(ModelLoader loader, string modelPath)
     {
         if (_meshCache.TryGetValue(modelPath, out var cached)) return cached;
         (ArrayMesh, ModelAsset, ArrayMesh?)? result = null;

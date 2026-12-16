@@ -313,13 +313,15 @@ public partial class CombatScreen : Control
     {
         var s = Session.Battle.State;
         var loader = new ModelLoader(Game.Instance.Xdb);
-        var cache = new Dictionary<string, ArrayMesh?>(StringComparer.OrdinalIgnoreCase);
-        ArrayMesh? Mesh(string modelPath)
+        // Through the arena's static-model cache: the CragTerrain ground copy under an obstacle's AM_OVERLAY mesh shows
+        // the terrain (ArenaScene.GetMesh), not its own SubTerrain texture as an opaque square.
+        MeshInstance3D? Instance(string modelPath)
         {
-            if (cache.TryGetValue(modelPath, out var m)) return m;
-            try { m = Game.Instance.Fs.Exists(modelPath) ? ModelBuilder.BuildMesh(loader.Load(modelPath), skinned: false) : null; }
-            catch (Exception e) { GD.PushWarning($"[H5] obstacle {modelPath}: {e.Message}"); m = null; }
-            return cache[modelPath] = m;
+            if (!Game.Instance.Fs.Exists(modelPath) || Arena.GetMesh(loader, modelPath) is not { } e) return null;
+            var mi = new MeshInstance3D { Mesh = e.Mesh };
+            if (e.Crag != null)
+                mi.AddChild(new MeshInstance3D { Name = "CragTerrain", Mesh = e.Crag, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            return mi;
         }
 
         if (s.ObstaclePlacements.Count > 0)
@@ -328,13 +330,11 @@ public partial class CombatScreen : Control
             // model origin sits on the anchor tile, turned by the placement's quarter turns.
             foreach (var p in s.ObstaclePlacements)
             {
-                if (p.Model == null || Mesh(p.Model) is not { } mesh) continue;
-                Arena.AddChild(new MeshInstance3D
-                {
-                    Name = $"Obstacle_{p.Anchor.X}_{p.Anchor.Y}", Mesh = mesh,
-                    Position = Arena.Grid.CellCenter(new Vector2I(p.Anchor.X, p.Anchor.Y)),
-                    Rotation = new Vector3(0, p.Rotation * Mathf.Pi / 2, 0),
-                });
+                if (p.Model == null || Instance(p.Model) is not { } mi) continue;
+                mi.Name = $"Obstacle_{p.Anchor.X}_{p.Anchor.Y}";
+                mi.Position = Arena.Grid.CellCenter(new Vector2I(p.Anchor.X, p.Anchor.Y));
+                mi.Rotation = new Vector3(0, p.Rotation * Mathf.Pi / 2, 0);
+                Arena.AddChild(mi);
             }
             return;
         }
@@ -349,13 +349,11 @@ public partial class CombatScreen : Control
             var obstacle = $"ArenaObjects/_(ArenaObstacle)/GrassArena/{rocks[(c.X * 7 + c.Y * 13) % rocks.Length]}.xdb";
             if (!Game.Instance.Fs.Exists(obstacle)) continue;
             var r = H5.Core.Xdb.XdbRef.Parse((string?)Game.Instance.Xdb.Load(obstacle).Root!.Element("Model")?.Attribute("href"), obstacle);
-            if (r.IsEmpty || Mesh(r.Path) is not { } mesh) continue;
-            Arena.AddChild(new MeshInstance3D
-            {
-                Name = $"Obstacle_{c.X}_{c.Y}", Mesh = mesh,
-                Position = Arena.Grid.CellCenter(new Vector2I(c.X, c.Y)),
-                Rotation = new Vector3(0, (c.X * 3 + c.Y) * 0.7f, 0),
-            });
+            if (r.IsEmpty || Instance(r.Path) is not { } mi) continue;
+            mi.Name = $"Obstacle_{c.X}_{c.Y}";
+            mi.Position = Arena.Grid.CellCenter(new Vector2I(c.X, c.Y));
+            mi.Rotation = new Vector3(0, (c.X * 3 + c.Y) * 0.7f, 0);
+            Arena.AddChild(mi);
         }
     }
 
