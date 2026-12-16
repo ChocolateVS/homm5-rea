@@ -343,8 +343,8 @@ hero's guard zone, not only his cell — stock won day 36 (was lost day 34). A1C
 trigger that tests it (`garrison2`: every `GetHeroCreatures(hero, X) > N` cut to N, a `for v = 106,112` loop included, and
 every `GetPlayerResource(P, R) < N` raised): won day 21 (was stuck day 41). C3M3 / C5M3 — creature totals a script compares
 `>= N` (a variable written as a sum of GetHeroCreatures / GetObjectCreatures of a named hero or town) are gathered with
-AddObjectCreatures when that hero or town is the player's (C3M3: Berein's 20 Bone Dragons on day 1; Berein still never
-reaches `cyrus_teleport`). C1M5 — Isabell reaches the buried Grail at (53,106) on day 4 of a `--one` run (no carried army:
+AddObjectCreatures when that hero or town is the player's (C3M3: Berein's 20 Bone Dragons on day 1; won day 49, was stuck
+day 57). C1M5 — Isabell reaches the buried Grail at (53,106) on day 4 of a `--one` run (no carried army:
 lost day 4); the chained run not re-read. C6M5, traced further (still GAP): StartCombat builds a CCreateAmbushForHeroCmd
 (0x5c bytes; the arena through 005d4fe0 (flyby) and 005d61e0 (town combat) into its data at +0x14 / +0x38); its execute
 (vf 7 = 00426c00) needs the object at +0xc alive and calls the +0x10 object's vf 0x388(cmd+0x14, cmd+0x38). The fortified
