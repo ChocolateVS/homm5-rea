@@ -1568,6 +1568,15 @@ public partial class AdventureScreen : Control
                     FlyTextAt(World.TileCenter(gainer.Pos), "+" + part[3], H5Reborn.Town.TownUi.CreatureIcon(part[2]));
                 break;
             }
+            case Message mg when mg.Key.StartsWith("mana_gained:") && HumanCaused(player):
+            {
+                // Dark Ritual (008656e0, 00865ca9..00865ce6): "+gain" (009c8920) with ICON_MANA over the hero (009c9120 type 2).
+                var part = mg.Key.Split(':');
+                if (!Autoplay && int.TryParse(part[1], out int rid) && s.Hero(rid) is { } ritualist)
+                    FlyTextAt(World.TileCenter(ritualist.Pos), "+" + part[2], AdvTexts.RpgIcon("ICON_MANA"));
+                Hud.Refresh();
+                break;
+            }
             case Message { Key: "already_visited" or "already_visited_week" } av when HumanCaused(player):
                 // Stock wording (Text/Game/BuildingsCommon) instead of the engine's placeholder.
                 await Dialog(done => Message("", AdvTexts.Get(av.Key == "already_visited" ? "Text/Game/BuildingsCommon/AlreadyVisited.txt" : AdvTexts.AlreadyVisited), null, done));

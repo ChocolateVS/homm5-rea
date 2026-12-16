@@ -580,6 +580,11 @@ public sealed partial class Adventure
                 if (cand.Count > 0) LearnSpell(h, cand[S.Rng.Next(cand.Count)], force: true, source: id);
                 break;
             }
+            case "HERO_SKILL_DARK_RITUAL":
+                // 00b54770 case 0x47: vf 0xec(SPELL_ABILITY_DARK_RITUAL 0x43, the perk as its source). GAP: the other
+                // single-spell perks of that switch (Holy Charge, Prayer, … Shake Ground) are not given as book entries here.
+                LearnSpell(h, SpellAbilityDarkRitual, force: true, source: id);
+                break;
             case "HERO_SKILL_ABSOLUTE_WIZARDY":
                 for (int lvl = 1; lvl <= 5; lvl++)
                     foreach (var sp in Buckets.All[lvl].ToList()) LearnSpell(h, sp, force: true, source: id);

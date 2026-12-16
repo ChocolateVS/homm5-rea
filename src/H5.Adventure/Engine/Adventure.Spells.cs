@@ -43,6 +43,7 @@ public sealed partial class Adventure
     public const string SpellTownPortal = "SPELL_TOWN_PORTAL";
     public const string SpellSummonCreatures = "SPELL_SUMMON_CREATURES";
     public const string SpellSummonBoat = "SPELL_SUMMON_BOAT";
+    public const string SpellAbilityDarkRitual = "SPELL_ABILITY_DARK_RITUAL";
 
     /// <summary>The spell record's mana cost (+0x90) without the hero's modifiers (see the hero overload).</summary>
     public int AdventureSpellCost(string spell) => Db.Core.Spell(spell)?.ManaCost ?? 0;
@@ -246,6 +247,24 @@ public sealed partial class Adventure
                 Emit(new AdventureSpellCast(h.Id, c.Spell, h.Pos, h.Pos));
                 Emit(new ArmyChanged(h.Id, -1));
                 Emit(new ArmyChanged(-1, town.Object));
+                return null;
+            }
+            case SpellAbilityDarkRitual:
+            {
+                // Check 008652f0 case 0x43: mana (vf 4 = +0x13c) below the maximum (vf 0x12c) and the whole day's movement
+                // left (vf 0xfc ≤ vf 0xf4). Cast 008656e0 (00865c00..00865ce6): gain = (max − mana) + 2 · level (vf 0x20 =
+                // +0x64) for HERO_SPEC_DARK_ACOLYTE (vf 0x190(0x33)); mana += gain (vf 0x128), movement = 0 (vf 0x100(0)),
+                // then "+gain" with ICON_MANA flies over the hero (009c9120 type 2).
+                int max = MaxMana(h);
+                if (h.Mana >= max) return "the mana is full";
+                if (h.MovePoints < h.MaxMovePoints) return "not enough movement points";
+                if (h.Mana < mana) return "not enough mana";
+                h.Mana -= mana;
+                int gain = max - h.Mana + (h.Specialization == "HERO_SPEC_DARK_ACOLYTE" ? 2 * h.Level : 0);
+                h.Mana += gain;
+                h.MovePoints = 0;
+                Emit(new AdventureSpellCast(h.Id, c.Spell, h.Pos, h.Pos));
+                Emit(new Message($"mana_gained:{h.Id}:{gain}", ""));
                 return null;
             }
             case SpellSummonBoat:

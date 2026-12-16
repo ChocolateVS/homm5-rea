@@ -245,6 +245,38 @@ public class AdventureSpellTests(Fixture f)
         Assert.All(town.Garrison, s => Assert.Null(s));
     }
 
+    /// <summary>
+    /// HERO_SKILL_DARK_RITUAL puts SPELL_ABILITY_DARK_RITUAL in the book (00b54770 case 0x47); the cast (008656e0 case
+    /// 0x43) needs the whole day's movement and less than full mana, fills the mana (+ 2 · level for
+    /// HERO_SPEC_DARK_ACOLYTE) and ends the hero's day.
+    /// </summary>
+    [Fact]
+    public void DarkRitualFillsTheManaForTheDay()
+    {
+        var g = f.NewGame();
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == g.Current.Index);
+        g.ScriptLearnPerk(h, "HERO_SKILL_DARK_RITUAL");
+        Assert.Contains(Engine.Adventure.SpellAbilityDarkRitual, g.BookSpells(h));
+        int max = g.MaxMana(h);
+        h.Mana = max;
+        h.MovePoints = h.MaxMovePoints;
+        Assert.False(g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellAbilityDarkRitual) { Player = g.Current.Index }).Ok);
+        h.Mana = 0;
+        h.MovePoints = h.MaxMovePoints - 1;
+        Assert.False(g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellAbilityDarkRitual) { Player = g.Current.Index }).Ok);
+        h.MovePoints = h.MaxMovePoints;
+        var r = g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellAbilityDarkRitual) { Player = g.Current.Index });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(max, h.Mana);
+        Assert.Equal(0, h.MovePoints);
+        Assert.Contains(r.Events, e => e is Message m && m.Key == $"mana_gained:{h.Id}:{max}");
+        h.Mana = 1;
+        h.MovePoints = h.MaxMovePoints;
+        h.Specialization = "HERO_SPEC_DARK_ACOLYTE";
+        Assert.True(g.Apply(new CastAdventureSpellCmd(h.Id, Engine.Adventure.SpellAbilityDarkRitual) { Player = g.Current.Index }).Ok);
+        Assert.Equal(max + 2 * h.Level, h.Mana);
+    }
+
     [Fact]
     public void UnknownSpellIsRejected()
     {
