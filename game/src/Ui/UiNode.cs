@@ -50,6 +50,27 @@ public partial class UiNode : Control
             _additiveLayer = new AdditiveLayer { Name = "_Additive", DrawCallback = DrawAdditive };
             AddChild(_additiveLayer);
         }
+        // 00a4e9d0 (the window draw): background, text, the visible children in child-vector order, then the
+        // foreground — over the children. Godot draws a Control's own _Draw below its children, so the foreground
+        // goes on an internal child kept behind every other child (InternalMode.Back: not in GetChildren()).
+        if (HasForeground())
+        {
+            _foregroundLayer = new AdditiveLayer { Name = "_Foreground", DrawCallback = DrawForeground, Material = null };
+            AddChild(_foregroundLayer, false, InternalMode.Back);
+        }
+    }
+
+    // The layer that draws the (non-additive) foreground over the children.
+    readonly Control? _foregroundLayer;
+
+    bool HasForeground() =>
+        Window.Foreground != null || Window.ButtonStates.Any(bs => bs.Visuals.Values.Any(v => v.Foreground != null));
+
+    void DrawForeground(CanvasItem layer)
+    {
+        var d = CurrentVisual()?.Foreground ?? Window.Foreground;
+        if (d != null && (_additiveLayer == null || !UiResources.Instance.IsAdditive(d.TexturePath)))
+            DrawDrawable(layer, d, new Rect2(Vector2.Zero, Size));
     }
 
     bool HasFrameSequence() =>
@@ -154,11 +175,13 @@ public partial class UiNode : Control
     {
         var visual = CurrentVisual();
         var rect = new Rect2(Vector2.Zero, Size);
-        foreach (var d in new[] { visual?.Background ?? Window.Background, visual?.Foreground ?? Window.Foreground })
-            if (d != null && (_additiveLayer == null || !UiResources.Instance.IsAdditive(d.TexturePath)))
-                DrawDrawable(this, d, rect);
+        // 00a4e9d0: background, then the text; the foreground is drawn after the children (_foregroundLayer).
+        var bg = visual?.Background ?? Window.Background;
+        if (bg != null && (_additiveLayer == null || !UiResources.Instance.IsAdditive(bg.TexturePath)))
+            DrawDrawable(this, bg, rect);
         DrawText(visual);
         _additiveLayer?.QueueRedraw();
+        _foregroundLayer?.QueueRedraw();
     }
 
     // Additive drawables are drawn by a first child with an additive blend material.
