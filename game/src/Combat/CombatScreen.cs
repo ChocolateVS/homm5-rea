@@ -453,6 +453,7 @@ public partial class CombatScreen : Control
 
     public override void _Process(double delta)
     {
+        _gameTime += delta;
         if (_build != null) { StepBuild(BuildBudgetMs); return; }
         // The cover goes a few frames after the last piece, once the renderer has drawn the whole scene.
         if (_cover != null && ++_coverFrames >= 3) { _cover.QueueFree(); _cover = null; }
@@ -480,7 +481,6 @@ public partial class CombatScreen : Control
                 _ = RunPlayback();
                 return;
             }
-            SyncAutoCombat();
             if (Autoplay || CombatLauncher.AutoplayTurns > 0) AutoplayStep();
             else if (CombatLauncher.OpenSpellbook && !Session.Busy && MySideToAct() is int me)
             {
@@ -493,22 +493,6 @@ public partial class CombatScreen : Control
             Hud.UpdateCursorPrediction(MousePos);
         }
         Hud.SetDesync(Session.Desynced, Session.DesyncText);
-    }
-
-    /// <summary>
-    /// Tells the battle when a local side's auto combat changes (exe FUN_0054b930: the screen's per-player byte that
-    /// FUN_0053f400 reads), so the side's war machines and towers go to the combat AI while it is on.
-    /// </summary>
-    void SyncAutoCombat()
-    {
-        if (Session.Busy || Session.Ended) return;
-        var st = Session.Battle.State;
-        foreach (var side in Session.LocalSides)
-            if (!st.AiControlled[side] && (st.AutoCombat?[side] ?? false) != Autoplay)
-            {
-                Session.Submit(new H5.Combat.AutoCombatCmd(Autoplay) { Side = side });
-                return;
-            }
     }
 
     void AutoplayStep()
@@ -773,7 +757,13 @@ public partial class CombatScreen : Control
             {
                 var e = _queue.Dequeue();
                 DevEvent?.Invoke(e);
-                try { TracePlanStep(e); await Play(e); }
+                try
+                {
+                    // The event starts at its planned time; its step's waits follow the plan's clock (_stepClock).
+                    TracePlanStep(e);
+                    if (_stepClock is double at) await Until(at);
+                    await Play(e);
+                }
                 catch (Exception ex) { GD.PushError($"[H5] playback {e.GetType().Name}: {ex}"); }
             }
             await EndFight();
@@ -782,6 +772,7 @@ public partial class CombatScreen : Control
         }
         finally
         {
+            _stepClock = null;
             _playing = false;
             _lastHover = null;
             SyncWithState();
@@ -790,11 +781,71 @@ public partial class CombatScreen : Control
         }
     }
 
-    double Now => Time.GetTicksMsec() / 1000.0;
+    /// <summary>
+    /// The playback's time: the sum of the frames' process deltas, the clock the clips, tweens and timers run on (it
+    /// differs from the wall clock: frame deltas are smoothed and scaled by --combat-speed). Seconds.
+    /// </summary>
+    double Now => _gameTime;
+    double _gameTime;
+
+    /// <summary>
+    /// The plan's clock (PlaybackPlan): while the plan covers the event being played, the time (in <see cref="Now"/>'s
+    /// units) its current step reached on the plan. Each event starts at its planned time and every wait of its step
+    /// counts from this clock, not from when the frame happened to run, so the playback follows the plan's one timing
+    /// model (each step a whole number of ms, as the exe's scheduler) and never drifts from it. Null: the plan does not
+    /// reach this event (a step not traced, see AUDIT_COMBAT_UI "Action playback schedule"), waits count from now.
+    /// </summary>
+    double? _stepClock;
+    double Clock => _stepClock ?? Now;
+    bool Driven => _stepClock != null;
+    /// <summary>A step's length as the exe's scheduler keeps it: whole ms (ROUND, 00a44140, to nearest even).</summary>
+    internal static double Ms(double seconds) => Math.Round(seconds * 1000, MidpointRounding.ToEven) / 1000;
 
     async Task Delay(double seconds)
     {
-        if (seconds > 0) await ToSignal(GetTree().CreateTimer(seconds), SceneTreeTimer.SignalName.Timeout);
+        if (_stepClock is double c)
+        {
+            _stepClock = c + Ms(Math.Max(0, seconds));
+            await Until(_stepClock.Value);
+        }
+        else if (seconds > 0) await ToSignal(GetTree().CreateTimer(seconds), SceneTreeTimer.SignalName.Timeout);
+    }
+
+    /// <summary>Waits for the given <see cref="Now"/> time (no wait when it has passed).</summary>
+    async Task Until(double at)
+    {
+        if (at - Now > 0.0005) await ToSignal(GetTree().CreateTimer(at - Now), SceneTreeTimer.SignalName.Timeout);
+        // The timer runs on the same deltas but fires before this screen's _Process adds the frame's: wait for it.
+        while (Now < at - 0.0005) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    /// <summary>Waits for a missile: its predicted flight (capped) on the plan's clock, else until it lands (+0.2 s slack).</summary>
+    async Task Arrival(Func<bool> arrived, double flight, double cap)
+    {
+        if (Driven) { await Delay(Math.Min(cap, flight)); return; }
+        double deadline = Now + Math.Min(cap, flight + 0.2);
+        while (!arrived() && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    /// <summary>
+    /// Turns stacks at once (each with the in-place turn, <see cref="UnitView.TurnTo"/>) and waits for the longest:
+    /// on the plan's clock its length (<see cref="UnitView.TurnLength"/>, the plan's own), else the tweens.
+    /// </summary>
+    async Task TurnAll(params (UnitView V, float Yaw, bool Clip)[] turns)
+    {
+        double len = 0;
+        var tasks = new List<Task>();
+        foreach (var (v, yaw, clip) in turns)
+        {
+            len = Math.Max(len, v.TurnLength(yaw));
+            tasks.Add(v.TurnTo(yaw, clip));
+        }
+        if (Driven)
+        {
+            await Delay(len);
+            foreach (var (v, yaw, _) in turns) if (IsInstanceValid(v)) v.Rotation = new Vector3(0, yaw, 0);
+        }
+        else foreach (var t in tasks) await t;
     }
 
     /// <summary>
@@ -812,12 +863,20 @@ public partial class CombatScreen : Control
     /// </summary>
     async Task FinishAttack(bool retaliation = false)
     {
-        var remaining = retaliation ? 0 : _attackRemainderUntil - Now;
+        var remaining = retaliation ? 0 : _attackRemainderUntil - Clock;
         if (!retaliation) _attackRemainderUntil = 0;
-        if (_strikePauseUntil - Now is var pause && pause > remaining) remaining = pause;
+        if (_strikePauseUntil - Clock is var pause && pause > remaining) remaining = pause;
         _strikePauseUntil = 0;
         _strikeHit = null;
         if (remaining > 0) await Delay(remaining);
+        // A cast's tail (00983790): the creature caster turns back to its side's angle (vf 0x110 with no target) from
+        // max(the effect's end, its busy time).
+        if (!retaliation && _spell is { Caster: { Dead: false, Visible: true } sc })
+        {
+            _spell = null;
+            await TurnHome(sc, true);
+        }
+        if (!retaliation) _spell = null;
         foreach (var v in _units.Values) if (!v.Dead && v.Character?.Player.IsPlaying() == false) v.Idle();
     }
 
@@ -864,10 +923,17 @@ public partial class CombatScreen : Control
             return;
         }
         _secondShot = null;
-        while (!ss.Landed() && Now < ss.Deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await SecondLanding(ss.Landed, ss.Deadline);
     }
 
     bool _fightRanged;
+
+    /// <summary>A double shot's second missile: on the plan's clock its planned landing, else until it lands.</summary>
+    async Task SecondLanding(Func<bool> landed, double at)
+    {
+        if (_stepClock is double c) { _stepClock = Math.Max(c, at); await Until(_stepClock.Value); return; }
+        while (!landed() && Now < at) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
 
     /// <summary>
     /// The fight routine's tail (exe 00a65260, 00a658c0..00a65a09): after the last strike (and the walk back) the
@@ -880,13 +946,16 @@ public partial class CombatScreen : Control
         if (_secondShot is { } ss)
         {
             _secondShot = null;
-            while (!ss.Landed() && Now < ss.Deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await SecondLanding(ss.Landed, ss.Deadline);
         }
         if (_fight is not { } fight) return;
-        var turns = new List<Task>();
-        if (View(fight.Attacker) is { Dead: false, Visible: true } av) turns.Add(TurnHome(av, true));
-        if (!_fightRanged && View(fight.Target) is { Dead: false, Visible: true } tv) turns.Add(TurnHome(tv, false));
-        foreach (var t in turns) await t;
+        var turns = new List<(UnitView, float, bool)>();
+        if (View(fight.Attacker) is { Dead: false, Visible: true } av) turns.Add((av, ArenaGrid.FacingYaw(av.Side), true));
+        if (!_fightRanged && View(fight.Target) is { Dead: false, Visible: true } tv) turns.Add((tv, ArenaGrid.FacingYaw(tv.Side), false));
+        turns.RemoveAll(q => Math.Abs(UnitView.YawDelta(q.Item1.Rotation.Y, q.Item2)) < 0.01f);
+        if (turns.Count == 0) return;
+        await TurnAll(turns.ToArray());
+        foreach (var (v, _, _) in turns) if (IsInstanceValid(v) && !v.Dead) v.Idle();
     }
 
     /// <summary>Turns a stack to its side's angle (exe 00a6c010 with a null target) and lets it idle.</summary>
@@ -894,7 +963,7 @@ public partial class CombatScreen : Control
     {
         float yaw = ArenaGrid.FacingYaw(v.Side);
         if (Math.Abs(UnitView.YawDelta(v.Rotation.Y, yaw)) < 0.01f) return;
-        await v.TurnTo(yaw, playMoveClip);
+        await TurnAll((v, yaw, playMoveClip));
         if (IsInstanceValid(v) && !v.Dead) v.Idle();
     }
 
@@ -983,11 +1052,12 @@ public partial class CombatScreen : Control
 
             case Damaged d:
                 // A Storm Strike victim's damage is queued at its link's time (00a608d0: victim i at the chain's time i).
-                if (d.By == Ab.StormStrike && _stormTimes.TryDequeue(out var stormAt) && stormAt > Now) await Delay(stormAt - Now);
+                if (d.By == Ab.StormStrike && _stormTimes.TryDequeue(out var stormAt) && stormAt > Clock) await Delay(stormAt - Clock);
                 else if (d.Kind == AttackKind.Melee) PlayRainbowChain(d);
+                else if (d.Kind == AttackKind.Spell) await AwaitSpellHit(d.Target);
                 OnDamaged(d);
                 if (d.By == Ab.StormStrike && View(d.Target) is { } sv && d.CountLeft > 0)
-                    _strikePauseUntil = Math.Max(_strikePauseUntil, Now + (sv.Has("hit") ? sv.ActionTime("hit") : 0));   // the flush (008d7f40)
+                    _strikePauseUntil = Math.Max(_strikePauseUntil, Clock + (sv.Has("hit") ? sv.ActionTime("hit") : 0));   // the flush (008d7f40)
                 break;
 
             case Missed mi when View(mi.Target) is { } missed:
@@ -995,6 +1065,7 @@ public partial class CombatScreen : Control
                 break;
 
             case Healed h when View(h.Target) is { } hv:
+                await AwaitSpellHit(h.Target);
                 hv.Count = h.CountNow;
                 hv.Dead = false;
                 hv.Visible = true;
@@ -1015,7 +1086,7 @@ public partial class CombatScreen : Control
                 // Banish, Harm Touch or the Plague Tent (DeathHolds); not after a book spell's (0097d7b0 drops the result).
                 if (_lastBlow is { } lb && lb.Target == ud.UnitId && dead.Has("death"))
                 {
-                    _strikePauseUntil = Math.Max(_strikePauseUntil, Now + dead.ReactionTime("death"));
+                    _strikePauseUntil = Math.Max(_strikePauseUntil, Clock + dead.ReactionTime("death"));
                     MaybeCapture(ref _deathCount, CombatLauncher.DeathScreenshot, dead.ReactionTime("death") * 0.9);
                     if (CinematicCameras.Trace || CombatLauncher.DeathScreenshot != null)
                         GD.Print($"[H5] death of unit {ud.UnitId}: the strike ends {dead.ReactionTime("death"):0.00} s after it (clip {dead.Length("death"):0.00} s, action keys {dead.ActionTimes("death").Count})");
@@ -1045,6 +1116,7 @@ public partial class CombatScreen : Control
                 break;
 
             case UnitSummoned us:
+                await AwaitSpellHit(us.UnitId);
                 if (s.Unit(us.UnitId) is { } su && View(us.UnitId) == null)
                 {
                     var v = AddUnitView(su);
@@ -1108,7 +1180,7 @@ public partial class CombatScreen : Control
                 {
                     _stormTimes.Clear();
                     var victims = QueuedStormVictims();
-                    foreach (var dt in PlayChain("STORMSTRIKE", victims, View(at.UnitId), null)) _stormTimes.Enqueue(Now + dt);
+                    foreach (var dt in PlayChain("STORMSTRIKE", victims, View(at.UnitId), null)) _stormTimes.Enqueue(Clock + dt);
                     MaybeCapture(ref _stormCount, CombatLauncher.StormScreenshot, 0.25);
                 }
                 if (at.Ability == "FIRST_AID") _tentHealer = at.UnitId;
@@ -1150,8 +1222,9 @@ public partial class CombatScreen : Control
                 if (bd.By == "CATAPULT" && _catapultShot is { } shot && CombatLogText.CatapultHit(this, shot.Unit, bd, shot.Luck) is { } catLine)
                     Hud.Log.AddLine(catLine);
                 _catapultShot = null;
+                // No wait follows (00b3bb50 → 00b3b7d0 → 00bfdec0 / 00bfd2a0): the building's reactions (hit effects, the
+                // next model, its death clip) start at the hit time and raise only the building's own busy time.
                 _siege?.OnDamaged(bd);
-                await Delay(0.3);
                 break;
 
             case BattleEnded be:
@@ -1218,7 +1291,9 @@ public partial class CombatScreen : Control
         if (total > 0.01f)
         {
             static float SegYaw(Vector3 a, Vector3 b) => Mathf.Atan2(b.X - a.X, b.Z - a.Z);
-            await v.TurnTo(SegYaw(points[0], points[1]));
+            if (CombatLauncher.MoveFrames != null)
+                GD.Print($"[H5] move {v.UnitId}: turn {Ms(v.TurnLength(SegYaw(points[0], points[1]))):0.000} s, walk {Ms(total / unitsPerSecond):0.000} s ({total:0.00} / {unitsPerSecond:0.00}), clock {(Driven ? "plan" : "free")}");
+            await TurnAll((v, SegYaw(points[0], points[1]), true));
             if (v.Has("move")) v.Play("move", loop: true);
 
             // The path is the exe's animation path (00b15dc0 → 00a44150, H5.Combat.ExePathSpline): a Catmull-Rom
@@ -1234,7 +1309,15 @@ public partial class CombatScreen : Control
                 v.Position = new Vector3(pos.X, pos.Y, pos.Z);
                 if (tan.X * tan.X + tan.Z * tan.Z > 1e-8f) v.Rotation = new Vector3(0, Mathf.Atan2(tan.X, tan.Z), 0);
             }), 0f, total, total / unitsPerSecond);
-            await ToSignal(tw, Tween.SignalName.Finished);
+            if (Driven)
+            {
+                // On the plan's clock the walk lasts ROUND(path length / speed) (00a6dba0); the curve's end is set then.
+                await Delay(total / unitsPerSecond);
+                tw.Kill();
+                var (end, _) = ExePathSpline.At(sp, chord, total);
+                v.Position = new Vector3(end.X, end.Y, end.Z);
+            }
+            else await ToSignal(tw, Tween.SignalName.Finished);
             v.Rotation = new Vector3(0, SegYaw(points[^2], points[^1]), 0);
         }
         v.Cell = path[^1];
@@ -1408,10 +1491,10 @@ public partial class CombatScreen : Control
             // the defender's turn runs while the attacker turns.
             // The strike starts when the longer of the two turns is over (00a65260: both vf 0x110 = 00a6c010, the later end).
             // A war machine's vf 0x110 (00a76730) calls 00a6c010 with no target: it turns to its side's angle, never to the other.
-            var targetTurn = a.Kind != AttackKind.Ranged ? target.TurnTo(FaceYaw(target, av.GlobalPosition), playMoveClip: false) : Task.CompletedTask;
             double turnStart = Now;
-            await av.TurnTo(FaceYaw(av, target.GlobalPosition));
-            await targetTurn;
+            if (a.Kind != AttackKind.Ranged)
+                await TurnAll((av, FaceYaw(av, target.GlobalPosition), true), (target, FaceYaw(target, av.GlobalPosition), false));
+            else await TurnAll((av, FaceYaw(av, target.GlobalPosition), true));
             if (CinematicCameras.Trace) GD.Print($"[H5] turn to face: {Now - turnStart:0.000} s");
         }
         // The strike core (exe 00a673c0) stores the strike's start in the fight event: ATTACK_START, RETALIATE_START for
@@ -1446,13 +1529,13 @@ public partial class CombatScreen : Control
             var hitMoment = retaliation ? CinematicCameras.Moment.RetaliateHit : CinematicCameras.Moment.AttackHit;
             if (strike && !shoots) _cine.Mark(hitMoment, action);
             await Delay(Math.Max(0.15f, action));
-            if (a.Kind is AttackKind.Melee or AttackKind.Retaliation && !u.IsWarMachine) _strikeHit = (a.Target, Now);
+            if (a.Kind is AttackKind.Melee or AttackKind.Retaliation && !u.IsWarMachine) _strikeHit = (a.Target, Clock);
             if (CombatLauncher.AttackScreenshot is { } shot && ++_attackCount == shot.N)
             {
                 GetViewport().GetTexture().GetImage().SavePng(shot.Path);
                 GD.Print($"[H5] attack screenshot {shot.Path} ({kind})");
             }
-            _attackRemainderUntil = Now + Math.Max(0, length - action);
+            _attackRemainderUntil = Clock + Math.Max(0, length - action);
             // Shooters release their original (Shot) at the action frame; the hit (damage event,
             // hit animation, casualty sign) waits for the missile to arrive.
             if (a.Kind == AttackKind.Ranged && target != null && CreatureModels.ShotFor(u.CreatureId) is { } shotXdb)
@@ -1473,7 +1556,7 @@ public partial class CombatScreen : Control
                     void Fire2() { if (IsInstanceValid(u) && IsInstanceValid(target)) Effects.ProjectilePlayer.Fire(shotXdb, Arena, u, aim, () => landed2 = true, wallArc); else landed2 = true; }
                     if (second > 0.01) GetTree().CreateTimer(second).Timeout += Fire2; else Fire2();
                     lastArrival = Math.Max(flight, second + flight);
-                    _secondShot = (a.Attacker, a.Target, () => landed2, Now + Math.Min(4.0, second + flight + 0.2), false);
+                    _secondShot = (a.Attacker, a.Target, () => landed2, Clock + Ms(Math.Min(4.0, second + flight)) + (Driven ? 0 : 0.2), false);
                     if (CombatLauncher.MoveFrames != null || CombatLauncher.ShotScreenshot != null)
                         GD.Print($"[H5] double shot: keys [{string.Join(", ", keys.Select(k => k.ToString("0.###")))}] second missile in {second:0.###} s, flight {flight:0.###} s");
                 }
@@ -1490,8 +1573,7 @@ public partial class CombatScreen : Control
                 // flight or the rest of the clip, whichever is longer. A track ending before it (EVENT_END − 2.7 s) needs it.
                 if (strike && !_fightPlanned && !_queue.Any(q => q is AttackStarted { Kind: AttackKind.Ranged } nx && nx.Attacker == a.Attacker && nx.Target == a.Target))
                     _cine.Mark(CinematicCameras.Moment.EventEnd, Math.Max(lastArrival, Math.Max(0, length - action)), predicted: true);
-                double deadline = Now + Math.Min(3.0, (p?.FlightTime ?? 0) + 0.2);
-                while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Arrival(() => arrived, p?.FlightTime ?? 0, 3.0);
                 if (strike) _cine.Mark(hitMoment);
             }
         }
@@ -1505,8 +1587,7 @@ public partial class CombatScreen : Control
             {
                 var arrived = false;
                 var p = Effects.ProjectilePlayer.Fire(towerShot, Arena, archer, (target.GlobalPosition + target.SignAnchor()) * 0.5f, () => arrived = true);
-                double deadline = Now + Math.Min(3.0, (p?.FlightTime ?? 0) + 0.2);
-                while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Arrival(() => arrived, p?.FlightTime ?? 0, 3.0);
             }
             if (archer.Has("idle00")) archer.Play("idle00", loop: true);
         }
@@ -1620,7 +1701,7 @@ public partial class CombatScreen : Control
             var (_, _, length, hit) = HeroStrikeClip(hero, strike, true);
             HeroStrikeEffect(side, target, hit);
             await Delay(Math.Max(0.05f, hit));
-            _attackRemainderUntil = Now + Math.Max(0, length - hit);
+            _attackRemainderUntil = Clock + Math.Max(0, length - hit);
             GetTree().CreateTimer(Math.Max(0.05, length - hit)).Timeout += () =>
             {
                 if (siegeView != null && IsInstanceValid(siegeView)) siegeView.BuildingsConcealed = false;
@@ -1649,13 +1730,12 @@ public partial class CombatScreen : Control
         var (_, kind, clip, action) = HeroStrikeClip(hero, strike, false);
         hero.Play(kind);
         await Delay(Math.Max(0.05f, action));
-        _attackRemainderUntil = Now + Math.Max(0, clip - action);
+        _attackRemainderUntil = Clock + Math.Max(0, clip - action);
         if (shot != null && target != null)
         {
             var arrived = false;
             var p = Effects.ProjectilePlayer.Fire(shot, Arena, hero, (target.GlobalPosition + target.SignAnchor()) * 0.5f, () => arrived = true);
-            double deadline = Now + Math.Min(3.0, (p?.FlightTime ?? 0) + 0.2);
-            while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await Arrival(() => arrived, p?.FlightTime ?? 0, 3.0);
         }
     }
 
@@ -1727,14 +1807,14 @@ public partial class CombatScreen : Control
     /// (Rainbow Breath, 00a66b60 @ 00a6709a) the strike visual alone. Link i + 1: time + DelayBetweenChains (+0x9c,
     /// not divided by the animation speed), the line from victim i to victim i + 1, the strike visual there.
     /// </summary>
-    List<double> PlayChain(string shotId, IReadOnlyList<UnitView> chain, UnitView? from, UnitView? facing)
+    List<double> PlayChain(string shotId, IReadOnlyList<UnitView> chain, UnitView? from, UnitView? facing, bool play = true)
     {
         var times = new List<double>();
         var path = NamedShot(shotId);
         var shot = path != null ? Effects.EffectAssets.Loader.LoadShot(path) : null;
         if (shot == null) { foreach (var _ in chain) times.Add(0); return times; }
         double strike = shot.StrikeDelayMs / 1000.0, t = 0;
-        void At(double delay, Action play) { if (delay > 0.001) GetTree().CreateTimer(delay).Timeout += play; else play(); }
+        void At(double delay, Action fire) { if (!play) return; if (delay > 0.001) GetTree().CreateTimer(delay).Timeout += fire; else fire(); }
         for (int i = 0; i < chain.Count; i++)
         {
             var to = chain[i];
@@ -1745,6 +1825,7 @@ public partial class CombatScreen : Control
                 Vector3 a = src.HitPoint(to.GlobalPosition), b = to.HitPoint(src.GlobalPosition);
                 At(t, () => { if (IsInstanceValid(to)) Effects.ProjectilePlayer.Fire(path!, Arena.Units, a, b); });
                 t += Effects.ProjectilePlayer.LineDuration(shot, a.DistanceTo(b)) + strike;
+                t = Math.Floor(t * 1000 + 1e-6) / 1000;   // 00a71e40 truncates (FLDCW | 0xc00 at 00a7202f)
             }
             else
             {
@@ -1758,10 +1839,10 @@ public partial class CombatScreen : Control
     }
 
     /// <summary>The victims of a Storm Strike whose AbilityTriggered is being played: its queued Damaged events, in order.</summary>
-    List<UnitView> QueuedStormVictims()
+    List<UnitView> QueuedStormVictims(IEnumerable<BattleEvent>? events = null)
     {
         var list = new List<UnitView>();
-        foreach (var e in _queue)
+        foreach (var e in events ?? _queue)
         {
             if (e is Damaged { By: Ab.StormStrike } sd) { if (View(sd.Target) is { } v) list.Add(v); }
             else if (e is AttackStarted or TurnStarted or Moved or SpellCast or AbilityTriggered { Ability: Ab.StormStrike }) break;
@@ -1795,7 +1876,7 @@ public partial class CombatScreen : Control
 
     void OnDamaged(Damaged d)
     {
-        _lastBlow = DeathHolds(d) ? (d.Target, Now) : null;
+        _lastBlow = DeathHolds(d) ? (d.Target, Clock) : null;
         if (View(d.Target) is not { } v) return;
         v.Count = d.CountLeft;
         if (d.CountLeft > 0) v.PlayAction("hit");
@@ -1916,13 +1997,13 @@ public partial class CombatScreen : Control
             if (_lastAbility is not { } ab || ab.Ability is not ("ABILITY_BATTLE_DIVE" or "ABILITY_PACK_DIVE") || View(ab.UnitId) is not { } v) return;
             _diveFields[fc.FieldId] = ab.UnitId;
             await FinishAttack();
+            // 00984a00 case 0x9a / 0x15a → unit vf 0x12c = 008a9220: the stack is given the angle towards the target cell
+            // (004b5d40; no turn interval) and plays "specability1" from now; it leaves the field at the clip's end
+            // (008b7f10: the clip's ms, 2000 without one), when the dive effect is added.
             if (fc.Cells.Count > 0)
-                await v.TurnTo(v.YawTowards(Arena.Grid.CellCenter(new Vector2I(fc.Cells[0].X, fc.Cells[0].Y))));
-            if (v.Has("specability1"))
-            {
-                v.PlayAction("specability1");
-                await Delay(Math.Max(0.2f, v.Length("specability1")));
-            }
+                v.Rotation = new Vector3(0, v.YawTowards(Arena.Grid.CellCenter(new Vector2I(fc.Cells[0].X, fc.Cells[0].Y))), 0);
+            if (v.Has("specability1")) v.PlayAction("specability1");
+            await Delay(v.Has("specability1") ? v.Length("specability1") : 2.0);
             v.Visible = false;
             v.UpdatePlaque();
             return;
@@ -1943,9 +2024,9 @@ public partial class CombatScreen : Control
         const string kind = "specability2";
         if (!v.Has(kind)) { v.Idle(); return; }
         v.PlayAction(kind);
-        float action = target != null ? v.ActionTime(kind) : v.Length(kind), length = v.Length(kind);
-        await Delay(Math.Max(0.15f, action));
-        _attackRemainderUntil = Now + Math.Max(0, length - action);
+        // 00a66e0f: the finish strike's hit time is 008a9220 case 0x9b's return, the end of "specability2" (the strike's
+        // hit vector is empty), not its action key.
+        await Delay(v.Length(kind));
     }
 
     async Task AnimateCatapult(UnitView cat)
@@ -1968,11 +2049,10 @@ public partial class CombatScreen : Control
             {
                 var arrived = false;
                 var p = Effects.ProjectilePlayer.Fire(shot, Arena, cat, _siege.Center(b) + new Vector3(0, 2f, 0), () => arrived = true);
-                double deadline = Now + Math.Min(4.0, (p?.FlightTime ?? 0) + 0.2);
-                while (!arrived && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Arrival(() => arrived, p?.FlightTime ?? 0, 4.0);
             }
         }
-        _attackRemainderUntil = Now + Math.Max(0, cat.Length(kind) - cat.ActionTime(kind));
+        _attackRemainderUntil = Clock + Math.Max(0, cat.Length(kind) - cat.ActionTime(kind));
     }
 
     /// <summary>Morale/luck proc: the stock Effects/_(Effect)/Spells/{Morale,Luck}{Good,Bad} effect and sound on the stack.</summary>
@@ -1999,39 +2079,32 @@ public partial class CombatScreen : Control
         Node3D? casterNode = Actor.IsHero(sc.Caster) ? _heroes.GetValueOrDefault(Actor.HeroSide(sc.Caster)) : View(sc.Caster);
         if (Participant(casterNode) is { } caster)
         {
-            Vector3? point = sc.Cell is { } sp ? CombatCamera.ToEngine(Arena.Grid.CellCenter(new Vector2I(sp.X, sp.Y))) : null;
+            Vector3? point = sc.Cell is { } sp0 ? CombatCamera.ToEngine(Arena.Grid.CellCenter(new Vector2I(sp0.X, sp0.Y))) : null;
             _cine.Begin(CinematicCameras.Action.SpellCast, caster, sc.Target is { } spellTarget ? Participant(View(spellTarget)) : null, sc.Spell, point);
         }
-        if (Actor.IsHero(sc.Caster) && _heroes.GetValueOrDefault(Actor.HeroSide(sc.Caster)) is Character hero && hero.Has("cast"))
+        // One schedule (SpellSchedule, 00983790): the clip with its angle at T, the missile at Th, the visuals from
+        // Teff, each result at its hit time (the result events wait for it, AwaitSpellHit), the caster busy to the clip's end.
+        var sp = ScheduleSpell(sc, casterNode, id => View(id)?.GlobalPosition);
+        double t0 = Clock;
+        _spell = (t0, sp, casterNode as UnitView);
+        if (sp.Facing is float yaw && casterNode is UnitView cu) cu.Rotation = new Vector3(0, yaw, 0);
+        if (casterNode is Character hero && sp.Clip != null)
         {
             MaybeCapture(ref _heroAfterCount, CombatLauncher.HeroAfterScreenshot, 4.0);
-            hero.Play("cast");
+            hero.Play(sp.Clip);
         }
-        else if (View(sc.Caster) is { } cv && cv.Has("cast"))
-            cv.PlayAction("cast");
-        await Delay(0.4);
-        // The spell's original (SpellVisual); playback continues after its HitDelay so damage
-        // lands with the visual.
-        var spellXdb = Game.Instance.Db.Spell(sc.Spell)?.SourcePath;
-        // One visual per cast: at the target stack, else the target cell (area spells), else the
-        // field centre (global spells such as Armageddon). Playing it on every affected stack
-        // multiplies area effects far beyond the original.
-        var points = new List<Vector3>();
-        if (sc.Target is int tid && View(tid) is { } tv) points.Add(tv.GlobalPosition);
-        else if (sc.Cell is { } c) points.Add(Arena.Grid.CellCenter(new Vector2I(c.X, c.Y)));
-        else if (sc.Affected.Count == 1 && View(sc.Affected[0]) is { } one) points.Add(one.GlobalPosition);
-        else if (sc.Affected.Count > 0) points.Add(Arena.Grid.GridCenter);
-        if (!string.IsNullOrEmpty(spellXdb) && points.Count > 0)
-        {
-            int pending = points.Count;
-            foreach (var at in points) Effects.SpellVisualPlayer.PlaySpell(spellXdb, Arena, at, () => pending--);
-            MaybeCapture(ref _spellCount, CombatLauncher.SpellScreenshot, 0.5);
-            double deadline = Now + 2.5;
-            while (pending > 0 && Now < deadline) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        }
-        else await Delay(0.35);
+        else if (casterNode is UnitView cv && sp.Clip != null) cv.PlayAction(sp.Clip);
+        void At(double when, Action play) { double d = t0 + when - Now; if (d > 0.001) GetTree().CreateTimer(d).Timeout += play; else play(); }
+        if (sp.Missile is { } shot && casterNode != null)
+            At(sp.Th, () => { if (IsInstanceValid(casterNode)) Effects.ProjectilePlayer.Fire(shot, Arena, casterNode, sp.MissileTo); });
+        foreach (var (visual, at, start) in sp.Visuals)
+            At(start, () => { if (IsInstanceValid(this)) Effects.SpellVisualPlayer.Play(visual, Arena, at); });
+        if (sp.Visuals.Count > 0) MaybeCapture(ref _spellCount, CombatLauncher.SpellScreenshot, Math.Max(0, t0 + sp.Visuals[0].Start - Now) + 0.5);
+        if (CinematicCameras.Trace || CombatLauncher.MoveFrames != null)
+            GD.Print($"[H5] spell {sc.Spell}: clip {sp.Clip ?? "-"} Th {sp.Th:0.000} busy {sp.CasterEnd:0.000} Teff {sp.Teff:0.000} hit {sp.Hit:0.000} end {sp.End:0.000} s, {sp.Visuals.Count} visual(s)");
+        // The caster's busy time (00a713c0 → 008b7f10) and the last result: what follows the cast waits for them.
+        _attackRemainderUntil = Math.Max(_attackRemainderUntil, t0 + sp.End);
     }
-
 
     /// <summary>After a batch, snap views to the authoritative state (positions, counts, deaths).</summary>
     void SyncWithState()
@@ -2284,7 +2357,8 @@ public partial class CombatScreen : Control
     {
         const string desc = "UI/CombatArena-Heavy/SelectionDesc.(CombatSelectionDesc).xdb";
         var e = Game.Instance.Fs.Exists(desc) ? Game.Instance.Xdb.Load(desc).Root?.Element("SelectedCreature") : null;
-        float F(string n) => H5.Core.Data.XmlHelpers.FloatValue(e?.Element(n));
+        float F(string n) => float.TryParse((string?)e?.Element(n), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0f;
         return new Color(F("x"), F("y"), F("z"));
     }
 

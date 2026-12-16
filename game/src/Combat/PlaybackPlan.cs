@@ -82,6 +82,12 @@ public partial class CombatScreen
         (int Target, double At)? strikeHit = _strikeHit is { } lsh ? (lsh.Target, lsh.At - now) : null;
         (int Attacker, int Target, double Landed, bool FirstBlow)? second = null;
         if (_secondShot is { } lss) { plan.OpenAt = 0; plan.OpenReason = "a second missile in flight"; return plan; }
+        (double T, SpellSchedule S, PlanUnit? Caster)? spell = _spell is { } ls ? (ls.T - now, ls.S, ls.Caster is { } lc ? U(lc.UnitId) : null) : null;
+        void SpellHit(int unit)
+        {
+            if (spell is { } c && c.T + c.S.HitFor(unit) is var at && at > t) t += Ms(at - t);
+        }
+        var storm = new Queue<double>(_stormTimes.Select(st => st - now));
         var fight = _fight;
         bool fightRanged = _fightRanged;
         int? fightIndex = null, lastBlow = _lastBlow?.Target;
@@ -97,7 +103,12 @@ public partial class CombatScreen
             if (pause - t > rem) rem = pause - t;
             pause = 0;
             strikeHit = null;
-            if (rem > 0) t += rem;
+            if (rem > 0) t += Ms(rem);
+            if (!retaliation && spell is { } cast)
+            {
+                spell = null;
+                if (cast.Caster is { Dead: false, Visible: true } cpu) t += Ms(TurnHomeTime(cpu));
+            }
         }
         void EndFightStep()
         {
@@ -107,7 +118,7 @@ public partial class CombatScreen
             double turns = 0;
             if (U(f.Attacker) is { Dead: false, Visible: true } a) turns = Math.Max(turns, TurnHomeTime(a));
             if (!fightRanged && U(f.Target) is { Dead: false, Visible: true } tg) turns = Math.Max(turns, TurnHomeTime(tg));
-            t += turns;
+            t += Ms(turns);
         }
         void FightEnded()
         {
@@ -165,7 +176,7 @@ public partial class CombatScreen
                         if (v.Has("moveStart") && v.Has("moveEnd"))
                         {
                             mv.Yaw = Towards(Global(mv), v.GetParent() is Node3D p ? p.ToGlobal(dest) : dest);
-                            t += Math.Max(0.2f, v.Length("moveStart")) + Math.Max(0.2f, v.Length("moveEnd"));
+                            t += Ms(Math.Max(0.2f, v.Length("moveStart"))) + Ms(Math.Max(0.2f, v.Length("moveEnd")));
                         }
                         else
                         {
@@ -174,14 +185,15 @@ public partial class CombatScreen
                             for (int k = 1; k < points.Count; k++) total += points[k - 1].DistanceTo(points[k]);
                             if (total > 0.01f)
                             {
-                                t += Turn(mv, Towards(points[0], points[1]));
-                                t += total / v.LocomotionSpeed;
+                                double turn = Ms(Turn(mv, Towards(points[0], points[1]))), walk = Ms(total / v.LocomotionSpeed);
+                                if (CombatLauncher.MoveFrames != null) GD.Print($"[H5] plan move {m.UnitId}: turn {turn:0.000} s, walk {walk:0.000} s ({total:0.00} / {v.LocomotionSpeed:0.00})");
+                                t += turn + walk;
                                 mv.Yaw = Towards(points[^2], points[^1]);
                             }
                         }
                         mv.Pos = dest;
                     }
-                    if (approach == null && !mv.Dead) t += TurnHomeTime(mv);
+                    if (approach == null && !mv.Dead) t += Ms(TurnHomeTime(mv));
                     break;
                 }
 
@@ -202,7 +214,7 @@ public partial class CombatScreen
                         var ap = Global(attacker);
                         float Face(PlanUnit u, Vector3 from, Vector3 to) => u.View.IsWarMachine ? ArenaGrid.FacingYaw(u.View.Side) : Towards(from, to);
                         double tt = a.Kind != AttackKind.Ranged ? Turn(target, Face(target, Global(target), ap)) : 0;
-                        t += Math.Max(Turn(attacker, Face(attacker, ap, Global(target))), tt);
+                        t += Ms(Math.Max(Turn(attacker, Face(attacker, ap, Global(target))), tt));
                     }
                     if (strike) Moment(retaliation ? CinematicCameras.Moment.RetaliateStart : CinematicCameras.Moment.AttackStart, t);
                     var hitMoment = retaliation ? CinematicCameras.Moment.RetaliateHit : CinematicCameras.Moment.AttackHit;
@@ -216,7 +228,7 @@ public partial class CombatScreen
                         float action = u.ActionTime(kind), length = u.Length(kind);
                         string? shotXdb = a.Kind == AttackKind.Ranged && target != null ? CreatureModels.ShotFor(u.CreatureId) : null;
                         if (strike && shotXdb == null) Moment(hitMoment, t + action);
-                        t += Math.Max(0.15f, action);
+                        t += Ms(Math.Max(0.15f, action));
                         if (a.Kind is AttackKind.Melee or AttackKind.Retaliation && !u.IsWarMachine) strikeHit = (a.Target, t);
                         remUntil = t + Math.Max(0, length - action);
                         if (shotXdb != null && target != null)
@@ -225,7 +237,7 @@ public partial class CombatScreen
                             var basis = (u.GetParent() as Node3D)?.GlobalBasis ?? Basis.Identity;
                             basis *= new Basis(Vector3.Up, attacker.Yaw);
                             // The hit point is taken from the target's place now (a shot's target does not move or turn).
-                            var aim = target.View.HitPoint(ap);
+                            var aim = target.View.HitPoint(ap) + (Global(target) - target.View.GlobalPosition);   // the view still stands where the plan began
                             float wallArc = Session.Battle.State.Unit(a.Attacker) is { } su && Session.Battle.State.Unit(a.Target) is { } tu
                                             && Session.Battle.ShotArcsOverTheWall(su, tu) ? Battle.WallShotArc : 0f;
                             double flight = Effects.ProjectilePlayer.PredictFlight(shotXdb, ap, basis, aim, wallArc) ?? 0;
@@ -234,9 +246,9 @@ public partial class CombatScreen
                             {
                                 var keys = u.ActionTimes(kind);
                                 double secondLaunch = Math.Max(0, (keys.Count > 1 ? keys[1] : 0) - Math.Max(0.15f, action));
-                                second = (a.Attacker, a.Target, t + Math.Min(4.0, secondLaunch + flight), false);
+                                second = (a.Attacker, a.Target, t + Ms(Math.Min(4.0, secondLaunch + flight)), false);
                             }
-                            t += Math.Min(3.0, flight);
+                            t += Ms(Math.Min(3.0, flight));
                             if (strike) Moment(hitMoment, t);
                         }
                     }
@@ -244,30 +256,33 @@ public partial class CombatScreen
                     {
                         t += 0.5;
                         if (_siege.ShotFor(a.Attacker) is { } towerShot)
-                            t += Math.Min(3.0, Effects.ProjectilePlayer.PredictFlight(towerShot, archer.GlobalPosition, archer.GlobalBasis,
-                                (Global(target) + target.View.SignAnchor()) * 0.5f) ?? 0);
+                            t += Ms(Math.Min(3.0, Effects.ProjectilePlayer.PredictFlight(towerShot, archer.GlobalPosition, archer.GlobalBasis,
+                                (Global(target) + target.View.SignAnchor()) * 0.5f) ?? 0));
                     }
                     else if (Actor.IsHero(a.Attacker) && _heroes.GetValueOrDefault(Actor.HeroSide(a.Attacker)) is Character hero)
                     {
-                        if (target is { Dead: false, Visible: true }) t += TurnHomeTime(target);
+                        if (target is { Dead: false, Visible: true }) t += Ms(TurnHomeTime(target));
                         var (strikeChar, melee, shot) = HeroStrikeSetup(Actor.HeroSide(a.Attacker), hero);
                         var (_, _, clip, hit) = HeroStrikeClip(hero, strikeChar, melee);
-                        t += Math.Max(0.05f, hit);
+                        t += Ms(Math.Max(0.05f, hit));
                         remUntil = t + Math.Max(0, clip - hit);
                         if (!melee && shot != null && target != null)
-                            t += Math.Min(3.0, Effects.ProjectilePlayer.PredictFlight(shot, hero.GlobalPosition, hero.GlobalBasis,
-                                (Global(target) + target.View.SignAnchor()) * 0.5f) ?? 0);
+                            t += Ms(Math.Min(3.0, Effects.ProjectilePlayer.PredictFlight(shot, hero.GlobalPosition, hero.GlobalBasis,
+                                (Global(target) + target.View.SignAnchor()) * 0.5f) ?? 0));
                     }
                     else t += 0.25;
                     break;
                 }
 
                 case Damaged d:
-                    if (d.By == Ab.StormStrike) { Open(i, "Storm Strike"); break; }
+                    if (d.By == Ab.StormStrike && storm.TryDequeue(out var stormAt) && stormAt > t) t += Ms(stormAt - t);
+                    else if (d.Kind == AttackKind.Spell) SpellHit(d.Target);
                     lastBlow = DeathHolds(d) ? d.Target : null;
                     if (U(d.Target) is { } dv)
                     {
                         if (d.CountLeft == 0) plan.Destroyed.TryAdd(d.Target, t);
+                        if (d.By == Ab.StormStrike && d.CountLeft > 0)
+                            pause = Math.Max(pause, t + (dv.View.Has("hit") ? dv.View.ActionTime("hit") : 0));
                         if (strikeHit is { } sh && sh.Target == d.Target && d.CountLeft > 0)
                             pause = sh.At + Math.Max(1.0, dv.View.Has("hit") ? dv.View.ActionTime("hit") : 0);
                     }
@@ -280,6 +295,7 @@ public partial class CombatScreen
                     break;
 
                 case Healed h when U(h.Target) is { } hu:
+                    SpellHit(h.Target);
                     hu.Dead = false;
                     hu.Visible = true;
                     break;
@@ -288,26 +304,40 @@ public partial class CombatScreen
                     scu.Visible = false;
                     break;
 
-                case SpellCast:
+                case SpellCast sc:
+                {
                     Finish(false);
-                    Open(i, "a spell");
+                    Node3D? casterNode = Actor.IsHero(sc.Caster) ? _heroes.GetValueOrDefault(Actor.HeroSide(sc.Caster)) : U(sc.Caster)?.View;
+                    var sp = ScheduleSpell(sc, casterNode, id => U(id) is { } pu ? Global(pu) : null);
+                    var cpu = Actor.IsHero(sc.Caster) ? null : U(sc.Caster);
+                    if (sp.Facing is float fy && cpu != null) cpu.Yaw = fy;
+                    spell = (t, sp, cpu);
+                    remUntil = Math.Max(remUntil, t + sp.End);
+                    break;
+                }
+
+                case UnitSummoned us:
+                    SpellHit(us.UnitId);
                     break;
 
                 case AbilityTriggered { Ability: "CATAPULT_SHOT" }:
                     Open(i, "a catapult shot");
                     break;
 
-                case AbilityTriggered { Ability: Ab.StormStrike }:
-                    Open(i, "Storm Strike");
+                case AbilityTriggered { Ability: Ab.StormStrike } stk when View(stk.UnitId) is { } striker:
+                    // 00a608d0: victim i's damage is queued at the chain's time i (the playback's PlayChain, not played here).
+                    storm.Clear();
+                    foreach (var dt in PlayChain("STORMSTRIKE", QueuedStormVictims(events.Skip(i + 1)), striker, null, play: false))
+                        storm.Enqueue(t + dt);
                     break;
 
-                case DuelArmyChanged or UnitSummoned or Deployed:
-                    Open(i, e.GetType().Name);
+                case DuelArmyChanged:
+                    // The views are replaced: what follows is planned again from the new ones.
+                    Open(i + 1 < events.Count ? i + 1 : i, e.GetType().Name);
                     break;
 
                 case BuildingDamaged:
                     Finish(false);
-                    t += 0.3;
                     break;
 
                 case BattleEnded:
@@ -352,7 +382,12 @@ public partial class CombatScreen
             _barRebuildPlanned = true;
             double at = Math.Max(0, _plan.End - 1.5);
             if (CinematicCameras.Trace || CombatLauncher.MoveFrames != null) GD.Print($"[H5] plan: turn bar rebuild at {at:0.000} s");
-            GetTree().CreateTimer(at).Timeout += () => { if (IsInstanceValid(this)) Hud.RebuildAtb(); };
+            // The rebuild's other test, combat vf 0xb8 = 00af1b70 (either army's vf 0xbc = 004ddee0, army +0x64: set by vf 0xd4
+            // 004d9520 when its tactics placement opens, cleared by vf 0xd8 004d93b0), holds the bar while a side places.
+            GetTree().CreateTimer(at).Timeout += () =>
+            {
+                if (IsInstanceValid(this) && Session.Battle.State.Phase != BattlePhase.Tactics) Hud.RebuildAtb();
+            };
             // Dev: with `--death-screenshot=N:PATH`, the first batch that destroys a stack is captured just before and
             // after the bar's rebuild (PATH with _bar0 / _bar1).
             if (CombatLauncher.DeathScreenshot is { } ds && _plan.Destroyed.Count > 0 && !_barCaptured && (_barCaptured = true))
@@ -368,16 +403,20 @@ public partial class CombatScreen
         }
     }
 
-    /// <summary>Before each event: plans ahead when needed and logs the planned against the played start.</summary>
+    /// <summary>
+    /// Before each event: plans ahead when needed, sets the plan's clock to the event's planned start (the playback then
+    /// waits for it) and logs it against the time the playback reached it (the previous step's real end).
+    /// </summary>
     void TracePlanStep(BattleEvent e)
     {
         PlanFrom(e);
-        if (_plan == null) return;
+        if (_plan == null) { _stepClock = null; return; }
         int i = _planNext++;
+        _stepClock = i < _plan.Starts.Count ? _planT0 + _plan.Starts[i] : null;
         if (i >= _plan.Starts.Count || !(CinematicCameras.Trace || CombatLauncher.MoveFrames != null)) return;
         double played = Now - _planT0, planned = _plan.Starts[i];
         if (e is not (AtbChanged or EffectAdded or EffectRemoved or ManaChanged))
-            GD.Print($"[H5] plan step {i} {e.ToString()[..Math.Min(e.ToString().Length, 110)]}: planned {planned:0.000} s, played {played:0.000} s ({(played - planned) * 1000:+0;-0} ms)");
+            GD.Print($"[H5] plan step {i} {e.ToString()[..Math.Min(e.ToString().Length, 110)]}: planned {planned:0.000} s, reached {played:0.000} s ({(played - planned) * 1000:+0;-0} ms)");
     }
 
     /// <summary>The planned moments of the fight event that opens at the event being played (relative to now).</summary>

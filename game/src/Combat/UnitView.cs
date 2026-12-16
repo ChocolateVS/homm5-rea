@@ -353,6 +353,13 @@ void fragment() {
         return Mathf.Atan2(d.X, d.Z);
     }
 
+    /// <summary>The length of <see cref="TurnTo"/> from the current angle: 0 under 0.01 rad, else at least one frame.</summary>
+    public double TurnLength(float yaw)
+    {
+        float delta = YawDelta(Rotation.Y, yaw);
+        return Math.Abs(delta) < 0.01f ? 0 : Math.Max(0.016f, TurnSeconds(delta));
+    }
+
     /// <summary>
     /// Turns in place to <paramref name="yaw"/> the way the original does (exe 008b88b0): the move
     /// clip plays during the turn, which lasts <see cref="TurnSeconds"/> for the angle.
