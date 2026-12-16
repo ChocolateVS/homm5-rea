@@ -8,7 +8,7 @@ What H5_Game.exe (3.1) records and replays, and what this port builds. Ledger ro
 1. **The whole-game stream `current.replay`** (CReplayTransceiver, RTTI `.?AVCReplayTransceiver@NWorld@@`, vtable 00e43bec):
    restarted at every game start, no player-visible screen. This port builds it (below).
 2. **Combat replays** (CReplayBattleSaver / CReplayBattleContainer / the CombatReplayScreen with its jog dial): the
-   player-visible "replay". Traced below; not built (GAP).
+   player-visible "replay". Traced and built below.
 
 ## Whole-game stream (traced)
 
@@ -53,30 +53,66 @@ the exe's divergence check compares; script effects made outside commands are no
 diverge on playback; the hash check reports it); network games (whether the host records them: the network start
 00823910 / 00827930 call 007e10b0, our host does not record yet); no playback screen (the exe has none either).
 
-## Combat replays (traced, not built)
+## Combat replays (traced, built)
 
-- **Recording**: every combat makes a CReplayBattleSaver (combat init 00af6fe0 → 00c585d0, combat +0x188); the
-  combat's saver getter 00af2a60 returns it unless the combat's vf 0x108 or byte +0x18c is set (then the no-op
-  CFakeReplayBattleSaver, 00c57530). It logs the battle's actors (CReplayBattleCreature / Hero / Tower / Player) into a
-  CReplayBattleContainer: a visual event log, not the battle's commands.
-- **Saving**: the combat results screen's ReplaySave button (00581a70 → +0x248) is shown, when the results carry a
-  replay, with the Replay button's visibility (005836a0 at 0058370f); the combat console command `replay_save`
-  (0053eda0, registered by 0054ba40 / 0054c2f0 with combat_flyby / kill_enemy; no argument: "save replay
-  immediately" / "usage: replay_save replay_name") opens a save screen (world vf 0x164 → 00823840 → 00825140). File
-  names: `replay_filename_format` = `replay_<value=id>.sav` (the first free id, 007e9370) and
-  `replay_shortname_format` = `<value=player1> vs <value=player2>` (UIGameRoot texts), the list's line
-  `replayformat` = `<value=name> - <value=id>`, folder `Replays\`.
-- **Opening**: the main menu's Options (submenu state 3, 00693d90 → 0075c780 with mode 0) enables CombatReplayBtn
-  (0075d500: enabled when the screen's mode +0x1bc is 0; the in-game menus open Options in modes 1 / 2 (00759520 /
-  00759820) and 3 (00593520), where it is disabled). `combat_replay` (0075bfb0) closes Options with code 10: the main
-  menu shows submenu 10 = the `LoadReplay` panel (00695290 case 10, +0x70): Back (`load_replay_back` → state 3,
-  Options again), Combat Replay (`replay_combat` → the combat replay load list, 007f9480 type 1), Dialog Replay,
-  Movie Maker.
-- **Playback screen** (UI/CombatReplayScreen, ID_COMBATREPLAYSCREEN 007b06b0): jog dial OnJog-PlayPause /
-  RewindBackward / RewindForward / LoadReplay / Exit, the movie maker's cameras (OnJog-Camera1 / Camera2 / CameraLeft /
-  CameraRight / CameraWays), MovieATBBar; its system menu (00758cb0) relabels Save / Load / Return / Main menu / Quit
-  as T_SAVE_REPLAY, T_LOAD_REPLAY, T_RETURN_TO_REPLAY, TT_FROM_REPLAY_TO_MAINMANU, TT_QUIT_FROM_REPLAY.
+Exe (traces in docs/rules/AUDIT_FRONTEND.md "Replays / movie maker"):
+- **Recording**: every combat makes a CReplayBattleSaver (00af6fe0 → 00c585d0, combat +0x188; the no-op
+  CFakeReplayBattleSaver 00c57530 when combat vf 0x108 or +0x18c). Its interface (vtable 00e8e1ec) logs a visual event
+  log stamped in milliseconds (00c56eb0): actors (Creature / Hero / Tower / Player), appear / disappear, animations,
+  moves (path, duration = length / speed), effects, combat-log texts, and action marks (BeginAction 00c57420: a step mark,
+  +800 ms when within 300 ms of the last). Start (00c575d0) keeps the arena and the first mark at t = 10000.
+- **Saving**: the results screen's ReplaySave (shown when the results carry a replay, 005836a0) opens the Save Combat
+  dialog (00581259 → 007b1ce0, UI/SaveCombat/Main: file_name, description, OK sends `enter` / Cancel); OK (007b1750)
+  needs a non-empty valid name, asks `saveload_resave` when it is taken, then 00823840 → 00825190 → 00822990 writes the
+  header (arena, "<player1> vs <player2>" with the default names when empty, the description) and the container; an empty
+  name gets `combat_replay_saveformat` "<name> - <n>" (n ≤ 100), names are cut at 60 characters. The console
+  `replay_save <name>` (0053eda0) saves at once; without a name it prints its usage. Folder Replays\, files
+  `replay_<first free id>.sav` (007e9370).
+- **Opening**: main menu → Options (mode 0, CombatReplayBtn 0075d500) → `combat_replay` (0075bfb0) → submenu 10, the
+  LoadReplay panel (006924b0): Combat Replay (00692150, list kind 5, replay screen mode 0), Movie Maker (00692200, same list,
+  mode 1), Dialog Replay (00691fa0, list kind 7), Back (Options). The list (007fa140, UI/LoadCombatReplay): Replay (load,
+  0080b570: the arena must exist, else `save_wrong`; `load_shure` unless the screen's +0x298), Delete, Back.
+- **Replay screen** (007b06b0, UI/CombatReplay): opens playing from the start. CReplayBattlePlayer (007a9e60) plays the log
+  on a clock (frame step ≤ 150 ms × speed); combat logic does not run. PlayPause (007ada10: Pause / Play icon), RewindForward /
+  RewindBackward (007acbf0 / 007acc20, applied by 007ad8c0: one step a press, at most 3 a frame; going back rebuilds the
+  state 007a8550; the pause state is kept); at the end it stops and stays (007a85d0), PlayPause and RewindForward off,
+  RewindBackward on past the first step (007adab0). Keys (input_a2.cfg `replay_battle_screen`): Esc the system menu,
+  Ctrl+Left / Ctrl+Right to the start / end, Up / Down speed ×2 / ×0.5 within [0.125, 8], Tab ATB bar / log. Exit
+  (OnJog-Flee, Combat_Retreat 007acfc0) asks T_EXIT_TO_MAIN_MENU_QUESTION and goes to the main menu. Mode 1 (movie maker,
+  007afe50) shows the cameras (segments: camera1add / camera2add / remove / left / right / ways), LoadReplay and the
+  MovieATBBar, and asks "Your changes are not saved" before leaving with edits.
+- **System menu** (0075a9c0 mode 3, relabelled by 00758cb0): Save Replay (007580f0 → the Save Combat dialog), Load Replay
+  (00758360 → the list), Return to Replay (00759370), Main Menu (00758460) and Quit (00758280) with their questions.
 
-This port: Options keeps CombatReplayBtn disabled in every mode (there is no combat replay to open); the results
-screen keeps ReplaySave hidden. Building it needs the battle event log (CReplayBattleSaver's events) or, in this
-port's terms, a battle's start state and commands replayed on the combat screen, plus the replay screen above.
+### This port
+
+The battle is deterministic and command-based, so a replay keeps the battle, not the pictures:
+`src/H5.Combat/Replay/CombatReplay.cs`
+- `CombatReplayRecorder` (`Battle.Recorder`, called by `Battle.Apply`): the BattleState when the combat screen opens (after
+  `Begin`), the opening events, then every accepted command (script casts flagged) with the state hash after it; a state
+  change made outside commands (combat scripts) becomes a whole-state step. File: "H5CR" + gzip JSON (name, description,
+  players, view side, presets, seed, steps).
+- `CombatReplayPlayer`: rebuilds the battle from the start and applies the steps; a hash that differs stops it
+  (`Divergence`); `Seek(n)` rebuilds any step (from the last whole-state step before it).
+- Choice: playing the commands on the combat screen reproduces the battle's own events and so what the battle showed
+  (moves, attacks, spells, deaths, the log), which is the exe's visible playback; a step is one command (the exe's
+  steps are its action marks, which in the exe also open per action). The files are not the exe's.
+
+Game (`game/src/Combat/CombatReplays.cs`, `ReplayCombatSession.cs`, `SaveCombatDialog.cs`, `CombatHud.Replay.cs`):
+every combat screen records (not a replay being watched); ReplaySave on the results and `replay_save <name>` save into
+`user://Replays` (web: IndexedDB like the saves); Options → Combat Replay → LoadReplay → Combat Replay → the list
+(`SaveLoadScreen` mode LoadCombatReplay, newest first) → the replay screen: the combat screen with the UI/CombatReplay HUD
+playing the commands; rewind / forward / start / end seek and rebuild the screen at that step; speed is the engine time
+scale; no results screen at the end; Exit and the system menu as above.
+
+Tests: `CombatReplayTests` (a battle of the original AI recorded, saved, loaded and played to the same end hash and
+events; every step rebuilt by `Seek`; a changed step stops; file names), both data sets. Game runs (seed-42 duel, saved through
+the results' ReplaySave and played from the main menu): the replay ended at the battle's own end hash, MMH data
+57b1c8f51277b289, stock 92ef5460222a3857 (before main 2d9024cc).
+
+Gaps: the exe's file format and event log; steps are commands, not timed action marks; a rewind rebuilds the whole combat
+screen (a short load) instead of the scene in place; player names (the defaults); the Save dialog's default name (the
+short name is offered); the list's order and its info rows (arena type / size); `load_shure`; the system menu's mode-3
+button set (Restart / Surrender / Options hidden here); the movie maker (mode 1, cameras, MovieATBBar) and Dialog Replay
+are not built (buttons disabled); a replay recorded by an older build of the combat rules can differ
+from the current rules and then stops at that step (the exe plays pictures, so its replays never diverge); a network battle whose replica replaces its Battle object stops recording there.

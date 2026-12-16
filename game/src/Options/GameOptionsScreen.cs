@@ -55,15 +55,20 @@ public partial class GameOptionsScreen : UiScreen
         "disable_by_non_collector_edition", // the Collector's Edition hero trail is not part of this release
     };
 
-    public GameOptionsScreen(Action close) : base("UI/GameOptions.(WindowScreen).xdb")
+    readonly Action? _combatReplay;
+
+    /// <param name="combatReplay">Mode 0 (the main menu's Options): combat_replay (0075bfb0) closes Options with code 10,
+    /// the main menu's LoadReplay submenu; null in the in-game modes 1 - 3, where CombatReplayBtn is disabled (0075d500).</param>
+    public GameOptionsScreen(Action close, Action? combatReplay = null) : base("UI/GameOptions.(WindowScreen).xdb")
     {
         _close = close;
+        _combatReplay = combatReplay;
         BuildMenu();
         Bus.On("back", () => _close());
         Bus.On("options_back", () => { RevertPreview(); ShowMenu(); });
         Bus.On("accept", Accept);
         Bus.On("default", AskDefaults);
-        Bus.On("combat_replay", () => { });
+        Bus.On("combat_replay", () => _combatReplay?.Invoke());
         Bus.On("option_changed", () => { });
         // Category buttons are TemplateBtn clones: they send the template's "template" command.
         Bus.On("template", (_, node) =>
@@ -87,9 +92,10 @@ public partial class GameOptionsScreen : UiScreen
         // Stock button pitch in the menu panel (TemplateBtn 575 → Replay 606). The scroll holds five rows: past three
         // categories the disabled Replay row makes room, and past four (MMH 5.5 with this port's own category) the
         // rows close up so the six of them take the five stock rows' height.
-        int shift = _categories.Count > 3 ? 1 : 0;
+        // The main menu's Options (mode 0) keeps the Replay row: its rows close up over one more stock row.
+        int shift = _categories.Count > 3 && _combatReplay == null ? 1 : 0;
         int rows = _categories.Count + 2 - shift;
-        int step = rows > 5 ? 31 * 4 / (rows - 1) : 31;
+        int step = rows > 5 ? 31 * (shift == 0 ? 5 : 4) / (rows - 1) : 31;
         for (int i = 0; i < _categories.Count; i++)
         {
             var c = _categories[i];
@@ -103,8 +109,8 @@ public partial class GameOptionsScreen : UiScreen
         }
         if (Find("TemplateBtn") is { } t) t.Visible = false;
         // 0075d500 enables CombatReplayBtn only in mode 0 (the main menu's Options), whose combat_replay (0075bfb0) opens
-        // the LoadReplay submenu; combat replays are not built (docs/REPLAYS.md), so it stays in place, disabled.
-        if (Find("CombatReplayBtn") is { } replay) { replay.Enabled = false; replay.Visible = shift == 0; }
+        // the LoadReplay submenu (docs/REPLAYS.md).
+        if (Find("CombatReplayBtn") is { } replay) { replay.Enabled = _combatReplay != null; replay.Visible = shift == 0; }
     }
 
     void ShowMenu()

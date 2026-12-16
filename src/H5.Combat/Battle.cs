@@ -47,6 +47,7 @@ public sealed partial class Battle
     public ApplyResult Apply(BattleCommand cmd)
     {
         if (S.Phase == BattlePhase.Finished) return ApplyResult.Reject("battle is over");
+        Recorder?.BeforeApply(this);
         _ev = new List<BattleEvent>();
         _momentDepth = 0;   // a moment never spans commands (Unit.DiedOrder)
         string? err = cmd switch
@@ -73,8 +74,12 @@ public sealed partial class Battle
             _ => "unknown command",
         };
         if (err != null) return ApplyResult.Reject(err);
+        Recorder?.Applied(this, cmd, _scriptCast);
         return new ApplyResult { Ok = true, Events = _ev };
     }
+
+    /// <summary>The combat replay recorder of this battle (CReplayBattleSaver's place, combat +0x188), or null.</summary>
+    public IBattleRecorder? Recorder { get; set; }
 
     /// <summary>Which side currently controls a unit (Puppet Master / Seduction can change it).</summary>
     public int Controller(Unit u)

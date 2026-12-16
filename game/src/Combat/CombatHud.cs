@@ -39,7 +39,8 @@ public partial class CombatHud : Control
         AnchorBottom = 1;
         MouseFilter = MouseFilterEnum.Ignore;
 
-        Screen = new UiScreen("UI/CombatScreen-Heavy.(WindowScreen).xdb");
+        // The replay screen (007b06b0) is UI/CombatReplay: the combat HUD's ATB bar and log with the replay jog dial.
+        Screen = new UiScreen(IsReplay ? "UI/CombatReplay.(WindowScreen).xdb" : "UI/CombatScreen-Heavy.(WindowScreen).xdb");
         AddChild(Screen);
         _timeViews = new CombatTimeViews(screen, Screen);
         AddChild(_timeViews);
@@ -48,6 +49,12 @@ public partial class CombatHud : Control
 
         Log = new CombatLog(Screen);
         var bus = Screen.Bus;
+        if (IsReplay)
+        {
+            AttachReplay(bus);
+            BuildAtbIcons();
+            return;
+        }
         bus.On("Combat_Defend", _screen.CmdDefend);
         bus.On("Combat_SpellBook", ToggleSpells);
         bus.On("Combat_Retreat", _screen.CmdSurrender);
@@ -84,6 +91,7 @@ public partial class CombatHud : Control
         UpdateAtbScroll(delta);
         UpdateStrip(delta);
         _timeViews.Update(_largeActor);
+        if (IsReplay) { UpdateReplayButtons(); return; }
         if (CombatLauncher.AtbHold is { } hold && _devHoldStage < 2)
         {
             _devClock += delta;
@@ -226,6 +234,7 @@ public partial class CombatHud : Control
     public void ShowOptions()
     {
         if (_escMenu != null) { CloseOptions(); return; }
+        if (IsReplay) { ShowReplayMenu(); return; }
         var menu = new UiScreen("UI/EscMenu.(WindowScreen).xdb") { MouseFilter = MouseFilterEnum.Stop };
         if (menu.Find("SaveBtn") is { } save) save.Enabled = false;
         // Load keeps the rule of the adventure-map menu (layout 00759d90: LoadBtn stays enabled when the menu owner's
@@ -1037,6 +1046,12 @@ public partial class CombatHud : Control
         var view = new CombatResultsView();
         view.Fill(_screen.Session.Battle.State, _screen.Session.ViewSide, winner, reason, winner is int wi ? _screen.Session.WinnerExperience(wi) : -1);
         view.Screen.Bus.On("Close", _screen.ReturnToMenu);
+        // 005836a0 (0058370f): ReplaySave is shown when the results carry a replay; it opens the Save Combat dialog (00581259).
+        if (CombatReplays.HasReplay(_screen.Session))
+        {
+            view.Screen.SetVisible("ReplaySave", true);
+            view.Screen.Bus.On("ReplaySave", () => SaveCombatDialog.Open(view.Screen));
+        }
         _resultsPanel = view.Screen;
         AddChild(view.Screen);
     }

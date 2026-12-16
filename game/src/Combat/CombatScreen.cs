@@ -65,6 +65,8 @@ public partial class CombatScreen : Control
     {
         var tree = (SceneTree)Engine.GetMainLoop();
         tree.CurrentScene?.QueueFree();
+        // Combat init (00af6fe0 → 00c585d0): the battle's replay saver (not for a replay being watched).
+        if (session is not ReplayCombatSession && !CombatReplays.HasReplay(session)) CombatReplays.Record(session);
         var screen = new CombatScreen(session);
         tree.Root.AddChild(screen);
         tree.CurrentScene = screen;
@@ -2859,6 +2861,12 @@ public partial class CombatScreen : Control
     /// <summary>Stock combat key bindings (input_a2.cfg sections combat_screen / combat_screen_tactic).</summary>
     bool HandleKey(InputEventKey k)
     {
+        if (Session is ReplayCombatSession)
+        {
+            if (!k.Pressed || k.Echo) return false;
+            if (Hud.EscMenuOpen && k.Keycode is Key.Escape or Key.E) { Hud.CloseEscMenu(); return true; }
+            return !Hud.EscMenuOpen && Hud.ReplayKey(k);
+        }
         if (!k.Pressed || k.Echo || k.CtrlPressed) return false;
         bool tactics = Session.Battle.State.Phase == BattlePhase.Tactics;
         // esc_menu section: close_menu 'ESC' / 'E' while the in-game menu is open.

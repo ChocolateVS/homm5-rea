@@ -42,6 +42,7 @@ public partial class MainMenuScreen : UiScreen
         Campaign.CampaignMenu.Attach(this); // Single Player → Campaign / mission selection
         if (panel == "SinglePlayer") Campaign.CampaignMenu.RefreshSetup(this);
         Bus.On("hot_seat", () => ShowOnly("HotSeatSubMenu", Panels));
+        AttachLoadReplay();
         // Hot-seat duel: preset choice on the stock duel options window, then a local battle.
         Bus.On("duel_mode_hotseat", () =>
         {
@@ -115,4 +116,18 @@ public partial class MainMenuScreen : UiScreen
     }
 
     static bool _sentDevMessages;
+
+    /// <summary>
+    /// The LoadReplay submenu (006924b0): Back (load_replay_back → state 3, Options again), Combat Replay
+    /// (replay_combat, 00692150 → the combat replay list, kind 5, mode 0). GAP: Movie Maker (start_movie_maker,
+    /// 00692200: the same list opening the replay screen in mode 1, the camera editor) and Dialog Replay
+    /// (replay_dialog, 00691fa0: the dialog scene list, kind 7) are not built; their buttons are disabled.
+    /// </summary>
+    void AttachLoadReplay()
+    {
+        Bus.On("load_replay_back", () => UiNavigator.Goto("options"));
+        Bus.On("replay_combat", () => Combat.CombatReplays.OpenList(this));
+        foreach (var off in new[] { "MovieMakerBtn", "LoadDialogBtn" })
+            if (Find(off) is { } b) b.Enabled = false;
+    }
 }

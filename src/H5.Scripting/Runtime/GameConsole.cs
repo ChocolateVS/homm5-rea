@@ -34,6 +34,8 @@ public static partial class GameConsole
 
     /// <summary>The key-binding commands (bind / unbind / bindsection) for the input layer; null = ignored.</summary>
     public static Action<string>? BindingCommand;
+    /// <summary>The combat screen's console commands (name lower-case, arguments); true = handled.</summary>
+    public static Func<string, List<string>, bool>? CombatCommand;
 
     public static void Print(string line)
     {
@@ -101,6 +103,8 @@ public static partial class GameConsole
                 BindingCommand?.Invoke(line);
                 return;
         }
+        // The combat screen's commands (replay_save, 0053eda0; registered by 0054ba40 / 0054c2f0).
+        if (CombatCommand?.Invoke(name.ToLowerInvariant(), words.Skip(1).ToList()) == true) return;
         // The adventure screen's developer / cheat commands (GameConsole.Cheats.cs).
         if (AdventureCommand(name.ToLowerInvariant(), words.Skip(1).ToList())) return;
         var value = BaseLibrary.ConsoleVar(name);

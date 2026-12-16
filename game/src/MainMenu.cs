@@ -54,6 +54,8 @@ public partial class MainMenu : Control
         UiNavigator.Register("wait", () => new DuelWaitScreen());
         UiNavigator.Register("triplewait", () => new TripleDuelWaitScreen());
         UiNavigator.Register("options", () => new OptionsScreen());
+        // Options → Combat Replay (0075bfb0, code 10): the main menu's LoadReplay submenu (00695290 case 10).
+        UiNavigator.Register("loadreplay", () => new MainMenuScreen("LoadReplay"));
         UiNavigator.Register("credits", () => new FrontEnd.CreditsScreen());
         UiNavigator.Register("hotseatduel", () => new Combat.HotseatDuelScreen());
         UiNavigator.Register("hotseattriple", () => new Combat.TripleHotseatDuelScreen());

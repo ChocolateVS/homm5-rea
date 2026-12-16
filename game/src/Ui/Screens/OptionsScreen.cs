@@ -5,4 +5,4 @@ namespace H5Reborn.Ui.Screens;
 /// (game/src/Options/GameOptionsScreen), returning to <paramref name="returnTo"/> on Back.
 /// </summary>
 public partial class OptionsScreen(string returnTo = "mainmenu")
-    : Options.GameOptionsScreen(() => UiNavigator.Goto(returnTo));
+    : Options.GameOptionsScreen(() => UiNavigator.Goto(returnTo), () => UiNavigator.Goto("loadreplay"));

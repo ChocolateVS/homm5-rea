@@ -18,7 +18,8 @@ namespace H5Reborn.Save;
 public partial class SaveLoadScreen : UiScreen
 {
     /// <summary>Save / Load (UI/Save, UI/Load) and LoadCampaign (UI/LoadCampaign, CLoadScreen&lt;SCampaignHeaderInfo&gt;, 007f9480 type 6).</summary>
-    public enum Mode { Save, Load, LoadCampaign }
+    /// <summary>LoadCombatReplay: the combat replay list (ID_LOADCOMBATREPLAYSCREEN 007fa140, list kind 5).</summary>
+    public enum Mode { Save, Load, LoadCampaign, LoadCombatReplay }
 
     readonly Mode _mode;
     readonly AdventureScreen? _game;
@@ -58,7 +59,7 @@ public partial class SaveLoadScreen : UiScreen
     }
 
     public SaveLoadScreen(Mode mode, AdventureScreen? game, byte[]? thumbnail, Action close, bool network = false, Action<SaveEntry>? onLoad = null, bool hotSeat = false)
-        : base(mode switch { Mode.Save => "UI/Save.(WindowScreen).xdb", Mode.LoadCampaign => "UI/LoadCampaign.(WindowScreen).xdb", _ => "UI/Load.(WindowScreen).xdb" })
+        : base(mode switch { Mode.Save => "UI/Save.(WindowScreen).xdb", Mode.LoadCampaign => "UI/LoadCampaign.(WindowScreen).xdb", Mode.LoadCombatReplay => "UI/LoadCombatReplay.(WindowScreen).xdb", _ => "UI/Load.(WindowScreen).xdb" })
     {
         _network = network || game?.Session.IsRemote == true;
         _hotSeat = hotSeat || game?.Session.IsHotSeat == true;
@@ -103,7 +104,7 @@ public partial class SaveLoadScreen : UiScreen
             (_network || (e.Header.Kind == SaveKind.HotSeat) == _hotSeat)).ToList();
         _list.SetEntries(_entries);
         int index = select != null ? _entries.FindIndex(e => e.FileName == select) : -1;
-        _list.Select(index >= 0 ? index : _mode == Mode.Load && _entries.Count > 0 ? 0 : -1);
+        _list.Select(index >= 0 ? index : _mode is Mode.Load or Mode.LoadCombatReplay && _entries.Count > 0 ? 0 : -1);
         if (_mode == Mode.Save && _edit != null && _edit.Value.Length == 0 && _game != null)
             _edit.Value = _game.Session.Map.Name;
         ShowInfo();
@@ -159,7 +160,7 @@ public partial class SaveLoadScreen : UiScreen
                 sn.SetValue("namevalue", h?.Name ?? "");
             }
         }
-        else if (Find("mapname") is { } mapname) { mapname.Visible = h != null; mapname.SetValue("mapname", h?.MapName ?? ""); }
+        else if (Find("mapname") is { } mapname) { mapname.Visible = h != null && _mode != Mode.LoadCombatReplay; mapname.SetValue("mapname", h?.MapName ?? ""); }
         _shot.Texture = null;
         if (e != null && e.Header.HasThumbnail && ExternalSource == null)
         {
@@ -214,8 +215,9 @@ public partial class SaveLoadScreen : UiScreen
         else
         {
             Row("count", "playerscount", h.Players.ToString(), h.Players >= 0);
-            Row("gametype", "gametype", (UiGameRoot.RelatedText("game_type", h.Kind == SaveKind.Campaign ? "campain_game_type" : $"game_type_{GameType(h.Kind)}") ?? "").Trim());
-            Row("mapsize", "mapsize", (UiGameRoot.RelatedText("map_sizes", $"size{Math.Max(0, h.MapSize)}") ?? "").Trim());
+            bool replay = _mode == Mode.LoadCombatReplay;   // GAP: the replay list's own info rows (arena type / size) are not ported
+            Row("gametype", "gametype", (UiGameRoot.RelatedText("game_type", h.Kind == SaveKind.Campaign ? "campain_game_type" : $"game_type_{GameType(h.Kind)}") ?? "").Trim(), !replay);
+            Row("mapsize", "mapsize", (UiGameRoot.RelatedText("map_sizes", $"size{Math.Max(0, h.MapSize)}") ?? "").Trim(), !replay);
             Row("difficulty", "difficulty", CustomGameScreen.DifficultyName(h.Difficulty), h.Difficulty >= 0);
             Row("mapdescr", "mapdescription", h.MapDescription);
         }
