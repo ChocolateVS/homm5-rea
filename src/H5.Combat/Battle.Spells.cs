@@ -371,14 +371,6 @@ public sealed partial class Battle
         return Math.Max(0, c + adjust);
     }
 
-    internal bool CanCastWarcry(HeroState h, SpellDef sp)
-    {
-        if (sp.School != "MAGIC_SCHOOL_WARCRIES") return true;
-        // The spell record's RequiredHeroLevel (2 / 6 / 11 in the data), the learning gate of CanLearnSpell; whether the
-        // exe tests it again at cast time is not traced (GAP, docs/rules/audit/manual_sweep.md; was a fixed table).
-        return h.Level >= sp.RequiredHeroLevel;
-    }
-
     // ------------------------------------------------------------------ commands
 
     bool _scriptCast;
@@ -424,7 +416,8 @@ public sealed partial class Battle
             if (Actor.HeroSide(c.ActorId) != c.Side) return "not your hero";
             if ((_scriptCast ? CheckHeroPresent(c, out var h) : CheckHeroActive(c, out h)) is { } e) return e;
             if (!HeroSpells(h).Contains(sp.Id)) return "spell not known";
-            if (!CanCastWarcry(h, sp)) return "hero level too low for this warcry";
+            // No hero-level test at cast time: the spell record's RequiredHeroLevel (+0x8c) has one reader in the exe,
+            // the learning gate 00b4b8c0 (00b4b914); the cast check 00982010 sends a warcry to 009be2a0 (targets only).
             var wand = WandFor(h, sp.Id, c.Wand);
             if (c.Wand && wand == null) return "no wand charge";
             int cost = wand != null ? 0 : HeroManaCost(h, sp);

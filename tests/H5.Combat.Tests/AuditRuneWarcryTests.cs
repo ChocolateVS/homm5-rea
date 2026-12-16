@@ -125,22 +125,28 @@ public class AuditRuneWarcryTests(GameDataFixture f)
         }
     }
 
-    // The warcry hero-level gate is the spell record's RequiredHeroLevel (stock 2 / 6 / 11, MMH 5.5 0), not the fan
-    // manual's fixed 2 / 6 / 11 table (which kept MMH 5.5's re-circled warcries from low-level heroes).
+    // The warcry hero-level gate is the spell record's RequiredHeroLevel (stock 2 / 6 / 11, MMH 5.5 0) at learning only
+    // (00b4b8c0 reads record +0x8c; no other reader in the exe): the combat cast check 00982010 → 009be2a0 does not test
+    // the hero's level, so a level-1 hero who knows a warcry (a map script, a preset) can cast it.
     [Fact]
-    public void WarcryHeroLevelIsTheSpellRecords()
+    public void WarcryHeroLevelIsNotTestedAtCastTime()
     {
         var b = new Battle(f.Db, Setup(new[] { ("CREATURE_FOOTMAN", 10) }, new[] { ("CREATURE_PEASANT", 10) }));
         var h = b.State.Heroes[0];
-        var cries = f.Db.Spells.Values.Where(sp => sp.School == "MAGIC_SCHOOL_WARCRIES").ToList();
-        Assert.NotEmpty(cries);
-        foreach (var sp in cries)
+        var sp = f.Db.Spells.Values.Where(s => s.School == "MAGIC_SCHOOL_WARCRIES").OrderByDescending(s => s.RequiredHeroLevel).First();
+        h.Level = 1;
+        h.Mana = 100;
+        h.Spells.Add(sp.Id);
+        b.Begin();
+        for (int i = 0; i < 50 && b.State.Active != Actor.Hero(0); i++)
         {
-            h.Level = Math.Max(1, sp.RequiredHeroLevel);
-            Assert.True(b.CanCastWarcry(h, sp), sp.Id);
-            h.Level = 1;
-            Assert.Equal(sp.RequiredHeroLevel <= 1, b.CanCastWarcry(h, sp));
+            var step = b.GetLegalActions();
+            if (step == null) break;
+            b.Apply(step.IsHero ? new WaitCmd(step.Actor) { Side = b.SideToAct!.Value } : new DefendCmd(step.Actor) { Side = b.SideToAct!.Value });
         }
+        Assert.Equal(Actor.Hero(0), b.State.Active);
+        var la = b.GetLegalActions()!;
+        Assert.Contains(la.Spells, o => o.Spell == sp.Id);
     }
 
     // exe FUN_009bdbd0: army rage per warcry level ×Voice of Rage, Call of Blood level·perLevel·m, + hero level for War Leader.

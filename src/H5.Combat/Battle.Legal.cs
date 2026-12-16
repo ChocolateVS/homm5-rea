@@ -55,7 +55,7 @@ public sealed partial class Battle
             foreach (var (id, wandEntry) in HeroSpells(h).Select(x => (x, false)).Concat(DuplicateWandEntries(h).Select(x => (x, true))))
             {
                 var sp = Db.Spell(id);
-                if (sp == null || !CanCastWarcry(h, sp)) continue;
+                if (sp == null) continue;
                 if (id == AvatarOfDeathSpell && AvatarOfDeathRefusal(h) != null) continue;
                 bool wand = WandFor(h, id, wandEntry) != null;
                 int cost = wand ? 0 : HeroManaCost(h, sp);
