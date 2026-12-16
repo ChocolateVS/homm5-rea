@@ -15,6 +15,7 @@ Never invent behaviour: anything not traced is a GAP row in the relevant ledger 
   file over main's dropped other helpers' lines three times), adds the attribution trailer, then moves main by compare-and-swap.
   Exit 1 = refused: merge main's current file into yours by hand, re-test, rerun. Exit 3 = lost the race: rerun (re-test with
   `tools/dev/quick.sh --base <new main>` first if the new commits touch your files). Audit any commit: `tools/dev/cas-check.sh <commit> <its base>`.
+- Protocol bumps: if main bumped `Protocol.Version` (A -> M) while you bumped it (A -> P), cas.sh renumbers yours to M+(P-A) (your `/// n:` doc lines after main's, "protocol n"/"Version n" in the message; it prints what it changed); other numbers you wrote (ledger lines, tests) are yours to fix. Self-test: `tools/dev/cas-selftest.sh`.
 - Shared files (src/H5.Adventure/DeterminismSuite.cs goldens, ledger summary counts, docs/USER_REPORTS.md): edit them on top of
   main's current file. Goldens: run the determinism suite on BOTH data sets
   (stock via `-s tests/stock.runsettings`, MMH55 via `H5_GAME_DIR="G:/HoMM 5 - Tribes of the East (5.5)"`).
