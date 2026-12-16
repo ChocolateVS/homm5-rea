@@ -636,6 +636,19 @@ public sealed class MissionDriver
             H.Apply(new AddPlayerMoneyCmd(new[] { 500, 500, 500, 500, 500, 500, 200000 }) { Player = Me });
             var r = H.Apply(new BuildCmd(town.Object, b) { Player = Me });
             Note($"build {b} in {m.Groups[1].Value} for the script: {(r.Ok ? "ok" : r.Error)}");
+            // The grail building needs the Tear of Asha in the town (00cd0e20: the visiting or garrisoned hero carries it):
+            // the bearer is walked in, as a player would (MMH C1M5: Isabell digs the Grail, Dummar builds it).
+            if (!r.Ok && b == "TB_GRAIL"
+                && G.S.Heroes.FirstOrDefault(h => h.Alive && h.Owner == Me && h.InTown != town.Object
+                    && (h.Artifacts.Contains(Adventure.Engine.Adventure.GrailArtifact) || h.Backpack.Contains(Adventure.Engine.Adventure.GrailArtifact))) is { } bearer)
+            {
+                var o = G.Map.Objects[town.Object];
+                if (WalkTo(bearer, o.ActiveTiles.FirstOrDefault(o.Pos), null))
+                {
+                    r = H.Apply(new BuildCmd(town.Object, b) { Player = Me });
+                    Note($"{bearer.Id} brought the Tear of Asha to {m.Groups[1].Value}: build {b} {(r.Ok ? "ok" : r.Error)}");
+                }
+            }
         }
     }
 
