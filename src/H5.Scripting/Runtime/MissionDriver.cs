@@ -223,9 +223,9 @@ public sealed class MissionDriver
             if (parts.Length < 2 || parts[1].Length == 0 || !int.TryParse(parts[0], out int type)) continue;
             if (type is TriggerTypes.RegionEnterAndStop or TriggerTypes.RegionEnterWithoutStop or TriggerTypes.ObjectTouch
                 or TriggerTypes.ObjectCapture or TriggerTypes.HeroTouch or TriggerTypes.TownHeroDeploy)
-                if (ByName(parts[1]) is { } t && !(t is RegionTarget rt && Losing(rt.Region))) list.Add(t);
+                if (ByName(parts[1]) is { } t && !(t is RegionTarget rt && (Losing(rt.Region) || Premature(rt.Region)))) list.Add(t);
         }
-        foreach (var r in H.Data.Regions.Where(r => (r.EnterAndStop.Length > 0 || r.EnterWithoutStop.Length > 0) && !Losing(r)))
+        foreach (var r in H.Data.Regions.Where(r => (r.EnterAndStop.Length > 0 || r.EnterWithoutStop.Length > 0) && !Losing(r) && !Premature(r)))
             list.Add(new RegionTarget("R:" + r.Name, r));
         foreach (var o in G.Map.Objects.Where(o => o.Name.Length > 0 && H.Data.ObjectTriggers.ContainsKey(o.Uid)))
             if (ByName(o.Name) is { } t) list.Add(t);
@@ -243,7 +243,7 @@ public sealed class MissionDriver
         if (G.S.Grail is { } grail && !G.S.GrailFound && Regex.IsMatch(_src, "GRAIL|GRAAL|[Gg]rail|[Gg]raal"))
             list.Add(new GrailTarget("G:grail", grail));
         // Names in the script.
-        foreach (var s in Literals()) if (ByName(s) is { } t && !(t is RegionTarget rt && Losing(rt.Region))) list.Add(t);
+        foreach (var s in Literals()) if (ByName(s) is { } t && !(t is RegionTarget rt && (Losing(rt.Region) || Premature(rt.Region)))) list.Add(t);
         if (stuck >= 2)
         {
             foreach (var o in G.Map.Objects.Where(o => o.Kind is ObjectKind.Artifact))
@@ -346,6 +346,40 @@ public sealed class MissionDriver
             if (lose) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// A region whose enter handler takes over a reserve hero (UnreserveHero / SetObjectOwner "X") that another still armed
+    /// region's handler has yet to put on the map (DeployReserveHero "X"): not a target before that one has run (MMH C6M4:
+    /// "region1" → RaelagTalks before "deploy" → DeployDungeonArmy unreserved an undeployed Raelag, "Object Raelag not
+    /// exists", and the later DeployReserveHero failed — the exe would break the same way; a player meets "deploy" first).
+    /// A driver ordering heuristic on the handlers' text, dropped once the driver is stuck.
+    /// </summary>
+    bool Premature(MapRegion r)
+    {
+        if (_stuck >= 2 || HandlerBody(r) is not { } body) return false;
+        foreach (Match m in Regex.Matches(body, @"\b(?:UnreserveHero|SetObjectOwner)\s*\(\s*[""']([^""']+)[""']"))
+        {
+            string x = m.Groups[1].Value;
+            if (G.S.Heroes.Any(h => h.Alive && h.DefId == x)) continue;
+            foreach (var o in H.Data.Regions)
+                if (o != r && TriggerRegion(o) && HandlerBody(o) is { } ob && Regex.IsMatch(ob, @"\bDeployReserveHero\s*\(\s*[""']" + Regex.Escape(x) + @"[""']"))
+                    return true;
+        }
+        return false;
+    }
+
+    /// <summary>The body of the map-script function a region's enter trigger runs (the script's Trigger() or the editor's).</summary>
+    string? HandlerBody(MapRegion r)
+    {
+        foreach (int type in new[] { TriggerTypes.RegionEnterAndStop, TriggerTypes.RegionEnterWithoutStop })
+        {
+            string? fn = H.World.Triggers.TryGetValue($"{type}|{r.Name}", out var f) ? f : type == TriggerTypes.RegionEnterAndStop ? r.EnterAndStop : r.EnterWithoutStop;
+            if (string.IsNullOrEmpty(fn)) continue;
+            var m = Regex.Match(_src, @"function\s+" + Regex.Escape(fn) + @"\s*\((.*?)(?=\n\s*function\s|\z)", RegexOptions.Singleline);
+            if (m.Success) return m.Groups[1].Value;
+        }
+        return null;
     }
 
     HashSet<string>? _mustSurvive;
