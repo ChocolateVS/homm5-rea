@@ -33,6 +33,7 @@ public class XmlFloatScanTests
         ["game/src/Game.cs"] = "command line",
         ["game/src/Adventure/CustomGameScreen.cs"] = "command line",
         ["game/src/AdvNet/AdvNetDevDriver.cs"] = "command line (dev)",
+        ["game/src/Dev/GcCensus.cs"] = "command line (dev)",
         ["game/src/Cinematics/CinematicsDevArgs.cs"] = "command line (dev)",
         ["game/src/Combat/CombatCamera.cs"] = "command line (dev)",
         ["game/src/Combat/CombatLauncher.cs"] = "command line (dev)",
