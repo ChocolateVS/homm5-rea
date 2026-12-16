@@ -137,4 +137,32 @@ public class AuditGatingTests(GameDataFixture f)
         Assert.All(cells, c => Assert.Contains(b.State.Units.Where(u => u.Alive && u.Kind == UnitKind.Creature),
             u => Math.Max(Math.Abs(u.Pos.X - c.X), Math.Abs(u.Pos.Y - c.Y)) == 1));
     }
+    // exe FUN_008d28e0: with the think's +0x1bb (settings +0xa7, the spread strategy of 00a2fd40) the generator takes only
+    // the enemy army's units, so the ring cells around the demon's own stack drop out.
+    [Fact]
+    public void SpreadStrategyRingsOnlyTheEnemy()
+    {
+        var b = Make("CREATURE_IMP", 40, Mastery.Basic);
+        var imp = Demon(b);
+        var foes = b.State.Units.Where(u => u.Alive && u.Kind == UnitKind.Creature && u.Side != imp.Side).ToList();
+        var all = b.GatingAiCells(imp, defensive: false);
+        var spread = b.GatingAiCells(imp, defensive: false, spread: true);
+        Assert.NotEmpty(spread);
+        Assert.True(spread.Count < all.Count);
+        Assert.All(spread, c => Assert.Contains(foes, u => Math.Max(Math.Abs(u.Pos.X - c.X), Math.Abs(u.Pos.Y - c.Y)) == 1));
+    }
+
+    // The think's spread flag is the autoplacement's 00a2fd40 computation without 00a30730's human-player gate.
+    [Fact]
+    public void ThinkSpreadIsTheStrategySpread()
+    {
+        foreach (var enemy in new[] { "CREATURE_LICH", "CREATURE_FOOTMAN" })
+        {
+            var s = BattleSetup.Create(f.Db, new ArmySetup { Army = new() { new ArmySlot("CREATURE_FOOTMAN", 10) } },
+                new ArmySetup { Army = new() { new ArmySlot(enemy, 10) } }, 1, obstacles: Array.Empty<Cell>(), skipTactics: true);
+            var b = new Battle(f.Db, s);
+            Assert.Equal(ExeAutoPlacement.Strategy(f.Db, s, 0, anyHuman: true).Spread,
+                ExeAutoPlacement.Spread(b, 0, H5.Combat.AI.CombatValue.Of(b, 0)));
+        }
+    }
 }

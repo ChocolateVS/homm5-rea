@@ -111,12 +111,13 @@ public sealed partial class Battle
     /// (FUN_00b3f2f0 → FUN_00b3d010) where the caster's footprint is free in the plain occupancy map (vf 0xcc over
     /// FUN_00b3f120(0, …), the caster's own cells blocked); the list loses its duplicates (FUN_008d1010, which moves the
     /// last entry into a duplicate's place); each that passes the cast test (FUN_00982010 → <see cref="GatingCellRefusal"/>)
-    /// is a candidate. GAP-detail: the think flag +0x1bb is not modelled (taken as 0). Cells are exe anchors.
+    /// is a candidate. The think flag +0x1bb is settings +0xa7, the spread strategy of 00a2fd40
+    /// (<see cref="ExeAutoPlacement.Spread"/>). Cells are exe anchors.
     /// </summary>
-    internal List<Cell> GatingAiCells(Unit u, bool defensive)
+    internal List<Cell> GatingAiCells(Unit u, bool defensive, bool spread = false)
     {
         bool shooter = Db.Creatures.TryGetValue(u.CreatureId, out var d) && d.Shots > 0;
-        IEnumerable<Unit> units = !defensive || shooter
+        IEnumerable<Unit> units = !spread && (!defensive || shooter)
             ? S.Units.Where(o => o.Side == 0).Concat(S.Units.Where(o => o.Side == 1))
             : S.Units.Where(o => o.Side != u.Side);
         var probe = new Unit { Id = -1, Size = u.Size };

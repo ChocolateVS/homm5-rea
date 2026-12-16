@@ -42,8 +42,36 @@ public static partial class ExeAutoPlacement
 
         int enemy = 1 - side;
         bool Hidden(Unit u) => u.HasEffect(Fx.Invisible);
+        int area = AreaSum(db, b, side, out var listA, out var listB);
+        bool Ours(Unit u) => u.Side == side && !u.IsObject && !Hidden(u);
+        var our = Restricted(b, side, Ours);
+        int pA = Restricted(b, enemy, listA.Contains).Power(our);
+        int pB = Restricted(b, enemy, listB.Contains).Power(our);
+        float large = pA == 0 ? 0f : (float)((double)pB / pA);
+        return new StrategyFlags(defensive, large > Clamp01(st.EnemyLargeCreaturesMinRelativePower), SpreadOf(st, area, full));
+    }
+
+    static float Clamp01(double v) => v < 0 ? 0f : v > 1 ? 1f : (float)v;
+
+    static bool SpreadOf(CombatAiStats st, int area, CombatValue full) =>
+        (float)((double)(float)area / full.Enemy.DamageVs(full.My)) > Clamp01(st.EnemyAreaAttackMinRelativePower);
+
+    /// <summary>
+    /// The spread flag alone (settings +0xa7, read by the combat think as +0x1bb: the gating generator 008d28e0 then takes
+    /// only the enemy army's units), as 00a2fd40 sets it at the top level of every think's 00a30460 — with no human-player
+    /// gate (that is 00a30730's, the autoplacement's) — on the think's start value.
+    /// </summary>
+    public static bool Spread(Battle b, int side, CombatValue full) =>
+        SpreadOf(CombatAiStats.Load(b.Db), AreaSum(b.Db, b, side, out _, out _), full);
+
+    /// <summary>The enemy's area-attack sum A of 00a2fd40 (0x00a2ff30..0x00a301b6) and its lists A / B (see <see cref="Strategy"/>).</summary>
+    static int AreaSum(GameDatabase db, Battle b, int side, out HashSet<Unit> listA, out HashSet<Unit> listB)
+    {
+        var s = b.State;
+        int enemy = 1 - side;
+        bool Hidden(Unit u) => u.HasEffect(Fx.Invisible);
         var enemies = s.Living.Where(u => u.Side == enemy && !u.IsObject && !u.IsWarMachine && !Hidden(u)).ToList();
-        var listA = new HashSet<Unit>(); var listB = new HashSet<Unit>();
+        listA = new HashSet<Unit>(); listB = new HashSet<Unit>();
         int area = 0;
         foreach (var c in enemies)
         {
@@ -63,17 +91,7 @@ public static partial class ExeAutoPlacement
             if (c.Has("ABILITY_PACK_DIVE") || c.Has("ABILITY_DEATH_CLOUD")) area += HalfDamage(b, c);
         }
         if (s.Heroes[enemy].Present) area += b.AiSpellPotential(null, s.Heroes[enemy], 4, areaOnly: true);
-
-        bool Ours(Unit u) => u.Side == side && !u.IsObject && !Hidden(u);
-        var our = Restricted(b, side, Ours);
-        int pA = Restricted(b, enemy, listA.Contains).Power(our);
-        int pB = Restricted(b, enemy, listB.Contains).Power(our);
-        float large = pA == 0 ? 0f : (float)((double)pB / pA);
-        float spread = (float)((double)(float)area / full.Enemy.DamageVs(full.My));
-        static float Clamp01(double v) => v < 0 ? 0f : v > 1 ? 1f : (float)v;
-        return new StrategyFlags(defensive,
-            large > Clamp01(st.EnemyLargeCreaturesMinRelativePower),
-            spread > Clamp01(st.EnemyAreaAttackMinRelativePower));
+        return area;
     }
 
     /// <summary>chop((float)count · (float)(min + max) · 0.5f) with min / max the stack's damage (vf 0x1ec / 0x1f0, floats).</summary>

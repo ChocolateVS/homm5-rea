@@ -409,7 +409,7 @@ public sealed partial class OriginalBattleAI : ISteppedBattleAI
                     break;
                 case Battle.AbilityTargeting.Cell when ab.Ability == Ab.Gating:
                     // FUN_008d28e0: the ring cells around the field's units (Battle.GatingAiCells).
-                    foreach (var cell in b.GatingAiCells(s.Unit(la.Actor)!, Defensive(b, side, start)))
+                    foreach (var cell in b.GatingAiCells(s.Unit(la.Actor)!, Defensive(b, side, start), ExeAutoPlacement.Spread(b, side, start)))
                         list.Add(Spell(b, new UseAbilityCmd(la.Actor, ab.Ability, null, cell) { Side = side }, ab.Ability, Array.Empty<Unit>(), $"{ab.Ability}@{cell.X},{cell.Y}"));
                     break;
                 case Battle.AbilityTargeting.Cell:
