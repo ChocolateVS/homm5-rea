@@ -279,3 +279,19 @@ Code: `game/src/Hero/HeroScreen.Artifacts.cs`, `src/H5.Adventure/Engine/Adventur
 | Army faces | ArmyWnd, 005f8050: entries with an icon fill CreatureFace.1.. in order (CreatureIconPlace texture, CreaturesNumber num_of_creatures = count; count −1 → the entry's text (roughAmounts word) or UNKNOWN_CREATURES_NUMBER); the remaining faces keep their frame with the icon hidden and an empty number | same | FIXED |
 | Monster window | 005fc420: Info (Name, ObjectInfo) always; full page: one stack → MonsterFace (MonsterFaceHolder = icon) + MonstersAmount, several → ArmyWnd faces; courage / danger / ghosts_info by the record's flags | same (ghosts not shown) | FIXED |
 | More icon | 005f61d0: TOOLTIP_MORE_WND_ID (CommonAdvObjTooltip/MoreIcon: 19×24, HIGH_END / HIGH_END, position −5 / −5) cloned as the child "MoreIcon" after the arrange (vf 0x1c); the window grows by the icon's vf 0x50 Y position + height (19 px, vf 8 → vf 4) and the icon is placed by its own alignment (00a4d570); a second call with the icon present does nothing, add = 0 removes it and shrinks the window. 005f87c0 calls it on either page with add = record vf 0x24 ‖ 0x38 ‖ 0x48 ‖ 0x4c (attributes, army, favored enemy, ghosts); 005fc420 (monster) always with add = 1. Other callers: 005f9e40, 005fd400, 005fdd50 (hero skill tooltip), 00671fa0, 00672720, combat 00572be0 / 00574790 | `AdvTooltip.MoreIcon` (hero, town, monster always; common objects with an army); `UiWindow.AppendedToGathering` in `UiLayout.Gather`; capture scratchpad uigap4/shots/tt_monster.png | FIXED (adventure windows; the other callers' tooltips not checked) |
+
+## Adventure screen sweep (uiM4, 2026-12-17)
+
+Screenshot sweep of the in-game adventure screens (A2M1, `--skip-dialog-scenes --adventure-auto-close`). Stopped early: the
+heavy.sh queue (2 slots, long campaign runs) let only two Godot runs through in ~3 h. A dev change that makes `--adventure-open=`
+take a timed list (`hero@2,kingdom@6.5,…` plus `spellbook`, closed with `--key=Escape@s`) so one run covers many dialogs was
+written but not built or committed (kept as a patch in the uiM4 scratch folder); redo it for the next sweep.
+
+| Item | Original (evidence) | Ours | Status |
+|---|---|---|---|
+| Adventure HUD, stock 1920×1080 | UI/AdventureScreen-Heavy | resource bar, minimap frame (black = unexplored), hero/town panel, button wheel: no overlap, clipping or missing icon seen | MATCH (visual only) |
+| Hero screen (single hero), stock 1920×1080 | UI/HeroScreen3 | "Experience:" drawn over the "Attributes" header: the data's own placement (see "HeroInfo Experience: label" above) | MATCH |
+| Adventure HUD and hero screen at 1024×768; both on MMH 5.5 | — | not looked at | GAP |
+| Town screen, marketplace, tavern (town) | UI/TownScreen, UI/Marketplace, UI/TavernScreen | not looked at in this sweep | GAP |
+| Trading (hero meeting), kingdom overview, quest log / objectives, puzzle map, adventure spellbook | UI/HeroScreen3 (meet), UI/MissionBox, UI/PuzzleMap, UI/SpellBook | not looked at in this sweep | GAP |
+| System (Esc) menu, in-game save / load, end-of-turn and new-week boxes | UI/Save, common boxes | not looked at in this sweep | GAP |
