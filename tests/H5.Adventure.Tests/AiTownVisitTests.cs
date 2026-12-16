@@ -257,6 +257,36 @@ public class AiTownVisitTests(Fixture f)
     }
 
     [SkippableFact]
+    public void An_allied_town_stay_buys_no_creatures_and_a_foreign_one_runs_nothing()
+    {
+        // 009c4710: 00a85030 (same team) or return at once (0x009c4887); in an allied town (player vf 0x2c ≠ town vf
+        // 0xbc) the purchase 00cde4c0 is skipped (0x009c4a60 → 0x009c4aae), the Blacksmith 009c3b00 still runs.
+        var (g, h, t) = HeroOutsideOwnTown(f);
+        int me = g.Current.Index;
+        Assert.True(g.Apply(new MoveHeroCmd(h.Id, g.EntranceOf(t)) { Player = me }).Ok);
+        var other = g.S.Players.First(p => p.Index != me);
+        t.Owner = other.Index;
+        t.Built["TB_BLACKSMITH"] = 1;
+        for (int i = 0; i < 7; i++) g.Current.Purse[i] = 200000;
+        h.Ballista = h.FirstAidTent = h.AmmoCart = false;
+        // 00cdef70's arrangement (shooters first) runs in an allied town too, so compare the stacks, not the slots.
+        var army = h.Army.Where(s => s != null).Select(s => (s!.Creature, s.Count)).OrderBy(x => x.Creature).ToList();
+        var ai = new OriginalAdventureAI();
+
+        other.Team = g.Current.Team + 1;
+        ai.TownStayForTest(g, h, t);
+        Assert.Equal(30, t.Available[0]);
+        Assert.Equal(200000, g.Current.Purse[Purse.Gold]);
+        Assert.False(h.Ballista || h.FirstAidTent || h.AmmoCart);
+
+        other.Team = g.Current.Team;
+        ai.TownStayForTest(g, h, t);
+        Assert.Equal(30, t.Available[0]);
+        Assert.Equal(army, h.Army.Where(s => s != null).Select(s => (s!.Creature, s.Count)).OrderBy(x => x.Creature).ToList());
+        Assert.Equal(h.Ballista || h.FirstAidTent || h.AmmoCart, g.Current.Purse[Purse.Gold] < 200000);
+    }
+
+    [SkippableFact]
     public void The_siege_estimate_counts_a_fortress_guard_post_for_the_defender()
     {
         // 00bc3af0 siege with a town defender: 00cd0a30's Guard Post pair goes to the defender's 004ea5c0, whose 004ea220

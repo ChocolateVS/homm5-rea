@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Map;
 using H5.Adventure.State;
 
@@ -81,7 +82,8 @@ public sealed partial class OriginalAdventureAI
             bool ok = sim.Apply(new Engine.BuildCmd(t.Object, "TB_GRAIL") { Player = player }).Ok;
             sim.S.CurrentPlayer = was;
             if (!ok) continue;
-            double gain = PlayerValue(sim, st, diff, player) - (double)before;
+            // 0x00bc75ab..0x00bc75b2: FILD qword after − the double before, chopped to 24 bits.
+            double gain = X87.AddExact(PlayerValue(sim, st, diff, player), -(double)before);
             if (v <= gain) v = gain;
         }
         return v;

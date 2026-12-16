@@ -85,6 +85,9 @@ public class AiTownSpecialTests(Fixture f)
         Assert.NotEqual(MicroEffect.Wounding, a.Effects[0].Effect);
         Assert.Null(h.Army[1]!.Artifact);
         Assert.Equal(purse, g.Current.Purse.R);
+        // 0x00bc5039..0x00bc5209: shell = {1, 3, 4, 2}[(creature + count + order index) & 3]; the gremlins come first.
+        int n = g.Core.Creatures["CREATURE_GREMLIN"].Number;
+        Assert.Equal(new[] { 1, 3, 4, 2 }[(n + 20 + 0) & 3], a.Shell);
 
         h.Army[0]!.Artifact = null;
         h.Skills.RemoveAll(s => s.SkillId == Engine.Adventure.ArtificerSkill);

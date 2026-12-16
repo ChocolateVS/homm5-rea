@@ -95,6 +95,11 @@ public sealed class AdventureAiStats
     public double SiegeShootersCoef { get; init; }
     public double SiegeFlyerCoef { get; init; }
 
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameDatabase, AdventureAiStats> Cache = new();
+
+    /// <summary>The stats of <paramref name="db"/>, loaded once per database.</summary>
+    public static AdventureAiStats For(GameDatabase db) => Cache.GetValue(db, Load);
+
     public static AdventureAiStats Load(GameDatabase db)
     {
         var s = db.Stats;

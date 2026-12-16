@@ -59,13 +59,14 @@ public sealed partial class OriginalAdventureAI
                                  x.AiPartner == h.Id));
 
     /// <summary>
-    /// Hire score (FUN_0086aa50): over the limit only a hero the AI settings mark (forced, coefficient 10.0) counts;
+    /// Hire score (FUN_0086aa50): over the limit only a hero of the AI information's notice list (player vf 0x28 → vf
+    /// 0x88 = 00c28230 at 0x0086aac9: <see cref="PlayerState.AiNoticeHeroes"/>, strong heroes that left the player)
+    /// counts, and such a hero has coefficient 10.0 (00e22a78) instead of the race's;
     /// hv = hero value (FUN_004eae60) · coef[race]; per own town (index order; settings: AI hiring enabled there, the
     /// player's and the town's hiring filters; not <see cref="TownInDanger"/>; the hire check 004f4570 without money):
     /// total = hire price at the town + the tavern's cost when the town has none (then the tavern must be buildable
     /// today), which must be affordable; s = f · hv / (resource value of total + 1), f = 1 for a hero of the town's race,
     /// else 0.1; the best s wins, the later town on ties (s ≥ best).
-    /// UNVERIFIED-detail: "forced" (settings vf 0x88) is taken as the hero being in the AI filter's allowed names.
     /// </summary>
     (double Score, TownState Town, bool Tavern, bool Forced)? HireScore(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff,
         List<TownState> towns, string id, double[] coef, bool overLimit)
@@ -74,7 +75,7 @@ public sealed partial class OriginalAdventureAI
         var def = g.Heroes[id];
         int ri = Array.IndexOf(TownTypes, def.Town);
         if (ri < 0) return null;
-        bool forced = me.AiHireFilter.AllowedHeroes.Contains(id);
+        bool forced = me.AiNoticeHeroes?.Contains(id) == true;
         if (overLimit && !forced) return null;
         double c = forced ? 10.0 : coef[ri];
         var sim = Simulation(g);

@@ -490,6 +490,7 @@ public sealed partial class Adventure
         bool log = true, string? reason = null)
     {
         if (log) LogHeroBeaten(h, winner, toTavern: true);
+        NoticeLeavingHero(h);   // 004fe770 at 0x004fe841 / 004fe890 at 0x004fe961
         var p = PlayerByIndex(h.Owner);
         if (surrender && ransom)
         {

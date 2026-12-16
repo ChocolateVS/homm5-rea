@@ -281,10 +281,11 @@ public sealed partial class OriginalAdventureAI
                     ExchangeArtifacts(g, st, h, null, real: true);
                     yield return AiPhase.Within;
                 }
-                // A hero in an own town buys creatures (009c4710 step 6), at an own external dwelling too (004e6d30 case 5).
-                if (h.Alive && h.InTown != -1 && g.S.Town(h.InTown) is { } shop && shop.Owner == me)
+                // A hero in an own or allied town: the town stay 009c4710 (it buys creatures only in an own one, step 6);
+                // at an own external dwelling the purchase (004e6d30 case 5).
+                if (h.Alive && h.InTown != -1 && g.S.Town(h.InTown) is { } shop && g.SameTeam(shop.Owner, me))
                 {
-                    InOwnTown(g, st, diff, h, shop);
+                    TownStay(g, st, diff, h, shop);
                     // The exchanges there may change the hero's role (a supplier that left its army becomes a collector).
                     if (h.AiRole != 0) roles[h.Id] = (HeroRole)h.AiRole;
                     if (h.Garrisoned) break;
@@ -303,7 +304,7 @@ public sealed partial class OriginalAdventureAI
     }
 
     /// <summary>
-    /// The AI's part of a hero's stay in an own town (exe FUN_009c4710, run by the enter-town command 0042ce30 for a
+    /// The AI's part of a hero's stay in an own or allied town (exe FUN_009c4710, run by the enter-town command 0042ce30 for a
     /// computer player (player vf 0x18c) and by CAIRevisitTownCmd 00428640), in the exe's order: the town's creature
     /// transformer (00cdef70, <see cref="TownCreatureTransforms"/>); the Arcane Forge (00bc4e80,
     /// <see cref="ForgeMicroArtifacts"/>); the creature favoured
@@ -316,12 +317,28 @@ public sealed partial class OriginalAdventureAI
     /// (vf 0x34) → the town's build (vf 0x6c = 00cd4a40), which itself needs the garrison hero or the visitor to carry
     /// the Tear of Asha (hero vf 0xa4) and takes it (vf 0xa8) — our <see cref="Engine.BuildCmd"/> with the same checks.
     /// The flag [ESP+0x1c] (0x009c47a3..0x009c47ec) goes to 00cdef70, 00bc4e80 and the dwelling build.
-    /// GAP-details: 009c4710 also runs in an allied town (00a85030: there 00cdef70, 00bc4e80, the Avenger choice, the
-    /// upgrades 009c4130, the Blacksmith 009c3b00, the artifact merchant), ours only in an own one.
+    /// A town not allied with the hero's player (00a85030 at 0x009c4887: world vf 0x68 players, vf 0x14 teams) ends it at
+    /// once; in an allied town (player vf 0x2c ≠ town vf 0xbc, [ESP+0x6c]) only 00cdef70, 00bc4e80, the Avenger choice,
+    /// the hero's upgrades 009c4130, the Blacksmith 009c3b00 and the artifact merchant 009c3130 run (none of them tests
+    /// the owner). Outside a simulation (world vf 0x138, [ESP+0x13]) the hero's army value 004eaaa0 is taken before
+    /// (0x009c48a3) and after (0x009c4c27): when it grew (strictly, 0x009c4c4d..0x009c4c5a) a collector (vf 0x2bc = 2)
+    /// that passes the supplier test 00c5af30 with its partner becomes its supplier (vf 0x2c4(3, partner)).
     /// </summary>
-    void InOwnTown(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
+    void TownStay(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t)
     {
-        if (t.Owner == h.Owner && !BuildBlocked(g, t, diff) && t.Level("TB_GRAIL") < 1
+        if (!g.SameTeam(t.Owner, h.Owner)) return;
+        bool own = t.Owner == h.Owner;
+        long before = g.IsSimulation ? 0 : ArmyValue(g, st, h.Army, h);
+        StayParts(g, st, diff, h, t, own);
+        if (!h.Alive || g.IsSimulation) return;
+        if (ArmyValue(g, st, h.Army, h) > before && RoleOf(h) == HeroRole.Collector && h.AiPartner >= 0
+            && g.S.Hero(h.AiPartner) is { } partner && SupplierTest(g, st, h, partner, HeroRole.Collector, RoleOf(partner)))
+            h.AiRole = (int)HeroRole.Supplier;
+    }
+
+    void StayParts(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, HeroState h, TownState t, bool own)
+    {
+        if (own && !BuildBlocked(g, t, diff) && t.Level("TB_GRAIL") < 1
             && g.BuildCheck(t, "TB_GRAIL", g.Current.Purse) == BuildDenial.CanBuild)
             Send(g, new BuildCmd(t.Object, "TB_GRAIL") { Player = h.Owner });
         // The flag [ESP+0x1c]: always in a real stay; in a simulation not for a commander (vf 0x2bc = 1) with a valid
@@ -342,12 +359,13 @@ public sealed partial class OriginalAdventureAI
         // 009c4130 for the hero, then (0x009c4a3b..0x009c4a60) for the garrison hero the exchange met.
         UpgradeInTown(g, st, h, t);
         if (exchanged && gh is { Alive: true } && gh.Id != h.Id) UpgradeInTown(g, st, gh, t);
-        Purchase(g, st, t.Object, h, false);
+        // 0x009c4a60..0x009c4aa9: the purchase only in an own town.
+        if (own) Purchase(g, st, t.Object, h, false);
         BuyWarMachines(g, st, h, t, flag);
-        BuyTalismanLevel(g, h, t);
+        if (own) BuyTalismanLevel(g, h, t);
         // 009c3130: the town's artifact merchant (town vf 0x10c, alive) → FUN_00bc45a0(world, hero, market, town).
         if (h.Alive && Engine.Adventure.TownHasArtifactMerchant(t) && g.MerchantStock(t.Object).Count > 0) BuyArtifacts(g, st, h, t.Object);
-        if (!h.Garrisoned) GarrisonHeroInTown(g, st, diff, h, t);
+        if (own && !h.Garrisoned) GarrisonHeroInTown(g, st, diff, h, t);
     }
 
     /// <summary>
@@ -385,14 +403,14 @@ public sealed partial class OriginalAdventureAI
     /// Phase 0 tail (exe FUN_0086d750): for each of the player's heroes in list order whose town (hero vf 0x54 =
     /// +0x17c, the town it stands in) has it as the visitor (town vf 0x18(0)), then for each that is the garrison hero
     /// (vf 0x18(1)), a CAIRevisitTownCmd (0086e8b0; execute 00428640: hero vf 0x54 still that town → 009c4710). 009c4710
-    /// returns for a town not allied (00a85030) and buys only in an own one.
+    /// returns for a town not allied (00a85030) and buys only in an own one (<see cref="TownStay"/>).
     /// </summary>
     void RevisitTowns(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, int me)
     {
         foreach (bool garrison in new[] { false, true })
             foreach (var h in g.S.Heroes.Where(x => x.Alive && x.Owner == me && x.InTown != -1 && x.Garrisoned == garrison).ToList())
-                if (h.Alive && h.InTown != -1 && h.Garrisoned == garrison && g.S.Town(h.InTown) is { } t && t.Owner == me)
-                    InOwnTown(g, st, diff, h, t);
+                if (h.Alive && h.InTown != -1 && h.Garrisoned == garrison && g.S.Town(h.InTown) is { } t && g.SameTeam(t.Owner, me))
+                    TownStay(g, st, diff, h, t);
     }
 
     readonly Dictionary<int, int> _lastObject = new();
@@ -531,11 +549,11 @@ public sealed partial class OriginalAdventureAI
         BuyWarMachines(g, _stats, h, t, flag);
     }
 
-    /// <summary>Test hook: <see cref="InOwnTown"/>.</summary>
+    /// <summary>Test hook: <see cref="TownStay"/>.</summary>
     public void TownStayForTest(Engine.Adventure g, HeroState h, TownState t, int difficulty = 1)
     {
         _stats ??= AdventureAiStats.Load(g.Core);
-        InOwnTown(g, _stats, _stats.Difficulty[difficulty], h, t);
+        TownStay(g, _stats, _stats.Difficulty[difficulty], h, t);
     }
 
     /// <summary>Test hook: <see cref="UpgradeInTown"/>.</summary>
@@ -688,9 +706,13 @@ public sealed partial class OriginalAdventureAI
         return best;
     }
 
-    /// <summary>Exe FUN_00868a40 × FUN_004e9a80: RolesSpread[role] · (1 + level · ArmyPowerCoefBonusPerHeroLevel).</summary>
+    /// <summary>
+    /// Exe FUN_00868a40 × FUN_004e9a80: RolesSpread[role] (00866670: block +0x22c / +0x230 / +0x234, any other role
+    /// +0x238) · (1 + level · ArmyPowerCoefBonusPerHeroLevel), each x87 step chopped to 24 bits (FILD level, FMUL the
+    /// float coefficient, FADD the double 1.0 at 00e12e00; then FMUL the role factor).
+    /// </summary>
     public static double SpreadWeight(AdventureAiStats st, AdventureDifficulty diff, HeroRole role, HeroState h) =>
-        st.RoleSpread[(int)role - 1] * (1 + h.Level * diff.ArmyPowerCoefBonusPerHeroLevel);
+        X87.Mul(st.RoleSpread[(int)role - 1], X87.AddExact(X87.Mul(h.Level, diff.ArmyPowerCoefBonusPerHeroLevel), 1.0));
 
     /// <summary>
     /// The next hero to act (exe FUN_00869770): among the player's heroes not finished this turn, the one with the

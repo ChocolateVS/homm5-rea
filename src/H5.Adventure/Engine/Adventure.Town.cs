@@ -595,6 +595,7 @@ public sealed partial class Adventure
     void HeroDeath(HeroState h, string reason)
     {
         if (BagRemove(h, GrailArtifact) || h.Artifacts.Remove(GrailArtifact)) ObjEventGrailLost(h);
+        NoticeLeavingHero(h);   // 0x004fe718
         GiveStartingArmy(h, full: false);
         h.TavernHold = false;
         h.InTown = -1;

@@ -298,7 +298,7 @@ public sealed partial class OriginalAdventureAI
     /// </summary>
     void BuyWarMachines(Engine.Adventure g, AdventureAiStats st, HeroState h, TownState t, bool flag)
     {
-        if (!h.Alive || t.Owner != h.Owner || g.Player(h.Owner) is not { } p) return;
+        if (!h.Alive || g.Player(h.Owner) is not { } p) return;
         int me = h.Owner;
         if (t.Level("TB_BLACKSMITH") < 1)
         {

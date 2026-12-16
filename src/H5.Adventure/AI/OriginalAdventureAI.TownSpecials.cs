@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.Engine;
 using H5.Adventure.State;
 using H5.Core.Data;
@@ -116,8 +117,10 @@ public sealed partial class OriginalAdventureAI
     /// ties) is recorded. The snapshot is restored (the forge purchase too); a recorded effect is then made for real by
     /// 00bc40b0(world, slot, world vf 0x138) on a new artifact: the trade, the effect, the copy onto the stack — no
     /// payment and no command (00b60320's branch only builds the artifact's name, c0ae80, and frees it).
-    /// GAP-detail: the real artifact's +0x1c field = {1, 3, 4, 2}[(stack +0x1c + stack +0x20 + order index) &amp; 3] is not
-    /// modelled (ours has no such field).
+    /// The real artifact's shell (+0x1c, <see cref="MicroArtifact.Shell"/>) = {1, 3, 4, 2}[(stack +0x1c creature (types.xml
+    /// CreatureType) + stack +0x20 count + order index) &amp; 3] (0x00bc5039..0x00bc5059, table [ESP+0x78], 0x00bc5209).
+    /// x87: V0 is FILD → FSTP double (exact); each trial's V1 − V0 is FILD qword − double, chopped to 24 bits by the FSUB
+    /// (0x00bc514e..0x00bc5152), and compared (strict, FCOM / TEST AH 0x41) with the best so far, stored as that float.
     /// </summary>
     void ForgeMicroArtifacts(Engine.Adventure g, AdventureAiStats st, HeroState h, TownState t, bool flag)
     {
@@ -128,10 +131,12 @@ public sealed partial class OriginalAdventureAI
         var order = Enumerable.Range(0, h.Army.Length).Where(i => h.Army[i] is { Count: > 0 })
             .Select(i => (Slot: i, Value: StackValue(g, st, h.Army[i]!, h)))
             .OrderByDescending(x => x.Value).ThenByDescending(x => x.Slot).Select(x => x.Slot).ToList();
-        foreach (int slot in order)
+        for (int i = 0; i < order.Count; i++)
         {
+            int slot = order[i];
             if (h.Army[slot] is not { Count: > 0 } s || !g.CanCarryMicroArtifact(s.Creature)) continue;
             double v0 = (double)(StackValue(g, st, s, h) + ResourceValue(g, me, p.Purse));
+            int shell = ForgeShells[((g.Core.Creatures.TryGetValue(s.Creature, out var cd) ? cd.Number : -1) + s.Count + i) & 3];
             var sim = Simulation(g);
             if (sim.S.Hero(h.Id) is not { } sh || sim.S.Town(t.Object) is not { } stn) return;
             if (!BuyForge(sim, stn, me)) return;
@@ -142,14 +147,17 @@ public sealed partial class OriginalAdventureAI
                 var sim2 = Simulation(sim);
                 if (sim2.S.Hero(h.Id) is not { } h2) continue;
                 if (!ForgeEffect(sim2, h2, new MicroArtifact(), (MicroEffect)e, slot)) continue;
-                double d = (double)(StackValue(sim2, st, h2.Army[slot]!, h2) + ResourceValue(sim2, me, sim2.Player(me)!.Purse)) - v0;
+                double d = X87.AddExact(StackValue(sim2, st, h2.Army[slot]!, h2) + ResourceValue(sim2, me, sim2.Player(me)!.Purse), -v0);
                 if (bestD < d) { bestD = d; best = (MicroEffect)e; }
             }
             if (best == MicroEffect.None) continue;
             // The recording call on the snapshot (00bc51c2) starts from the trial's state, so it records exactly `best`.
-            ForgeEffect(g, h, new MicroArtifact(), best, slot);
+            ForgeEffect(g, h, new MicroArtifact { Shell = shell }, best, slot);
         }
     }
+
+    /// <summary>The shell table of FUN_00bc4e80 ([ESP+0x78..0x84]).</summary>
+    static readonly int[] ForgeShells = { 1, 3, 4, 2 };
 
     static bool TownHasForge(TownState t) =>
         t.Type == "TOWN_ACADEMY" && t.Level(Engine.Adventure.ArcaneForgeBuilding) >= 1;

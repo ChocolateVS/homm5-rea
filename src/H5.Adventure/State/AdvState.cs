@@ -164,6 +164,14 @@ public sealed class PlayerState
     public List<int> AiHiringDisabledTowns = new();
     /// <summary>AllowHeroHiringByRaceForAI / AllowHiringOfHeroForAI (AI info +0x13c).</summary>
     public HeroFilter AiHireFilter = new();
+    /// <summary>
+    /// The AI information's list of strong heroes that left the player (CPlayerAIInformation +0x128..+0x130, at most two,
+    /// hero definition ids; filled by vf 0x80 = 00c288a0 from 004fc7f0, emptied of a hero who joins by vf 0x8c from
+    /// 004fea50, read by the hire score 0086aa50 through vf 0x88 = 00c28230). Null when empty, so it is written only
+    /// once used.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? AiNoticeHeroes;
     /// <summary>AllowPlayerTavernRace / AllowPlayerTavernHero: heroes generated in this player's taverns (player +0x644).</summary>
     public HeroFilter TavernFilter = new();
     /// <summary>SetPlayerHeroesCountNotForHire (player +0x610): hiring allowed while heroes &lt; max − this.</summary>

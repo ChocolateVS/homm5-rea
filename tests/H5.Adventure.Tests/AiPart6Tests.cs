@@ -100,6 +100,53 @@ public class AiPart6Tests(Fixture f)
         Assert.True(g.S.GrailFound || g.S.Holes.Contains(g.S.Grail!.Value), $"value {state.Value}, probability {state.Probability}");
     }
 
+    [SkippableFact]
+    public void A_strongest_hero_who_leaves_goes_on_the_notice_list_and_off_it_when_he_joins()
+    {
+        // 004fc7f0 (0x004fe718, the death / dismiss): the leaving hero is one of the two highest 004eae60 values →
+        // AI information vf 0x80 (00c288a0); 004fea50 → vf 0x8c takes a joining hero out; 0086aa50 reads vf 0x88.
+        var g = f.NewGame("A2M13");
+        var p = g.Current;
+        var h = g.S.Heroes.First(x => x.Alive && x.Owner == p.Index);
+        h.Experience = 500000;
+        Require.That(g.CanDismiss(h), "a dismissable hero");
+        Assert.Null(p.AiNoticeHeroes);
+        Assert.True(g.Apply(new DismissHeroCmd(h.Id) { Player = p.Index }).Ok);
+        Assert.Equal(new[] { h.DefId }, p.AiNoticeHeroes);
+        var other = g.S.Heroes.First(x => x.Alive && x.Owner != p.Index && x.Owner >= 0);
+        p.AiNoticeHeroes!.Add(other.DefId);
+        g.ScriptSetHeroOwner(other, p.Index);
+        Assert.Equal(new[] { h.DefId }, p.AiNoticeHeroes);
+    }
+
+    [SkippableFact]
+    public void Player_value_grail_part_is_the_stored_value_times_the_open_share()
+    {
+        // 004ea180: ftol(value · (p + (1 − p) · n / 36)), p = ftol(probability); 0 before the first puzzle phase, 1
+        // without the world's puzzle (no grail).
+        var g = f.NewGame("A2M13");
+        var st = AdventureAiStats.Load(f.Core);
+        var p = g.Current;
+        var ai = new OriginalAdventureAI();
+        var diff = st.Difficulty[Math.Clamp(g.S.Difficulty, 0, 3)];
+        Require.That(g.S.Grail != null, "a map with a grail");
+        Assert.Equal(0, ai.GrailPart(g, p.Index));
+        ExploreAll(p);
+        VisitAllObelisks(g, p);
+        ai.SolvePuzzleMap(g, st, diff, p.Index);
+        var state = ai.GrailState(p.Index)!;
+        int n = g.PuzzlePiecesOpen(p);
+        state.Value = 1000;
+        state.Probability = 0.5;
+        // All 36 pieces open: 36 · 0.027777777777777776 = 0.99999999999999994 chops to 0.99999994f, so 999.
+        Assert.Equal(36, n);
+        Assert.Equal(999, ai.GrailPart(g, p.Index));
+        state.Probability = 1.0;
+        Assert.Equal(1000, ai.GrailPart(g, p.Index));
+        g.S.Grail = null;
+        Assert.Equal(1, ai.GrailPart(g, p.Index));
+    }
+
     [Fact]
     public void A_hero_on_its_remembered_target_forgets_it_instead_of_moving_onto_its_own_tile()
     {

@@ -21,9 +21,55 @@ public sealed partial class Adventure
 
     long HeroListKey(HeroState h) => h.ListKey != 0 ? h.ListKey : ((long)S.Heroes.IndexOf(h) << 10) + 1023;
 
+    /// <summary>
+    /// A hero leaving its player (004fc7f0, from the death 004fe5b0 at 0x004fe718, the flight 004fe770 at 0x004fe841 and
+    /// the surrender 004fe890 at 0x004fe961, before the hero is taken off the list): the two heroes of the player's list
+    /// with the highest hero value 004eae60 (a strictly higher value takes the first place and moves the first down; else
+    /// a value above the second's, or no second yet, takes the second); when the leaving hero is one of them, the player
+    /// has its AI information (+0x1f4) and the world is not a simulation (vf 0x138), the AI information's vf 0x80
+    /// (00c288a0): the hero goes before the last listed hero whose value is below his (scanning down from the end), only
+    /// at place 0 or 1, the list is cut to two and its counter +0x134 cleared.
+    /// GAP-detail: the counter's tick (vf 0x84 = 00c28730, empties the list from its second tick on) has no caller found.
+    /// </summary>
+    void NoticeLeavingHero(HeroState h)
+    {
+        if (IsSimulation || PlayerByIndex(h.Owner) is not { } p) return;
+        var st = AI.AdventureAiStats.For(Core);
+        var list = PlayerHeroList(h.Owner);
+        if (!list.Contains(h)) list.Add(h);
+        HeroState? best = null, second = null;
+        long bv = 0, sv = 0;
+        foreach (var x in list)
+        {
+            long v = AI.OriginalAdventureAI.HeroValue(this, st, x);
+            if (best == null || v > bv) { second = best; sv = bv; best = x; bv = v; }
+            else if (second == null || sv < v) { second = x; sv = v; }
+        }
+        if (best != h && second != h) return;
+        long hv = AI.OriginalAdventureAI.HeroValue(this, st, h);
+        var notice = p.AiNoticeHeroes ??= new List<string>();
+        int at = notice.Count;
+        for (int i = notice.Count - 1; i >= 0; i--)
+            if (S.Heroes.Find(x => x.DefId == notice[i]) is { } e && AI.OriginalAdventureAI.HeroValue(this, st, e) < hv) at = i;
+        if (at >= 2) return;
+        notice.Insert(at, h.DefId);
+        if (notice.Count > 2) notice.RemoveRange(2, notice.Count - 2);
+    }
+
+    /// <summary>A hero who joins the player leaves its AI information's notice list (004fea50 → vf 0x8c = 00c286c0).</summary>
+    void NoticeJoiningHero(HeroState h)
+    {
+        if (PlayerByIndex(h.Owner) is { AiNoticeHeroes: { } n } p)
+        {
+            n.Remove(h.DefId);
+            if (n.Count == 0) p.AiNoticeHeroes = null;
+        }
+    }
+
     /// <summary>A hero re-joining a player from his old state slot: placed after every hero who joined before him.</summary>
     void RejoinHeroList(HeroState h)
     {
+        NoticeJoiningHero(h);
         long b = (long)S.Heroes.Count << 10;
         h.ListKey = b + 1 + S.Heroes.Count(x => x != h && x.ListKey > b && x.ListKey < b + 1023);
     }

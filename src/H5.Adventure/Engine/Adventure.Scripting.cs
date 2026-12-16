@@ -627,8 +627,9 @@ public sealed partial class Adventure
     /// <summary>SetObjectOwner on a hero: transfers the hero to another player (-1 = neutral not allowed).</summary>
     public void ScriptSetHeroOwner(HeroState h, int player)
     {
-        if (h.Owner != player) RejoinHeroList(h);
+        bool joins = h.Owner != player;
         h.Owner = player;
+        if (joins) RejoinHeroList(h);
         RevealAround(h);
         Emit(new HeroHired(h.Id, h.DefId, -1));
     }

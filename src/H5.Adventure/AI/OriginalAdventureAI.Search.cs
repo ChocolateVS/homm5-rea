@@ -481,9 +481,9 @@ public sealed partial class OriginalAdventureAI
         // here; the visit (00cd1010) of an allied town queues the enter-town command (00609580, execute 0042ce30), whose
         // tail runs the AI's town stay 009c4710 for a computer owner (player vf 0x18c) — purchase included, in the
         // simulation too.
-        if (o.Kind == ObjectKind.Town && sim.S.Hero(h.Id) is { Alive: true } vh && vh.InTown == o.Index && sim.S.Town(o.Index) is { } vt && vt.Owner == h.Owner &&
+        if (o.Kind == ObjectKind.Town && sim.S.Hero(h.Id) is { Alive: true } vh && vh.InTown == o.Index && sim.S.Town(o.Index) is { } vt && sim.SameTeam(vt.Owner, h.Owner) &&
             sim.Player(h.Owner) is { Human: false } && sim.S.Battle == null && sim.S.Choice == null)
-            InOwnTown(sim, st, diff, vh, vt);
+            TownStay(sim, st, diff, vh, vt);
         // A friendly hero of the same player: the AI's meeting message 004e6d30 case 0x28 runs the exchange FUN_00c5ad90
         // in the simulation too (only its log is skipped there); its role updates (FUN_00c5ab30) count for the after
         // value and are rolled back with the simulation (the roles are the copy's heroes').

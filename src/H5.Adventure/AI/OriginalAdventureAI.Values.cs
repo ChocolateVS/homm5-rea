@@ -1,3 +1,4 @@
+using H5.Core.Numerics;
 using H5.Adventure.State;
 using H5.Combat;
 using H5.Core.Data;
@@ -203,8 +204,7 @@ public sealed partial class OriginalAdventureAI
 
     /// <summary>
     /// Player value (exe FUN_004eb790): resources + daily income value × IncomeMultiplier + Σ hero estimates + Σ town
-    /// values + the grail part (FUN_004ea180).
-    /// GAP-detail: the grail part (puzzle map pieces × the weights object vf 0x34 / 0x4c) is not ported (0).
+    /// values + the grail part (FUN_004ea180, <see cref="GrailPart"/>).
     /// </summary>
     public long PlayerValue(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, int player)
     {
@@ -213,7 +213,27 @@ public sealed partial class OriginalAdventureAI
         r += ResourceValue(g, player, g.ExpectedIncome(p)) * st.IncomeMultiplier;
         foreach (var h in g.S.Heroes) if (h.Alive && h.Owner == player) r += HeroEstimate(g, st, h);
         foreach (var t in g.S.Towns) if (t.Owner == player) r += TownValue(g, st, diff, t, player);
-        return r;
+        return r + GrailPart(g, player);
+    }
+
+    /// <summary>
+    /// The grail part of the player value (exe FUN_004ea180(world, player)): 1 without the world's puzzle (world vf
+    /// 0x108 = +0x124, made with the map's grail by 009960e0 → 00a7fc50); else, with the player's AI information (player
+    /// vf 0x28: the stored guess probability vf 0x34 and grail value vf 0x4c, <see cref="GrailSearchState"/>, both 0
+    /// before the player's first puzzle phase) and the open pieces n (puzzle vf 0 = 00a7f8c0):
+    /// ftol(value · (p + (1 − p) · n · 0.027777…)) with p = ftol(probability), every step chopped to 24 bits
+    /// (0x004ea1d0..0x004ea210; 00e18588 = 1/36 and 00e12e00 = 1.0 as doubles).
+    /// </summary>
+    public long GrailPart(Engine.Adventure g, int player)
+    {
+        if (g.S.Grail == null) return 1;
+        var state = GrailState(player);
+        double prob = state?.Probability ?? 0.0, value = state?.Value ?? 0.0;
+        long p = (long)prob;
+        int n = g.Player(player) is { } pl ? g.PuzzlePiecesOpen(pl) : 0;
+        float x = X87.Mul(n, 1.0 / 36.0);
+        float t = X87.AddExact(X87.Mul(X87.AddExact(1.0, -p), x), p);
+        return (long)X87.Mul(value, t);
     }
 
     /// <summary>
