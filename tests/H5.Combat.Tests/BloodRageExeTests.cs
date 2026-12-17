@@ -27,6 +27,23 @@ public class BloodRageExeTests(GameDataFixture f)
 
     double D(Battle b, string key) => b.Db.Stats.Get(K + key);
 
+    /// <summary>008a2c20 → 008a16b0: no rage at all without an army hero that has HERO_SKILL_DEMONIC_RAGE (hero vf 0x290(0xac)),
+    /// whatever the stack's abilities — MMH 5.5 duel preset 21 puts a Ranger (Hero3C, no Blood Rage) at the head of an orc army.</summary>
+    [Fact]
+    public void NoRageWithoutTheHerosBloodRageSkill()
+    {
+        var b = f.Duel("CREATURE_GOBLIN", 100, "CREATURE_FOOTMAN", 10);
+        var g = Rage(b, 0);
+        b.State.Heroes[0].Skills = new() { new SkillEntry("HERO_SKILL_OFFENCE", Mastery.Expert) };
+        Assert.Equal(0, b.AddRage(g, 100, action: true));
+        b.State.Heroes[0].Present = false;
+        Assert.Equal(0, b.AddRage(g, 100));
+        Assert.Equal(0, g.RagePoints);
+        b.State.Heroes[0].Present = true;
+        b.State.Heroes[0].Skills = new() { new SkillEntry(Sk.BloodRage, Mastery.Basic) };
+        Assert.Equal(100, b.AddRage(g, 100));
+    }
+
     /// <summary>008a2c6c..008a2cc8: under Hypnotize an own action gives ActionRPUnderHypnotize, other gains nothing, losses stay.</summary>
     [Fact]
     public void HypnosisReplacesActionsAndBlocksGains()

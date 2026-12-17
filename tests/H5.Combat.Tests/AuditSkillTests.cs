@@ -131,6 +131,7 @@ public class AuditSkillTests(GameDataFixture f)
         var h = s.Heroes[0];
         h.Specialization = "";
         h.Perks.RemoveAll(p => p is "HERO_SKILL_POWER_OF_BLOOD" or "HERO_SKILL_ABSOLUTE_RAGE" or "HERO_SKILL_MEMORY_OF_OUR_BLOOD");
+        GiveBloodRage(h);
         h.Perks.Add("HERO_SKILL_MEMORY_OF_OUR_BLOOD");
         if (absolute) h.Perks.Add("HERO_SKILL_ABSOLUTE_RAGE");
         gob.RagePoints = 0;
@@ -144,6 +145,12 @@ public class AuditSkillTests(GameDataFixture f)
         }
     }
 
+    /// <summary>008a16b0: the rage gain needs the army hero's HERO_SKILL_DEMONIC_RAGE.</summary>
+    static void GiveBloodRage(HeroState h)
+    {
+        if (h.SkillLevel(Sk.BloodRage) == H5.Core.Data.Mastery.None) h.Skills.Add(new H5.Core.Data.SkillEntry(Sk.BloodRage, H5.Core.Data.Mastery.Basic));
+    }
+
     // exe 008ab4a3..008ab51f: player +0x1c8 (towns with ability 0x2c, Pile of Skulls) · PileOfOurFoes_StartRPBonus
     // (RPGStats +0x4a0) at the battle start, outside the hero block, through the rage gain.
     [Fact]
@@ -155,6 +162,7 @@ public class AuditSkillTests(GameDataFixture f)
         var h = s.Heroes[0];
         h.Specialization = "";
         h.Perks.RemoveAll(p => p is "HERO_SKILL_POWER_OF_BLOOD" or "HERO_SKILL_ABSOLUTE_RAGE" or "HERO_SKILL_MEMORY_OF_OUR_BLOOD");
+        GiveBloodRage(h);
         s.PileOfSkulls[0] = 2;
         gob.RagePoints = 0;
         b.Begin();

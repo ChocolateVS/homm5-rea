@@ -28,6 +28,7 @@ public class X87SitesTests(GameDataFixture f)
         if (!gob.Abilities.Contains("ABILITY_DEMON_RAGED")) gob.Abilities.Add("ABILITY_DEMON_RAGED");
         var h = b.State.Heroes[0];
         h.Present = true; h.Specialization = "";
+        h.Skills = new() { new H5.Core.Data.SkillEntry(Sk.BloodRage, H5.Core.Data.Mastery.Basic) };   // 008a16b0 needs the skill
         h.Perks.Add(Sk.Bloodfire);
         float coef = (float)f.Db.Stats.Get("combat/Creatures/Stronghold/DemonRage/RPCoefPowerOfBlood", 1.5);
         int before = gob.RagePoints;

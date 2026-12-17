@@ -1669,7 +1669,8 @@ public sealed partial class Battle
 
     /// <summary>
     /// The rage gain (exe FUN_008a2c20, rage interface vf 0x7c) — returns the points actually added. Nothing for a stack
-    /// without Blood Rage (008a16b0) or for 0 points. A hypnotized or seduced stack (effects 0x14 / 0x148) gets
+    /// without Blood Rage (008a16b0 = <see cref="AiBloodRage"/>: also none when the army has no hero or its hero lacks
+    /// HERO_SKILL_DEMONIC_RAGE, e.g. MMH 5.5 duel preset 21's Ranger Hero3C with an orc army) or for 0 points. A hypnotized or seduced stack (effects 0x14 / 0x148) gets
     /// ActionRPUnderHypnotize instead for its own actions and nothing from positive events (losses still apply); then
     /// RPCoefUnderBerserk while berserk (0x12) and RPCoefPowerOfBlood with Power of Blood (0xb8), each trunc(chop(rp · coef))
     /// (008a2d1e..008a2d9b), then + ((level − 1) / LevelDivisor) · PerDividedLevel + Base when the army hero carries the
@@ -1681,7 +1682,7 @@ public sealed partial class Battle
     /// </summary>
     internal int AddRage(Unit u, int rp, bool action = false)
     {
-        if (!u.Alive || !u.Has(Ab.DemonRaged) || rp == 0) return 0;
+        if (!u.Alive || !AiBloodRage(u) || rp == 0) return 0;
         var h = HeroOf(u);
         const string k = "combat/Creatures/Stronghold/DemonRage/";
         if (u.HasEffect("SPELL_HYPNOTIZE") || u.HasEffect(H5.Combat.Fx.Seduced))

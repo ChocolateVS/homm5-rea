@@ -140,8 +140,9 @@ public static class ProtocolInfo
     /// Death Wail hits the banshees' allies in range too (00b3d960).
     /// 74: Master of Ice freezes only on a hit of at least 1 damage (004e6600).
     /// 75: Refresh Rune (hero ability REFRESH_RUNE, 00984a00 case 0x103) restores one used rune of a stack.
-    /// 76: Entangling Roots end when the treant starts a move or dies, or the rooted stack moves (00a6df20).</summary>
-    public const int Version = 76;
+    /// 76: Entangling Roots end when the treant starts a move or dies, or the rooted stack moves (00a6df20).
+    /// 77: no Blood Rage points without an army hero that has HERO_SKILL_DEMONIC_RAGE (008a2c20 → 008a16b0).</summary>
+    public const int Version = 77;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
