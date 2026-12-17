@@ -744,7 +744,7 @@ public sealed partial class Battle
                 for (int i = 0; i < hit.Count; i++)
                 {
                     var v = hit[i].V;
-                    int dealt = double.IsNaN(hit[i].D) ? 0 : ApplySpellDamageFinal(v, baseDef, amounts[i], side, false);
+                    int dealt = double.IsNaN(hit[i].D) ? (lastSpellAmount = 0) : ApplySpellDamageFinal(v, baseDef, amounts[i], side, false);
                     if (v.Alive) SpellSideEffects(id, v, m, power, hero, first: true, side, victims.Count, dealt);
                 }
                 break;
@@ -1017,9 +1017,14 @@ public sealed partial class Battle
     int DealSpellDamage(Unit t, SpellDef sp, double dmg, int side, bool ignoreResist, HeroState? hero = null, Mastery mastery = Mastery.None,
         bool rollLuck = true)
     {
+        lastSpellAmount = 0;
         if (!t.Alive) return 0;
         return SpellDamageFinal(t, sp, dmg, side, ignoreResist, hero, rollLuck) is double d ? ApplySpellDamageFinal(t, sp, d, side, ignoreResist) : 0;
     }
+
+    /// <summary>The integer damage of the last spell hit before Enchanted Obsidian turns it into healing (the amount the
+    /// exe's riders get: 0097dec0..0097dee2 / 004e6600 skip a hit of 0).</summary>
+    int lastSpellAmount;
 
     /// <summary>The damage a spell would deal to <paramref name="t"/> after protection, luck and chains (null: none).</summary>
     double? SpellDamageFinal(Unit t, SpellDef sp, double dmg, int side, bool ignoreResist, HeroState? hero, bool rollLuck = true)
@@ -1054,7 +1059,9 @@ public sealed partial class Battle
 
     int ApplySpellDamageFinal(Unit t, SpellDef sp, double dmg, int side, bool ignoreResist)
     {
+        lastSpellAmount = 0;
         if (!t.Alive) return 0;
+        lastSpellAmount = Math.Max(0, (int)Math.Floor(dmg));
         // Enchanted Obsidian: magical damage heals instead (p.174) — exe flush FUN_008d7f40 test (sweep 16).
         if (EnchantedObsidianHeals(t, sp.Id))
         {
@@ -1109,8 +1116,9 @@ public sealed partial class Battle
             AddEffect(t, new Effect { Id = H5.Combat.Fx.DeepFreeze, Value = v, Remaining = 1, SourceSide = side });
         }
         if (hero == null) return;
-        if (hero.HasPerk(Sk.MasterIce) && id is "SPELL_ICE_BOLT" or "SPELL_FROST_RING" or "SPELL_DEEP_FREEZE")
+        if (hero.HasPerk(Sk.MasterIce) && id is "SPELL_ICE_BOLT" or "SPELL_FROST_RING" or "SPELL_DEEP_FREEZE" && lastSpellAmount >= 1)
         {
+            // 004e6600 returns at once for a damage below 1 (and Ice Bolt's 0097dee2 skips a total of 0): no freeze.
             // exe 004e6600 (004e66b2..004e672a): ticks = FISTP (chop) of 00a2d700 · EmpoweredIceFreezeDuration (RPGStats
             // +0x7a4, float) / n in extended precision; the effect 0xc9 lasts those ticks (as turns: ticks / turn length).
             float len = (float)SpellTurnLength();

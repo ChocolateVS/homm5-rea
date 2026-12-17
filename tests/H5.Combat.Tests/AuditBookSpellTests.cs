@@ -134,4 +134,34 @@ public class AuditBookSpellTests(GameDataFixture f)
         int ticks = (int)Math.Truncate((double)len * (float)b.Db.Stats.Get("combat/HeroSkills/EmpoweredIceFreezeDuration", 0.3));
         Assert.Equal((double)(float)(ticks / len), fr!.Remaining, 6);
     }
+    /// <summary>
+    /// 004e6600 returns before the freeze when the damage handed to it is below 1 (Ice Bolt's 0097dee2 skips a total of 0
+    /// altogether): a bolt that deals nothing does not freeze.
+    /// </summary>
+    [Fact]
+    public void MasterOfIceNeedsDamage()
+    {
+        var b = Started(f, 4);
+        var h = b.State.Heroes[0];
+        h.Perks.Add(Sk.MasterIce);
+        h.Spells = new() { "SPELL_ICE_BOLT" };
+        h.Mana = 999;
+        var enemy = b.State.Units.First(u => u.Alive && b.Controller(u) == 1 && !u.IsWarMachine);
+        enemy.Count = 5000;
+        enemy.Abilities.AddRange(new[] { Ab.MagicProof25, Ab.MagicProof50, Ab.MagicProof75 });
+        enemy.Abilities.Sort(StringComparer.Ordinal);
+        h.SpellPower = 0;
+        h.Skills.Clear();
+        h.Perks.Clear();
+        h.Perks.Add(Sk.MasterIce);
+        enemy.Effects.Add(new Effect { Id = Fx.RuneDragonform, Remaining = 5 });
+        b.State.Heroes[1].Perks.AddRange(new[] { Sk.Protection, Sk.SapMagic, Sk.Boneward });
+        b.State.Heroes[1].SetPieces[Specials.Dwarven] = 2;
+        int count = enemy.Count, top = enemy.TopHealth;
+        b.State.Active = Actor.Hero(0);
+        var r = b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_ICE_BOLT", enemy.Id) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal((count, top), (enemy.Count, enemy.TopHealth));
+        Assert.Null(enemy.GetEffect(Fx.Frozen));
+    }
 }
