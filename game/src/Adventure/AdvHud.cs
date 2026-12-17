@@ -139,7 +139,7 @@ public partial class AdvHud : Control
     /// The map movable's vf 0x48 = 008e5120 → 008dad60: with a route (vf 0x1c), its affordable nodes (vf 0x38) + 1 must
     /// exceed 1 — the route's first step paid; without one vf 0x44 = 008e5150 → 008db210 (<c>OriginalAdventureAI.CanStep</c>).
     /// </summary>
-    static bool CanMove(H5.Adventure.Engine.Adventure g, H5.Adventure.State.HeroState h) =>
+    internal static bool CanMove(H5.Adventure.Engine.Adventure g, H5.Adventure.State.HeroState h) =>
         h.WalkPath is { Count: > 1 } wp && wp[0] == h.Pos
             ? g.StepCost(h, wp[0], wp[1], h.MovePoints) <= h.MovePoints
             : H5.Adventure.AI.OriginalAdventureAI.CanStep(g, h);

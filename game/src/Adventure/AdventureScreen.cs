@@ -544,11 +544,13 @@ public partial class AdventureScreen : Control
     }
 
     /// <summary>
-    /// 0058dff0: the first of the player's heroes (player vf 0xc0, world vf 0x100) without the +0xb 0x80 flag whose
-    /// movable interface vf 0x48 holds and that is not asleep (+0x5f0 vf 0x3c, the sleep_wake_hero set of 0058c3a0).
-    /// GAP: vf 0x48 and the 0x80 flag are not decoded; ours takes "movement points left" (as Next Hero).
+    /// 0058dff0: the first of the player's heroes (player vf 0xc0, world vf 0x100 → the CAdvMapHero) that is still a live
+    /// object (0058e04d: the top bit of the first virtual base's +4 word, taken as the Nival CObjectBase ref word's "destroyed" bit
+    /// — ours: living heroes only), whose movable (third virtual base, vtable 00e54274) vf 0x48 = 008e5120 →
+    /// 008dad60 holds (<see cref="AdvHud.CanMove"/>, as Next Hero) and that is not asleep (+0x5f0 vf 0x3c, the
+    /// sleep_wake_hero set of 0058c3a0).
     /// </summary>
-    HeroState? ReminderHero() => MyHeroes().FirstOrDefault(h => h.MovePoints > 0 && !_sleepingHeroes.Contains(h.Id));
+    HeroState? ReminderHero() => MyHeroes().FirstOrDefault(h => AdvHud.CanMove(Session.Game, h) && !_sleepingHeroes.Contains(h.Id));
 
     /// <summary>The SpellBookWindow message (00597990): in ghost mode the dispel (00604e20 cancels, 00604f80 aims 0xF2), else the book.</summary>
     public void SpellBookButton()
