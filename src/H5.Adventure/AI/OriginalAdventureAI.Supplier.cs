@@ -105,7 +105,7 @@ public sealed partial class OriginalAdventureAI
                 if (bestD < d) { bestD = d; best = i; }
             }
             if (best < 0 || PlanMove(g, st, taker, giver, best, summon) is not { } bm) break;
-            int player = (taker.Hero ?? giver.Hero)?.Owner ?? taker.Town!.Owner;
+            int player = g.Current.Index;   // the acting computer player: 00c5ad90 also takes an allied visitor (004f50e0)
             moved = true;   // 0x00cde44f: after the real 00cdd180, whatever it returned
             if (!real) ApplyMove(taker.Army, giver.Army, best, bm, summon);
             else if (summon)
@@ -213,7 +213,7 @@ public sealed partial class OriginalAdventureAI
         bool Allowed() => ga.StackCount() < 7 && ta.StackCount() > 1;
         if (!Allowed()) return;
         long v = SideEstimate(g, st, taker);
-        int player = (taker.Hero ?? giver.Hero)?.Owner ?? taker.Town!.Owner;
+        int player = g.Current.Index;   // the acting computer player: 00c5ad90 also takes an allied visitor (004f50e0)
         for (int i = 0; i < Army.Slots; i++)
         {
             if (ta[i] is not { Count: > 0 } s) continue;
@@ -271,7 +271,7 @@ public sealed partial class OriginalAdventureAI
         var army = side.Army;
         var target = Arrangement(g, army);
         var cur = Enumerable.Range(0, army.Length).ToArray();
-        int player = side.Hero?.Owner ?? side.Town!.Owner;
+        int player = g.Current.Index;
         for (int p = 0; p < target.Length; p++)
         {
             if (target[p] < 0) continue;
@@ -279,7 +279,7 @@ public sealed partial class OriginalAdventureAI
             if (q == p) continue;
             (cur[p], cur[q]) = (cur[q], cur[p]);
             if (!real) (army[p], army[q]) = (army[q], army[p]);
-            else if (!Send(g, new SwapStacksCmd(side.HeroId, side.TownId, p, side.HeroId, side.TownId, q) { Player = player }).Ok) return;
+            else if (!Send(g, new SwapStacksCmd(side.HeroId, side.TownId, p, side.HeroId, side.TownId, q) { Player = player, ByAi = true }).Ok) return;
         }
     }
 

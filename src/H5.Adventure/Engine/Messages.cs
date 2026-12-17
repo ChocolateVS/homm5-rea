@@ -179,6 +179,9 @@ public sealed record SwapStacksCmd(int FromHero, int FromTown, int FromSlot, int
     /// <summary>A caravan of the player as either army (the caravan meet screen CCaravanMeet, 0043cdb0); -1 = none.</summary>
     public int FromCaravan { get; init; } = -1;
     public int ToCaravan { get; init; } = -1;
+    /// <summary>The computer's army arrangement inside an allied hero it met (00c5ad90 from the town-hero command 004f50e0
+    /// works on the army objects; no owner test): an allied hero's army is then a side of its own.</summary>
+    public bool ByAi { get; init; }
 }
 /// <summary>
 /// The hot-seat Esc menu's Surrender (0075b040 → 0059f810(world, player, 0, surrender 1), vtable 00e0e75c; execute

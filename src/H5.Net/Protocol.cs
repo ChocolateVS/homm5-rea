@@ -148,8 +148,9 @@ public static class ProtocolInfo
     /// 81: a mutual destruction's winner gets no rewards and his hero flees (CCombat +0xf5, 00af6680).
     /// 82: Magic Attack victims in army order; luck rolls take Absolute Protection from the enemy hero (008a3ef0); Bond of Light skips Mass casts; hive targets by the cast test (00982010).
     /// 83: Howl takes Invisibility from the units on the wolves'-size footprint at the target's cell (00c558b0 flag 0).
-    /// 84: Invisibility ends when an enemy is moved or teleported next to the stack (00a6d610 → vf 0x218 = 008a4b70).</summary>
-    public const int Version = 84;
+    /// 84: Invisibility ends when an enemy is moved or teleported next to the stack (00a6d610 → vf 0x218 = 008a4b70).
+    /// 85: the computer's town heroes meet an allied visitor too (004f50e0 has no owner test; the swap 004f58e0 refuses it); its grail value starts from an active BUILD_GRAAL objective (00bc7340).</summary>
+    public const int Version = 85;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

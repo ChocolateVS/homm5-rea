@@ -46,6 +46,9 @@ public sealed partial class Adventure
     /// <summary>The command's army at this side is not an allied player's hero (a town, caravan or building is own-only).</summary>
     bool OwnSide(int hero) => hero < 0 || S.Hero(hero)?.Owner == Current.Index;
 
+    /// <summary>The side is an allied player's hero (<see cref="SwapStacksCmd.ByAi"/>).</summary>
+    bool AlliedSide(int hero) => hero >= 0 && S.Hero(hero) is { } h && Allied(h.Owner, Current.Index);
+
     Stack?[]? ArmyAt(int hero, int town, out Tile? where, int caravan = -1)
     {
         where = null;
@@ -72,7 +75,7 @@ public sealed partial class Adventure
     {
         var from = ArmyAt(c.FromHero, c.FromTown, out var wFrom, c.FromCaravan);
         var to = ArmyAt(c.ToHero, c.ToTown, out var wTo, c.ToCaravan);
-        if (from == null || to == null || !OwnSide(c.FromHero) && !OwnSide(c.ToHero)) return "invalid armies";
+        if (from == null || to == null || !OwnSide(c.FromHero) && !OwnSide(c.ToHero) && !(c.ByAi && AlliedSide(c.FromHero) && AlliedSide(c.ToHero))) return "invalid armies";
         if (wFrom is { } a && wTo is { } b && Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) > 1) return "armies are not together";
         if (c.FromSlot is < 0 or >= Army.Slots || c.ToSlot is < 0 or >= Army.Slots) return "invalid slot";
         if (ReferenceEquals(from, to) && c.FromSlot == c.ToSlot) return "same slot";

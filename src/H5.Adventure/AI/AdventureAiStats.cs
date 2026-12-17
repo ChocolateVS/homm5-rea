@@ -89,6 +89,9 @@ public sealed class AdventureAiStats
     public int ValueOfMajorArtifact { get; init; }
     public int ValueOfRelicArtifact { get; init; }
     public int ValueOfGrailMin { get; init; }
+    /// <summary>ValueOfGrailByObjective (+0x2d4) / ValueOfGrailForInstantVictory (+0x2d8), read by the grail value 00bc7340.</summary>
+    public int ValueOfGrailByObjective { get; init; }
+    public int ValueOfGrailForInstantVictory { get; init; }
     public int ValueOfHeroLevelPow2 { get; init; }
     public int ValueOfHero { get; init; }
     /// <summary>SiegeShootersCoef (+0x2e0) / SiegeFlyerCoef (+0x2f4), read by the army sum 004ea5c0.</summary>
@@ -182,6 +185,8 @@ public sealed class AdventureAiStats
             ValueOfMajorArtifact = I("ValueOfMajorArtifact", 9000),
             ValueOfRelicArtifact = I("ValueOfRelicArtifact", 12000),
             ValueOfGrailMin = I("ValueOfGrailMin", 100),
+            ValueOfGrailByObjective = I("ValueOfGrailByObjective", 10000),
+            ValueOfGrailForInstantVictory = I("ValueOfGrailForInstantVictory", 100000),
             ValueOfHeroLevelPow2 = I("ValueOfHeroLevelPow2", 1000),
             ValueOfHero = I("ValueOfHero", 250),
             SiegeShootersCoef = D("SiegeShootersCoef", 2), SiegeFlyerCoef = D("SiegeFlyerCoef", 2),

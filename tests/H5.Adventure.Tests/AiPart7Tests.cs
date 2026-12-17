@@ -232,3 +232,30 @@ static class AiPart7TestsArmy
         for (int i = 0; i < stacks.Length; i++) h.Army[i] = new Stack(stacks[i].Creature, stacks[i].Count);
     }
 }
+
+[Collection("adv")]
+public class AiGrailObjectiveTests(Fixture f)
+{
+    [Fact]
+    public void Grail_value_starts_from_an_active_build_graal_objective()
+    {
+        // 00bc7340 0x00bc73a0..0x00bc7450: the player's first active BUILD_GRAAL objective: InstantVictory (vf 0x70) →
+        // ValueOfGrailForInstantVictory at once; else ValueOfGrailByObjective replaces the minimum; no towns → 0.
+        var g = f.NewGame("A2M1");
+        int me = g.Current.Index;
+        var st = AdventureAiStats.Load(g.Core);
+        var diff = st.Difficulty[Math.Clamp(g.S.Difficulty, 0, 3)];
+        var ai = new OriginalAdventureAI();
+        double plain = ai.GrailValue(g, st, diff, me);
+        var obj = new ObjectiveRt { Name = "grail", Player = me, Kind = Engine.Adventure.KindBuildGraal, State = Engine.Adventure.ObjFailed };
+        g.S.Objectives.Add(obj);
+        Assert.Equal(plain, ai.GrailValue(g, st, diff, me));   // not active: ignored
+        obj.State = Engine.Adventure.ObjActive;
+        Assert.Equal(Math.Max(st.ValueOfGrailByObjective, plain), ai.GrailValue(g, st, diff, me));
+        Assert.True(st.ValueOfGrailByObjective > plain);
+        obj.Instant = true;
+        Assert.Equal(st.ValueOfGrailForInstantVictory, ai.GrailValue(g, st, diff, me));
+        foreach (var t in g.S.Towns.Where(t => t.Owner == me)) t.Owner = -1;
+        Assert.Equal(0.0, ai.GrailValue(g, st, diff, me));
+    }
+}

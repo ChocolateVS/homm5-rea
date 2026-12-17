@@ -111,7 +111,7 @@ public sealed partial class OriginalAdventureAI
     {
         if (t.Source is not { Alive: true } s || !t.Target.Alive) return;
         if (real)
-            Send(g, new SwapMoveArtifactCmd(s.Id, t.Target.Id, t.From, t.To, Swap: true) { Player = t.Target.Owner, ByAi = true });
+            Send(g, new SwapMoveArtifactCmd(s.Id, t.Target.Id, t.From, t.To, Swap: true) { Player = g.Current.Index, ByAi = true });
         else if (g.SwapMoveArtifactCore(s, t.Target, t.From, t.To, swap: true).Error == null)
         {
             g.SyncArtifactInstances(s);

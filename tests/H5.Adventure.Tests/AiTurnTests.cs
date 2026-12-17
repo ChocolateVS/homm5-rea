@@ -143,4 +143,38 @@ public class AiTurnTests(Fixture f)
         ai.ArrangeTownHeroes(g, st, diff, me);
         Assert.Equal(before, (gh.Garrisoned, vh.Garrisoned));
     }
+
+    [Fact]
+    public void Town_heroes_meet_an_allied_visitor_but_it_never_garrisons()
+    {
+        // 004f50e0 tests no owner (004e9280: the visitor is alive): 00c5ad90 exchanges with an allied visitor too; the swap
+        // command's execute 004f58e0 refuses a visitor whose owner is not the town's.
+        var g = f.NewGame("A2M1", 5);
+        int me = g.Current.Index;
+        var ally = g.S.Players.First(p => p.Index != me);
+        ally.Team = g.S.Players.First(p => p.Index == me).Team;
+        var t = g.S.Towns.First(x => x.Owner == me);
+        foreach (var x in g.S.Heroes.Where(x => x.InTown == t.Object)) { x.InTown = -1; x.Garrisoned = false; }
+        var gh = g.S.Heroes.First(x => x.Alive && x.Owner == me);
+        var vh = g.S.Heroes.First(x => x.Alive && x.Owner == ally.Index);
+        Array.Fill(t.Garrison, null);
+        gh.Pos = vh.Pos = t.Pos;
+        gh.InTown = vh.InTown = t.Object;
+        gh.Garrisoned = true;
+        Array.Fill(gh.Army, null);
+        Array.Fill(vh.Army, null);
+        gh.Army[0] = new Stack("CREATURE_PEASANT", 1);
+        vh.Army[0] = new Stack("CREATURE_ARCHANGEL", 10);
+        vh.Army[1] = new Stack("CREATURE_PEASANT", 5);
+        OriginalAdventureAI.SetRole(gh, HeroRole.Freelancer);
+        OriginalAdventureAI.SetRole(vh, HeroRole.Freelancer);
+        var st = AdventureAiStats.Load(g.Core);
+        var diff = st.Difficulty[Math.Clamp(g.S.Difficulty, 0, 3)];
+        string Armies() => string.Join(",", gh.Army.Live().Select(s => s.Creature + s.Count)) + "|" + string.Join(",", vh.Army.Live().Select(s => s.Creature + s.Count));
+        string before = Armies();
+        new OriginalAdventureAI().ArrangeTownHeroes(g, st, diff, me);
+        Assert.NotEqual(before, Armies());
+        Assert.True(gh.Garrisoned);
+        Assert.False(vh.Garrisoned);
+    }
 }

@@ -64,14 +64,21 @@ public sealed partial class OriginalAdventureAI
     /// TB_GRAIL (town vf 0x34(0xe) &lt; 1), the grail building is built on a snapshot of the world (vf 0x98 / quote vf
     /// 0x5c(…, 0xe, 1, 0), build vf 0x6c, rolled back with vf 8) and, when the build succeeds, a gain in the player value
     /// (004eb790, <see cref="PlayerValue"/>) at least the running value replaces it.
-    /// GAP-details: the objectives part (world vf 0x130 → the player's objectives of kind 5: none of them active (vf 0x54
-    /// = 2) with no towns → 0; vf 0x70 → ValueOfGrailForInstantVictory (+0x2d8); else ValueOfGrailByObjective (+0x2d4))
-    /// is not ported (objective states are not modelled), so the start value is always the minimum; the build is our
-    /// <see cref="Engine.BuildCmd"/> on a state copy (its checks, including the Tear of Asha in the town).
+    /// Before that the objectives (0x00bc73a0..0x00bc7450: world vf 0x130 → the player's objectives vf 0xc → those of kind
+    /// 5 = BUILD_GRAAL): the first active one (vf 0x54 = 2) decides — the player owns no town → 0.0 (00e0be18); it is
+    /// InstantVictory (vf 0x70, as 00afe310 reads it) → ValueOfGrailForInstantVictory (+0x2d8) at once, no build trial;
+    /// else the start value is ValueOfGrailByObjective (+0x2d4) instead of the minimum.
+    /// The build is our <see cref="Engine.BuildCmd"/> on a state copy (its checks, including the Tear of Asha in the town).
     /// </summary>
     public double GrailValue(Engine.Adventure g, AdventureAiStats st, AdventureDifficulty diff, int player)
     {
         double v = st.ValueOfGrailMin;
+        if (g.Objectives.FirstOrDefault(o => o.Player == player && o.Kind == Engine.Adventure.KindBuildGraal && o.State == Engine.Adventure.ObjActive) is { } obj)
+        {
+            if (!g.S.Towns.Any(t => t.Owner == player)) return 0.0;
+            if (obj.Instant) return st.ValueOfGrailForInstantVictory;
+            v = st.ValueOfGrailByObjective;
+        }
         long before = PlayerValue(g, st, diff, player);
         foreach (var t in g.S.Towns.Where(t => t.Owner == player))
         {

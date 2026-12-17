@@ -167,12 +167,14 @@ public sealed partial class OriginalAdventureAI
         {
             if (t.Owner != me || t.AiGarrisonBlocked) continue;
             var (gh, vh) = TownHeroes(g, t);
-            // GAP-detail: an allied visitor (not ours) is left alone here; the exe hands it to 00c5ad90 as well.
-            if (gh == null || vh == null || gh.Owner != me || vh.Owner != me) continue;
+            // 004f50e0 tests neither hero's owner (004e9280: the visitor exists and is alive): an allied visitor meets the
+            // garrison hero through 00c5ad90 too.
+            if (gh == null || vh == null) continue;
             HeroesMeet(g, st, gh, vh);
             if (!gh.Alive || !vh.Alive || !gh.Garrisoned || vh.Garrisoned || vh.InTown != t.Object) continue;
             long pg = AiArmyPower(g, st, diff, gh.Army.Live(), gh, 2), pv = AiArmyPower(g, st, diff, vh.Army.Live(), vh, 2);
-            if (pg < pv) Send(g, new GarrisonHeroCmd(t.Object, vh.Id, true) { Player = me });
+            // The swap command's execute 004f58e0 refuses a visitor whose owner (vf 0x2c) is not the town's (vf 0xbc).
+            if (pg < pv && vh.Owner == t.Owner) Send(g, new GarrisonHeroCmd(t.Object, vh.Id, true) { Player = me });
         }
     }
 
