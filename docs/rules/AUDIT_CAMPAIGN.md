@@ -396,6 +396,22 @@ Tear of Asha in Dummar — the engine is right), so the driver walks the Tear's 
 is the raw +0x24 (hero +0x40), no fallback — the writer of hero +0x40 is still GAP. A1C2M4: the walk's executor 004308f0 hands
 the path to the walker (+0x10) vf 0x18 with +0x24; the walker's real-time step is GAP (not ported).
 
+campaigns13: C6M4 (driver) — its 149 errors are one fault: the driver took "region1" (RaelagTalks) before "deploy"
+(DeployDungeonArmy), so UnreserveHero / SetObjectOwner("Raelag") ran on an undeployed hero ("Object Raelag not exists") and the
+later DeployReserveHero failed ("is not belong to any player"); the exe would break the same way, a player meets "deploy" first.
+The driver now holds back a region whose handler takes over a reserve hero another armed region's handler has yet to deploy
+(a0d89916). A2C1M5 (engine) — SetObjectRotation (005cb440 → names table 005eaba0) finds CreateCaravan's caravan; ours threw
+"does not exist" and stopped `H55_SecTriggerDaily` before its AddObjectCreatures (eae17b8d, protocol 69). C5M1 (driver):
+stuck d28 at the action limit with 1070 teleports, while Biara (prim4: `biarakill`) is deployed only on day m + 1 (m = 39
+Normal, 34 Hard); its one error ("Straker is already deployed") is the names table: hero +0x40 is a struct built by 007a56d0
+whose first field is the name — the CHero constructor 00b58dc0 copies the whole AdvMapHero record there (007a59f0(record)),
+and a hero made from a shared (009aa5f0, pool / tavern: 009aafa0) gets a record whose Name is shared +0xec. So an unnamed map
+AdvMapHero (C5M1's player-2 Straker, the shared's) is not in the names table and DeployReserveHero('Straker') finds the
+reserve one; ours matches heroes by shared id as well (`HeroByName`). GAP: port the names-table key (record Name / shared
++0xec, unregistered when empty) — HeroState.Name is the display name, so this needs a script-name field. A1C2M4: the
+MoveHeroRealTime walker (+0x10 of command 00e0d730) is not the hero's +0x1c interface (vf 0x18 there = 00b4ccf0, Knowledge);
+the walker's class and step rate stay GAP.
+
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
 BlockGame); building events checked only the owner's objectives (AUDIT_ADVENTURE "Building objective event"). Client
