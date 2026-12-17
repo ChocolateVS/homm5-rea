@@ -1997,8 +1997,7 @@ public partial class AdventureScreen : Control
                     // CSelectAttribBuildingLogEntry (005a5d90 case 0x15 → 006af7f0 / 006af4b0): DefaultStats
                     // SelectAttributeBuildings of the building type — title, choice header, description, the hero's
                     // face and the two variants' icons and texts.
-                    await Dialog(done => AdvDialogs.Choose2(_dialogLayer, sel.Title, sel.Desc, Session.S.Hero(c.Hero) is { } sh ? AdvDialogs.HeroFace(sh) : null,
-                        sel.V1, sel.V2, p => { option = p; done(); }, sel.Header));
+                    await Dialog(done => SelectAttributeDialog(Session.S.Hero(c.Hero), sel, p => { option = p; done(); }));
                     break;
                 case "monster_flee" when Session.S.Choice?.Creatures is { Count: > 0 } fleeing:
                 {
@@ -2661,6 +2660,32 @@ public partial class AdventureScreen : Control
     }
 
     /// <summary>DefaultStats SelectAttributeBuildings entry of an object's building type (Arena, School of Magic, War Academy).</summary>
+    /// <summary>
+    /// The select-attribute box (006af4b0): its face window (+0x11c, the hero's portrait vf 0x294(3)) gets a clicking
+    /// tooltip creator (006af71b) over the hero's own record (hero vf 0x24(0, hero vf 0(0))): the map's hero window with
+    /// no selected hero.
+    /// </summary>
+    UiScreen SelectAttributeDialog(HeroState? hero,
+        (string Title, string Header, string Desc, (Texture2D? Icon, string Text) V1, (Texture2D? Icon, string Text) V2) sel, Action<int> picked)
+    {
+        var box = AdvDialogs.Choose2(_dialogLayer, sel.Title, sel.Desc, hero != null ? AdvDialogs.HeroFace(hero) : null, sel.V1, sel.V2, picked, sel.Header);
+        if (hero != null && box.Find("Face") is { } face)
+            H5Reborn.Ui.ClickingTooltip.Set(face, () => Interaction.AdvTooltip.OwnObjectWindow(this, hero, null));
+        return box;
+    }
+
+    /// <summary>Dev (`--adventure-open=selattr`, `+info` = with the face's right button held): the select-attribute box of
+    /// the first Arena / School of Magic / War Academy of the map for the first own hero, answered with nothing.</summary>
+    public void DevSelectAttribute(string kind)
+    {
+        var hero = MyHeroes().FirstOrDefault();
+        var sel = Session.Map.Objects.Select(o => SelectAttributeBox(o.Index)).FirstOrDefault(b => b != null);
+        if (hero == null || sel is not { } box) { GD.Print("[H5] selattr: no hero or no select-attribute building on this map"); return; }
+        var ui = SelectAttributeDialog(hero, box, _ => { });
+        if (kind.EndsWith("+info") && ui.Find("Face") is { } face)
+            Callable.From(() => face.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true })).CallDeferred();
+    }
+
     (string Title, string Header, string Desc, (Texture2D? Icon, string Text) V1, (Texture2D? Icon, string Text) V2)? SelectAttributeBox(int obj)
     {
         const string stats = "GameMechanics/RPGStats/DefaultStats.xdb";

@@ -640,6 +640,7 @@ public static partial class AdventureLauncher
                 else if (open == "garrison") screen.DevGarrison();
                 else if (open == "sign") screen.DevScriptSign();
                 else if (open.Split('+')[0] is "flee" or "join" or "joinpaid") screen.DevFleeBox(open);
+                else if (open.Split('+')[0] == "selattr") screen.DevSelectAttribute(open);
                 else if (open is "message" or "warning" or "question") screen.DevStandardBox(open);
                 else if (open is "forge" or "week") screen.DevDigOrForge(open);
                 else if (open == "aiattack") After(6).Timeout += screen.DevAiAttack;   // after the opening boxes closed (`--adventure-auto-close`)
