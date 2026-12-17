@@ -163,6 +163,20 @@ public static class DevArgs
                 Input.FlushBufferedEvents();
                 if (!quiet) GD.Print($"[H5] dev input rpress on {target?.GetPath()}");
                 target?.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { Device = DeviceId, Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Right, Pressed = true, ButtonMask = MouseButtonMask.Right });
+                // `--rpress-shot=SECONDS:PATH` (repeatable): the screen SECONDS after the press (a clicking tooltip below or
+                // above ToFullTooltipDelay), independent of the load time `--screenshot-after` would have to guess.
+                foreach (var a in OS.GetCmdlineUserArgs().Where(a => a.StartsWith("--rpress-shot=")))
+                {
+                    var v = a["--rpress-shot=".Length..];
+                    int c = v.IndexOf(':');
+                    if (c <= 0 || !double.TryParse(v[..c], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sec)
+                        || Engine.GetMainLoop() is not SceneTree tr) continue;
+                    var path = v[(c + 1)..];
+                    tr.CreateTimer(sec, processAlways: true, ignoreTimeScale: true).Timeout += () =>
+                    {
+                        if (tr.Root.GetTexture()?.GetImage() is { } img && !img.IsEmpty()) { img.SavePng(path); GD.Print($"[H5] rpress shot {path}"); }
+                    };
+                }
                 return;
             }
             case "release":
