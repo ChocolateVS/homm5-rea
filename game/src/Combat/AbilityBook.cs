@@ -66,12 +66,24 @@ public static class AbilityBook
     /// it, neither; Spellbook otherwise; neither when the list is empty.
     /// The list here: the creature's spells and ability entries plus the entries of the abilities usable now.
     /// </summary>
-    public static Button ButtonFor(Battle b, LegalActions la)
+    public static Button ButtonFor(Battle b, LegalActions la) => ButtonAndSpecial(b, la).Button;
+
+    /// <summary><see cref="ButtonFor"/> with the entry the Special button stands for (the lone ability's spell record,
+    /// 005464a0 at 00546bdd..00546c0b: the unit's vf 0x248 entry handed to 009bd550), null unless Special.</summary>
+    public static (Button Button, string? Special) ButtonAndSpecial(Battle b, LegalActions la)
     {
+        var bt = Classify(b, la, out var entries);
+        if (bt != Button.Special) return (bt, null);
+        var db = Game.Instance.Db;
+        return (bt, entries.FirstOrDefault(e => db.Spell(e)?.School is "MAGIC_SCHOOL_SPECIAL" or "MAGIC_SCHOOL_WARCRIES" || db.Spell(e) == null));
+    }
+
+    static Button Classify(Battle b, LegalActions la, out HashSet<string> entries)
+    {
+        entries = new HashSet<string>();
         if (la.IsHero) return Button.Spellbook;
         if (b.State.Unit(la.Actor) is not { } u) return Button.None;
         var db = Game.Instance.Db;
-        var entries = new HashSet<string>();
         foreach (var ks in u.Spells)
             if (db.Spell(ks.Spell)?.School is { } sc && sc != "MAGIC_SCHOOL_RUNIC") entries.Add(ks.Spell);
         foreach (var ab in la.Abilities)

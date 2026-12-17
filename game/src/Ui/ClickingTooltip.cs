@@ -23,30 +23,47 @@ public static class ClickingTooltip
 {
     sealed class Entry
     {
-        public System.Func<Control?>? Build;
+        public System.Func<bool, Control?>? Build;
         public System.Func<float>? Scale;
+        public bool Paged;
         public Control? Shown;
+        public System.Action? StopWatch;
     }
 
     static readonly ConditionalWeakTable<Control, Entry> Entries = new();
 
     /// <summary>Gives <paramref name="node"/> a clicking tooltip whose window <paramref name="build"/> makes (null = none);
     /// calling it again replaces the builder. <paramref name="uiScale"/> null = the built window's own scale (a UiScreen's)
-    /// or the owning screen's.</summary>
-    public static void Set(Control node, System.Func<Control?>? build, System.Func<float>? uiScale = null)
+    /// or the owning screen's. The window is the same at both creator levels (records whose converter ignores the level).</summary>
+    public static void Set(Control node, System.Func<Control?>? build, System.Func<float>? uiScale = null) =>
+        Attach(node, build == null ? null : _ => build(), uiScale, paged: false);
+
+    /// <summary>
+    /// A clicking tooltip whose record has a short and a full page (the creator's level +0x10 handed to the converter,
+    /// e.g. 005f87c0: an odd page is the full window): <paramref name="build"/>(false) on the press (level 0); once the
+    /// right button has been held longer than ToFullTooltipDelay (006b79b0: GetTickCount() − the press tick +0x30 &gt; the
+    /// delay +0x34, read by the creator's ctor 006b7a90 from STooltipContext +0x5c) the level becomes 1, the creator drops
+    /// its window and the manager builds it again (00ac0190) — <paramref name="build"/>(true). Only once per press.
+    /// </summary>
+    public static void SetPaged(Control node, System.Func<bool, Control?>? build, System.Func<float>? uiScale = null) =>
+        Attach(node, build, uiScale, paged: true);
+
+    static void Attach(Control node, System.Func<bool, Control?>? build, System.Func<float>? uiScale, bool paged)
     {
         if (!Entries.TryGetValue(node, out var e))
         {
             e = new Entry();
             Entries.Add(node, e);
             var entry = e;
-            void Clear() { if (entry.Shown != null && GodotObject.IsInstanceValid(entry.Shown)) entry.Shown.QueueFree(); entry.Shown = null; }
-            node.GuiInput += ev =>
+            void Drop() { if (entry.Shown != null && GodotObject.IsInstanceValid(entry.Shown)) entry.Shown.QueueFree(); entry.Shown = null; }
+            void Clear() { entry.StopWatch?.Invoke(); entry.StopWatch = null; Drop(); }
+            void Show(Vector2 mouse, bool full)
             {
-                if (ev is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
-                node.AcceptEvent();   // the right button is the creator's: it goes no further up
-                Clear();
-                if (!mb.Pressed || entry.Build?.Invoke() is not { } c) return;
+                // The window being replaced (level 0 → 1) stays until the new one is placed: no empty frame between.
+                var previous = entry.Shown;
+                entry.Shown = null;
+                void FreePrevious() { if (previous != null && GodotObject.IsInstanceValid(previous)) previous.QueueFree(); }
+                if (entry.Build?.Invoke(full) is not { } c) { FreePrevious(); return; }
                 // Above the screen that owns the window (dialogs live in their own canvas layer).
                 Node host = node.GetCanvasLayerNode() is { } layer ? layer : node.GetTree().Root;
                 // A holder that stays invisible until the window has its size (UiScreens lay out when they enter the tree).
@@ -54,11 +71,9 @@ public static class ClickingTooltip
                 holder.AddChild(c);
                 host.AddChild(holder);
                 entry.Shown = holder;
-                var mouse = node.GetGlobalTransformWithCanvas() * mb.Position;
-                // A press not from the mouse over the window (dev runs) anchors at the window's centre.
-                if (!node.GetGlobalRect().HasPoint(mouse)) mouse = node.GetGlobalRect().GetCenter();
                 Callable.From(() =>
                 {
+                    FreePrevious();
                     if (!GodotObject.IsInstanceValid(holder) || !GodotObject.IsInstanceValid(c) || !node.IsInsideTree()) return;
                     var size = c is UiScreen ui ? new Vector2(ui.Root.Rect.W, ui.Root.Rect.H) * ui.UiScale
                         : c.Size.X > 0 ? c.Size : c.GetCombinedMinimumSize();
@@ -69,12 +84,37 @@ public static class ClickingTooltip
                     holder.Position = TooltipManager.PlaceByWindow(node, size, mouse, s) - origin;
                     holder.Modulate = Colors.White;
                 }).CallDeferred();
+            }
+            node.GuiInput += ev =>
+            {
+                if (ev is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
+                node.AcceptEvent();   // the right button is the creator's: it goes no further up
+                Clear();
+                if (!mb.Pressed || entry.Build == null) return;
+                var mouse = node.GetGlobalTransformWithCanvas() * mb.Position;
+                // A press not from the mouse over the window (dev runs) anchors at the window's centre.
+                if (!node.GetGlobalRect().HasPoint(mouse)) mouse = node.GetGlobalRect().GetCenter();
+                Show(mouse, full: false);
+                if (!entry.Paged || node.GetTree() is not { } tree) return;
+                // 006b79b0, every frame while the creator lives: level 0 and held longer than the delay → level 1.
+                ulong pressed = Time.GetTicksMsec();
+                void Tick()
+                {
+                    if (Time.GetTicksMsec() - pressed <= (ulong)System.Math.Max(0, TooltipManager.ToFullDelayMs)) return;
+                    entry.StopWatch?.Invoke();
+                    entry.StopWatch = null;
+                    if (!GodotObject.IsInstanceValid(node) || !node.IsInsideTree()) return;
+                    Show(mouse, full: true);
+                }
+                tree.ProcessFrame += Tick;
+                entry.StopWatch = () => tree.ProcessFrame -= Tick;
             };
             node.MouseExited += Clear;
             node.TreeExiting += Clear;
         }
         e.Build = build;
         e.Scale = uiScale;
+        e.Paged = paged;
         if (build != null && node.MouseFilter == Control.MouseFilterEnum.Ignore) node.MouseFilter = Control.MouseFilterEnum.Pass;
     }
 

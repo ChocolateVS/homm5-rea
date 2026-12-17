@@ -43,7 +43,7 @@ public sealed partial class SacrificeScreen : TownSubScreen
                 if (Ui.Find($"Hero{row}") is { } face)
                 {
                     int r = row;
-                    ClickingTooltip.Set(face, () => RowHero(r) is { } h ? H5Reborn.Interaction.AdvTooltip.OwnObjectWindow(Owner.Adv, h, null) : null);
+                    ClickingTooltip.SetPaged(face, full => RowHero(r) is { } h ? H5Reborn.Interaction.AdvTooltip.OwnObjectWindow(Owner.Adv, h, null, full) : null);
                 }
             // 0064f800 (at 0064f929): a growth panel's icon gets the record of one of its creature (004bd550 → 004bd5d0).
             for (int k = 1; k <= 2; k++)

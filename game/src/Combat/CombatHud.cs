@@ -190,8 +190,9 @@ public partial class CombatHud : Control
         // are book entries); a creature gets Special for a lone ability, the Spellbook for spells or several abilities,
         // neither flag for nothing usable; no controlled unit (not a local side's turn): neither flag.
         _jogButton = AbilityBook.Button.None;
+        _jogSpecial = null;
         if (!tactics && _screen.Session.Battle.GetLegalActions() is { } la && _screen.Session.LocalSides.Contains(la.Side))
-            _jogButton = AbilityBook.ButtonFor(_screen.Session.Battle, la);
+            (_jogButton, _jogSpecial) = AbilityBook.ButtonAndSpecial(_screen.Session.Battle, la);
         if (tactics) { Screen.SetVisible("OnJog-Special", false); Screen.SetVisible("OnJog-Spellbook", false); Screen.SetVisible("OnJog-AtbToggle", false); }
         else UpdateJogButtons();
         if (tactics) FillPlacementBar();
@@ -199,6 +200,15 @@ public partial class CombatHud : Control
     }
 
     AbilityBook.Button _jogButton = AbilityBook.Button.None;
+
+    /// <summary>
+    /// The lone ability OnJog-Special stands for. 005464a0 at 00546c16: with the special flag (+0x2bf) and a creature
+    /// acting, OnJog-Special gets a clicking tooltip creator (006b7c80) over 009bd550(the unit, its vf 0x248 entry) — an
+    /// SSpellTooltip whose prediction (009bbba0), affections (009bda30 / 009bd190 per side) and caster rune cost
+    /// (00419ad0) are not ported: the record is the no-owner one (<see cref="SpellTooltip.Record"/>).
+    /// </summary>
+    string? _jogSpecial;
+    bool _jogSpecialTip;
 
     /// <summary>
     /// The jog buttons of the battle phase, set every frame by 005464a0's normal path (00546b47..00546e36). busy =
@@ -218,6 +228,11 @@ public partial class CombatHud : Control
         bool book = kind == AbilityBook.Button.Spellbook, special = kind == AbilityBook.Button.Special;
         SetJog("OnJog-Spellbook", book || !special, book && !busy);
         SetJog("OnJog-Special", special && !busy, null);
+        if (!_jogSpecialTip && Screen.Find("OnJog-Special") is { } sb)
+        {
+            _jogSpecialTip = true;
+            SpellTooltip.Set(sb, () => _jogButton == AbilityBook.Button.Special ? SpellTooltip.Record(_jogSpecial) : null);
+        }
         SetJog("OnJog-Defend", true, command && !busy);
         SetJog("OnJog-Wait", null, command && !busy);
         SetJog("OnJog-AtbToggle", !busy, null);

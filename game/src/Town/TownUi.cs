@@ -29,13 +29,14 @@ public static class TownUi
             text?.SetText($"<center>{p.Purse[i]}");
             if (game == null) continue;
             int r = i;
-            Control? Window()
+            // 00671fa0 reads the creator's level: 0 on the press, 1 once ToFullTooltipDelay has passed (006b79b0).
+            Control? Window(bool full)
             {
                 StockTooltip.EnsureInit();
-                return StockTooltip.Build(H5Reborn.Adventure.MissionBoxScreen.ResourceTooltip(r, p.Purse[r], game.ExpectedIncomeSources(p), full: false), screen.UiScale);
+                return StockTooltip.Build(H5Reborn.Adventure.MissionBoxScreen.ResourceTooltip(r, p.Purse[r], game.ExpectedIncomeSources(p), full), screen.UiScale);
             }
-            if (text != null) ClickingTooltip.Set(text, Window);
-            if (screen.Find($"resource-bar/{ResourceNames[i]}pic") is { } pic) ClickingTooltip.Set(pic, Window);
+            if (text != null) ClickingTooltip.SetPaged(text, Window);
+            if (screen.Find($"resource-bar/{ResourceNames[i]}pic") is { } pic) ClickingTooltip.SetPaged(pic, Window);
         }
     }
 

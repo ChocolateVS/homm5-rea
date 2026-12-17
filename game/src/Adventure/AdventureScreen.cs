@@ -2055,8 +2055,10 @@ public partial class AdventureScreen : Control
     void AttachMonsterFaceInfo(UiScreen box, int monster, Stack main, bool several)
     {
         if (box.Find("Face") is not { } face) return;
-        H5Reborn.Ui.ClickingTooltip.Set(face, () => several
-            ? (monster >= 0 && monster < Session.Map.Objects.Count ? Interaction.AdvTooltip.MonsterWindow(this, Session.Map.Objects[monster]) : null)
+        // 00675d62: 006b7c80 — the creator's level picks the monster window's page (short on the press, full after
+        // ToFullTooltipDelay); whether the one-stack creature tooltip (SCreatureInfoTooltip) reads the level is not traced.
+        H5Reborn.Ui.ClickingTooltip.SetPaged(face, full => several
+            ? (monster >= 0 && monster < Session.Map.Objects.Count ? Interaction.AdvTooltip.MonsterWindow(this, Session.Map.Objects[monster], full) : null)
             : CreatureTooltip.BuildStack(main.Creature, main.Count));
     }
 
@@ -2670,7 +2672,7 @@ public partial class AdventureScreen : Control
     {
         var box = AdvDialogs.Choose2(_dialogLayer, sel.Title, sel.Desc, hero != null ? AdvDialogs.HeroFace(hero) : null, sel.V1, sel.V2, picked, sel.Header);
         if (hero != null && box.Find("Face") is { } face)
-            H5Reborn.Ui.ClickingTooltip.Set(face, () => Interaction.AdvTooltip.OwnObjectWindow(this, hero, null));
+            H5Reborn.Ui.ClickingTooltip.SetPaged(face, full => Interaction.AdvTooltip.OwnObjectWindow(this, hero, null, full));
         return box;
     }
 

@@ -346,10 +346,10 @@ public partial class AdvTooltip : Control
     /// 006b8590: town tooltip vf 0) passes 0 and the viewing player — the map's CHeroTooltipInfo / CTownTooltipInfo with
     /// no selected hero.
     /// </summary>
-    public static Control OwnObjectWindow(AdventureScreen adv, HeroState? hero, TownState? town)
+    public static Control OwnObjectWindow(AdventureScreen adv, HeroState? hero, TownState? town, bool full = true)
     {
         var tip = new AdvTooltip(adv) { _noSelection = true };
-        var content = hero != null ? tip.HeroContent(hero, true) : tip.TownContent(town!, true);
+        var content = hero != null ? tip.HeroContent(hero, full) : tip.TownContent(town!, full);
         tip.QueueFree();
         return content is UiScreen ? content : Frame(Common + "MainWnd.(WindowGathering).xdb", content);
     }
@@ -358,10 +358,10 @@ public partial class AdvTooltip : Control
     /// The full monster window outside the map: the join and flee boxes give their face a clicking tooltip creator over the
     /// monster's own record (006ad750 → 00675d30 with monster vf 0x28 = 004efc30 for the visiting hero) when it has several stacks.
     /// </summary>
-    public static Control MonsterWindow(AdventureScreen adv, MapObject m)
+    public static Control MonsterWindow(AdventureScreen adv, MapObject m, bool full = true)
     {
         var tip = new AdvTooltip(adv);
-        var content = tip.MonsterContent(m, true);
+        var content = tip.MonsterContent(m, full);
         tip.QueueFree();
         return content is UiScreen ? content : Frame(Common + "MainWnd.(WindowGathering).xdb", content);
     }

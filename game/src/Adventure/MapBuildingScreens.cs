@@ -742,7 +742,11 @@ public sealed partial class SpellShopScreen : MapBuildingScreen
             if (Ui.Find($"SpellButton_{i}") is { } b)
             {
                 b.Enabled = spell != null;
-                b.SetTooltip(spell != null ? $"<h3>{spell.Name}<br><body>{spell.Description}" : null);
+                // 007baea0: a stocked spell → the button's clicking tooltip is its SSpellTooltip (00865060 with no owner →
+                // 006b7c80 → vf 0x74), no text tooltip is set; an empty entry clears vf 0x64 / vf 0x74 and disables (vf 0x3c(0)).
+                var sid = spell?.Id;
+                if (spell == null) { b.SetTooltip(null); ClickingTooltip.Set(b, null); }
+                else SpellTooltip.Set(b, () => SpellTooltip.Record(sid));
                 b.SetState(i == _choice && b.Window.ButtonStates.Count > 1 ? 1 : 0);
             }
             var cost = H5.Adventure.Engine.Adventure.SpellShopCost(spell);

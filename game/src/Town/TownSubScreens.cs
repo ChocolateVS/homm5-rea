@@ -591,13 +591,12 @@ public sealed partial class MageGuildScreen : TownSubScreen
             TownUi.SetPicture(node.FindChild("SpellIcon", true, false) as Control,
                 string.IsNullOrEmpty(icon) ? null : Game.Instance.LoadTexture(XdbRef.Parse(icon, spell.SourcePath).Path));
             (node.FindChild("SpellView", true, false) as UiNode)?.SetValue("spell_name", spell.Name);
-            // 0062fe60 (at 006300b5): no hover text; the spell's icon window gets an SSpellTooltip (00865060) as its clicking
-            // tooltip, drawn by 005fe620 (registered 00dad830) in the map objects' common window (005f87c0, class 00e29204
-            // whose fill 005fe990 writes only TOOLTIP_COMMON_OBJ_INFO_TEXT with object_info): name = the spell's name
-            // (00a34d00, spell +0x44), description = its long description (00a34d30, +0x50).
+            // 0062fe60 (at 006300b5): no hover text; the spell's icon window gets an SSpellTooltip (00865060 with no owner)
+            // as its clicking tooltip, drawn by 005fe620 (registered 00dad830) in the map objects' common window (005f87c0,
+            // CSpellTooltipInfo 00e29204): see SpellTooltip / AdvTooltip.SpellWindow.
             var sp = spell;
             if (node.FindChild("SpellIcon", true, false) is Control spellIcon)
-                ClickingTooltip.SetCommon(spellIcon, () => (sp.Name, sp.Description, ""), () => Ui.UiScale);
+                SpellTooltip.Set(spellIcon, () => SpellTooltip.Record(sp.Id));
         }
     }
 }
