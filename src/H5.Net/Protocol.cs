@@ -138,8 +138,9 @@ public static class ProtocolInfo
     /// 73: Poisoner rolls only for stacks Plague can affect (009844e0 → 00982010); Master of Ice freezes for whole ticks (004e6600);
     /// Sorrow Strike lasts its power in turns (00a5e690); summoned Balors draw their ATB like every summon (00c56750);
     /// Death Wail hits the banshees' allies in range too (00b3d960).
-    /// 74: Master of Ice freezes only on a hit of at least 1 damage (004e6600).</summary>
-    public const int Version = 74;
+    /// 74: Master of Ice freezes only on a hit of at least 1 damage (004e6600).
+    /// 75: Refresh Rune (hero ability REFRESH_RUNE, 00984a00 case 0x103) restores one used rune of a stack.</summary>
+    public const int Version = 75;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

@@ -10,6 +10,44 @@ public sealed partial class Battle
 {
     const string LinkCounterspell = "COUNTERSPELL", LinkMarkOfWizard = Sk.MarkOfWizard, FxSeducing = "FX_SEDUCING";
     const string UnsummonAbility = "SPELL_ABILITY_UNSUMMON";
+    /// <summary>Refresh Rune: book entry SPELL_ABILITY_REFRESH_RUNE (0x103), from HERO_SKILL_REFRESH_RUNE (0x98).</summary>
+    internal const string RefreshRuneAbility = "REFRESH_RUNE";
+
+    /// <summary>
+    /// The runes Refresh Rune may restore on <paramref name="t"/> (exe FUN_00419cb0): the entries of the book (vf 0x248)
+    /// that are runes (FUN_00a345b0: school +0x88 = 5) whose record on the stack (vf 0x2b8 → FUN_009892c0) has
+    /// re-activations (+0xc) above 0 — book order. Only Fortress stacks keep records (<see cref="RuneHasRecords"/>).
+    /// </summary>
+    internal List<string> RefreshableRunes(HeroState h, Unit t)
+    {
+        var list = new List<string>();
+        if (!RuneHasRecords(t.Id)) return list;
+        foreach (var s in HeroSpells(h))
+            if (Db.Spell(s) is { School: "MAGIC_SCHOOL_RUNIC" } sp && h.AbilityUses.GetValueOrDefault($"{sp.Id}:{t.Id}") > 0)
+                list.Add(sp.Id);
+        return list;
+    }
+
+    /// <summary>
+    /// 00984a00 case 0x103 (00986bfe..00986d1b): on a living stack (FUN_004e9280) of the caster's own army, one rune of
+    /// <see cref="RefreshableRunes"/> drawn with the battle RNG's vf 0x10(count) gets FUN_00989210(id, 1, 1) when its
+    /// firsts (+8) are ≤ 0 (uses + 1, firsts + 1, re-activations − 1), then FUN_00989210(id, 1, 0) when the old uses
+    /// (+4) minus the old firsts were ≤ 0 and the hero HasSkill(0x99) Strong Rune (uses + 1, re-activations − 1). With
+    /// the record's counts kept as one activation count (<see cref="SpendRuneUse"/>) both steps together give the rune
+    /// back whole: its count returns to 0, and its next activation costs the first-activation price again.
+    /// </summary>
+    void RefreshRune(HeroState h, Unit t)
+    {
+        var runes = RefreshableRunes(h, t);
+        if (runes.Count == 0) return;
+        var id = runes[S.Rng.Next(runes.Count)];
+        string key = $"{id}:{t.Id}";
+        // n activations: uses = (Strong Rune ? 2 : 1) − n, firsts = 0 (n ≥ 1), re-activations = n.
+        int n = h.AbilityUses[key], left = n - 1;
+        if (h.HasPerk(Sk.StrongRune) && 2 - n <= 0) left--;
+        if (left <= 0) h.AbilityUses.Remove(key);
+        else h.AbilityUses[key] = left;
+    }
     /// <summary>AbilityTriggered id after a Banish resolved: Value = the summed damage, Dead = the summed dead.</summary>
     public const string BanishDone = "BANISH_DONE";
     double _spellDamageScale = 1;
@@ -18,6 +56,8 @@ public sealed partial class Battle
     {
         if (h.HasPerk("HERO_SKILL_COUNTERSPELL") && !h.Links.ContainsKey(LinkCounterspell) && CounterspellArmable(h)) yield return new(LinkCounterspell, AbilityTargeting.None);
         if (h.HasPerk(Sk.MarkOfWizard)) yield return new("MARK_OF_WIZARD", AbilityTargeting.Enemy);
+        if (h.HasPerk("HERO_SKILL_REFRESH_RUNE") || h.Spells.Contains("SPELL_ABILITY_REFRESH_RUNE"))
+            yield return new(RefreshRuneAbility, AbilityTargeting.Friend);
         // Banish is book entry SPELL_ABILITY_UNSUMMON (0x42): Unsummon (00b54770 case 0x88) or a worn Ring of Unsummoning
         // (00ca7e40 case 0x5d → 00b541f0). The combat hero's list is the book (vf 0x248 = 00bc1fa0 → CHero vf 0xcc = 00b5aa20,
         // hero +0x1e0); 0097c320 case 0x42 offers it while the opposing army has a spawn or a summoned stack.
@@ -62,6 +102,9 @@ public sealed partial class Battle
             case "CONSUME_ARTIFACT":
                 if (t == null || t.Side != h.Side || t.ArtifactEffects < 0) return false;
                 ConsumeArtifact(h, t, ref reset);
+                return true;
+            case RefreshRuneAbility:
+                RefreshRune(h, t!);   // ATB: the hero's ordinary end of action, as Encourage (the tail of 00984a00)
                 return true;
             case "MARK_OF_WIZARD":
                 h.Links[LinkMarkOfWizard] = t!.Id;

@@ -120,6 +120,29 @@ public class AuditSweep12Tests(GameDataFixture f)
         Assert.True(Battle.RuneUsedUp(h, sp, u.Id));
     }
 
+    // 00984a00 case 0x103 (00986bfe..00986d1b): Refresh Rune restores one used rune of a stack of the hero's own army
+    // (FUN_00419cb0's list, one drawn) — whole, with Strong Rune too (FUN_00989210 twice); a stack without a used rune
+    // is refused.
+    [Fact]
+    public void RefreshRuneRestoresAUsedRune()
+    {
+        var (b, u, _) = Make("CREATURE_DEFENDER", 10, "CREATURE_PEASANT", 10, new Cell(1, 1), new Cell(14, 10));
+        var h = b.State.Heroes[0];
+        h.Perks.Add("HERO_SKILL_REFRESH_RUNE");
+        h.Perks.Add(Sk.StrongRune);
+        h.Spells = new() { "SPELL_RUNE_OF_CHARGE" };
+        var sp = f.Db.Spell("SPELL_RUNE_OF_CHARGE")!;
+        b.Begin();
+        b.State.Active = Actor.Hero(0);
+        Assert.False(b.Apply(new UseAbilityCmd(Actor.Hero(0), Battle.RefreshRuneAbility) { Side = 0, TargetId = u.Id }).Ok);
+        Battle.SpendRuneUse(h, sp, u.Id);
+        Battle.SpendRuneUse(h, sp, u.Id);
+        Assert.True(Battle.RuneUsedUp(h, sp, u.Id));
+        var r = b.Apply(new UseAbilityCmd(Actor.Hero(0), Battle.RefreshRuneAbility) { Side = 0, TargetId = u.Id });
+        Assert.True(r.Ok, r.Error);
+        Assert.False(h.AbilityUses.ContainsKey($"{sp.Id}:{u.Id}"));
+    }
+
     // exe 008cf54c..008cf5bf / FUN_0097ea20 (0097ea95..0097eab5): Imbue Arrow queues the strike damage; the queue is flushed
     // before the imbued cast when FUN_00976b90 gives the spell no damage (Slow) and after it for a damage spell (Magic
     // Arrow) — the spell's damage lands first. The engine always dealt the arrow first.

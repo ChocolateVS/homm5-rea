@@ -200,6 +200,8 @@ public sealed partial class Battle
         if (info == null) return "ability not available";
         var t = c.TargetId is int tid ? S.Unit(tid) : null;
         if (TargetError(info, c.Side, t) is { } te) return te;
+        // 00986bfe..00986c4c: the stack must be of the hero's own army and hold a rune to refresh (FUN_00419cb0).
+        if (c.Ability == RefreshRuneAbility && (t!.Side != h.Side || RefreshableRunes(h, t).Count == 0)) return "no rune to refresh";
         int actor = Actor.Hero(c.Side);
         double reset = 0;
         Emit(new AbilityTriggered(actor, c.Ability, t?.Id));
