@@ -274,6 +274,10 @@ public partial class RmgDialog : UiScreen
             // 0x0090a380: with EP_GENERATE_MINIMAP unchecked the map is saved without minimap textures.
             var src = new RmgMinimap.Sources(xdb);
             var images = minimap ? RmgMinimap.Floors(map).Select(f => RmgMinimap.Build(map, f, src)).ToList() : new List<uint[]>();
+            // 0x0090e7e0 after 86 ("finished creating map"): the save 0x0090a980 (ours: the map and its minimaps above),
+            // then 93 ("map saved"); the temp database destroyed (0x0092acf0, ours has none), then 99.
+            gen.Progress?.Invoke(93);
+            gen.Progress?.Invoke(99);
             return (map, images, result);
         }
         void Done((H5.Adventure.Map.AdvMap Map, List<uint[]> Minimaps, RmgResult Result)? r, Exception? e)
