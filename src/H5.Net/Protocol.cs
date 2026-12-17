@@ -147,8 +147,9 @@ public static class ProtocolInfo
     /// 80: the computer's market trade builds every counted marketplace (008e6d60's direct build charges nothing).
     /// 81: a mutual destruction's winner gets no rewards and his hero flees (CCombat +0xf5, 00af6680).
     /// 82: Magic Attack victims in army order; luck rolls take Absolute Protection from the enemy hero (008a3ef0); Bond of Light skips Mass casts; hive targets by the cast test (00982010).
-    /// 83: Howl takes Invisibility from the units on the wolves'-size footprint at the target's cell (00c558b0 flag 0).</summary>
-    public const int Version = 83;
+    /// 83: Howl takes Invisibility from the units on the wolves'-size footprint at the target's cell (00c558b0 flag 0).
+    /// 84: Invisibility ends when an enemy is moved or teleported next to the stack (00a6d610 → vf 0x218 = 008a4b70).</summary>
+    public const int Version = 84;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

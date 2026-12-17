@@ -73,6 +73,26 @@ public class AuditSweep7Tests(GameDataFixture f)
         Assert.Contains(b.UnitAbilities(u), a => a.Id == Ab.Invisibility);
     }
 
+    // exe FUN_00a6d610, the position setter: the units next to the mover's old and new footprint (FUN_00b3d560) get the
+    // recompute vf 0x218 (008aecd0 -> FUN_008a4b70), which takes Invisibility from an invisible stack with an enemy
+    // neighbour: the stalkers did not move, the peasants walked up to them.
+    [Fact]
+    public void InvisibilityEndsWhenAnEnemyWalksUpToTheStack()
+    {
+        var b = f.Duel("CREATURE_STALKER", 10, "CREATURE_PEASANT", 20, 1, new Cell(5, 5), new Cell(10, 5));
+        b.Begin();
+        var u = b.State.Units[0]; var p = b.State.Units[1];
+        b.AddEffect(u, new Effect { Id = Fx.Invisible, Remaining = 3, Positive = true, Dispellable = false });
+        b.State.Active = p.Id;
+        var r = b.Apply(new MoveCmd(p.Id, new Cell(8, 5)) { Side = 1 });
+        Assert.True(r.Ok, r.Error);
+        Assert.True(u.HasEffect(Fx.Invisible));   // not next to it yet
+        b.State.Active = p.Id;
+        r = b.Apply(new MoveCmd(p.Id, new Cell(6, 5)) { Side = 1 });
+        Assert.True(r.Ok, r.Error);
+        Assert.False(u.HasEffect(Fx.Invisible));
+    }
+
     // exe FUN_00a618f0: the roots go on any surviving creature stack the treants strike, flyers included.
     [Fact]
     public void RootsHoldFlyers()

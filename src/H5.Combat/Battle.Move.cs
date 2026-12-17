@@ -235,9 +235,25 @@ public sealed partial class Battle
         var touched = u.Flying ? u.CellsAt(to).ToList() : path.Skip(1).SelectMany(p => u.CellsAt(p)).Distinct().ToList();
         EnterFields(u, touched);
         if (u.Alive) EnterMoat(u, NewCellsPerStep(u, u.Flying ? new List<Cell> { from, to } : path));
-        if (u.HasEffect(H5.Combat.Fx.Invisible) && S.LivingOf(1 - u.Side).Any(e => AreAdjacent(u, e)))
-            RemoveEffect(u, H5.Combat.Fx.Invisible);
+        RecomputeInvisibility(u, from);
         return path;
+    }
+
+    /// <summary>
+    /// The unit's position setter FUN_00a6d610 (callers: the move / teleport / damage / heal routines): before and after
+    /// it stores the new cell it lists the units next to the old and the new footprint (FUN_00b3d560(cell, 1, 0, 1) and
+    /// (cell, 0, 0, 1), both sides, 00a6d64c..00a6d73e) and calls each one's recompute vf 0x218 (00a6d75f, thunk 008aecd0 →
+    /// FUN_008a4b70), then its own (00a6d787). 008a4b70 removes Invisibility (vf 0x270(0x13d)) from an invisible stack
+    /// (state 2) with an enemy neighbour — so a stack that did not move loses it when an enemy is put next to it. The
+    /// order of the neighbour list is FUN_00b3d560's (taken: the unit list's; each removal happens once either way).
+    /// </summary>
+    void RecomputeInvisibility(Unit u, Cell from)
+    {
+        var probe = new Unit { Id = -1, Size = u.Size, Pos = from };
+        foreach (var n in S.Units.Where(n => n.Id != u.Id && n.Alive && !n.OffField
+                     && (AreAdjacent(n, u) || AreAdjacent(n, probe))).ToList().Append(u))
+            if (n.HasEffect(H5.Combat.Fx.Invisible) && S.LivingOf(1 - n.Side).Any(e => !e.OffField && AreAdjacent(n, e)))
+                RemoveEffect(n, H5.Combat.Fx.Invisible);
     }
 
     /// <summary>
@@ -287,6 +303,7 @@ public sealed partial class Battle
         u.Pos = to;
         u.HasMovedFromStart = true;
         Emit(new Teleported(u.Id, from, to));
+        RecomputeInvisibility(u, from);
     }
 
     /// <summary>Nearest free position for a unit footprint, searching outward from a cell.</summary>
