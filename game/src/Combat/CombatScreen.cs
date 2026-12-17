@@ -643,10 +643,10 @@ public partial class CombatScreen : Control
             };
             return;
         }
-        if (kind.StartsWith("atb:") || kind.StartsWith("atbclick:") || kind.StartsWith("atbinfo:"))
+        if (kind.StartsWith("atb:") || kind.StartsWith("atbclick:") || kind.StartsWith("atbinfo:") || kind.StartsWith("atbhold:"))
         {
-            // "atb[click|info]:enemy|own|N": the mouse on the first strip icon of an enemy / own stack (or strip icon N) while a stack
-            // of ours acts; atbclick also left-clicks there after 1 s, atbinfo right-clicks (logs the action).
+            // "atb[click|info|hold]:enemy|own|N": the mouse on the first strip icon of an enemy / own stack (or strip icon N) while a stack
+            // of ours acts; atbclick also left-clicks there after 1 s, atbinfo right-clicks (logs the action), atbhold presses the right button and keeps it down.
             var ap = kind.Split(':');
             if (la.IsHero) { if (!Session.Busy && !_playing) Session.Submit(new DefendCmd(la.Actor) { Side = la.Side }); return; }
             if (Hud.AtbIconPoint(a => int.TryParse(ap[1], out _) || (!Actor.IsHero(a) && Session.Battle.State.Unit(a) is { } au && (au.Side != la.Side) == (ap[1] == "enemy")),
@@ -661,10 +661,11 @@ public partial class CombatScreen : Control
                 var hp = HoverPick(m);
                 var act = Resolve(hp?.Cell, m, out var cur, out _);
                 GD.Print($"[H5] hover-atb {ap[1]} at {m}: actor {Hud.AtbActorAt(m)} cell {hp?.Cell} point {hp?.Point}: {act?.Command} cursor {cur}");
-                if (ap[0] == "atbclick" || ap[0] == "atbinfo")
+                if (ap[0] == "atbclick" || ap[0] == "atbinfo" || ap[0] == "atbhold")
                 {
                     var btn = ap[0] == "atbclick" ? MouseButton.Left : MouseButton.Right;
-                    foreach (bool down in new[] { true, false })
+                    // atbhold: the right button stays down (the icon's held clicking tooltip).
+                    foreach (bool down in ap[0] == "atbhold" ? new[] { true } : new[] { true, false })
                         GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = btn, Pressed = down, Position = m, GlobalPosition = m });
                     GD.Print($"[H5] hover-atb {ap[0]} sent");
                 }
@@ -2944,6 +2945,7 @@ public partial class CombatScreen : Control
     {
         if (_build != null) return;
         if (e is InputEventKey key && HandleKey(key)) { GetViewport().SetInputAsHandled(); return; }
+        if (AtbHoldInput(e)) { GetViewport().SetInputAsHandled(); return; }
         // Camera mouse controls (wheel, right-drag rotate/pitch, middle or CTRL+right-drag pan): CombatCamera.
         if (_camera.HandleInput(e)) { GetViewport().SetInputAsHandled(); return; }
         if (e is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Right } rel)
@@ -3063,6 +3065,49 @@ public partial class CombatScreen : Control
         var (x, y) = H5.Core.Ui.UiTooltipPlacement.Place((int)(_tooltip.Size.X / s), (int)(_tooltip.Size.Y / s), anchor, at.X / s, at.Y / s,
             view.X, view.Y, (int)view.Y, (int)(view.Y * 4 / 3));
         _tooltip.Position = new Vector2((int)(x * s), (int)(y * s));
+    }
+
+    Control? _atbHoldTip, _atbHoldIcon;
+
+    /// <summary>
+    /// The right button on an ATB strip icon. 005631a0 gives each strip icon window a NUI::CClickingATBTooltipCreator
+    /// (006b7cb0 at 005631c9, vtable 00e34bb8) over the record of the icon's unit (unit vf 0x68 = 008ac990: an
+    /// SCreatureInfoTooltip, 0xd4, 004be540) when it has one: as the CClickingTooltipCreator of <see cref="ClickingTooltip"/>
+    /// the window takes the right button and the record's window (converter 00575590 → 00575430: the CommonInfo creature
+    /// tooltip, with the current prediction under it) is shown while the button is held over the icon; its per-frame update
+    /// 006b81c0 is 006b79b0 without the ToFullTooltipDelay step (vf 0x1c = 006b81b0: 0x7fffffff, vf 0x18 = 00412b40: 0),
+    /// so the window never moves on to its next level while held. Placed by the window's rect like every clicking tooltip.
+    /// Heroes: GAP (the hero's vf 0x68 record not traced; no window here).
+    /// </summary>
+    bool AtbHoldInput(InputEvent e)
+    {
+        if (_atbHoldTip != null)
+        {
+            bool leave = e is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: false }
+                || (e is InputEventMouseMotion mm && (_atbHoldIcon == null || !IsInstanceValid(_atbHoldIcon) || !_atbHoldIcon.IsVisibleInTree()
+                    || !_atbHoldIcon.GetGlobalRect().HasPoint(mm.Position)));
+            if (leave) HideAtbHold();
+            return e is InputEventMouseButton { ButtonIndex: MouseButton.Right };
+        }
+        if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } rp
+            || Session.Battle.State.Phase == BattlePhase.Tactics || Hud.AtbStripIconAt(rp.Position) is not { } hit
+            || Actor.IsHero(hit.Actor) || Session.Battle.State.Unit(hit.Actor) is not { } u) return false;
+        HideTooltip();
+        var pred = _hoverPrediction is { } hp && HoveredActor(_lastHover) == u.Id ? hp.BoxMarkup : null;
+        var tip = CreatureTooltip.Build(Session.Battle, u, 0, pred);
+        Hud.AddChild(tip);   // _Ready lays it out
+        tip.Position = TooltipManager.PlaceByWindow(hit.Window, tip.Size, rp.Position, tip.UiScale);
+        _atbHoldTip = tip;
+        _atbHoldIcon = hit.Window;
+        GD.Print($"[H5] atb-tooltip hold actor {hit.Actor} at {tip.Position} size {tip.Size}");
+        return true;
+    }
+
+    void HideAtbHold()
+    {
+        if (_atbHoldTip != null && IsInstanceValid(_atbHoldTip)) _atbHoldTip.QueueFree();
+        _atbHoldTip = null;
+        _atbHoldIcon = null;
     }
 
     void HideTooltip(bool keepCount = false)

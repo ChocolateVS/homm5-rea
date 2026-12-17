@@ -445,6 +445,20 @@ public partial class CombatHud : Control
 
     int _largeActor = int.MinValue;
 
+    /// <summary>
+    /// The strip icon under the point and its actor (the large icon is not a strip icon): the windows that 005631a0 gives a
+    /// NUI::CClickingATBTooltipCreator (006b7cb0 at 005631c9) over their unit's tooltip record.
+    /// </summary>
+    public (int Actor, Control Window)? AtbStripIconAt(Vector2 mouse)
+    {
+        if (_logVisible || Screen.Find("ATBBar") is not { } bar || !bar.IsVisibleInTree()) return null;
+        if (Screen.Find("LargeIcon") is { } large && large.IsVisibleInTree() && large.GetGlobalRect().HasPoint(mouse)) return null;
+        if (Screen.Find("IconView") is not { } view || !view.IsVisibleInTree() || !view.GetGlobalRect().HasPoint(mouse)) return null;
+        foreach (var icon in _icons)
+            if (icon.Root.Visible && icon.Actor != int.MinValue && icon.Root.GetGlobalRect().HasPoint(mouse)) return (icon.Actor, icon.Root);
+        return null;
+    }
+
     /// <summary>Dev (`--hover-target=atb:…`): the screen centre of the nth visible strip icon whose actor passes the test.</summary>
     public Vector2? AtbIconPoint(Func<int, bool> test, int nth)
     {
