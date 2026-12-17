@@ -52,7 +52,7 @@ public sealed partial class Battle
     /// truncated — dealt directly: no retaliation and no on-hit effects. The move routine FUN_00a66050 has no target
     /// argument and collects the victims on every move that is not forced (its last argument 0, 00a661cb): the attack's
     /// approach (00a6537b), a plain move or a frenzied approach (FUN_00c52f90 with no target, 00c530cb) and the walk to a
-    /// touch target (FUN_00978490, 00978522); Maneuver passes 1 (008a0649). Nor does
+    /// touch target (FUN_00978490, 00978522) and Strike and Return's walk back (00a6594a); Maneuver passes 1 (008a0649). Nor does
     /// FUN_00a5fa50 (00a5fb19..00a5fb6e: every unit 00b3d560 returns is kept) or FUN_00a61c50 leave anyone out, so the
     /// main target is a victim too when it stands next to a scanned point.
     /// </summary>

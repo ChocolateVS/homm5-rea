@@ -207,11 +207,15 @@ public sealed partial class Battle
         if (!runeBattleRage) RetaliationStrikeTrigger(u, t);   // exe 00a655a2: not when the attacker had Rune of Battlerage
 
         // Strike and Return (p.181): not while held by Entangling Roots (exe FUN_00a65260 at 00a65924 checks
-        // SPELL_ABILITY_ENTANGLING_ROOTS before walking back).
+        // SPELL_ABILITY_ENTANGLING_ROOTS before walking back). The stack walks the approach path back (00a65934..00a6594a:
+        // FUN_00a66050 with its reverse flag 1 — FUN_00a68aa0 reverses the path in place — and its forced flag 0), so the
+        // move's fields, moat and Corrupted Soil act on the way back, and so does Ride-by Attack.
         if (u.Alive && HasAbilityNow(u, Ab.StrikeAndReturn) && origin != u.Pos && !IsEntangled(u) && Fits(u, origin))
         {
             Emit(new AbilityTriggered(u.Id, Ab.StrikeAndReturn));
-            Teleport(u, origin);
+            var back = new List<Cell>(path);
+            back.Reverse();
+            RideByAttack(u, MoveAlong(u, back));
         }
     }
 

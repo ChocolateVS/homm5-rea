@@ -195,12 +195,14 @@ public sealed partial class Battle
         path.Count < 2 ? 0 : flying ? Math.Max(Math.Abs(path[0].X - path[^1].X), Math.Abs(path[0].Y - path[^1].Y)) : path.Count - 1;
 
     /// <summary>Moves a unit along a validated path, applying mines/firewalls, and records walked cells.</summary>
-    List<Cell> MoveUnit(Unit u, Cell to)
+    List<Cell> MoveUnit(Unit u, Cell to) => MoveAlong(u, PathTo(u, to));
+
+    /// <summary>Moves a unit along the given path (the move routine FUN_00a66050), as <see cref="MoveUnit"/>.</summary>
+    List<Cell> MoveAlong(Unit u, List<Cell> path)
     {
-        var path = PathTo(u, to);
         if (path.Count < 2) return path;
         path = ApplySnares(u, path);
-        to = path[^1];
+        var to = path[^1];
         if (path.Count < 2) return path;
         int steps = Steps(path, u.Flying);
         var from = u.Pos;

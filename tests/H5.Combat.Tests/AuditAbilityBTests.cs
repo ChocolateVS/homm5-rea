@@ -136,7 +136,7 @@ public class AuditAbilityBTests(GameDataFixture f)
     public void StrikeAndReturnStaysWhenEntangled()   // FUN_00a65260 (00a65924): no return under SPELL_ABILITY_ENTANGLING_ROOTS
     {
         // Roots count only while their Treant is adjacent: the witch can leave (3,5) but is held once it reaches (5,5).
-        Battle Setup(bool rooted)
+        (Battle, ApplyResult) Setup(bool rooted)
         {
             var b = Field("CREATURE_BLOOD_WITCH", 3, new Cell(3, 5), ("CREATURE_PEASANT", 200, new Cell(6, 6)), ("CREATURE_TREANT", 30, new Cell(6, 4)));
             b.Begin();
@@ -145,10 +145,16 @@ public class AuditAbilityBTests(GameDataFixture f)
             b.State.Active = w.Id;
             var r = b.Apply(new AttackCmd(w.Id, b.State.Units[1].Id, new Cell(5, 5)) { Side = 0 });
             Assert.True(r.Ok, r.Error);
-            return b;
+            return (b, r);
         }
-        Assert.Equal(new Cell(3, 5), Setup(rooted: false).State.Units[0].Pos);   // returns
-        Assert.Equal(new Cell(5, 5), Setup(rooted: true).State.Units[0].Pos);    // held by the roots
+        var (free, fr) = Setup(rooted: false);
+        Assert.Equal(new Cell(3, 5), free.State.Units[0].Pos);   // returns
+        // It walks back (FUN_00a66050 with the reversed path, 00a6594a), no teleport.
+        var back = fr.Events.OfType<Moved>().Last(m => m.UnitId == free.State.Units[0].Id);
+        Assert.Equal(new Cell(5, 5), back.Path[0]);
+        Assert.Equal(new Cell(3, 5), back.Path[^1]);
+        Assert.DoesNotContain(fr.Events.OfType<Teleported>(), e => e.UnitId == free.State.Units[0].Id);
+        Assert.Equal(new Cell(5, 5), Setup(rooted: true).Item1.State.Units[0].Pos);    // held by the roots
     }
 
     [Fact]
