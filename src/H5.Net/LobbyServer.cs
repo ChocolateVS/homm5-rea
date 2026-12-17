@@ -564,6 +564,8 @@ public sealed class LobbyServer : IAsyncDisposable
 
     void BroadcastRoom(Room room)
     {
+        // A client that sees this state may ask Stats next: the counts are refreshed before it is sent, not after.
+        RefreshCounts();
         var state = new RoomState(room.Id, room.Name, room.Factory.Mode, room.MaxPlayers,
             room.Players.Select((q, i) => new RoomPlayer(q.Id, q.Name, i, q.Ready, q == room.Host, q.Options, q.DroppedAt == null)).ToList(),
             room.Settings, room.Session != null);
@@ -591,9 +593,10 @@ public sealed class LobbyServer : IAsyncDisposable
 
     void Forget(Player p)
     {
-        LeaveCurrentRoom(p);
+        // Out of the player tables first: the room broadcasts below refresh the Stats counts, which must already exclude p.
         _players.Remove(p.Id);
         _byToken.Remove(p.Token);
+        LeaveCurrentRoom(p);
     }
 
     /// <summary>Most silent time one sweep may count, however long the server was busy (lock held, threads starved) before it.</summary>
