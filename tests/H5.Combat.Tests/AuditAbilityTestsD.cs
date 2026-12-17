@@ -209,6 +209,36 @@ public class AuditAbilityTestsD(GameDataFixture f)
     }
 
     [Fact]
+    public void VampirismDrainsOnlyTheMainTargetsBlowInMelee()   // FUN_00a673c0: 00a67bce..00a67bef, 00a6862d..00a68660
+    {
+        // Melee, Whirlwind (main target + three side victims): one drain, from the main target's blow capped at its health.
+        var b = f.Duel("CREATURE_RAKSHASA_KSHATRI", 5, "CREATURE_PEASANT", 100, 1, new Cell(5, 4), new Cell(7, 4));
+        Add(b, 1, "CREATURE_PEASANT", 50, new Cell(4, 6));
+        Add(b, 1, "CREATURE_PEASANT", 50, new Cell(5, 6));
+        b.Begin();
+        var k = b.State.Units[0]; var main = b.State.Units[1];
+        k.InitialCount = 50;
+        b.AddEffect(k, new Effect { Id = "SPELL_VAMPIRISM", Value = 50, Remaining = 5, Positive = true });
+        int hp = main.TotalHealth;
+        var r = Attack(b, k, main);
+        var heals = r.Events.OfType<Healed>().Where(h => h.Target == k.Id && h.By == "LIFE_DRAIN").ToList();
+        Assert.Single(heals);
+        int blow = r.Events.OfType<Damaged>().First(d => d.Target == main.Id).Damage;
+        Assert.Equal(Battle.DrainHeal(Math.Min(blow, hp), Battle.DrainFraction(50, 0f)), heals[0].Amount);
+        // A shot never drains (00a68653: the strike context's ranged flag +0x14 must be clear).
+        var s = f.Duel("CREATURE_ARCHER", 10, "CREATURE_PEASANT", 100, 1, new Cell(1, 1), new Cell(10, 5));
+        s.Begin();
+        var archer = s.State.Units[0];
+        archer.InitialCount = 50;
+        s.AddEffect(archer, new Effect { Id = "SPELL_VAMPIRISM", Value = 50, Remaining = 5, Positive = true });
+        s.State.Active = archer.Id;
+        var sr = s.Apply(new ShootCmd(archer.Id, s.State.Units[1].Id) { Side = 0 });
+        Assert.True(sr.Ok, sr.Error);
+        Assert.True(sr.Events.OfType<Damaged>().Any(d => d.Target == s.State.Units[1].Id));
+        Assert.DoesNotContain(sr.Events.OfType<Healed>(), h => h.By == "LIFE_DRAIN");
+    }
+
+    [Fact]
     public void BlindingAttackUsesTheDerivedBlindImmunity()   // FUN_00a629b0 → FUN_00a5e440 → FUN_00982010 (HasAbilityExe)
     {
         bool Blinded(string target, bool vampirism)

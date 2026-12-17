@@ -125,7 +125,7 @@ public sealed partial class Battle
             if (!u.Alive) return;
         }
         else u.CellsWalked = 0;
-        RideByAttack(u, path, t);
+        RideByAttack(u, path);
         if (!u.Alive || !t.Alive) return;
         RemoveEffect(u, H5.Combat.Fx.Invisible);
 
@@ -386,6 +386,7 @@ public sealed partial class Battle
             if (h.TotalRoll == null && HasAbilityNow(a, Ab.StormStrike)) h.TotalRoll = BaseDamageRoll(a, target, h, ranged);
             stormStrikeHit = (h.TotalRoll ?? 0, luckMult, h.Kind);   // exe 00a68348: Storm Strike reuses this roll and luck
             int dmg = ComputeDamage(a, target, h, ranged, luckMult);
+            int blow = dmg;   // the blow from 00a5c790, before the pattern share and Deadly Strike (Life Drain's term)
             // The pattern share is applied to the already truncated damage and truncated again (exe 00a67bf3: FILD, FMUL
             // float, FISTP under chop — the chopped product, not C#'s round-to-nearest float product).
             if (factor != 1) dmg = (int)X87.Mul(dmg, (float)factor);
@@ -415,7 +416,7 @@ public sealed partial class Battle
                 killed = DealDamage(target, dmg, a.Id, ranged ? AttackKind.Ranged : hit.Kind, null);
             a.Frags += killed * target.Tier;
             if (primary) { primaryDamage = dmg; primaryKilled = killed; }
-            AfterHitOnTarget(a, target, hit, ranged, dmg, basis, killed, primary, hpBefore, targetHpBefore, ref stunned);
+            AfterHitOnTarget(a, target, hit, ranged, dmg, basis, killed, primary, hpBefore, targetHpBefore, ref stunned, primary ? Math.Min(blow, hpBefore) : 0);
             if (primary) OnHitExtras(a, target, !ranged, hit.Kind == AttackKind.Retaliation, dmg);
             // Warding Arrows: -0.2 ATB on shot (p.181).
             // exe FUN_00a5b000, in the target loop after the on-hit effects (00a608d0): every arrow that lands,
@@ -841,7 +842,7 @@ public sealed partial class Battle
                   new Cell(p.X + dx - (dy != 0 ? 1 : 0), p.Y + dy - (dx != 0 ? 1 : 0)) };
 
     /// <summary>On-hit ability effects of the attacker on a struck target, and the target's reactive abilities.</summary>
-    void AfterHitOnTarget(Unit a, Unit t, Hit hit, bool ranged, int dmg, int basis, int killed, bool primary, int hpBefore, int primaryHpBefore, ref bool stunned)
+    void AfterHitOnTarget(Unit a, Unit t, Hit hit, bool ranged, int dmg, int basis, int killed, bool primary, int hpBefore, int primaryHpBefore, ref bool stunned, int drainTerm)
     {
         bool retaliation = hit.Kind == AttackKind.Retaliation;
         var ah = HeroOf(a);
@@ -852,21 +853,27 @@ public sealed partial class Battle
             if (t.Alive && !a.IsWarMachine) FieryWrathAndHellfire(a, t, ah, basis, retaliation);   // exe FUN_00a5ed90 → 0097d740, ECX=5
             if (t.Alive && ah.HasPerk(Sk.ColdSteel) && !a.IsWarMachine && basis > 0)
                 DealPerkElementalDamage(t, X87.Mul(basis, 0.1f), "SPELL_ICE_BOLT", a.Id, "COLD_STEEL");   // exe FUN_00a5c000 → 0097d740, ECX=4 (00a5c088: FILD · 0.1f)
-            // Life Drain / Vampirism (exe FUN_00a59c60): heal = trunc(frac·damage + 0.5), resurrecting; frac = max(0,
-            // chop(Vampirism percent · 0.01f (00a59d31) + LifeDrainIntensity (+0x270) for the ability)); Undead, Mechanical
-            // and Elemental targets give nothing.
-            if (HasAbilityNow(a, Ab.LifeDrain) || a.GetEffect("SPELL_VAMPIRISM") is { })
+        }
+        // Life Drain / Vampirism (exe FUN_00a59c60, called once after the strike loop at 00a68660): heal = trunc(frac·term
+        // + 0.5), resurrecting; frac = max(0, chop(Vampirism percent · 0.01f (00a59d31) + LifeDrainIntensity (+0x270) for
+        // the ability)); Undead, Mechanical and Elemental targets give nothing. Only a melee strike (00a68653: context
+        // +0x14, the ranged flag, clear) that did not miss its main target (+0x3e, 00a6862d) drains, and only from the main
+        // target: the term (00a67bce..00a67bef) is min(the blow from 00a5c790, its total health vf 0x1dc) — taken before
+        // the pattern share (00a67bf3) and Deadly Strike's drop (00a67c26..00a67c35); 00a59c60 needs it > 0.
+        if (drainTerm > 0 && !ranged && a.Alive && (HasAbilityNow(a, Ab.LifeDrain) || a.GetEffect("SPELL_VAMPIRISM") is { }))
+        {
+            float intensity = HasAbilityNow(a, Ab.LifeDrain) ? (float)Stats.Get("combat/Creatures/Necropolis/LifeDrainIntensity", 0.5) : 0f;
+            float frac = DrainFraction(a.GetEffect("SPELL_VAMPIRISM")?.Value, intensity);
+            if (CanBeDrained(t))
             {
-                float intensity = HasAbilityNow(a, Ab.LifeDrain) ? (float)Stats.Get("combat/Creatures/Necropolis/LifeDrainIntensity", 0.5) : 0f;
-                float frac = DrainFraction(a.GetEffect("SPELL_VAMPIRISM")?.Value, intensity);
-                if (CanBeDrained(t))
-                {
-                    int heal = DrainHeal(Math.Min(dmg, hpBefore), frac);
-                    // The drained stack's rage (00a59da3..00a59dd2): LifeDrainedRP when something is drained.
-                    if (heal > 0) RageEvent(t, "LifeDrainedRP");
-                    Heal(a, heal, resurrect: true, "LIFE_DRAIN");
-                }
+                int heal = DrainHeal(drainTerm, frac);
+                // The drained stack's rage (00a59da3..00a59dd2): LifeDrainedRP when something is drained.
+                if (heal > 0) RageEvent(t, "LifeDrainedRP");
+                Heal(a, heal, resurrect: true, "LIFE_DRAIN");
             }
+        }
+        if (dmg > 0 && a.Alive)
+        {
             // Fire/Magma Shield on melee (p.174, p.177).
             if (!ranged && a.Alive)
             {
@@ -1549,7 +1556,7 @@ public sealed partial class Battle
             if (!approach) return false;
             var nearest = candidates.OrderBy(t => Distance(u, t)).ThenBy(t => t.Id).First();
             var reach = Reachable(u);
-            if (reach.Count > 0) MoveUnit(u, reach.Keys.OrderBy(c => Distance(u, c, nearest, nearest.Pos)).ThenBy(c => c.X).ThenBy(c => c.Y).First());
+            if (reach.Count > 0) RideByAttack(u, MoveUnit(u, reach.Keys.OrderBy(c => Distance(u, c, nearest, nearest.Pos)).ThenBy(c => c.X).ThenBy(c => c.Y).First()));   // FUN_00c52f90 → 00a66050 unforced
             return false;
         }
         var (target, positions) = options.OrderBy(x => x.pos.Min(p => Octile(u.Pos, p))).ThenBy(x => x.t.Id).First();

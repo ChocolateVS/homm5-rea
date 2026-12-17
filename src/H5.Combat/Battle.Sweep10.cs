@@ -138,7 +138,7 @@ public sealed partial class Battle
     internal bool ExeWalkToTarget(Unit u, Unit t)
     {
         if (ExeWalkGoal(u, t) is not { } goal) return false;
-        if (goal != u.Pos) MoveUnit(u, goal);
+        if (goal != u.Pos) RideByAttack(u, MoveUnit(u, goal));   // 00978522: FUN_00a66050 with its forced flag 0
         return u.Alive && u.Pos == goal;
     }
 

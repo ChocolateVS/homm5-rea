@@ -173,4 +173,27 @@ public class AuditAbilityBTests(GameDataFixture f)
         // Dealt directly: no AttackStarted for the ride-by victims, so no luck and no retaliation from them.
         Assert.DoesNotContain(r.Events.OfType<AttackStarted>(), e => e.Target == route.Id || e.Attacker == route.Id);
     }
+    [Fact]
+    public void RideByAttackHitsOnEveryUnforcedMoveAndSparesNotTheMainTarget()   // FUN_00a66050 (00a661cb), FUN_00a5fa50, FUN_00c52f90
+    {
+        // A plain move: the move routine has no target and collects victims whenever its forced flag is 0.
+        var b = Field("CREATURE_BLACK_RIDER", 10, new Cell(2, 0),
+            ("CREATURE_PEASANT", 50, new Cell(12, 9)),
+            ("CREATURE_PEASANT", 50, new Cell(5, 2)));   // next to the route
+        b.Begin();
+        var u = b.State.Units[0];
+        b.State.Active = u.Id;
+        var r = b.Apply(new MoveCmd(u.Id, new Cell(8, 0)) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Contains(r.Events.OfType<AbilityTriggered>(), e => e.Ability == Ab.RideByAttack && e.Target == b.State.Units[2].Id);
+        // An attack whose main target stands next to a scanned point (the rider at (5,0) covers (5..6, 0..1)): it takes a
+        // ride-by blow too, then the strike.
+        var c = Field("CREATURE_BLACK_RIDER", 10, new Cell(2, 0), ("CREATURE_PEASANT", 50, new Cell(6, 2)));
+        c.Begin();
+        var w = c.State.Units[0];
+        c.State.Active = w.Id;
+        var ra = c.Apply(new AttackCmd(w.Id, c.State.Units[1].Id, new Cell(6, 0)) { Side = 0 });
+        Assert.True(ra.Ok, ra.Error);
+        Assert.Contains(ra.Events.OfType<AbilityTriggered>(), e => e.Ability == Ab.RideByAttack && e.Target == c.State.Units[1].Id);
+    }
 }

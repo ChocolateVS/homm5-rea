@@ -249,7 +249,7 @@ public sealed partial class Battle
         if (CheckActive(c, c.UnitId, out var u) is { } err) return err;
         if (!CanMove(u)) return "unit cannot move";
         if (!Reachable(u).ContainsKey(c.To)) return "destination not reachable";
-        MoveUnit(u, c.To);
+        RideByAttack(u, MoveUnit(u, c.To));   // the move routine FUN_00a66050, not forced: ride-by victims on any move
         EndAction(u.Id, 0);
         return null;
     }

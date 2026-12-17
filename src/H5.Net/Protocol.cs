@@ -130,8 +130,10 @@ public static class ProtocolInfo
     /// 67: Chain Lightning hops by the squared cell distance (combat vf 0x118, two tie draws); Ammo Steal reaches
     /// FUN_00b3c870 ≤ 2 · speed (FUN_0097f610 case 0x144).
     /// 68: a random player slot's races leave out the BannedRaces of its random towns / HERO_CLASS_NONE heroes (00c9e9f0).
-    /// 69: SetObjectRotation finds a script caravan (no "does not exist": the handler goes on).</summary>
-    public const int Version = 69;
+    /// 69: SetObjectRotation finds a script caravan (no "does not exist": the handler goes on).
+    /// 70: Life Drain / Vampirism drain only the main target's raw blow on melee strikes; Ride-by Attack hits the main
+    /// target too and rides by on every unforced move (00a673c0 / 00a66050).</summary>
+    public const int Version = 70;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
