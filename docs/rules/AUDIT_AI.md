@@ -20,6 +20,10 @@ occur in our setup.
 | UNVERIFIED | 0 |
 | N/A | 3 |
 
+Counted by `tools/re/audit/count_ledger.py docs/rules/AUDIT_AI.md` (the Status column is the second here): 115 rows.
+Residual gaps inside FIXED / MATCH rows are written `GAP-detail(s):` in the evidence column and are not a status;
+61 rows carry one (`--rows GAP-details` lists them).
+
 Tests: `tests/H5.Adventure.Tests/AiAuditTests.cs` (A), `OriginalAdventureAiTests.cs` (O), `AiDirectiveTests.cs` (D),
 `AiSimulationTests.cs` (S), `AiExchangeTests.cs`, `AiPart4Tests.cs` (P4), `AiPart5Tests.cs` (P5), `AiPart6Tests.cs` (P6), `AiPart7Tests.cs` (P7); combat side `tests/H5.Combat.Tests/AiRetreatTests.cs` (C).
 
