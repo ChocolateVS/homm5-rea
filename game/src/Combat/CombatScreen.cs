@@ -243,6 +243,7 @@ public partial class CombatScreen : Control
                     TacticsSplitDialog.Open(this, Hud, Stack(p[1]), tu, side, slot);
                     break;
                 case "start": CmdEndTactics(); break;
+                case "auto": CmdAutoCombat(); break;   // press AutoCombat (in tactics: auto placement, then the end)
                 case "pick":   // pick stack N up (as a click on it) to show the drag ghost under the (fake) mouse
                     _deploySelected = Stack(p[1]).Id;
                     _dragFrom = Stack(p[1]).Pos;
@@ -491,6 +492,7 @@ public partial class CombatScreen : Control
                 return;
             }
             SyncAutoCombat();
+            if (!Autoplay && CombatLauncher.AutoplayTurns == 0) _autoPlaced = null;
             if (Autoplay || CombatLauncher.AutoplayTurns > 0) AutoplayStep();
             else if (CombatLauncher.OpenSpellbook && !Session.Busy && MySideToAct() is int me)
             {
@@ -527,8 +529,17 @@ public partial class CombatScreen : Control
         if (Session.Busy || Session.Ended) return;
         if (b.State.Phase == BattlePhase.Tactics)
         {
+            // Exe tactics update 00541620: for each local army whose player has auto combat on it sends
+            // CAutoPlaceCreatures, whose execute (vf 0x1c = 004e0a00) re-runs the army's auto placement (army vf 0x44(0)
+            // = 004d95b0 → 0085a190, as autoplace_army) and ends its tactics (vf 0xd0 = 004d9400), while the army is
+            // still deploying (vf 0xbc, +0x64). Ours: the auto placement, then the end, one command each.
             foreach (var side in Session.TacticsSides)
-                if (!b.State.TacticsDone[side]) { Session.Submit(new EndTacticsCmd { Side = side }); return; }
+            {
+                if (b.State.TacticsDone[side]) continue;
+                if (_autoPlaced != side) { _autoPlaced = side; Session.Submit(new AutoplaceCmd { Side = side }); return; }
+                Session.Submit(new EndTacticsCmd { Side = side });
+                return;
+            }
             return;
         }
         if (b.SideToAct is int s && Session.LocalSides.Contains(s))
@@ -564,6 +575,9 @@ public partial class CombatScreen : Control
                 ? new CastSpellCmd(la.Actor, sp.Spell, t.Id) { Side = side, Wand = sp.Wand } : null,
         };
     }
+
+    /// <summary>The side whose tactics auto combat last auto-placed (AutoplayStep), so its end follows next.</summary>
+    int? _autoPlaced;
 
     /// <summary>The auto-combat decision being worked out, if any.</summary>
     PendingDecision? _autoDecision;
