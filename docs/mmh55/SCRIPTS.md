@@ -167,6 +167,11 @@ registration table and which AdvMapTown field vf 0xd0 returns are not traced (ob
   `h5tool script-run`; no real-time ticks, also in battles), and `--adventure-trace-hash` prints the state hash after
   every command (and after every real-time script tick); `tools/determinism/game-two-runs.sh` plays one autoplay twice
   side by side through the hidden desktop and compares the traces.
+  Dev screenshot runs are affected too: with `--adventure-cast=SPELL_SUMMON_CREATURES` (mana set to max + 100) on MMH55 A2M13 the
+  Summon screen showed Current Mana 120 or 20 by run, because H55 Mana Control (H55_ContinuesEvent, H55-Core.lua) cuts mana above
+  max via ChangeHeroStat(+1) on a real-time tick that falls just before or just after the screen opens (~10 s, behind the
+  opening boxes); the screen keeps the value it read on opening (the exe re-reads only on an army change, poll 0064d4e0).
+  Pass `--adventure-script-clock=1` when a capture must be reproducible.
 
 ## 4. Performance
 Loading the ~770 files of an MMH55 start (750 one-line `creature_N.lua`) takes ~90 ms per adventure start and the same per
