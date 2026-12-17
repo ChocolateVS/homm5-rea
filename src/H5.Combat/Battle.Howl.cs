@@ -22,7 +22,13 @@ public sealed partial class Battle
         if (!u.Alive || u.IsObject || u.IsWarMachine || !HasAbilityNow(u, Ab.Howl) || u.AbilityUses.ContainsKey(Ab.Howl) || !t.Alive) return;
         var probe = new Unit { Id = -1, Size = u.Size };
         var exe = ExePos(t);
-        if (ExePlacement(probe, new Cell(exe.X - (u.Size - 1), exe.Y - (u.Size - 1)), S.Rng) is not { } at) return;
+        var req = new Cell(exe.X - (u.Size - 1), exe.Y - (u.Size - 1));
+        // FUN_00c558b0 flag 0 (00c558cb..00c5595d): the footprint FUN_00a744f0 builds from the requested exe anchor (the
+        // TARGET's vf 0x40) with the WOLVES' size (EDX = the attacker's vf 0x44) — cells (x − i, y − j), i, j < size — and
+        // every unit standing on it loses Invisibility (vf 0x270(0x13d, t, 0)), before the placement search, found or not.
+        foreach (var o in S.Units.Where(o => o.Alive && !o.OffField && probe.CellsAt(req).Any(o.Occupies)).ToList())
+            RemoveEffect(o, H5.Combat.Fx.Invisible);
+        if (ExePlacement(probe, req, S.Rng) is not { } at) return;
         u.AbilityUses[Ab.Howl] = 1;
         Emit(new AbilityTriggered(u.Id, Ab.Howl, t.Id));
         var w = ExeSummonAt(u.Side, u.CreatureId, u.Count, Ab.Howl, at);

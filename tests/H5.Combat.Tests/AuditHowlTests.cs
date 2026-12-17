@@ -40,4 +40,28 @@ public class AuditHowlTests(GameDataFixture f)
         r = Attack(b, w, peasants);
         Assert.DoesNotContain(r.Events.OfType<UnitSummoned>(), e => e.By == Ab.Howl);
     }
+
+    // FUN_00c558b0 flag 0 (00c558cb..00c5595d), called from 00a5cc90 with ECX = the wolves, EDX = their size (vf 0x44)
+    // and the TARGET's vf 0x40 cell: FUN_00a744f0 builds the wolves'-size footprint at that anchor and every unit on it
+    // loses Invisibility (vf 0x270(0x13d, t, 0)) before the placement search. A berserk wolf may attack its own
+    // invisible stack (the only target that can stand there invisible): it becomes visible.
+    [Fact]
+    public void HowlTakesInvisibilityFromTheUnitsOnTheTargetFootprint()
+    {
+        var st = BattleSetup.Create(f.Db,
+            new ArmySetup { Army = { new ArmySlot("CREATURE_WOLF", 10), new ArmySlot("CREATURE_PEASANT", 20) } },
+            new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 30) } },
+            1, obstacles: Array.Empty<Cell>(), skipTactics: true);
+        var b = new Battle(f.Db, st);
+        var wolves = st.Units.First(u => u.CreatureId == "CREATURE_WOLF");
+        var friend = st.Units.First(u => u.Side == 0 && u != wolves);
+        st.Units.First(u => u.Side == 1).Pos = new Cell(12, 9);
+        wolves.Pos = new Cell(1, 5); friend.Pos = new Cell(2, 5);
+        b.Begin();
+        b.AddEffect(wolves, new Effect { Id = "SPELL_BERSERK", Remaining = 3, SourceSide = 1 });
+        b.AddEffect(friend, new Effect { Id = Fx.Invisible, Remaining = 3, Positive = true, Dispellable = false });
+        var r = Attack(b, wolves, friend);
+        Assert.Contains(r.Events.OfType<EffectRemoved>(), e => e.UnitId == friend.Id && e.Effect == Fx.Invisible);
+        Assert.Contains(r.Events.OfType<UnitSummoned>(), e => e.By == Ab.Howl);
+    }
 }

@@ -146,8 +146,9 @@ public static class ProtocolInfo
     /// 79: Armageddon victims in army order without off-field stacks; its stones by the field centre (0085e550); Empowered Armageddon without stones, fire rider or war machines (0085f330).
     /// 80: the computer's market trade builds every counted marketplace (008e6d60's direct build charges nothing).
     /// 81: a mutual destruction's winner gets no rewards and his hero flees (CCombat +0xf5, 00af6680).
-    /// 82: Magic Attack victims in army order; luck rolls take Absolute Protection from the enemy hero (008a3ef0); Bond of Light skips Mass casts; hive targets by the cast test (00982010).</summary>
-    public const int Version = 82;
+    /// 82: Magic Attack victims in army order; luck rolls take Absolute Protection from the enemy hero (008a3ef0); Bond of Light skips Mass casts; hive targets by the cast test (00982010).
+    /// 83: Howl takes Invisibility from the units on the wolves'-size footprint at the target's cell (00c558b0 flag 0).</summary>
+    public const int Version = 83;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
