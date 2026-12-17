@@ -323,7 +323,7 @@ public sealed partial class MissionBoxScreen : Control
     /// townbonuses, resourcesilos, capitol, peasants, tradeguilds, treasurecaves, artifacts, abilities; at every level
     /// total_income (heroes + towns + mines, 00672621).
     /// </summary>
-    static string ResourceTooltip(int r, int stock, H5.Adventure.Engine.IncomeSources src, bool full)
+    internal static string ResourceTooltip(int r, int stock, H5.Adventure.Engine.IncomeSources src, bool full)
     {
         static string Rt(string key) => UiGameRoot.RelatedText("resource_tooltip", key) ?? "";
         var sb = new System.Text.StringBuilder();

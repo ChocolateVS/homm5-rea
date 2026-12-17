@@ -350,7 +350,7 @@ public partial class HeroScreen : Control
 
     public void Refresh()
     {
-        if (_adv.Session.S.Players.FirstOrDefault(p => p.Index == _hero.Owner) is { } owner) TownUi.SetResourceBar(_ui, owner);
+        if (_adv.Session.S.Players.FirstOrDefault(p => p.Index == _hero.Owner) is { } owner) TownUi.SetResourceBar(_ui, owner, _adv.Session.Game);
         _army.Refresh(_adv.Session.S);
         foreach (var p in _panels)
         {

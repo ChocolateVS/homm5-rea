@@ -44,7 +44,7 @@ public abstract partial class MapBuildingScreen : Control
 
     static string Capitalise(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..] + ".";
 
-    public virtual void Refresh() { if (Ui.Find("resource-bar") != null) TownUi.SetResourceBar(Ui, Me); }
+    public virtual void Refresh() { if (Ui.Find("resource-bar") != null) TownUi.SetResourceBar(Ui, Me, Adv.Session.Game); }
 
     public override void _Ready() => Refresh();
 

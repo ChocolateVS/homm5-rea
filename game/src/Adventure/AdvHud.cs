@@ -32,7 +32,6 @@ public partial class AdvHud : Control
     Image? _minimapBase;
     int _minimapFloor = -1;
 
-    static readonly string[] ResourceNames = { "Wood", "Ore", "Mercury", "Crystal", "Sulfur", "Gem", "Gold" };
 
     public AdvHud(AdventureScreen screen)
     {
@@ -271,8 +270,7 @@ public partial class AdvHud : Control
         Screen.Find("JogDialButton")?.SetState(s.DayOfWeek - 1);
         Screen.Find("GhostGuard")?.SetState(s.DayOfWeek - 1);
         ApplyButtonStates();
-        for (int i = 0; i < 7; i++)
-            Screen.Find($"resource-bar/{ResourceNames[i]}")?.SetText($"<center>{me.Purse[i]}");
+        H5Reborn.Town.TownUi.SetResourceBar(Screen, me, _screen.Session.Game);
 
         var heroes = _screen.MyHeroes();
         var towns = _screen.MyTowns();

@@ -13,10 +13,30 @@ public static class TownUi
     /// <summary>Lower-case keys used by the CreatureCountHolder / cost windows (same order as <see cref="ResourceNames"/>).</summary>
     public static readonly string[] CostKeys = { "wood", "ore", "mercury", "crystal", "sulfur", "gem", "gold" };
 
-    public static void SetResourceBar(UiScreen screen, PlayerState p)
+    /// <summary>
+    /// The resource bar (UI/ResourceBar): each resource's count. With <paramref name="game"/>, the bar's set-up 00672f00
+    /// (key windows Wood .. Gold at +0xc and key + "pic" at +0x10, 00671a30) → 00672ce0 gives both windows a clicking
+    /// tooltip creator (00672e78 / 00672eba: 006b7c80 → vf 0x74) over one NUI::SResourseTooltip (vtable 00e2f7d8: the
+    /// player's purse and income sources, 005b1c30), drawn by 00671fa0 as the kingdom overview's resources
+    /// (<see cref="H5Reborn.Adventure.MissionBoxScreen.ResourceTooltip"/>) at the creator's level 0 (the level a press
+    /// starts at, 006b77d0); the windows keep their data tooltips (Text/Tooltips/ResourceBar/*.txt) for the hover.
+    /// </summary>
+    public static void SetResourceBar(UiScreen screen, PlayerState p, H5.Adventure.Engine.Adventure? game = null)
     {
         for (int i = 0; i < ResourceNames.Length; i++)
-            screen.Find($"resource-bar/{ResourceNames[i]}")?.SetText($"<center>{p.Purse[i]}");
+        {
+            var text = screen.Find($"resource-bar/{ResourceNames[i]}");
+            text?.SetText($"<center>{p.Purse[i]}");
+            if (game == null) continue;
+            int r = i;
+            Control? Window()
+            {
+                StockTooltip.EnsureInit();
+                return StockTooltip.Build(H5Reborn.Adventure.MissionBoxScreen.ResourceTooltip(r, p.Purse[r], game.ExpectedIncomeSources(p), full: false), screen.UiScale);
+            }
+            if (text != null) ClickingTooltip.Set(text, Window);
+            if (screen.Find($"resource-bar/{ResourceNames[i]}pic") is { } pic) ClickingTooltip.Set(pic, Window);
+        }
     }
 
     /// <summary>

@@ -28,15 +28,15 @@ public sealed partial class TradingPostScreen : Control
         AddChild(ui);
         var session = adv.Session;
         _market = new MarketController(this, ui, session, () => session.S.Players.First(p => p.Index == playerIndex), tradingPost,
-            () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex)); adv.Hud.Refresh(); }, Close);
-        TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex));
+            () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex), session.Game); adv.Hud.Refresh(); }, Close);
+        TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex), session.Game);
         _artifacts = new MarketArtifactsPage(this, ui, session, () => session.S.Players.First(p => p.Index == playerIndex), heroId, null, altar,
-            () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex)); adv.Hud.Refresh(); }, Close, _market.Show);
+            () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex), session.Game); adv.Hud.Refresh(); }, Close, _market.Show);
         if (altar >= 0) _market.Show(false);
         else
         {
             var mail = new MailPage(this, ui, session, () => session.S.Players.First(p => p.Index == playerIndex),
-                () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex)); adv.Hud.Refresh(); }, Close,
+                () => { TownUi.SetResourceBar(ui, session.S.Players.First(p => p.Index == playerIndex), session.Game); adv.Hud.Refresh(); }, Close,
                 () => { _market.Show(false); _artifacts.Leave(); });
             _artifacts.PageActivated += () => mail.Show(false);
         }

@@ -248,7 +248,7 @@ public partial class TownScreen : Control
     public void Refresh()
     {
         var me = Session.S.Players.First(p => p.Index == Town.Owner);
-        TownUi.SetResourceBar(_hud, me);
+        TownUi.SetResourceBar(_hud, me, Session.Game);
         var visiting = VisitingHero();
         var garrison = GarrisonHero();
         // Army rows (FUN_0061c5b0 / 00615d10): the upper row (HeroContainer, portrait +0x2a4, "GARRISON_SLOT") is the
