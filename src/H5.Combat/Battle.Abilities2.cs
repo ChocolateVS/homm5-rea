@@ -145,8 +145,7 @@ public sealed partial class Battle
                 // effect is replaced, not cancelled.
                 // Duration (00985778..009857bd): FUN_004e57d0(0x14c, EDX = the caster's power vf 0x244, 0, 0) — case 0x14c
                 // is the power itself in turns, ticks = trunc(power · 00a2d700).
-                float len = (float)SpellTurnLength();
-                double turns = (float)((int)X87.Mul(CreatureCasterPower(u, u.Count), len) / len);
+                double turns = WheelOfFortuneTurns(u);
                 if (cur != null) RemoveEffect(t, "FX_WHEEL_OF_FORTUNE");
                 AddEffect(t, new Effect { Id = "FX_WHEEL_OF_FORTUNE", Value = v, Remaining = turns, Positive = v > 0, SourceSide = u.Side });
                 return null;

@@ -785,6 +785,16 @@ public partial class CombatScreen : Control
                 return;
             }
         }
+        else if (kind == "hero")
+        {
+            // "hero": defend until our hero acts, then hover its first hero-attack target (the strike prediction).
+            if (!la.IsHero)
+            {
+                if (!Session.Busy && !_playing) Session.Submit(new DefendCmd(la.Actor) { Side = la.Side });
+                return;
+            }
+            id = la.HeroAttack.Cast<int?>().FirstOrDefault();
+        }
         else id = kind == "shoot" ? la.Shoot.Cast<int?>().FirstOrDefault() : la.Melee.Keys.Cast<int?>().FirstOrDefault();
         if (id is not int tid || Session.Battle.State.Unit(tid) is not { } t) return;
         var p = Arena.Camera.UnprojectPosition(Arena.Grid.StackCenter(new Vector2I(t.Pos.X, t.Pos.Y), t.Size) + new Vector3(0, 0.3f, 0));

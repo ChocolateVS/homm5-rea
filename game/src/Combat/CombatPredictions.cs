@@ -59,7 +59,7 @@ public static class CombatPredictions
             ? Fill(Str("COMBAT_PREDICTION_NORMAL_ATTACK"), ("damage", damage), ("kills", kills), ("retaliate", retaliate))
             : Fill(Str("COMBAT_PREDICTION_NORMAL_ATTACK_MULTIPLE"), ("damage", damage), ("kills", kills), ("retaliate", retaliate), ("attacks_count", p.Strikes.ToString()));
         string yesNo = Str(p.Retaliates ? "COMBAT_PREDICTION_YES" : "COMBAT_PREDICTION_NO");
-        string cursor = Fill(UiText("UI/CombatScreen-Heavy/kills-cursor-prediction-1.txt"), ("kills", kills))
+        string cursor = KillsCursor(kills, damage)
                       + Fill(UiText("UI/CombatScreen-Heavy/retaliation-cursor-prediction.txt"), ("retaliate_cursor", yesNo));
         return new Prediction(box, cursor);
     }
@@ -93,7 +93,7 @@ public static class CombatPredictions
             string dmg = Fill(Str("COMBAT_PREDICTION_DAMAGE_SIMPLE"), ("min_damage", damage.ToString()));
             string kills = Fill(Str("COMBAT_PREDICTION_KILLS_SIMPLE"), ("min_kill", killed.ToString()));
             box = Fill(Str("COMBAT_PREDICTION_DIRECT_DAMAGE_SPELL"), ("spell", spellName), ("damage", dmg), ("kills", kills));
-            cursor = Fill(UiText("UI/CombatScreen-Heavy/kills-cursor-prediction-1.txt"), ("kills", kills));
+            cursor = KillsCursor(kills, dmg);
             return new Prediction(box, cursor);
         }
         if (anyHeal && targetName != null)
@@ -109,8 +109,12 @@ public static class CombatPredictions
         return new Prediction(box, null);
     }
 
-    /// <summary>The value map's kills line beside the cursor (00545ae0: "kills" present → kills_cursor_prediction_1).</summary>
-    static string KillsCursor(string kills) => Fill(UiText("UI/CombatScreen-Heavy/kills-cursor-prediction-1.txt"), ("kills", kills));
+    /// <summary>
+    /// The value map's kills line beside the cursor (00545ae0: "kills" present → kills_cursor_prediction_1). The cursor
+    /// text takes every value of the box (00545ae0 walks the box's value list, 00b8f110 per entry), so MMH 5.5's line, which also
+    /// shows &lt;value=damage&gt;, gets the box's damage.
+    /// </summary>
+    static string KillsCursor(string kills, string damage) => Fill(UiText("UI/CombatScreen-Heavy/kills-cursor-prediction-1.txt"), ("kills", kills), ("damage", damage));
 
     /// <summary>The CWorldValuedText float setter (vt 00e1d544 slot 0x24, 007c5f70): swprintf "%.2f".</summary>
     static string Float2(double v) => v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
@@ -136,13 +140,13 @@ public static class CombatPredictions
                 return new(Fill(Str("COMBAT_PREDICTION_FEAR_MY_ROAR"), ("spell", spellName), ("target", tn), ("chance", p.Value.ToString())), null);
             case "DIRECT_DAMAGE":
                 return new(Fill(Str("COMBAT_PREDICTION_DIRECT_DAMAGE_SPELL"), ("spell", spellName), ("damage", p.Damage.ToString()), ("kills", p.Kills.ToString())),
-                    KillsCursor(p.Kills.ToString()));
+                    KillsCursor(p.Kills.ToString(), p.Damage.ToString()));
             case "DIRECT_DAMAGE_ABILITY":   // Word of the Chief: the hero-strike prediction 008cfbc0
                 return new(Fill(Str("COMBAT_PREDICTION_DIRECT_DAMAGE_ABILITY"), ("spell", spellName), ("damage", p.Damage.ToString()), ("kills", p.Kills.ToString())),
-                    KillsCursor(p.Kills.ToString()));
+                    KillsCursor(p.Kills.ToString(), p.Damage.ToString()));
             case "DOT":
                 return new(Fill(Str("COMBAT_PREDICTION_DOT_SPELL"), ("spell", spellName), ("damage", p.Damage.ToString()), ("kills", p.Kills.ToString()),
-                    ("duration", Float2(p.Turns))), KillsCursor(p.Kills.ToString()));
+                    ("duration", Float2(p.Turns))), KillsCursor(p.Kills.ToString(), p.Damage.ToString()));
         }
         return null;
     }
@@ -196,6 +200,9 @@ public static class CombatPredictions
             // Seduce (exe 0097f610 case 0x148): COMBAT_PREDICTION_SPELL_DURATION "Cast: <spell> for <duration> turn(s)".
             case "ABILITY_SEDUCE" when cmd.TargetId is int sdt && b.PredictSeduce(cmd.ActorId, sdt) is { } sd:
                 return new(Fill(Str("COMBAT_PREDICTION_SPELL_DURATION"), ("spell", abilityName), ("target", targetName ?? ""), ("duration", Float2(sd.Turns))), null);
+            // Wheel of Fortune (exe 0097f610 case 0x14c): the same box with the effect's turns.
+            case "ABILITY_LUCK_GAMBLER" when b.PredictLuckGambler(cmd.ActorId) is { } lg:
+                return new(Fill(Str("COMBAT_PREDICTION_SPELL_DURATION"), ("spell", abilityName), ("target", targetName ?? ""), ("duration", Float2(lg.Turns))), null);
             case "ABILITY_REPAIR" when healedAny:
                 tHits = (int)(b.Db.Stats.Get("combat/Creatures/Academy/GremlinRepairPowerPreCreature", 5) * actorCount);
                 return new(Fill(Str("COMBAT_PREDICTION_FORMAT_REPAIR"), ("hits_received", tHits.ToString()), ("resurrected", tRes.ToString())), null);
@@ -213,27 +220,24 @@ public static class CombatPredictions
         }
         if (any)
             return new Prediction(Fill(Str("COMBAT_PREDICTION_DIRECT_DAMAGE_ABILITY"), ("spell", abilityName), ("damage", Dmg(damage)), ("kills", Kills(killed))),
-                Fill(UiText("UI/CombatScreen-Heavy/kills-cursor-prediction-1.txt"), ("kills", Kills(killed))));
+                KillsCursor(Kills(killed), Dmg(damage)));
         return new(targetName != null
             ? Fill(Str("COMBAT_APPLY_ABILITY_TARGETED"), ("spell", abilityName), ("target", targetName))
             : Fill(Str("COMBAT_APPLY_ABILITY"), ("spell", abilityName)), null);
     }
 
     /// <summary>
-    /// Hero strike (exe 00a62e50): the hero kills a level- and tier-based number of creatures, so
-    /// the damage is a single value; heroes never draw retaliation.
+    /// Hero strike (exe hover 008cfde0 → 008cfbc0, kind 0): a fresh valued text (00550e00) with the
+    /// COMBAT_PREDICTION_NORMAL_ATTACK template and only two integer values, "damage" = the strike's vf 8(0, target)
+    /// (00bc1b90 kind 0, the plain strike: `Battle.PredictHeroAttack`) and "kills" = 00a6bd90(target, damage, 1).
+    /// No "retaliate" value is set, so that tag stays empty, and the cursor (00545ae0) gets only the kills line.
     /// </summary>
     public static Prediction? HeroAttack(Battle b, int side, int target)
     {
-        var h = b.State.Heroes[side];
-        if (b.State.Unit(target) is not { } t) return null;
-        int dmg = b.HeroStrikeDamage(h, t, 0);
-        int kills = Battle.KillsFor(dmg, t);
-        string damage = Fill(Str("COMBAT_PREDICTION_DAMAGE_SIMPLE"), ("min_damage", dmg.ToString()));
-        string k = Fill(Str("COMBAT_PREDICTION_KILLS_SIMPLE"), ("min_kill", kills.ToString()));
-        string box = Fill(Str("COMBAT_PREDICTION_NORMAL_ATTACK"), ("damage", damage), ("kills", k), ("retaliate", Str("COMBAT_NO_RETALIATE")));
-        string cursor = Fill(UiText("UI/CombatScreen-Heavy/kills-cursor-prediction-1.txt"), ("kills", k))
-                      + Fill(UiText("UI/CombatScreen-Heavy/retaliation-cursor-prediction.txt"), ("retaliate_cursor", Str("COMBAT_PREDICTION_NO")));
+        if (b.PredictHeroAttack(side, target) is not { } p) return null;
+        string k = p.Kills.ToString();
+        string box = Fill(Str("COMBAT_PREDICTION_NORMAL_ATTACK"), ("damage", p.Damage.ToString()), ("kills", k), ("retaliate", ""));
+        string cursor = KillsCursor(k, p.Damage.ToString());
         return new Prediction(box, cursor);
     }
 }

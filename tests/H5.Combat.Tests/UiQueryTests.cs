@@ -105,6 +105,25 @@ public class UiQueryTests(GameDataFixture f)
         Assert.Equal(d, p!.Damage);
         Assert.Equal(Battle.KillsFor(d, own), p.Kills);
     }
+    /// <summary>008cfde0 → 008cfbc0 kind 0: the hero-attack hover predicts the plain strike (00bc1b90 kind 0: Deadeye Shot
+    /// adds 3 levels), kills 00a6bd90(target, d, 1).</summary>
+    [Fact]
+    public void HeroAttackPredictsThePlainStrike()
+    {
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new() { new ArmySlot("CREATURE_FOOTMAN", 10) } },
+            new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot("CREATURE_PEASANT", 300) } },
+            7, skipTactics: true, arena: "Grass_Big_01");
+        var b = new Battle(f.Db, s);
+        var t = s.Units.Single(u => u.Side == 1 && u.CreatureId == "CREATURE_PEASANT");
+        var h = s.Heroes[0];
+        int d = b.HeroStrikeDamage(h, t, 0, plain: true);
+        Assert.Equal((d, Battle.KillsFor(d, t)), b.PredictHeroAttack(0, t.Id));
+        h.Perks.Add(Sk.DeadeyeShot);
+        int d3 = b.HeroStrikeDamage(h, t, 3, plain: true);
+        Assert.Equal(d3, b.PredictHeroAttack(0, t.Id)?.Damage);
+        Assert.True(d3 > d);
+    }
     /// <summary>00982010 (009827e6..00982803): against Enchanted Obsidian the Plague box still comes, damage and kills 0.</summary>
     [SkippableFact]
     public void PlagueOnEnchantedObsidianPredictsNoDamage()

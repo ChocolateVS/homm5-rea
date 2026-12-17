@@ -1,4 +1,5 @@
 using H5.Core.Data;
+using H5.Core.Numerics;
 
 namespace H5.Combat;
 
@@ -52,6 +53,20 @@ public sealed partial class Battle
     }
 
     /// <summary>
+    /// The hero-attack hover (exe 008cfde0 → 008cfbc0 with kind 0): damage = the strike's vf 8(0, target) = 00bc1b90 with
+    /// kind 0, the plain strike (Deadeye Shot, perk 0x41: level + 3 and the favoured-enemy doubling), kills =
+    /// 00a6bd90(target, damage, 1). The box (COMBAT_PREDICTION_NORMAL_ATTACK) gets only these two values. 008cfbc0's
+    /// 0x53 test (vf 0x294 = has specialization 0x53, HERO_SPEC_INFERNAL_MACHINE: adds the Fireball of 0085fc80) is not
+    /// ported: only the dialog-scene hero "Tank" (MapObjects/DialogScenes/Tank_Hero.xdb) has that specialization.
+    /// </summary>
+    public (int Damage, int Kills)? PredictHeroAttack(int side, int targetId)
+    {
+        if (side is < 0 or > 1 || S.Heroes[side] is not { Present: true } h || S.Unit(targetId) is not { } t) return null;
+        int d = HeroStrikeDamage(h, t, h.HasPerk(Sk.DeadeyeShot) ? 3 : 0, plain: true);
+        return (d, KillsFor(d, t));
+    }
+
+    /// <summary>
     /// Plague (0xe) and Firewall (0xec) cast by a hero on a stack (exe 00982010 @ 00982759): d = base damage 00976b90
     /// through 0097d600 with luck factor 1.0 plus Elemental Chains (00977e60), capped at the target's hit points
     /// (00a5bbf0); nothing when d ≤ 0. Kills 00a6bd90(target, d, 1). Turns = 004e57d0 / 00a2d700: the duration table at the
@@ -97,6 +112,28 @@ public sealed partial class Battle
         if (HasAbilityExe(t, Ab.ImmuneMind) || t.CreatureId.Contains("SUCCUBUS") || t.HasEffect("SPELL_HYPNOTIZE")) return null;
         double d = SeduceDuration(u.Count, u.Power, t.Count, t.Power);
         return d > 0 ? new SpecialPrediction("DURATION", Turns: (float)d) : null;
+    }
+
+    /// <summary>
+    /// Wheel of Fortune's duration in turns (004e57d0 case 0x14c with EDX = the caster's power vf 0x244: ticks =
+    /// trunc(power · 00a2d700), then ticks / 00a2d700), used by the ability (00985778..009857bd) and its prediction.
+    /// </summary>
+    internal double WheelOfFortuneTurns(Unit u)
+    {
+        float len = (float)SpellTurnLength();
+        return (float)((int)X87.Mul(CreatureCasterPower(u, u.Count), len) / len);
+    }
+
+    /// <summary>
+    /// Luck Gambler / Wheel of Fortune (SPELL_ABILITY_LUCK_GAMBLER 0x14c, the Djinn Vizier's ABILITY_LUCK_GAMBLER) prediction
+    /// (exe 0097f610 case 0x14c, 0097ff8d..0098006c): only for a creature caster (vf 0x6c) with count (vf 0x2c) &gt; 0 and
+    /// non-zero ticks 004e57d0(0x14c, power vf 0x244): COMBAT_PREDICTION_SPELL_DURATION with duration = ticks / 00a2d700.
+    /// </summary>
+    public SpecialPrediction? PredictLuckGambler(int actorId)
+    {
+        if (S.Unit(actorId) is not { Alive: true } u || u.Kind != UnitKind.Creature || u.Count <= 0) return null;
+        double d = WheelOfFortuneTurns(u);
+        return d != 0 ? new SpecialPrediction("DURATION", Turns: d) : null;
     }
 
     /// <summary>Turn length in combat time used by 00a2d700: ATBBaseTime (≤ 0 → 100000) / SpellInitiative (≤ 0 → 1).</summary>

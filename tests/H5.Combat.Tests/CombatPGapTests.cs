@@ -194,6 +194,20 @@ public class CombatPGapTests(GameDataFixture f)
         Assert.True(fx.Remaining <= power && fx.Remaining > power - 1, $"{fx.Remaining} of {power}");
     }
 
+    // exe 0097f610 case 0x14c: the Wheel of Fortune prediction's duration = 004e57d0(0x14c, power) / 00a2d700, the turns
+    // the ability gives the effect (before any time passes).
+    [Fact]
+    public void WheelOfFortunePredictionIsTheEffectsTurns()
+    {
+        var b = f.Duel("CREATURE_DJINN_VIZIER", 40, "CREATURE_PEASANT", 50, 1, new Cell(2, 5), new Cell(10, 5));
+        b.Begin();
+        var u = b.State.Units[0];
+        var p = b.PredictLuckGambler(u.Id);
+        Assert.Equal("DURATION", p?.Kind);
+        int power = Battle.CreatureSpellPower(40, Math.Max(1, u.WeeklyGrowth));
+        Assert.True(p!.Turns <= power && p.Turns > power - 0.01, $"{p.Turns} of {power}");
+    }
+
     // exe FUN_00862800 (008628a4..008628d6) and the unique-summon info's byte +0x30 (health getter 004bcd60): the caster's
     // vf 0x10 → vf 0xc is the opposing hero, vf 0 → vf 0x318 = FUN_00b5abe0 its worn count of artifact 0x5d
     // (ARTIFACT_RING_OF_UNSUMMONING, put-on switch 00b5a410) — worn, the elementals' number and the phoenix's health
