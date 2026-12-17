@@ -112,7 +112,9 @@ public sealed partial class MissionBoxScreen : Control
     public void DevAct(string act)
     {
         if (act == "ally" && _ui.Find("KO_Allies/Flag2") is { } flag)
-            flag.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true });
+            // A left release over its middle once the page is laid out (005bb970 acts on the release).
+            GetTree().CreateTimer(1.0).Timeout += () => _Input(new InputEventMouseButton
+                { ButtonIndex = MouseButton.Left, Pressed = false, Position = flag.GetGlobalTransformWithCanvas() * (flag.Size / 2) });
         else if (act is "building" or "weekly" or "face" or "item" && _views.Count > 0)
         {
             // `kingdom+building|weekly|face`: the right button held over the first town view's TownBuilding1 / first
@@ -178,6 +180,32 @@ public sealed partial class MissionBoxScreen : Control
             if (n is not UiNode v || !_viewHeroes.TryGetValue(v, out var h)) continue;
             HeroModes.GetOrCreateValue(_adv)[(Shown.Index, h)] = inventory;
             FillHeroBlocks(v, h, inventory);
+            return;
+        }
+    }
+
+    /// <summary>
+    /// The screen's button release 005bb970 (CMissionBox, secondary vtable 00e24584 slot 0x1c through the thunk 005beb90):
+    /// for button 1 it asks 005b4e30, then 005b3470 with the release point, and always ends in the base release 00a51930
+    /// (the captured window's own release). Button 1 is the left one: the command win_left_button_up (bound in 00489550)
+    /// runs 00a4e310 = the root's vf 0x1c(point, 1), win_right_button_up 00a4e410 passes 2 (and the presses 00a4e2b0 /
+    /// 00a4e3b0 vf 0x18 with 1 / 2; the screen keeps them as a mask, 004878d0 / 004878f0, and its drags follow bit 1).
+    /// 005b3470 hit-tests the point against the page (vf 0x48 shown, vf 0x5c inside), KO_Allies and each flag, wherever the
+    /// press was, so a flag acts on the left release over it.
+    /// </summary>
+    public override void _Input(InputEvent e)
+    {
+        if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } mb || !IsVisibleInTree()) return;
+        if (_ui.Find("KO_Allies") is not { } allies || !allies.IsVisibleInTree()) return;
+        foreach (var (flag, target) in _flagPlayer)
+        {
+            if (!GodotObject.IsInstanceValid(flag) || !flag.IsVisibleInTree() || target < 0) continue;
+            var local = flag.GetGlobalTransformWithCanvas().AffineInverse() * mb.Position;
+            if (!new Rect2(Vector2.Zero, flag.Size).HasPoint(local)) continue;
+            if (target == Shown.Index) return;
+            SaveKingdomPos();
+            _shownIndex = target;
+            Refresh();
             return;
         }
     }
@@ -388,7 +416,8 @@ public sealed partial class MissionBoxScreen : Control
     /// player's race (vf 0x34) − 3 indexes the colour scheme's list (PlayerColourSchemes[colour (vf 0x30), 00a55b10]
     /// +0x28, 0x14-byte items) that item's TownFlag (006710a0) goes to the flag (vf 0xa4), FlagIcon (shown unless the
     /// player is the shown one) and FlagIconPushed (shown when he is) and FlagBack, FlagBack tinted (vf 0x11c(0x20,
-    /// 0x20, 0x20, 100)). A click on a flag (005b3470) whose player is not the shown one shows that player.
+    /// 0x20, 0x20, 100)). A left release on a flag (005b3470, see <see cref="_Input"/>) whose player is not the shown one
+    /// shows that player.
     /// </summary>
     void FillAllies()
     {
@@ -414,23 +443,11 @@ public sealed partial class MissionBoxScreen : Control
                 TownUi.SetPicture(back, tex);
                 back.SelfModulate = new Color(0x20 / 255f, 0x20 / 255f, 0x20 / 255f, 100 / 255f);
             }
-            int index = p.Index;
-            if (!_flagBound.Add(flag)) continue;
             flag.MouseFilter = Control.MouseFilterEnum.Stop;
-            flag.GuiInput += e =>
-            {
-                if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) return;
-                var target = _flagPlayer.TryGetValue(flag, out var t) ? t : -1;
-                if (target < 0 || target == Shown.Index) return;
-                SaveKingdomPos();
-                _shownIndex = target;
-                Refresh();
-            };
         }
         for (int i = 0; i < 8; i++)
             if (F(allies, $"Flag{i + 1}") is { } f) _flagPlayer[f] = i < players.Count ? players[i].Index : -1;
     }
-    readonly HashSet<UiNode> _flagBound = new();
     readonly Dictionary<UiNode, int> _flagPlayer = new();
 
     void SetSwitch(string name, bool shown, bool has)
