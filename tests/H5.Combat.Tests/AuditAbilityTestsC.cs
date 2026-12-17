@@ -345,4 +345,14 @@ public class AuditAbilityTestsC(GameDataFixture f)
         Assert.True(dash >= 0 && mark > dash, $"dash {dash}, mark {mark}");
         Assert.True(u.TotalHealth < before);
     }
+    // 004e4270 case 0xb0: Dash's initiative factor is RPGStats +0x2f0 = Academy/Dash_InitiativeFactor as it stands (no clamp).
+    [Fact]
+    public void DashInitiativeFactorIsTheDataValue()
+    {
+        var b = f.Duel("CREATURE_RAKSHASA_RUKH", 5, "CREATURE_PEASANT", 50, 1, new Cell(2, 5), new Cell(10, 5));
+        b.Begin();
+        var u = b.State.Units[0];
+        Assert.True(Use(b, u, Ab.Dash).Ok);
+        Assert.Equal(b.Db.Stats.Get("combat/Creatures/Academy/Dash_InitiativeFactor", -1), b.EffectInitiativeFactors(u, b.State.Heroes[u.Side]));
+    }
 }

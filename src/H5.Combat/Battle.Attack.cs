@@ -1019,9 +1019,13 @@ public sealed partial class Battle
         if (!ranged && HasAbilityNow(a, Ab.EvilEye))
             AddEffect(t, new Effect { Id = H5.Combat.Fx.EvilEye, Value = (int)Stats.Get("combat/Creatures/Stronghold/EvilEye_LuckDecrease", 3), SourceSide = a.Side });   // exe 00989c40 case 0x153: RPGStats +0x524
         // Sorrow Strike (exe FUN_00a5e690): SPELL_SORROW at mastery SorrowStrike_SpellTrained (3 = Expert in data).
+        // The duration is the power in turns (00a5e6f7: ROUND(00a2d700 · power)), not the spell's table.
         if (HasAbilityNow(a, Ab.SorrowStrike))
+        {
+            int sorrowPower = CreatureSpellPower(a.Count, Math.Max(1, a.WeeklyGrowth));
             ApplySpellEffectFromCreature(a, t, "SPELL_SORROW", (Mastery)Math.Clamp((int)Stats.Get("combat/Creatures/Necropolis/SorrowStrike_SpellTrained", 3), 0, 4),
-                CreatureSpellPower(a.Count, Math.Max(1, a.WeeklyGrowth)));
+                sorrowPower, SorrowStrikeTurns(sorrowPower));
+        }
         // Sleeping Strike (exe FUN_00a629b0 → FUN_00a5e4f0): the proc is rolled first; then immune are UNDEAD (PUSH 0xa at
         // 00a5e518 — not Immunity to Blind), MECHANICAL and ELEMENTAL, and the effect goes through the spell application
         // check (FUN_00a5ddb0 → FUN_00982010: Immunity to Magic, war machines, ... — ExeSpellImmune). No melee restriction.

@@ -1111,8 +1111,12 @@ public sealed partial class Battle
         if (hero == null) return;
         if (hero.HasPerk(Sk.MasterIce) && id is "SPELL_ICE_BOLT" or "SPELL_FROST_RING" or "SPELL_DEEP_FREEZE")
         {
-            double dur = Stats.Get("combat/HeroSkills/EmpoweredIceFreezeDuration", 0.3) / (id == "SPELL_FROST_RING" ? Math.Max(1, targetsHit) : 1);
-            AddEffect(t, new Effect { Id = H5.Combat.Fx.Frozen, Remaining = dur, SourceSide = side });
+            // exe 004e6600 (004e66b2..004e672a): ticks = FISTP (chop) of 00a2d700 · EmpoweredIceFreezeDuration (RPGStats
+            // +0x7a4, float) / n in extended precision; the effect 0xc9 lasts those ticks (as turns: ticks / turn length).
+            float len = (float)SpellTurnLength();
+            int n = id == "SPELL_FROST_RING" ? Math.Max(1, targetsHit) : 1;
+            int ticks = (int)Math.Truncate((double)len * (float)Stats.Get("combat/HeroSkills/EmpoweredIceFreezeDuration", 0.3) / n);
+            AddEffect(t, new Effect { Id = H5.Combat.Fx.Frozen, Remaining = (float)(ticks / len), SourceSide = side });
         }
         if (hero.HasPerk(Sk.MasterStorms) && first && id is "SPELL_LIGHTNING_BOLT" or "SPELL_CHAIN_LIGHTNING")
             MasterOfLightningAtb(t);   // exe FUN_004e5c20
@@ -1135,7 +1139,7 @@ public sealed partial class Battle
         if (id == "SPELL_DISPEL") hostile = Controller(t) != side;
         if (!SpellHits(side, sp, t, hostile, hero)) return false;
         double value = sp.DamageAt(m).EvalX87(power);
-        double duration = sp.Duration.Length > 0 ? sp.DurationAt(m).EvalX87(power) : double.PositiveInfinity;
+        double duration = _durationOverride ?? (sp.Duration.Length > 0 ? sp.DurationAt(m).EvalX87(power) : double.PositiveInfinity);
         if (duration <= 0) duration = 0;   // exe 004e57d0: Eval ≤ 0 → 0; in force until the next clock tick (FUN_004e3d50, sweep 17)
 
         switch (id)
@@ -1246,12 +1250,29 @@ public sealed partial class Battle
     }
 
     /// <summary>Spell effect delivered by a creature ability (Blinding Attack, Whip Strike...).</summary>
-    void ApplySpellEffectFromCreature(Unit a, Unit t, string spellId, Mastery m, int power)
+    void ApplySpellEffectFromCreature(Unit a, Unit t, string spellId, Mastery m, int power, double? durationTurns = null)
     {
         var sp = Db.Spell(spellId);
         if (sp == null || !t.Alive) return;
         Emit(new AbilityTriggered(a.Id, spellId, t.Id));
-        ApplyEffectSpell(a.Id, Controller(a), sp, m, power, t, a.Level, null);
+        var prev = _durationOverride;
+        _durationOverride = durationTurns;
+        try { ApplyEffectSpell(a.Id, Controller(a), sp, m, power, t, a.Level, null); }
+        finally { _durationOverride = prev; }
+    }
+
+    /// <summary>An explicit duration (turns) handed to the application (FUN_00a5ddb0's duration argument) instead of the spell's table.</summary>
+    double? _durationOverride;
+
+    /// <summary>
+    /// Sorrow Strike's duration (exe FUN_00a5e690 → FUN_00a5ddb0): ticks = FISTP (chop) of 00a2d700 · (float)power — the
+    /// creature spell power in turns, not SPELL_SORROW's duration table (MMH 5.5 changes that table to 1 / 1.5 + 0.075·power).
+    /// </summary>
+    internal double SorrowStrikeTurns(int power)
+    {
+        float len = (float)SpellTurnLength();
+        int ticks = (int)Math.Truncate((double)len * (float)power);
+        return (float)(ticks / len);
     }
 
     /// <summary>

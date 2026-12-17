@@ -97,10 +97,15 @@ public sealed partial class Battle
             if (pl >= 0 && Db.Spell("SPELL_PLAGUE") is { } plague)
             {
                 // exe 009844e0: chance = trunc(100·clamp(Poisoner_PlagueProb + level·PerLevel, 0, 1)), ability roll
-                // Range(0,100) < chance per enemy stack (the exe pre-filters valid targets with 00982010 — not ported).
+                // Range(0,100) < chance per enemy stack that passes the application check first (009845c3: FUN_00a6afd0,
+                // then FUN_00982010 for spell 0xe — target side, war machines, invisibility, and protection 100 from
+                // FUN_0097d2a0: the immunities), so immune stacks draw no roll.
                 int chance = PoisonerChance(pl);
+                var m = HeroMastery(h, plague);
                 foreach (var u in S.LivingOf(1 - side).Where(u => u.Kind == UnitKind.Creature).ToList())
-                    if (RollPercent(u, chance, secondRoll: false)) ApplyEffectSpell(Actor.Hero(side), side, plague, HeroMastery(h, plague), HeroSpellPower(h, plague), u, h.Level, h);
+                    if (ValidateSpellTarget(Actor.Hero(side), side, plague, m, u.Id, null) == null && !ExeSpellImmune(u, plague, "SPELL_PLAGUE", h)
+                        && RollPercent(u, chance, secondRoll: false))
+                        ApplyEffectSpell(Actor.Hero(side), side, plague, m, HeroSpellPower(h, plague), u, h.Level, h);
             }
             // Centaur Mistress: +1% starting ATB per level for centaurs.
             int cl = Spec(h, "HERO_SPEC_CENTAUR_MISTRESS");

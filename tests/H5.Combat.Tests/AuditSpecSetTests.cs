@@ -189,6 +189,28 @@ public class AuditSpecSetTests(GameDataFixture f)
         Assert.Equal(100, b.SacredHammerChance(200));
     }
 
+    // exe 009844e0 (009845c3..): Poisoner rolls only for enemy stacks that pass the application check FUN_00982010 for
+    // Plague (0xe); immune stacks (Undead) draw nothing from the RNG.
+    [Fact]
+    public void PoisonerRollsOnlyForStacksPlagueCanAffect()
+    {
+        (ulong, ulong) Rng(string enemy, bool poisoner)
+        {
+            var s = BattleSetup.Create(f.Db,
+                new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new() { new ArmySlot("CREATURE_FOOTMAN", 10) } },
+                new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot(enemy, 10) } },
+                7, skipTactics: true, arena: "Grass_Big_01");
+            foreach (var h in s.Heroes) { h.Specialization = ""; h.Artifacts.Clear(); h.Perks.Clear(); h.SetPieces = new(); }
+            if (poisoner) { s.Heroes[0].Specialization = "HERO_SPEC_POISONER"; s.Heroes[0].Level = 7; }   // chance 23: below 100 the roll draws
+            var b = new Battle(f.Db, s);
+            b.Begin();
+            Assert.False(Of(s, enemy).HasEffect("SPELL_PLAGUE") && enemy == "CREATURE_SKELETON");
+            return (s.Rng.S0, s.Rng.S1);
+        }
+        Assert.Equal(Rng("CREATURE_SKELETON", false), Rng("CREATURE_SKELETON", true));
+        Assert.NotEqual(Rng("CREATURE_IMP", false), Rng("CREATURE_IMP", true));
+    }
+
     // exe 00983790 @ 0098431f: Mind Cleaner blocks the enemy hero's spell with chance 100/max(1, circle+1) − caster
     // level + Mind Cleaner level; a blocked spell is gone from the caster's book for the combat.
     [Fact]

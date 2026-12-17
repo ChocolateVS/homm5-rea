@@ -206,6 +206,23 @@ public class AuditAbilityTestsA(GameDataFixture f)
         Assert.Equal(2f, coef);                         // the 3.1 patch value (a2p1-data.pak)
     }
 
+    // FUN_0097a530 case 0x13c gathers both armies (FUN_00b3d960: army 1, then army 0) and case 0x13c of 00984a00 strikes
+    // every victim: the banshees' own allies in range are hit too (the engine kept enemies only).
+    [Fact]
+    public void DeathWailHitsAlliesToo()
+    {
+        var b = f.Duel("CREATURE_BANSHEE", 5, "CREATURE_PEASANT", 500, 1, new Cell(4, 4), new Cell(12, 4));
+        var ally = BattleSetup.AddCreature(b.Db, b.State, 0, "CREATURE_PEASANT", 500, new Cell(6, 4), summoned: false);   // gap 1
+        b.Begin();
+        var w = b.State.Units[0];
+        int hp = ally.TotalHealth;
+        b.State.Active = w.Id;
+        var r = b.Apply(new UseAbilityCmd(w.Id, Ab.DeathWail) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.True(hp > ally.TotalHealth);
+        Assert.Contains(r.Events, e => e is Damaged d && d.Source == w.Id && d.Target == ally.Id);
+    }
+
     Battle WithHeroes(string a, int countA, string b2, int countB, int enemyMana)
     {
         var b = f.Duel(a, countA, b2, countB, 1, new Cell(1, 2), new Cell(10, 7));

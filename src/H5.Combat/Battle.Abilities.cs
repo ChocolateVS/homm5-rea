@@ -451,8 +451,15 @@ public sealed partial class Battle
                 float wailCoef = (float)Stats.Get("combat/Creatures/Necropolis/DeathWailDamageCoef", 2);
                 float wailArg = (float)Stats.Get("combat/Creatures/Necropolis/DeathWailDamageArgument", 2);
                 BeginMoment();   // every wail victim is hit at one time (Unit.DiedOrder)
-                foreach (var v in S.Living.Where(o => Controller(o) != Controller(u) && !o.IsObject && !o.IsWarMachine
-                             && !IsUndeadLike(o) && !o.Has(Ab.Mechanical) && Distance(u, o) >= 1 && Distance(u, o) <= range).ToList())
+                // Both armies: FUN_00b3d960 gathers army 1, then army 0 (FUN_00b3d850 each, walk cells x-major then y, each
+                // unit once at its first walk cell), and case 0x13c of 00984a00 strikes every listed victim — allies too.
+                (int, int, int) WalkKey(Unit o)
+                {
+                    var first = o.Cells().Where(cc => Math.Max(Gap(u.Pos.X, u.Pos.X + u.Size - 1, cc.X, cc.X), Gap(u.Pos.Y, u.Pos.Y + u.Size - 1, cc.Y, cc.Y)) is var g && g >= 1 && g <= range).OrderBy(cc => cc.X).ThenBy(cc => cc.Y).First();
+                    return (-o.Side, first.X, first.Y);
+                }
+                foreach (var v in S.Living.Where(o => !o.IsObject && !o.IsWarMachine
+                             && !IsUndeadLike(o) && !o.Has(Ab.Mechanical) && Distance(u, o) >= 1 && Distance(u, o) <= range).OrderBy(WalkKey).ToList())
                 {
                     int d = Distance(u, v);
                     // 0085e610: FILD count · FILD (Const (int +0x280) − morale), · Coef (+0x278), FISTP chop; then FILD that /
@@ -588,10 +595,9 @@ public sealed partial class Battle
                 var probe = new Unit { Id = -1, Size = Db.Creature("CREATURE_BALOR").CombatSize };
                 if (Fits(probe, at))
                 {
-                    var bal = BattleSetup.AddCreature(Db, S, u.Side, "CREATURE_BALOR", n, at, summoned: true);
-                    bal.Atb = 0;
-                    bal.HasMovedFromStart = true;
-                    Emit(new UnitSummoned(bal.Id, "CREATURE_BALOR", n, u.Side, bal.Pos, c.Ability));
+                    // FUN_00c56750 builds the stack through the base ctor FUN_00a73e70 (ATB = battle RNG vf 8(0, 0.25f));
+                    // 00861d30 sets no ATB afterwards (only the caster's vf 0xe8 / 0xd4). The engine gave 0.
+                    ExeSummonAt(u.Side, "CREATURE_BALOR", n, c.Ability, at);
                 }
                 break;
             }

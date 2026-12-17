@@ -134,8 +134,11 @@ public static class ProtocolInfo
     /// 70: Life Drain / Vampirism drain only the main target's raw blow on melee strikes; Ride-by Attack hits the main
     /// target too and rides by on every unforced move (00a673c0 / 00a66050).
     /// 71: Strike and Return walks its approach path back (fields, moat, Corrupted Soil, Ride-by) instead of teleporting (00a6594a).
-    /// 72: Mark of the Damned also strikes a marked stack after its ability casts (00984a00 tail 0098862c).</summary>
-    public const int Version = 72;
+    /// 72: Mark of the Damned also strikes a marked stack after its ability casts (00984a00 tail 0098862c).
+    /// 73: Poisoner rolls only for stacks Plague can affect (009844e0 → 00982010); Master of Ice freezes for whole ticks (004e6600);
+    /// Sorrow Strike lasts its power in turns (00a5e690); summoned Balors draw their ATB like every summon (00c56750);
+    /// Death Wail hits the banshees' allies in range too (00b3d960).</summary>
+    public const int Version = 73;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

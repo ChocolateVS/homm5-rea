@@ -111,4 +111,27 @@ public class AuditBookSpellTests(GameDataFixture f)
         Assert.Equal(0, h.Mana);
         Assert.Equal(1, h.Wands[0].Charges);
     }
+    /// <summary>
+    /// Master of Ice's freeze (004e6600, 004e66b2..004e672a): effect 0xc9 for FISTP(chop) of 00a2d700 ·
+    /// EmpoweredIceFreezeDuration / n ticks — whole ticks, so the duration in turns is ticks / turn length.
+    /// </summary>
+    [Fact]
+    public void MasterOfIceFreezesForWholeTicks()
+    {
+        var b = Started(f, 4);
+        var h = b.State.Heroes[0];
+        h.Perks.Add(Sk.MasterIce);
+        h.Spells = new() { "SPELL_ICE_BOLT" };
+        h.Mana = 999;
+        var enemy = b.State.Units.First(u => u.Alive && b.Controller(u) == 1 && !u.IsWarMachine);
+        enemy.Count = 5000;
+        b.State.Active = Actor.Hero(0);
+        var r = b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_ICE_BOLT", enemy.Id) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        var fr = enemy.GetEffect(Fx.Frozen);
+        Assert.NotNull(fr);
+        float len = (float)b.SpellTurnLength();
+        int ticks = (int)Math.Truncate((double)len * (float)b.Db.Stats.Get("combat/HeroSkills/EmpoweredIceFreezeDuration", 0.3));
+        Assert.Equal((double)(float)(ticks / len), fr!.Remaining, 6);
+    }
 }

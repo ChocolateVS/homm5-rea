@@ -229,6 +229,19 @@ public class AuditAbilityTests(GameDataFixture f)
         Assert.Equal(Mastery.Expert, b.State.Units[1].GetEffect("SPELL_SORROW")!.Mastery);
     }
 
+    // FUN_00a5e690 @ 00a5e6f7: the duration is ROUND(00a2d700 · power) ticks — the power in turns, not SPELL_SORROW's
+    // duration table (which MMH 5.5 changes).
+    [Fact]
+    public void SorrowStrikeLastsThePowerInTurns()
+    {
+        var (b, _) = Attacks("CREATURE_HORROR_DRAGON", 3, "CREATURE_PEASANT", 300, L, R, seeds: 1).First();
+        var a = b.State.Units[0];
+        int power = Battle.CreatureSpellPower(a.Count, Math.Max(1, a.WeeklyGrowth));
+        // The clock has run on to the next turn since the blow: less than one turn of it is gone.
+        double left = b.State.Units[1].GetEffect("SPELL_SORROW")!.Remaining, full = b.SorrowStrikeTurns(power);
+        Assert.InRange(left, full - 1, full);
+    }
+
     [StockFact]
     public void PurgerNeverRemovesPrayer()   // FUN_004e4000: SPELL_PRAYER (0x36), DEATH_SCREAM (0x3b), SEDUCE_CASTED excluded
     {
