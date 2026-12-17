@@ -88,4 +88,37 @@ public class UiQueryTests(GameDataFixture f)
         Assert.Null(b.PredictDotSpell(0, "SPELL_FIREWALL", t));
         Assert.Equal("DOT", b.PredictDotSpell(0, "SPELL_PLAGUE", t)?.Kind);
     }
+    /// <summary>009be2a0 case 0x124 → 008cfbc0: Word of the Chief on an own stack predicts the hero's (not plain) strike
+    /// on it, COMBAT_PREDICTION_DIRECT_DAMAGE_ABILITY with damage and kills 00a6bd90(target, d, 1).</summary>
+    [Fact]
+    public void WordOfTheChiefPredictsTheHeroStrike()
+    {
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new() { new ArmySlot("CREATURE_FOOTMAN", 10) } },
+            new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot("CREATURE_PEASANT", 30) } },
+            7, skipTactics: true, arena: "Grass_Big_01");
+        var b = new Battle(f.Db, s);
+        var own = s.Units.Single(u => u.Side == 0 && u.CreatureId == "CREATURE_FOOTMAN");
+        var p = b.PredictWarcry(0, "SPELL_WARCRY_WORD_OF_THE_CHIEF", own.Id);
+        Assert.Equal("DIRECT_DAMAGE_ABILITY", p?.Kind);
+        int d = b.HeroStrikeDamage(s.Heroes[0], own, 0);
+        Assert.Equal(d, p!.Damage);
+        Assert.Equal(Battle.KillsFor(d, own), p.Kills);
+    }
+    /// <summary>00982010 (009827e6..00982803): against Enchanted Obsidian the Plague box still comes, damage and kills 0.</summary>
+    [SkippableFact]
+    public void PlagueOnEnchantedObsidianPredictsNoDamage()
+    {
+        var gargoyle = Require.Found(f.Db.Creatures.Values.FirstOrDefault(c => c.Abilities.Contains("ABILITY_ENCHANTED_OBSIDIAN")), "a creature with Enchanted Obsidian");
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new() { new ArmySlot("CREATURE_FOOTMAN", 10) } },
+            new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot(gargoyle.Id, 30) } },
+            7, skipTactics: true, arena: "Grass_Big_01");
+        var b = new Battle(f.Db, s);
+        int t = s.Units.Single(u => u.Side == 1 && u.CreatureId == gargoyle.Id).Id;
+        var p = b.PredictDotSpell(0, "SPELL_PLAGUE", t);
+        Assert.Equal("DOT", p?.Kind);
+        Assert.Equal(0, p!.Damage);
+        Assert.Equal(0, p.Kills);
+    }
 }

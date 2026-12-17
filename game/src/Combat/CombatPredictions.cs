@@ -137,6 +137,9 @@ public static class CombatPredictions
             case "DIRECT_DAMAGE":
                 return new(Fill(Str("COMBAT_PREDICTION_DIRECT_DAMAGE_SPELL"), ("spell", spellName), ("damage", p.Damage.ToString()), ("kills", p.Kills.ToString())),
                     KillsCursor(p.Kills.ToString()));
+            case "DIRECT_DAMAGE_ABILITY":   // Word of the Chief: the hero-strike prediction 008cfbc0
+                return new(Fill(Str("COMBAT_PREDICTION_DIRECT_DAMAGE_ABILITY"), ("spell", spellName), ("damage", p.Damage.ToString()), ("kills", p.Kills.ToString())),
+                    KillsCursor(p.Kills.ToString()));
             case "DOT":
                 return new(Fill(Str("COMBAT_PREDICTION_DOT_SPELL"), ("spell", spellName), ("damage", p.Damage.ToString()), ("kills", p.Kills.ToString()),
                     ("duration", Float2(p.Turns))), KillsCursor(p.Kills.ToString()));

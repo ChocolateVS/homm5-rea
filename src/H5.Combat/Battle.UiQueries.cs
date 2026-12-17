@@ -19,12 +19,16 @@ public sealed partial class Battle
     /// target (009be120) → COMBAT_CANT_CAST_SPELL_IMMUNITY; by id − 0x122 (table 009be6a8): Call of Blood (0x123) rage
     /// points 009bdbd0(caster, 0); Fear My Roar (0x125, creature targets only) chance 009bddb0; Shout of Many (0x127)
     /// DIRECT_DAMAGE_SPELL with trunc(009bde00 · ShoutOfMany_DamagePerCreatureInArmy) and kills 00a6bd90(target, d, 1).
-    /// Rallying Cry (0x122), Battlecry (0x126) and Word of the Chief (0x124 → 008cfbc0) are not handled here (null).
+    /// Word of the Chief (0x124) goes to the hero-strike prediction 008cfbc0 with the spell id as the strike kind: the
+    /// hero's strike vf 8(kind, target) (not a plain strike: no Deadeye Shot), kills 00a6bd90(target, d, 1), and as the
+    /// kind is neither 0 nor 0x35, COMBAT_PREDICTION_DIRECT_DAMAGE_ABILITY with the spell's name (00a34d00). Its 0x53
+    /// test (008cfc34, vf 0x294 of the strike's unit interface: the Bombardier's Fireball 0085fc80) is not ported.
+    /// Rallying Cry (0x122) and Battlecry (0x126) write nothing more (null).
     /// </summary>
     public SpecialPrediction? PredictWarcry(int side, string spellId, int targetId)
     {
         if (side is < 0 or > 1 || S.Heroes[side] is not { Present: true } hero || S.Unit(targetId) is not { Alive: true } t) return null;
-        if (spellId is not ("SPELL_WARCRY_CALL_OF_BLOOD" or "SPELL_WARCRY_FEAR_MY_ROAR" or "SPELL_WARCRY_SHOUT_OF_MANY")) return null;
+        if (spellId is not ("SPELL_WARCRY_CALL_OF_BLOOD" or "SPELL_WARCRY_FEAR_MY_ROAR" or "SPELL_WARCRY_SHOUT_OF_MANY" or "SPELL_WARCRY_WORD_OF_THE_CHIEF")) return null;
         // 009be120 collects the targets the warcry would affect; Shout of Many takes any stack (no validity rule).
         bool fearTarget = spellId != "SPELL_WARCRY_FEAR_MY_ROAR" || t.Kind == UnitKind.Creature;
         if (WarcryTargetInvalid(spellId, t) || !fearTarget) return new SpecialPrediction("IMMUNE");
@@ -34,6 +38,11 @@ public sealed partial class Battle
                 return new SpecialPrediction("CALL_OF_BLOOD", Value: WarcryRagePoints(spellId, hero));
             case "SPELL_WARCRY_FEAR_MY_ROAR":
                 return new SpecialPrediction("FEAR_MY_ROAR", Value: FearMyRoarPercent(WarcryLevel(hero), t));
+            case "SPELL_WARCRY_WORD_OF_THE_CHIEF":
+            {
+                int strike = HeroStrikeDamage(hero, t, 0);
+                return new SpecialPrediction("DIRECT_DAMAGE_ABILITY", Damage: strike, Kills: KillsFor(strike, t));
+            }
             default:
             {
                 int dmg = ShoutOfManyDamage(side);
@@ -47,8 +56,10 @@ public sealed partial class Battle
     /// through 0097d600 with luck factor 1.0 plus Elemental Chains (00977e60), capped at the target's hit points
     /// (00a5bbf0); nothing when d ≤ 0. Kills 00a6bd90(target, d, 1). Turns = 004e57d0 / 00a2d700: the duration table at the
     /// mastery (00a34cd0 → 00a34c40: Base + PerPower · power, single precision, ≤ 0 → 0) times the turn length,
-    /// truncated, divided by the turn length again (ATBBaseTime / SpellInitiative). Null for other spells, for a target
-    /// with Enchanted Obsidian (0x99, the 009776e0 branch is not traced) or when the spell would not damage it. An area
+    /// truncated, divided by the turn length again (ATBBaseTime / SpellInitiative). Null for other spells or when the spell
+    /// would not damage the target. Against Enchanted Obsidian (0x99) the box still comes, with damage and kills 0
+    /// (009827e6..00982803: d becomes 0 after the d > 0 test unless 009776e0 — base Magic Fist / Weakening Strike — holds,
+    /// never for Plague). An area
     /// spell (IsAreaAttack, record +0xcd, 00a34670) never gets here: 00982010 hands it to 00981650 and returns before the
     /// stack branch — Firewall (IsAreaAttack in both data sets) has no DoT prediction; the branch's 0xec test is unreachable.
     /// </summary>
@@ -56,7 +67,7 @@ public sealed partial class Battle
     {
         if (spellId is not ("SPELL_PLAGUE" or "SPELL_FIREWALL")) return null;
         if (side is < 0 or > 1 || S.Heroes[side] is not { Present: true } hero || S.Unit(targetId) is not { Alive: true } t) return null;
-        if (Db.Spell(spellId) is not { } sp || sp.IsAreaAttack || t.Has(Ab.EnchantedObsidian)) return null;
+        if (Db.Spell(spellId) is not { } sp || sp.IsAreaAttack) return null;
         var m = HeroMastery(hero, sp);
         double power = HeroSpellPower(hero, sp);
         int dmg;
@@ -70,6 +81,7 @@ public sealed partial class Battle
         }
         catch (Exception) { return null; }
         if (dmg <= 0) return null;
+        if (t.Has(Ab.EnchantedObsidian)) dmg = 0;
         return new SpecialPrediction("DOT", Damage: dmg, Kills: KillsFor(dmg, t), Turns: TableTurns(sp.DurationAt(m), power));
     }
 
