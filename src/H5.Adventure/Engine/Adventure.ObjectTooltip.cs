@@ -137,8 +137,15 @@ public sealed partial class Adventure
                 if (p != null) t.Mark = playerVisited ? "TT_VISITED" : "TT_NOT_VISITED";
                 return t;
             case ObjectKind.Building:
-                // 00b01390: the type switch 00b01470 (its first-check vfunc on the object's 4th virtual base is assumed
-                // true; with it false the default plus player vf 0xfc TT_VISITED / TT_NOT_VISITED is shown instead).
+                // 00b01390: the first test is the object's 4th virtual base (vbtable 00e64eb4 entry 4 = +0x114 → the base
+                // at +0x118, vtable 00e64c84) slot 0 = 009ce520 → 004544f0, the SetObjectEnabled byte: an enabled building
+                // takes the type switch 00b01470 (vf 0x20 of the object); a script-disabled one the default record with
+                // player vf 0xfc → TT_VISITED / TT_NOT_VISITED (00ce08e0 always 0).
+                if (ScriptHooks?.DisabledObjectMode(o) != null)
+                {
+                    if (p != null) t.Mark = playerVisited ? "TT_VISITED" : "TT_NOT_VISITED";
+                    return t;
+                }
                 BuildingMark(t, o, os, p, selected, playerVisited);
                 return t;
             case ObjectKind.Dwelling:

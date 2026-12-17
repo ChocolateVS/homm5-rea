@@ -104,6 +104,28 @@ public class ObjectTooltipTests(Fixture f)
         Assert.Equal("TT_NOT_VISITED", g.ObjectTooltip(h.Owner, null, sphinx)!.Mark);
     }
 
+    sealed class DisabledHooks(int index) : IAdventureScriptHooks
+    {
+        public bool IsTileBlocked(int player, Tile tile) => false;
+        public bool InterceptVisit(HeroState hero, MapObject obj) => false;
+        public bool StopMovementAt(HeroState hero, Tile from, Tile to) => false;
+        public int? DisabledObjectMode(MapObject obj) => obj.Index == index ? 0 : null;
+    }
+
+    [Fact]
+    public void AScriptDisabledBuildingShowsThePlayersVisitedMark()
+    {
+        // 00b01390: the SetObjectEnabled byte (004544f0) clear → the default record with player vf 0xfc, not 00b01470.
+        var (g, h) = Setup(f);
+        var o = Obj(ObjectKind.Building, "BUILDING_STAR_AXIS");
+        h.VisitedOnce.Add(o.Index);
+        Assert.Equal("TT_VISITED", g.ObjectTooltip(h.Owner, h, o)!.Mark);
+        g.ScriptHooks = new DisabledHooks(o.Index);
+        Assert.Equal("TT_NOT_VISITED", g.ObjectTooltip(h.Owner, h, o)!.Mark);
+        g.S.Players.First(p => p.Index == h.Owner).VisitedObjects.Add(o.Index);
+        Assert.Equal("TT_VISITED", g.ObjectTooltip(h.Owner, null, o)!.Mark);
+    }
+
     [Fact]
     public void WitchHutNamesItsSkillOnceThePlayerKnowsIt()
     {
