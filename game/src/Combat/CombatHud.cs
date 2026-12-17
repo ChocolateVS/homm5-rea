@@ -889,6 +889,11 @@ public partial class CombatHud : Control
             var slot = Screen.Find($"PlacementBar/Slot_{i}");
             var pic = Screen.Find($"PlacementBar/Slot_{i}/Pic");
             if (slot == null || pic == null) continue;
+            // 00577420 at 0057776d: the slot window gets a clicking tooltip creator over the stack's info record (00576550 →
+            // 004bd5d0, an SCreatureInfoTooltip: the creature's CommonInfo window); an empty slot gets one with no record.
+            int bi = i - 1;
+            ClickingTooltip.Set(pic, () => BarSlots[bi] is int bid && _screen.Session.Battle.State.Unit(bid) is { } bu
+                ? CreatureTooltip.Build(_screen.Session.Battle, bu, 0, null) : null);
             if (BarSlots[i - 1] is int id && s.Unit(id) is { } u)
             {
                 SetTex(pic, UiResources.Instance.Texture(CombatIcons.Creature(u.CreatureId, false)));
