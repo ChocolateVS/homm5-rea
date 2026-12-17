@@ -148,28 +148,12 @@ public static class ArtifactTooltip
     static string Esc(string s) => s.Replace('<', '‹').Replace('>', '›');
 
     /// <summary>The clicking tooltip creator (006b7a90): the window shows while the right button is held on <paramref name="node"/>.</summary>
-    public static void Attach(Control node, Func<(string? Artifact, ArtifactInstance? Inst, HeroState? SetHero)> what, Func<float> uiScale)
-    {
-        Control? shown = null;
-        void Clear() { shown?.QueueFree(); shown = null; }
-        node.GuiInput += e =>
+    public static void Attach(Control node, Func<(string? Artifact, ArtifactInstance? Inst, HeroState? SetHero)> what, Func<float> uiScale) =>
+        ClickingTooltip.Set(node, () =>
         {
-            if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
-            Clear();
-            if (!mb.Pressed) return;
             var (id, inst, setHero) = what();
-            if (id == null) return;
+            if (id == null) return null;
             var (title, info) = Texts(id, inst, setHero);
-            // Above the screen that owns the window (dialogs live in their own canvas layer).
-            Node host = node.GetCanvasLayerNode() is { } layer ? layer : node.GetTree().Root;
-            shown = Interaction.AdvTooltip.CommonObjectWindow(title, info, uiScale());
-            shown.ZIndex = 100;
-            shown.TopLevel = true;
-            host.AddChild(shown);
-            // Placed by the manager from the slot window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
-            shown.Position = TooltipManager.PlaceByWindow(node, shown.CustomMinimumSize, node.GetGlobalTransformWithCanvas() * mb.Position, uiScale());
-        };
-        node.MouseExited += Clear;
-        node.TreeExiting += Clear;
-    }
+            return Interaction.AdvTooltip.CommonObjectWindow(title, info, uiScale());
+        }, uiScale);
 }

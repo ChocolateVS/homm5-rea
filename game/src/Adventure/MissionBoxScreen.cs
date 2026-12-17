@@ -107,12 +107,23 @@ public sealed partial class MissionBoxScreen : Control
     /// <summary>Dev (`--adventure-open=heroes`): the kingdom tab's hero list.</summary>
     public void ShowHeroesForDev() { _heroes = true; Refresh(); }
 
-    /// <summary>Dev (`--adventure-open=kingdom+ally|heroes+machine`): "ally" left-clicks Flag2 of KO_Allies; "machine"
+    /// <summary>Dev (`--adventure-open=kingdom+ally|building|weekly|face|heroes+machine`): "ally" left-clicks Flag2 of KO_Allies; "machine"
     /// presses the right button over the first shown war machine slot of the first hero view.</summary>
     public void DevAct(string act)
     {
         if (act == "ally" && _ui.Find("KO_Allies/Flag2") is { } flag)
             flag.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true });
+        else if (act is "building" or "weekly" or "face" && _views.Count > 0)
+        {
+            // `kingdom+building|weekly|face`: the right button held over the first town view's TownBuilding1 / first
+            // weekly creature / town face.
+            var w = act switch { "building" => F(_views[0], "TownBuilding1"), "weekly" => F(F(_views[0], "WeeklyCreatures"), "Creature1"), _ => F(_views[0], "TownFace") };
+            if (w != null) GetTree().CreateTimer(1.0).Timeout += () =>
+            {
+                GD.Print($"[H5] dev right hold {act}: {w.GetGlobalRect()}");
+                w.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = w.Size / 2 });
+            };
+        }
         else if (act == "machine" && _views.Count > 0)
             for (int i = 1; i <= 4; i++)
                 if (F(_views[0], $"WarMachines/Machine{i}") is { Visible: true } slot)
@@ -435,6 +446,22 @@ public sealed partial class MissionBoxScreen : Control
         _area!.AddItem(v);
     }
 
+    /// <summary>
+    /// The kingdom overview's clicking tooltips (006b7c80 → window vf 0x74): every record these views build is a 0x48
+    /// SObjCommonTooltip (00585cb0 + vtable 00e1564c, or 00585d40) — town face 005b6bcb, buildings 005b7199, the hero
+    /// face 005b57c0, the weekly (005b73e4..) and available (005b5747) creature cells — drawn in ADV_OBJ_TOOLTIP_WND_ID
+    /// while the right button is held (<see cref="ClickingTooltip"/>), not as a hover text. <paramref name="tip"/> is
+    /// the record's name, a line break, then its description.
+    /// </summary>
+    static void Hold(UiNode? n, string? tip)
+    {
+        if (n == null) return;
+        if (tip == null) { ClickingTooltip.Set(n, null, () => 1f); return; }
+        int br = tip.IndexOf('\n');
+        string name = br < 0 ? tip : tip[..br], desc = br < 0 ? "" : tip[(br + 1)..];
+        ClickingTooltip.SetCommon(n, () => (name, desc, ""), () => n.Screen?.UiScale ?? 1f);
+    }
+
     static void SetCreatures(Node? block, IReadOnlyList<(string? Creature, int Count)> slots, bool plus = false,
         bool showZero = false, IReadOnlyList<bool>? colour = null, Action<UiNode, int>? tip = null)
     {
@@ -474,7 +501,7 @@ public sealed partial class MissionBoxScreen : Control
         foreach (var (marker, st) in new[] { ("NothingBuild", TownBuildState.CanBuild), ("BuildDone", TownBuildState.BuiltToday),
                      ("BuildNoResources", TownBuildState.NoResources), ("BuildAllComplete", TownBuildState.AllComplete) })
             if (F(face, marker) is { } m) m.Visible = state == st;
-        face?.SetTooltip(TownFaceTooltip(face, t));
+        Hold(face, TownFaceTooltip(face, t));
         // 005b6cde: the town's whole daily income (vf 0x38 = 00cd43f0, one day): gold and the town type's silo resource
         // (vf 0x3c = 00cce840, the first positive one); silo_income's visibility is not touched.
         var inc = game.TownIncome(t);
@@ -496,7 +523,7 @@ public sealed partial class MissionBoxScreen : Control
             TownUi.SetPicture(b, view?.IconHref is { } ih ? Game.Instance.LoadTexture(ih) : null);
             // 005b2cf0: name 00cd3fc0(1) and description 00cd4070(1) of the same built level as the icon (00cd4120(1));
             // 005b707d..005b71a1: an NWorld::STooltip (name, description, empty third) set as the clicking tooltip.
-            b?.SetTooltip(view != null ? $"{view.Name}\n{view.Description}" : null);
+            Hold(b, view != null ? $"{view.Name}\n{view.Description}" : null);
             var lv = F(b, "BuildingLevels");
             lv?.SetValue("current", level.ToString());
             lv?.SetValue("max", max.ToString());
@@ -520,11 +547,11 @@ public sealed partial class MissionBoxScreen : Control
         }
         var weeklyBlock = F(v, "WeeklyCreatures");
         SetCreatures(weeklyBlock, weekly, plus: true, colour: weeklyColour,
-            tip: (cell, i) => cell.SetTooltip(WeeklyTooltip(weeklyBlock, weekly[i].Item1!, weeklyParts[i])));
+            tip: (cell, i) => Hold(cell, WeeklyTooltip(weeklyBlock, weekly[i].Item1!, weeklyParts[i])));
         // 005b5330 without a record (the available list): a default STooltip of the creature's name (+0x44) and
         // description (+0x5c).
         SetCreatures(F(v, "AvailableCreatures"), avail, showZero: true,
-            tip: (cell, i) => cell.SetTooltip(Game.Instance.Db.Creatures.GetValueOrDefault(avail[i].Item1!) is { } cd ? $"{cd.Name}\n{cd.Description}" : null));
+            tip: (cell, i) => Hold(cell, Game.Instance.Db.Creatures.GetValueOrDefault(avail[i].Item1!) is { } cd ? $"{cd.Name}\n{cd.Description}" : null));
         // 005b841a: KO_TownInfo enabled by 0061a390 (the hero / player may enter the fort).
         if (F(v, "KO_TownInfo") is { } hire) { hire.Enabled = game.CanEnterFort(t); hire.Clicked += _ => OpenTown(t, "fort"); }
         if (F(v, "KO_TownPlan") is { } plan) plan.Clicked += _ => OpenTown(t, "hall");
@@ -546,7 +573,7 @@ public sealed partial class MissionBoxScreen : Control
         F(slot, "TownSlotHeader")?.SetValue("SlotHeader", header);
         TownUi.SetPicture(F(slot, "TownSlotHero"), hero != null ? TownUi.HeroFace(hero, large: false) : null);
         // 005b81fe: TownSlotHero shown only with a hero; 005b82a5: Cast shown with a hero, enabled when he has spells (vf 0xcc).
-        if (F(slot, "TownSlotHero") is { } face) { face.Visible = hero != null; face.SetTooltip(hero != null ? BioSpecTooltip(hero) : null); }
+        if (F(slot, "TownSlotHero") is { } face) { face.Visible = hero != null; Hold(face, hero != null ? BioSpecTooltip(hero) : null); }
         if (F(slot, "Cast") is { } cast) { cast.Visible = hero != null; cast.Enabled = hero != null && hero.Spells.Count > 0; }
         // BlockCreatures lays the seven stacks out with the first one beside the hero picture.
         SetCreatures(F(slot, "BlockCreatures"), army?.Select(st => (st?.Creature, st?.Count ?? 0)).ToList() ?? new List<(string?, int)>(),
@@ -656,7 +683,7 @@ public sealed partial class MissionBoxScreen : Control
         name?.SetValue("HeroOwnerPrefix", other ? RtKeep(name, "OwnedBy") : "");
         name?.SetValue("HeroOwner", other ? _adv.TeamPlayerName(h.Owner) : "");
         TownUi.SetPicture(F(v, "HeroFace"), TownUi.HeroFace(h));
-        F(v, "HeroFace")?.SetTooltip(BioSpecTooltip(h));
+        Hold(F(v, "HeroFace"), BioSpecTooltip(h));
         // 005b8510: rows 1..4 the effective primaries (hero vf 0x10 / 0x14 / 0x18 / 0x1c), 5 / 6 morale vf 0x140 / luck
         // vf 0x13c (clamped to −5..5), each written by 005b2c50 as a plain number with the prefix Prefix_Positive /
         // Prefix_Negative against the bases of vf 0x23c (00b4c190), the icon by 005b2b40 (009c8b00(1 / 0 / 3 / 2),

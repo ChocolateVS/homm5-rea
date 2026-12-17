@@ -648,31 +648,9 @@ public partial class HeroScreen : Control
     }
 
     /// <summary>The specialisation's SObjCommonTooltip in the clicking tooltip creator (as <see cref="ArtifactTooltip"/>).</summary>
-    void SpecTooltip(Control node, Func<HeroState> hero)
-    {
-        Control? shown = null;
-        void Clear() { shown?.QueueFree(); shown = null; }
-        node.GuiInput += e =>
-        {
-            if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
-            Clear();
-            if (!mb.Pressed || !Game.Instance.Heroes.TryGetValue(hero().DefId, out var def)) return;
-            const string Common = "UI/Tooltips/CommonAdvObjTooltip/";
-            var title = (UiResources.Instance.Text(Common + "name.txt") ?? "").Replace("<value=name>", def.SpecializationName.Trim()).Trim();
-            var desc = def.SpecializationDescription.Trim();
-            var info = desc.Length == 0 ? "" : (UiGameRoot.Text("TOOLTIP_COMMON_OBJ_INFO_TEXT") ?? "")
-                .Replace("<value=object_info>", desc).Replace("<value=visited_text>", "").Trim();
-            Node host = node.GetCanvasLayerNode() is { } layer ? layer : node.GetTree().Root;
-            shown = Interaction.AdvTooltip.CommonObjectWindow(title, info, _ui.UiScale);
-            shown.ZIndex = 100;
-            shown.TopLevel = true;
-            host.AddChild(shown);
-            // Placed by the manager from the window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
-            shown.Position = TooltipManager.PlaceByWindow(node, shown.CustomMinimumSize, node.GetGlobalTransformWithCanvas() * mb.Position, _ui.UiScale);
-        };
-        node.MouseExited += Clear;
-        node.TreeExiting += Clear;
-    }
+    void SpecTooltip(Control node, Func<HeroState> hero) =>
+        ClickingTooltip.SetCommon(node, () => Game.Instance.Heroes.TryGetValue(hero().DefId, out var def)
+            ? (def.SpecializationName, def.SpecializationDescription, "") : null, () => _ui.UiScale);
 
     const string ArtifactTable = "GameMechanics/RefTables/Artifacts.xdb";
 

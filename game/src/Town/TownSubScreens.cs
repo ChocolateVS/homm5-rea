@@ -660,9 +660,10 @@ public sealed partial class BlacksmithScreen : TownSubScreen
             {
                 choice.SetState(buyable && i == _choice && choice.Window.ButtonStates.Count > 1 ? 1 : 0);
                 choice.Enabled = buyable;
-                choice.SetTooltip(ChoiceTooltip(i, buyable, enoughGold));
+                // 006ee270: the record goes to the choice as its clicking tooltip (006b7c80 → vf 0x74): shown while the
+                // right button is held, no hover text.
                 int k = i; bool kb = buyable, kg = enoughGold;
-                choice.TooltipFactory = () => ChoiceWindow(k, kb, kg, choice.Screen?.UiScale ?? 1f);
+                ClickingTooltip.Set(choice, () => ChoiceWindow(k, kb, kg, choice.Screen?.UiScale ?? 1f), () => choice.Screen?.UiScale ?? 1f);
                 // Dev (screenshots): `--blacksmith-dev-tooltip=N` shows choice N's tooltip beside it.
                 if (_devTip == null && OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--blacksmith-dev-tooltip=")) is { } dt && dt.EndsWith("=" + i))
                 {
@@ -695,8 +696,6 @@ public sealed partial class BlacksmithScreen : TownSubScreen
     /// the same text as <c>AdvTooltip.ObjectContent</c>, shown in the stock tooltip.
     /// </summary>
     Control? _devTip;
-
-    string ChoiceTooltip(int i, bool buyable, bool enoughGold) => string.Join("<br>", ChoiceTexts(i, buyable, enoughGold) is var (t, info) && info.Length > 0 ? new[] { t, info } : new[] { t });
 
     /// <summary>The choice tooltip in the map objects' ADV_OBJ_TOOLTIP_WND_ID window (005f8b20; <see cref="H5Reborn.Interaction.AdvTooltip.CommonObjectWindow"/>).</summary>
     Control ChoiceWindow(int i, bool buyable, bool enoughGold, float uiScale)
