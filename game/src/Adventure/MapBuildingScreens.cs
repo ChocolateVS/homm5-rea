@@ -370,7 +370,10 @@ public static class SeerHutBox
             // callback (006ef1b0): accept in mode 1, Complete in modes 2 / 3.
             string text = (UiGameRoot.RelatedText(Texts, "QUEST_FORMAT") ?? "")
                 .Replace("<value=caption>", q.Objective.Caption ?? "").Replace("<value=desc>", q.Description ?? "");
-            AdvDialogs.Message(layer, UiGameRoot.RelatedText(Texts, "TITLE_TEXT") ?? "", text, TownUi.HeroFace(hero), () =>
+            // 006ef4fb..006ef53c: the picture (+0x11c) gets the hero's name (vf 0x268) as its tooltip (vf 0x68);
+            // 006ef6c5..006ef6f4: title_tooltip of the same text table as the title's tooltip (00675910).
+            AdvDialogs.Message(layer, UiGameRoot.RelatedText(Texts, "TITLE_TEXT") ?? "", text, TownUi.HeroFace(hero), titleTooltip: UiGameRoot.RelatedText(Texts, "title_tooltip"),
+                faceTooltip: hero.Name, onClose: () =>
             {
                 var r = offer
                     ? adv.Session.Apply(new AcceptSeerQuestCmd(hero.Id, hut) { Player = human })
@@ -413,7 +416,8 @@ public static class SeerHutBox
             "artifact" when id != null => (Hero.HeroScreen.ArtifactIcon(id), Fmt("ARTIFACT_FORMAT", Hero.HeroScreen.ArtifactName(id), 0)),
             "army" when id != null => (TownUi.CreatureIcon(id), Fmt("ASSEMBLEARMY_FORMAT", CreatureName(id), amount)),
             "resources" when int.TryParse(name, out int r) => (ResourceIcon(r), Fmt("RESOURCES_FORMAT", AdvTexts.ResourceName(r), amount)),
-            "level" => (Game.Instance.LoadTexture("UI/SeerHut/AdvanceHeroesIcon.(Texture).xdb"), Fmt("ADVANCEHERO_FORMAT", "", amount)),
+            // ADVANCE_HEROES (00b43700): the name is the level (+0x34) as text (00a48a50: swprintf L"%d"), the number the level.
+            "level" => (Game.Instance.LoadTexture("UI/SeerHut/AdvanceHeroesIcon.(Texture).xdb"), Fmt("ADVANCEHERO_FORMAT", amount.ToString(), amount)),
             "neutrals" => (unknown.Icon, Fmt("NEUTRALS_FORMAT", name ?? "", 0)),
             // KILL_CREATURES (case 0x11): the condition's info 00b437a0 — the creature's name, the count (+0x34) and the
             // creature's icon (004bcca0); no creature (0089fbf0 finds none) → an empty text, no count, no icon.

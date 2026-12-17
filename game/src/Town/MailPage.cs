@@ -179,11 +179,16 @@ public sealed class MailPage
           "TOWN_NECROMANCY", "TOWN_INFERNO", "TOWN_FORTRESS", "TOWN_STRONGHOLD" };
 
     /// <summary>008c0980: PlayerColourSchemes[colour].schemes[race index].TownFlag.</summary>
-    Texture2D? Flag(int player)
+    Texture2D? Flag(int player) => _session.S.Players.Find(q => q.Index == player) is { } p ? SchemeTownFlag(p, fallback: true) : null;
+
+    /// <summary>
+    /// PlayerColourSchemes[colour].schemes[race − 3].TownFlag; a race outside TOWN_HEAVEN..TOWN_STRONGHOLD takes item 8
+    /// with <paramref name="fallback"/> (008c0980), else none (the kingdom overview's flags 005b47c0 test the index).
+    /// </summary>
+    public static Texture2D? SchemeTownFlag(H5.Adventure.State.PlayerState p, bool fallback)
     {
-        var p = _session.S.Players.Find(q => q.Index == player);
-        if (p == null) return null;
         int t = Array.IndexOf(TownTypes, p.Race);
+        if (!fallback && t is < 3 or >= 11) return null;
         int race = t is >= 3 and < 11 ? t - 3 : 8;
         const string table = "UI/RefTables/PlayerColourSchemes.xdb";
         if (!Game.Instance.Fs.Exists(table)) return null;

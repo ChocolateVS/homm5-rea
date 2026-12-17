@@ -71,7 +71,7 @@ public static partial class AdvDialogs
 
     /// <summary>A message with an OK button; with no <paramref name="face"/> it shows the standard message (or warning) icon.</summary>
     public static void Message(Control parent, string title, string text, Texture2D? face, Action? onClose = null, bool warning = false,
-        string? header = null)
+        string? header = null, string? titleTooltip = null, string? faceTooltip = null)
     {
         Control? blocker = null;
         var s = Open(parent, Box0p, b => blocker = b);
@@ -80,6 +80,9 @@ public static partial class AdvDialogs
         if (header != null) s.Find("HeaderMain")?.SetText($"<center>{header}");
         s.Find("MsgText")?.SetValue("text", text);
         SetFace(s, "Face", face ?? DefaultIcon(false, warning));
+        // 00675910: the title's tooltip; the picture's own tooltip (vf 0x68 on +0x11c) where the caller sets one.
+        if (titleTooltip != null) s.Find("Title")?.SetTooltip(titleTooltip);
+        if (faceTooltip != null) s.Find("Face")?.SetTooltip(faceTooltip);
         EnableButtons(s, "ButtonOk");
         bool closed = false;
         void Close() { if (closed) return; closed = true; blocker?.QueueFree(); onClose?.Invoke(); }

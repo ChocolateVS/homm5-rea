@@ -35,12 +35,12 @@ public sealed partial class MissionBoxScreen : Control
     // 0x1c-byte records indexed by the player (+0x48 ← +0x30), owned by the box's controller (005ba3a0, built by
     // 005bb180 with the adventure screen's handlers), so it outlives the box: kept per adventure screen and player.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AdventureScreen, Dictionary<int, float[]>> KingdomPos = new();
-    float[] _kingdomPos => KingdomPos.GetOrCreateValue(_adv).TryGetValue(Me.Index, out var p) ? p : KingdomPos.GetOrCreateValue(_adv)[Me.Index] = new float[2];
+    float[] _kingdomPos => KingdomPos.GetOrCreateValue(_adv).TryGetValue(Shown.Index, out var p) ? p : KingdomPos.GetOrCreateValue(_adv)[Shown.Index] = new float[2];
     // 005b8510 / 005b4350: each hero view's mode (1 = inventory, 0 = abilities) comes from a per-player list of
     // (hero, mode) pairs in the same controller record (page[0x13] + 0x10 + player * 0x1c), default 1; the
     // show_hero_artifacts / show_hero_abilities handlers (005b4c10 / 005b4c80) switch it for the clicked view's hero.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AdventureScreen, Dictionary<(int, HeroState), bool>> HeroModes = new();
-    bool HeroInventory(HeroState h) => !HeroModes.GetOrCreateValue(_adv).TryGetValue((Me.Index, h), out var m) || m;
+    bool HeroInventory(HeroState h) => !HeroModes.GetOrCreateValue(_adv).TryGetValue((Shown.Index, h), out var m) || m;
     readonly Dictionary<UiNode, HeroState> _viewHeroes = new();
 
     public MissionBoxScreen(AdventureScreen adv, string tab = "TabKingdom")
@@ -61,8 +61,8 @@ public sealed partial class MissionBoxScreen : Control
         bus.On("tab_log", () => ShowTab("TabLog"));
         bus.On("tab_kingdom", () => ShowTab("TabKingdom"));
         // 005bb050 / 005bb090: only on the kingdom tab and when the page has towns / heroes (box +0x1cc / +0x1cd).
-        bus.On("kingdom_overview_towns", () => { if (_tab != "TabKingdom" || !_adv.MyTowns().Any()) return; SaveKingdomPos(); _heroes = false; Refresh(); });
-        bus.On("kingdom_overview_heroes", () => { if (_tab != "TabKingdom" || !_adv.MyHeroes().Any()) return; SaveKingdomPos(); _heroes = true; Refresh(); });
+        bus.On("kingdom_overview_towns", () => { if (_tab != "TabKingdom" || !ShownTowns().Any()) return; SaveKingdomPos(); _heroes = false; Refresh(); });
+        bus.On("kingdom_overview_heroes", () => { if (_tab != "TabKingdom" || !ShownHeroes().Any()) return; SaveKingdomPos(); _heroes = true; Refresh(); });
         bus.On("puzzle", () => { Close(); _adv.ShowPuzzleMap(); });
         bus.On("spell_book", (_, source) => CastFrom(source));
         bus.On("show_hero_artifacts", (_, source) => SetHeroMode(source, true));
@@ -82,8 +82,45 @@ public sealed partial class MissionBoxScreen : Control
 
     PlayerState Me => _adv.Session.Human;
 
+    /// <summary>
+    /// The shown player (page +0x30): 005bba30 sets it to the viewer (+0x2c) whenever the page is built; a click on an
+    /// ally's flag (005b3470) sets it to that player. 005baa00 builds the views of the shown player only (players of the
+    /// viewer's team, 00a85030, equal to +0x30), and the resources / income (005b2e40) are the shown player's.
+    /// </summary>
+    int _shownIndex = -1;
+    PlayerState Shown => _adv.Session.S.Players.Find(q => q.Index == _shownIndex) ?? Me;
+    List<TownState> ShownTowns() => _adv.Session.Game.TownsOf(Shown.Index).ToList();
+    List<HeroState> ShownHeroes() => _adv.Session.S.Heroes.Where(h => h.Alive && h.Owner == Shown.Index && !h.Garrisoned).ToList();
+
+    /// <summary>
+    /// 005baa00: the viewer's allies (players 1..8 of the viewer's team, 00a85030, other than the viewer) in player order,
+    /// the list at page +0x34; 005b2070(i): i = 0 the viewer, i &gt; 0 the list's entry i − 1.
+    /// </summary>
+    List<PlayerState> FlagPlayers()
+    {
+        var me = Me;
+        var list = new List<PlayerState> { me };
+        list.AddRange(_adv.Session.S.Players.Where(q => q.Index != me.Index && _adv.Session.Game.SameTeam(q.Index, me.Index)).OrderBy(q => q.Index));
+        return list;
+    }
+
     /// <summary>Dev (`--adventure-open=heroes`): the kingdom tab's hero list.</summary>
     public void ShowHeroesForDev() { _heroes = true; Refresh(); }
+
+    /// <summary>Dev (`--adventure-open=kingdom+ally|heroes+machine`): "ally" left-clicks Flag2 of KO_Allies; "machine"
+    /// presses the right button over the first shown war machine slot of the first hero view.</summary>
+    public void DevAct(string act)
+    {
+        if (act == "ally" && _ui.Find("KO_Allies/Flag2") is { } flag)
+            flag.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true });
+        else if (act == "machine" && _views.Count > 0)
+            for (int i = 1; i <= 4; i++)
+                if (F(_views[0], $"WarMachines/Machine{i}") is { Visible: true } slot)
+                {
+                    slot.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = slot.Size / 2 });
+                    break;
+                }
+    }
 
     public override void _Ready() => ShowTab(_tab);
 
@@ -128,7 +165,7 @@ public sealed partial class MissionBoxScreen : Control
         for (Node? n = source; n != null; n = n.GetParent())
         {
             if (n is not UiNode v || !_viewHeroes.TryGetValue(v, out var h)) continue;
-            HeroModes.GetOrCreateValue(_adv)[(Me.Index, h)] = inventory;
+            HeroModes.GetOrCreateValue(_adv)[(Shown.Index, h)] = inventory;
             FillHeroBlocks(v, h, inventory);
             return;
         }
@@ -283,7 +320,8 @@ public sealed partial class MissionBoxScreen : Control
         var s = _adv.Session.S;
         _ui.Find("KingdomHeader")?.SetText($"<h1>{T("Kingdom_Header.txt", "Kingdom Overview")}");
         // 005bb130 (on opening the page): with no towns but heroes the hero list is shown, and the other way round.
-        bool hasTowns = _adv.MyTowns().Count > 0, hasHeroes = _adv.MyHeroes().Count > 0;
+        if (_shownIndex < 0) _shownIndex = Me.Index;
+        bool hasTowns = ShownTowns().Count > 0, hasHeroes = ShownHeroes().Count > 0;
         if (!_heroes && !hasTowns && hasHeroes) _heroes = true;
         else if (_heroes && !hasHeroes && hasTowns) _heroes = false;
         // 005b2230: KO_Towns (box +0x18c) / KO_Heroes (+0x190) shown on the kingdom tab; state 1 (no commands) on the list
@@ -295,27 +333,28 @@ public sealed partial class MissionBoxScreen : Control
         {
             if (_heroes)
             {
-                var heroes = _adv.MyHeroes();
+                var heroes = ShownHeroes();
                 for (int i = 0; i < heroes.Count; i++) AddView(HeroView(_area, heroes[i], i));
             }
             else
             {
-                var towns = _adv.MyTowns();
+                var towns = ShownTowns();
                 for (int i = 0; i < towns.Count; i++) AddView(TownView(_area, towns[i], i));
             }
             _area.RestorePosition(_kingdomPos[_heroes ? 1 : 0]);
         }
         // Kingdom resources and their daily income.
-        var income = game.ExpectedIncome(Me);
-        var sources = game.ExpectedIncomeSources(Me);
+        var shown = Shown;
+        var income = game.ExpectedIncome(shown);
+        var sources = game.ExpectedIncomeSources(shown);
         for (int r = 0; r < 7; r++)
         {
             var countW = _ui.Find($"KO_Resources/{ResKeys[r]}_count");
             var incomeW = _ui.Find($"KO_Resources/{ResKeys[r]}_income");
-            countW?.SetValue("count", Me.Purse[r].ToString());
+            countW?.SetValue("count", shown.Purse[r].ToString());
             incomeW?.SetValue("count", income[r].ToString());
             // 005b308a..005b30d5: one NUI::SResourseTooltip (00671920) set on both windows (006b7c80 → vf 0x74).
-            string brief = ResourceTooltip(r, Me.Purse[r], sources, full: false), full = ResourceTooltip(r, Me.Purse[r], sources, full: true);
+            string brief = ResourceTooltip(r, shown.Purse[r], sources, full: false), full = ResourceTooltip(r, shown.Purse[r], sources, full: true);
             countW?.SetTooltip(brief, full);
             incomeW?.SetTooltip(brief, full);
         }
@@ -328,9 +367,60 @@ public sealed partial class MissionBoxScreen : Control
         date?.SetValue("month", s.Month.ToString());
         date?.SetValue("week", s.WeekOfMonth.ToString());
         date?.SetValue("day", s.DayOfWeek.ToString());
-        // TODO: allied players' flags (KO_Allies) need the player flag icons; hidden for now.
-        _ui.SetVisible("KO_Allies", false);
+        FillAllies();
     }
+
+    /// <summary>
+    /// 005b47c0: KO_Allies is hidden when the viewer has no ally (page +0x34 empty); else shown, and Flag1..8 take the
+    /// players of 005b2070 (the viewer, then the allies): a flag without a player (or without its FlagIcon /
+    /// FlagIconPushed / FlagBack) is hidden; else shown, its tooltip (vf 0x68) the player's name (vf 0x38), and when the
+    /// player's race (vf 0x34) − 3 indexes the colour scheme's list (PlayerColourSchemes[colour (vf 0x30), 00a55b10]
+    /// +0x28, 0x14-byte items) that item's TownFlag (006710a0) goes to the flag (vf 0xa4), FlagIcon (shown unless the
+    /// player is the shown one) and FlagIconPushed (shown when he is) and FlagBack, FlagBack tinted (vf 0x11c(0x20,
+    /// 0x20, 0x20, 100)). A click on a flag (005b3470) whose player is not the shown one shows that player.
+    /// </summary>
+    void FillAllies()
+    {
+        if (_ui.Find("KO_Allies") is not { } allies) return;
+        var players = FlagPlayers();
+        allies.Visible = players.Count > 1;
+        if (players.Count <= 1) return;
+        for (int i = 0; i < 8; i++)
+        {
+            if (F(allies, $"Flag{i + 1}") is not { } flag) continue;
+            var p = i < players.Count ? players[i] : null;
+            UiNode? icon = F(flag, "FlagIcon"), pushed = F(flag, "FlagIconPushed"), back = F(flag, "FlagBack");
+            if (p == null || icon == null || pushed == null || back == null) { flag.Visible = false; continue; }
+            flag.Visible = true;
+            var name = _adv.PlayerNameOf?.Invoke(p.Index) ?? "";
+            flag.SetTooltip(name.Length > 0 ? name : null);
+            if (MailPage.SchemeTownFlag(p, fallback: false) is { } tex)
+            {
+                bool isShown = p.Index == Shown.Index;
+                TownUi.SetPicture(flag, tex);
+                icon.Visible = !isShown; TownUi.SetPicture(icon, tex);
+                pushed.Visible = isShown; TownUi.SetPicture(pushed, tex);
+                TownUi.SetPicture(back, tex);
+                back.SelfModulate = new Color(0x20 / 255f, 0x20 / 255f, 0x20 / 255f, 100 / 255f);
+            }
+            int index = p.Index;
+            if (!_flagBound.Add(flag)) continue;
+            flag.MouseFilter = Control.MouseFilterEnum.Stop;
+            flag.GuiInput += e =>
+            {
+                if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) return;
+                var target = _flagPlayer.TryGetValue(flag, out var t) ? t : -1;
+                if (target < 0 || target == Shown.Index) return;
+                SaveKingdomPos();
+                _shownIndex = target;
+                Refresh();
+            };
+        }
+        for (int i = 0; i < 8; i++)
+            if (F(allies, $"Flag{i + 1}") is { } f) _flagPlayer[f] = i < players.Count ? players[i].Index : -1;
+    }
+    readonly HashSet<UiNode> _flagBound = new();
+    readonly Dictionary<UiNode, int> _flagPlayer = new();
 
     void SetSwitch(string name, bool shown, bool has)
     {
@@ -373,8 +463,11 @@ public sealed partial class MissionBoxScreen : Control
         var name = F(v, "TownName");
         name?.SetValue("TownName", TownTitle(t));
         name?.SetValue("TownLevel", t.DevLevel.ToString());
-        name?.SetValue("TownOwnerPrefix", "");
-        name?.SetValue("TownOwner", "");
+        // 005b66b9..005b6757: for a town of another player (an ally's: owner vf 0x2c != the viewer) TownOwnerPrefix is the
+        // name window's related text OwnedBy and TownOwner 004fdb60(owner, 1), the colour tag and the player's name.
+        bool other = t.Owner >= 0 && t.Owner != Me.Index;
+        name?.SetValue("TownOwnerPrefix", other ? RtKeep(name, "OwnedBy") : "");
+        name?.SetValue("TownOwner", other ? _adv.TeamPlayerName(t.Owner) : "");
         var face = F(v, "TownFace");
         TownUi.SetPicture(face, KingdomTownIcon(t));
         var state = game.BuildState(t);
@@ -472,6 +565,10 @@ public sealed partial class MissionBoxScreen : Control
             : null);
     }
 
+    /// <summary>A related text as is (its spaces kept: OwnedBy is ", owned by "), only line ends dropped.</summary>
+    static string RtKeep(UiNode? w, string name) =>
+        w != null && w.Window.RelatedTexts.TryGetValue(name, out var path) ? (H5Reborn.Ui.UiResources.Instance.Text(path) ?? "").TrimEnd('\r', '\n') : "";
+
     /// <summary>A related text (window vf 0x10c) of a template window, "" when it has none.</summary>
     static string Rt(UiNode? w, string name) =>
         w != null && w.Window.RelatedTexts.TryGetValue(name, out var path) ? TownUi.Text(path) : "";
@@ -554,8 +651,10 @@ public sealed partial class MissionBoxScreen : Control
         name?.SetValue("HeroName", h.Name);
         name?.SetValue("HeroClass", Game.Instance.Db.HeroClasses.TryGetValue(h.Class, out var cls) && cls.Name.Length > 0 ? cls.Name : h.Class);
         name?.SetValue("HeroLevel", h.Level.ToString());
-        name?.SetValue("HeroOwnerPrefix", "");
-        name?.SetValue("HeroOwner", "");
+        // 005b8730..005b87bf: the same for a hero of another player (HeroOwnerPrefix = OwnedBy, HeroOwner = 004fdb60).
+        bool other = h.Owner >= 0 && h.Owner != Me.Index;
+        name?.SetValue("HeroOwnerPrefix", other ? RtKeep(name, "OwnedBy") : "");
+        name?.SetValue("HeroOwner", other ? _adv.TeamPlayerName(h.Owner) : "");
         TownUi.SetPicture(F(v, "HeroFace"), TownUi.HeroFace(h));
         F(v, "HeroFace")?.SetTooltip(BioSpecTooltip(h));
         // 005b8510: rows 1..4 the effective primaries (hero vf 0x10 / 0x14 / 0x18 / 0x1c), 5 / 6 morale vf 0x140 / luck
@@ -610,6 +709,8 @@ public sealed partial class MissionBoxScreen : Control
                 var (has, id) = machines[i - 1];
                 TownUi.SetPicture(slot, has ? TownUi.CreatureIcon(id) : null);
                 slot.Visible = has;
+                // 005b8a67..005b8a90: the machine's info record 004bd7b0(machine, hero, week) as the clicking tooltip.
+                AdvDialogs.HoldTooltip(slot, () => has ? H5Reborn.Combat.CreatureTooltip.BuildWarMachine(id, _adv.Session.Game.WarMachineInfoValues(h, id)) : null);
             }
         _viewHeroes[v] = h;
         if (F(v, "BlockA/Cast") is { } cast) _casters[cast] = h;

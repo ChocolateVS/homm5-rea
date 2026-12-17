@@ -50,15 +50,16 @@ public static class SkillAuditH
     /// <summary>War machine initiative (the war machine's initiative getter 00a75930 → FUN_004bae60): record initiative
     /// × (0.1 · Dragon Talon Crowns + 1) + RunicMachines_InitiativeBonus with Runic Machines, × 1.1 (00e0d4b0) when the
     /// hero has a Ring of Celerity (any number). The rounded copy 004bd7b0 stores (+0x68) is not the combat value.
-    /// The next-battle initiative bonus (vfunc 0x330 +0x14) ends 004bae60, before the ring.</summary>
-    public static double WarMachineInitiative(GameDatabase db, HeroState h, double baseInit)
+    /// The next-battle initiative bonus (vfunc 0x330 +0x14) ends 004bae60, before the ring. <paramref name="ring"/> false
+    /// gives 004bae60 alone (the info record 004bd7b0 reads it so).</summary>
+    public static double WarMachineInitiative(GameDatabase db, HeroState h, double baseInit, bool ring = true)
     {
         float init = (float)baseInit;
         if (!h.Present) return init;
         init = (h.Artifacts.Count(a => a == "DRAGON_TALON_CROWN") * 0.1f + 1f) * init;
         if (h.HasPerk(Sk.RunicMachines)) init += (int)db.Stats.Get("combat/HeroSkills/Runemage/RunicMachines_InitiativeBonus", 3);
         init += h.BattleBonus[5];   // 004bae60 ends with the next-battle initiative bonus (hero vfunc 0x330 +0x14)
-        if (h.Artifacts.Contains("ARTIFACT_RING_OF_CELERITY")) init *= 1.1f;
+        if (ring && h.Artifacts.Contains("ARTIFACT_RING_OF_CELERITY")) init *= 1.1f;
         return init;
     }
 

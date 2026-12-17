@@ -252,6 +252,34 @@ public sealed partial class Adventure
     /// <summary>004ba9d0(no hero, week) for a creature outside an army (004bd5d0 with no stack: base morale 0, no artifact).</summary>
     public static int CreatureMorale(CreatureDef c, string week) => StackMorale(c, null, null, week);
 
+    /// <summary>
+    /// The info record of one of a hero's war machines, 004bd7b0(machine, hero, week) (the kingdom overview's Machine
+    /// slots, 005b8a71, shown by the clicking tooltip 006b7c80 like an army stack's): the base block (+0x18, 00b62290 on
+    /// the machine's record) is 0 attack / defence / damage, the record's health, speed 0, the record's initiative and
+    /// shots, mana base 0 (so "absent"); over it +0x4c attack 004bc660 (the War Machines mastery's table entry, + the
+    /// hero's level for the Ballista with HERO_SPEC_WAR_MACHINES), +0x50 defence 004bb7d0(mastery), +0x54 / +0x58 damage
+    /// 004bc710 / 004bc780 (mastery factor × (Attack + Knowledge) for the Ballista, then the might week), +0x5c = +0x60
+    /// health 004bc7f0 (record + mastery · WarMachines_HealthBonusPerSkillTrained, × the perk multiplier with the
+    /// machine's perk), +0x68 chop(004bae60 + 0.5f) (the combat getter's value without the Ring of Celerity), +0x70
+    /// morale = with HERO_SKILL_ARTIFICIAL_GLORY (vf 0x174(0x80)) max(0, 00bcdd00(week) on machine +0x20, group 0 —
+    /// so Hope +1, Balance 0, the group weeks nothing), else 0; luck 0. The name is the record's (+0xc, no count).
+    /// The getters are the combat ones (<see cref="BattleSetup.AddWarMachine"/>, AUDIT_COMBAT HERO_SKILL_WAR_MACHINES):
+    /// both read the same hero values. Machine +0x20 is taken as 0 (its writer is not traced).
+    /// </summary>
+    public (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int BaseHealth, int Initiative, int BaseInitiative, int Shots, int Morale)
+        WarMachineInfoValues(HeroState hero, string machineId)
+    {
+        var ctx = BattleSetup.GetterContext(Core, ToInstance(hero), S.MoonWeek);
+        var u = BattleSetup.AddWarMachine(Core, ctx, 0, machineId);
+        ctx.Units.Clear();
+        var h = ctx.Heroes[0];
+        Core.WarMachines.TryGetValue(machineId, out var wm);
+        int baseInit = wm?.Initiative ?? 10;
+        int init = (int)((float)SkillAuditH.WarMachineInitiative(Core, h, baseInit, ring: false) + 0.5f);
+        int morale = h.Present && h.HasPerk("HERO_SKILL_ARTIFICIAL_GLORY") ? Math.Max(0, MoonWeek.MoraleLuck(0, "", S.MoonWeek)) : 0;
+        return (u.BaseAttack, u.BaseDefence, u.BaseMinDamage, u.BaseMaxDamage, u.BaseHealth, wm?.Health ?? 100, init, baseInit, wm?.Shots ?? 0, morale);
+    }
+
     /// <summary>004ba970(week) for a creature outside an army (004bd5d0 with no stack: base luck 0, no artifact).</summary>
     public static int CreatureLuck(CreatureDef c, string week) => StackLuck(c, null, week);
 

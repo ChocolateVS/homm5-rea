@@ -98,6 +98,39 @@ public partial class CreatureTooltip : Control
         return t;
     }
 
+    /// <summary>
+    /// The same CommonInfo window over a war machine's info record (004bd7b0, <c>Adventure.WarMachineInfoValues</c>):
+    /// the name line is the record's name alone (+0xc, 00572be0 sets it as is — no count); each value is coloured
+    /// against the base block 00b62290 gives (attack, defence and damage 0, the record's health and initiative, speed
+    /// 0); shots shown when the record has any (base +0x38), mana absent (base +0x44 = 0); morale against 0, luck 0;
+    /// the record has no abilities.
+    /// </summary>
+    public static CreatureTooltip BuildWarMachine(string machineId,
+        (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int BaseHealth, int Initiative, int BaseInitiative, int Shots, int Morale) v)
+    {
+        var t = new CreatureTooltip(Dir + "CommonInfo.(WindowGathering).xdb");
+        string name = CombatLogText.Escape(CombatLogText.WarMachineName(machineId) ?? machineId);
+        var nameTpl = (UiResources.Instance.Text(Dir + "creature_name.txt") ?? "<value=name>").Trim();
+        foreach (var nv in t._screen.FindAll("NameTextView")) nv.SetText(nameTpl.Replace("<value=name>", name));
+        t.Row("Attack", 0, v.Attack);
+        t.Row("Defense", 0, v.Defence);
+        t.Row("Damage", 0, v.MinDamage, "Separator2", 0, v.MaxDamage);
+        t.Row("Hitpoints", v.BaseHealth, v.Health, "Separator1", v.BaseHealth, v.Health);
+        t.Row("Speed", 0, 0);
+        t.Row("Initiative", v.BaseInitiative, v.Initiative);
+        if (v.Shots != 0) t.Row("ShootsLeft", v.Shots, v.Shots); else t.Row("ShootsLeft", -1, -1);
+        t.Row("Mana", -1, -1);
+        t.Row("Morale", 0, v.Morale);
+        t.Row("Luck", 0, 0);
+        t.Hide("Range");
+        t.Hide("RagePointsInfo"); t.Hide("RagePointsInfoTextView");
+        t.Hide("SkillChainInfo");
+        t.Hide("MiniArtifactInfo");
+        t.Hide("status");
+        t.Hide("Abilities");
+        return t;
+    }
+
     void Fill(Battle b, Unit u, bool effects)
     {
         var def = Game.Instance.Db.Creatures.GetValueOrDefault(u.CreatureId);
