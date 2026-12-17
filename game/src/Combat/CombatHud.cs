@@ -396,6 +396,13 @@ public partial class CombatHud : Control
         public TextureRect Background = null!, Person = null!, Selection = null!;
         /// <summary>Original "BloodRagePoints" / "BloodRageLevel" children (55 × 55 over the person, Priority 5).</summary>
         public TextureRect RagePoints = null!, RageLevel = null!;
+        /// <summary>BloodRageLevel's foreground (BloodRageBlink, a BackgroundFrameSequence): BLOOD_RAGE_BLINK while the
+        /// icon's Blood Rage blink (00564e80) runs, else BLOOD_RAGE_BLINK_EMPTY (transparent: hidden here).</summary>
+        public TextureRect RageBlink = null!;
+        /// <summary>The level of the icon's rage record (icon +0x30, 0 from the constructor 00563a20) and the blink's
+        /// elapsed ms (item +0x10).</summary>
+        public int RageRec;
+        public double BlinkMs;
         /// <summary>Original "element" child (IconElement: 14 × 14, 3 px from the left, 3 px above the bottom, Priority 2).</summary>
         public TextureRect Element = null!;
         public BitmapText Count = null!;
@@ -544,6 +551,13 @@ public partial class CombatHud : Control
             };
             icon.RagePoints = Rage();
             icon.RageLevel = Rage();
+            // CONVERT_TRANSPARENT_ADD texture (BloodRageBlink.(Texture)): its colour is added, like the Selection frame.
+            icon.RageBlink = new TextureRect
+            {
+                Size = new Vector2(55, 55), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
+                MouseFilter = MouseFilterEnum.Ignore, Visible = false, Material = UiResources.AdditiveMaterial,
+            };
+            icon.RageLevel.AddChild(icon.RageBlink);
             icon.Element = new TextureRect
             {
                 Position = new Vector2(3, icon.Root.Size.Y - 3 - 14), Size = new Vector2(14, 14), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
@@ -630,8 +644,12 @@ public partial class CombatHud : Control
     /// lowered for a mastery above 3). BloodRagePoints takes BLOOD_RAGE_POINTS_n (n = 10 above 0.9 … 2 above 0.1, else 1)
     /// and BloodRageLevel BLOOD_RAGE_LEVEL_1..3 (hidden at level 0). Null = both hidden.
     /// </summary>
-    (Texture2D? Points, Texture2D? Level)? RageMarks(int actor)
+    (Texture2D? Points, Texture2D? Level)? RageMarks(int actor) => RageMarks(actor, out _);
+
+    /// <summary><see cref="RageMarks(int)"/> and the record's level (00562f20: 0 when the marks are not shown).</summary>
+    (Texture2D? Points, Texture2D? Level)? RageMarks(int actor, out int recLevel)
     {
+        recLevel = 0;
         if (Actor.IsHero(actor)) return null;
         var s = _screen.Session.Battle.State;
         if (s.Unit(actor) is not { Alive: true } u || u.Side != _screen.Session.ViewSide) return null;
@@ -656,9 +674,14 @@ public partial class CombatHud : Control
         float frac = (float)(u.RagePoints - prev) / (T(next) - prev);
         frac = Math.Max(0f, 1f < frac ? 1f : frac);
         int n = frac > 0.9f ? 10 : frac > 0.8f ? 9 : frac > 0.7f ? 8 : frac > 0.6f ? 7 : frac > 0.5f ? 6 : frac > 0.4f ? 5 : frac > 0.3f ? 4 : frac > 0.2f ? 3 : frac > 0.1f ? 2 : 1;
+        recLevel = level;
+        return (RageTex("BLOOD_RAGE_POINTS_" + n), level is >= 1 and <= 3 ? RageTex("BLOOD_RAGE_LEVEL_" + level) : null);
+    }
+
+    Texture2D? RageTex(string name)
+    {
         _atbBloodRage ??= RelatedTextures(AtbBloodRage);
-        Texture2D? Tex(string name) => _atbBloodRage.TryGetValue(name, out var path) ? UiResources.Instance.Texture(path) : null;
-        return (Tex("BLOOD_RAGE_POINTS_" + n), level is >= 1 and <= 3 ? Tex("BLOOD_RAGE_LEVEL_" + level) : null);
+        return _atbBloodRage.TryGetValue(name, out var path) ? UiResources.Instance.Texture(path) : null;
     }
 
     /// <summary>
