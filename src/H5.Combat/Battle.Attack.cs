@@ -1248,6 +1248,7 @@ public sealed partial class Battle
         t.TopHealth = 0;
         t.DiedOrder = NextDeathStamp();
         Emit(new UnitDied(t.Id));
+        ReleaseRoots(t);        // exe 008a6e20 @ 008a72c6: vf 0x274 once the stack is dead
         AvatarOfDeathDied(t);   // exe 008a6e20 @ 008a7492 (Battle.Sweep18.cs)
         EndSeductionOf(t);
         foreach (var h in S.Heroes)

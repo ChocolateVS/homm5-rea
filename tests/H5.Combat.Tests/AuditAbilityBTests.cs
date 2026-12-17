@@ -135,14 +135,19 @@ public class AuditAbilityBTests(GameDataFixture f)
     [Fact]
     public void StrikeAndReturnStaysWhenEntangled()   // FUN_00a65260 (00a65924): no return under SPELL_ABILITY_ENTANGLING_ROOTS
     {
-        // Roots count only while their Treant is adjacent: the witch can leave (3,5) but is held once it reaches (5,5).
+        // A rooted stack cannot start a move (008a1e50: speed 0), and its move would drop the roots (00a660ac): it is the
+        // retaliation of a stack with ENTANGLING_ROOTS that roots the attacker at (5,5).
         (Battle, ApplyResult) Setup(bool rooted)
         {
-            var b = Field("CREATURE_BLOOD_WITCH", 3, new Cell(3, 5), ("CREATURE_PEASANT", 200, new Cell(6, 6)), ("CREATURE_TREANT", 30, new Cell(6, 4)));
+            var b = Field(rooted ? "CREATURE_PEASANT" : "CREATURE_BLOOD_WITCH", 3, new Cell(3, 5), ("CREATURE_PEASANT", 200, new Cell(6, 6)), ("CREATURE_TREANT", 30, new Cell(6, 4)));
             b.Begin();
             var w = b.State.Units[0];
-            if (rooted) b.AddEffect(w, new Effect { Id = Fx.Entangled, SourceUnit = b.State.Units[2].Id, SourceSide = 1 });
             b.State.Active = w.Id;
+            if (rooted)   // a walker granted Strike and Return, struck back by a stack granted the roots
+            {
+                w.Abilities.Add(Ab.StrikeAndReturn); w.Abilities.Sort(StringComparer.Ordinal);
+                b.State.Units[1].Abilities.Add(Ab.EntanglingRoots); b.State.Units[1].Abilities.Sort(StringComparer.Ordinal);
+            }
             var r = b.Apply(new AttackCmd(w.Id, b.State.Units[1].Id, new Cell(5, 5)) { Side = 0 });
             Assert.True(r.Ok, r.Error);
             return (b, r);

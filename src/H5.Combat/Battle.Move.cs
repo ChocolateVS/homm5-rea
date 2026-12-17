@@ -82,6 +82,20 @@ public sealed partial class Battle
         !u.IsWarMachine && !u.IsObject && !IsEntangled(u) && !u.HasEffect("SPELL_BLIND") && !u.HasEffect(H5.Combat.Fx.Sleep)
         && !u.HasEffect(H5.Combat.Fx.MoatRoots);
 
+    /// <summary>
+    /// The unit's vf 0x274 (thunk 008ae900 → FUN_00a6df20), called when it starts a move (00a66050), dies (008a6e20 at
+    /// 008a72c6) or is put elsewhere (Teleport 0097dc0f, 00a5ec60, 00985d55, …): a stack with ENTANGLING_ROOTS (0x31) lets
+    /// go of every stack it holds (vf 0x268(0xac) on each, its links cleared), and a stack held by roots (effect 0xac)
+    /// drops them and its links. The adjacency test of <see cref="IsEntangled"/> stands in for the callers not ported.
+    /// </summary>
+    void ReleaseRoots(Unit u)
+    {
+        if (HasAbilityNow(u, Ab.EntanglingRoots))
+            foreach (var v in S.Units)
+                if (v.GetEffect(H5.Combat.Fx.Entangled)?.SourceUnit == u.Id) RemoveEffect(v, H5.Combat.Fx.Entangled);
+        if (u.HasEffect(H5.Combat.Fx.Entangled)) RemoveEffect(u, H5.Combat.Fx.Entangled);
+    }
+
     bool IsEntangled(Unit u) =>
         u.GetEffect(H5.Combat.Fx.Entangled) is { } e && S.Unit(e.SourceUnit) is { Alive: true } src && AreAdjacent(u, src);
 
@@ -201,6 +215,7 @@ public sealed partial class Battle
     List<Cell> MoveAlong(Unit u, List<Cell> path)
     {
         if (path.Count < 2) return path;
+        ReleaseRoots(u);   // 00a660ac: the mover's vf 0x274 before it walks
         path = ApplySnares(u, path);
         var to = path[^1];
         if (path.Count < 2) return path;

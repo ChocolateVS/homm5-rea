@@ -88,6 +88,29 @@ public class AuditSweep7Tests(GameDataFixture f)
         Assert.True(!gr.Alive || gr.HasEffect(Fx.Entangled));
     }
 
+    // FUN_00a6df20 (unit vf 0x274): the treant lets go of its victims when it starts a move (00a660ac) and when it dies
+    // (008a6e20 at 008a72c6) — the effect is removed, so the stack may dive again.
+    [Fact]
+    public void RootsGoWhenTheTreantMovesOrDies()
+    {
+        foreach (bool dies in new[] { false, true })
+        {
+            var b = f.Duel("CREATURE_TREANT", 20, "CREATURE_GRIFFIN", 300, 1, new Cell(5, 5), new Cell(7, 5));
+            b.Begin();
+            var tr = b.State.Units[0];
+            var gr = b.State.Units[1];
+            b.AddEffect(gr, new Effect { Id = Fx.Entangled, SourceUnit = tr.Id, SourceSide = 0 });
+            if (dies) b.Kill(tr, gr.Id);
+            else
+            {
+                b.State.Active = tr.Id;
+                var r = b.Apply(new MoveCmd(tr.Id, b.Reachable(tr).Keys.First(c => c != tr.Pos)) { Side = 0 });
+                Assert.True(r.Ok, r.Error);
+            }
+            Assert.False(gr.HasEffect(Fx.Entangled));
+        }
+    }
+
     // exe FUN_00981650 cases 0x9a / 0x15a: Battle Dive and Pack Dive are refused while rooted (effect 0xac);
     // FUN_00982010 case 0x20: Teleport refuses a rooted target, case 0x14: Hypnotize a seduced one.
     [Fact]

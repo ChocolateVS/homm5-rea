@@ -53,7 +53,7 @@ public static class DeterminismSuite
                 ["duel-1v2-s5-greedy"] = "7f58e88b00656fdf",
                 ["duel-5v6-s11-greedy"] = "459fa7da7b2b7802",
                 ["mapheroes-1v2-s5-original"] = "81bf5d20a37a9401",
-                ["mapheroes-6v10-s7-original"] = "7c65a61f7c8d8bde",
+                ["mapheroes-6v10-s7-original"] = "f5d5c9f51f83d39d",
                 ["adv-A2M1-7d-s1"] = "bd154e9426bccaa2",
             },
             ["mmh55"] = new Dictionary<string, string>
@@ -61,11 +61,11 @@ public static class DeterminismSuite
                 ["duel-1v2-s5-original"] = "765b675e4d64e2c1",
                 ["duel-0v3-s42-original"] = "049492df9276e155",
                 ["duel-9v12-s99-original"] = "3f90a6342f0f0649",
-                ["duel-4v7-s3-original"] = "30502ec58b49783c",
+                ["duel-4v7-s3-original"] = "c641d18d4e132844",
                 ["duel-1v2-s5-greedy"] = "b81e4ed069efb999",
-                ["duel-5v6-s11-greedy"] = "4231818897e4b577",
+                ["duel-5v6-s11-greedy"] = "e5b4922405d3d86e",
                 ["mapheroes-1v2-s5-original"] = "908c0ce1a0ad12f3",
-                ["mapheroes-6v10-s7-original"] = "378ed1a03f2a87f5",
+                ["mapheroes-6v10-s7-original"] = "c74be6edd499c015",
                 ["adv-A2M1-7d-s1"] = "55a1cd1e41a9cc6c",
             },
         };

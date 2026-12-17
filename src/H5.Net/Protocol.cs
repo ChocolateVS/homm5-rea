@@ -139,8 +139,9 @@ public static class ProtocolInfo
     /// Sorrow Strike lasts its power in turns (00a5e690); summoned Balors draw their ATB like every summon (00c56750);
     /// Death Wail hits the banshees' allies in range too (00b3d960).
     /// 74: Master of Ice freezes only on a hit of at least 1 damage (004e6600).
-    /// 75: Refresh Rune (hero ability REFRESH_RUNE, 00984a00 case 0x103) restores one used rune of a stack.</summary>
-    public const int Version = 75;
+    /// 75: Refresh Rune (hero ability REFRESH_RUNE, 00984a00 case 0x103) restores one used rune of a stack.
+    /// 76: Entangling Roots end when the treant starts a move or dies, or the rooted stack moves (00a6df20).</summary>
+    public const int Version = 76;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }
