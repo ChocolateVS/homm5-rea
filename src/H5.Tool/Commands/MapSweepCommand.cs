@@ -25,6 +25,10 @@ sealed class MapSweepCommand : ICommand
     /// <summary>--every-map: MMH55_Utility's RemoveMapScriptCheck (AdventureScripting.RunWithoutMapScript) for hot-seat / network runs.</summary>
     static bool EveryMap;
 
+    /// <summary>--stats: every slot a computer player (AI vs AI) and one line per day and player: towns, heroes, army power
+    /// (heroes + town garrisons, Adventure.ArmyPower), gold. A before/after measurement of AI changes.</summary>
+    static bool Stats;
+
     public int Run(ToolContext ctx, string[] args)
     {
         var pos = args.Where(a => !a.StartsWith('-')).ToArray();
@@ -34,6 +38,7 @@ sealed class MapSweepCommand : ICommand
         if (mode is not ("game" or "hotseat" or "network")) { Console.WriteLine(Help); return 1; }
         Trace = args.Contains("--trace");
         EveryMap = args.Contains("--every-map");
+        Stats = args.Contains("--stats");
         if (args.Contains("--worker")) return WorkerMain(ctx, days, seed, mode);
 
         int jobs = Opt(args, "--jobs=", 4);
@@ -100,6 +105,7 @@ sealed class MapSweepCommand : ICommand
                 psi.ArgumentList.Add(typeof(MapSweepCommand).Assembly.Location);
             foreach (var a in new[] { "map-sweep", days.ToString(), seed.ToString(), "--mode=" + mode, "--worker" }) psi.ArgumentList.Add(a);
             if (EveryMap) psi.ArgumentList.Add("--every-map");
+            if (Stats) psi.ArgumentList.Add("--stats");
             psi.Environment["H5_GAME_DIR"] = root;
             _p = Process.Start(psi)!;
             _out = new BlockingQueueReader(_p.StandardOutput);
@@ -241,6 +247,7 @@ sealed class MapSweepCommand : ICommand
             }
             catch (MapNotPlayableException e) { return ("SKIP", new() { e.Message }); }
             stage = "new game";
+            if (Stats) foreach (var p in setup.Players) p.Human = false;
             var (g, _) = Adventure.Engine.Adventure.NewGame(db, map, setup);
             stage = "script start";
             // A generated map starts its scripts like any map, from RMGTemp/CurrentMap/map.xdb (MapFiles.Generated); it has
@@ -299,11 +306,13 @@ sealed class MapSweepCommand : ICommand
             // (AdventureScreen --adventure-autoplay).
             var bot = new SimpleAdventureBot();
             var ai = new H5.Adventure.AI.OriginalAdventureAI();
-            int turns = 0;
+            int turns = 0, statDay = 0;
+            var stats = new List<string>();
             int maxTurns = days * (g.S.Players.Count + 1) * 2;
             while (!g.S.Finished && g.S.Day <= days && turns < maxTurns)
             {
                 stage = $"play day {g.S.Day} player {g.S.CurrentPlayer + 1}";
+                if (Stats && g.S.Day != statDay) { statDay = g.S.Day; StatLines(g, stats); }
                 for (int guard = 0; host != null && host.World.GameBlocked && guard < 3000; guard++) host.Tick();
                 if (g.Current.Human) bot.PlayTurn(g, seed * 1000003UL + (ulong)turns);
                 else ai.PlayTurn(g, seed * 1000003UL + (ulong)turns);
@@ -319,6 +328,7 @@ sealed class MapSweepCommand : ICommand
             lines.Add($"{mode}, script {(src != null ? "yes" : "no")}{mapType}, day {g.S.Day}{(g.S.Finished ? " (finished)" : "")}, combats {combatHosts.Count}, " +
                       $"errors {own.Count} (+{stock} the exe raises too), {sw.ElapsedMilliseconds} ms");
             lines.AddRange(own.Select(e => "error: " + e));
+            if (Stats) { StatLines(g, stats); lines.AddRange(stats); }
             // A player whose turns never end (the AI or the bot leaves it open, or a script keeps the game blocked).
             if (!g.S.Finished && g.S.Day <= days)
             {
@@ -339,6 +349,17 @@ sealed class MapSweepCommand : ICommand
                 lines.AddRange((x.StackTrace ?? "").Split('\n').Select(s => s.Trim()).Where(s => s.Length > 0).Take(12));
             }
             return ("CRASH", lines);
+        }
+    }
+
+    static void StatLines(Adventure.Engine.Adventure g, List<string> to)
+    {
+        foreach (var p in g.S.Players)
+        {
+            var heroes = g.S.Heroes.Where(h => h.Owner == p.Index && h.Alive).ToList();
+            var towns = g.S.Towns.Where(t => t.Owner == p.Index).ToList();
+            double army = heroes.Sum(h => g.ArmyPower(H5.Adventure.State.Army.Live(h.Army), h)) + towns.Sum(t => g.ArmyPower(H5.Adventure.State.Army.Live(t.Garrison), null));
+            to.Add($"stat day {g.S.Day} p{p.Index + 1}{(p.Alive ? "" : " dead")}: towns {towns.Count} heroes {heroes.Count} army {army:F0} gold {p.Purse[H5.Adventure.State.Purse.Gold]}");
         }
     }
 }
