@@ -649,11 +649,11 @@ public static partial class AdventureLauncher
                 else if (open is "netwon" or "netlost") After(6).Timeout += () => screen.DevNetworkEnd(open == "netwon");
                 else if (open == "dig") After(8).Timeout += () => screen.DevDigOrForge(open);   // after a `--adventure-click … --adventure-go` walk
                 else if (open == "hero") { if (screen.MyHeroes().FirstOrDefault() is { } h) Hero.HeroScreen.Open(screen, h); }
-                else screen.ShowMissionBox(open == "objectives" ? "TabObjectives" : "TabKingdom");
+                else screen.ShowMissionBox(open.Split('+')[0] == "objectives" ? "TabObjectives" : "TabKingdom");
                 if (open.Split('+')[0] == "heroes") screen.GetNode("MissionBox").Call("ShowHeroesForDev");
                 // `kingdom+ally` / `heroes+machine` / `heroes+ally+machine`: click the first ally's flag, hold the right
                 // button over the first hero view's first war machine (MissionBoxScreen.DevAct).
-                if (open.Split('+')[0] is "kingdom" or "heroes" && open.Contains('+') && screen.GetNodeOrNull("MissionBox") is { } mb)
+                if (open.Split('+')[0] is "kingdom" or "heroes" or "objectives" && open.Contains('+') && screen.GetNodeOrNull("MissionBox") is { } mb)
                     foreach (var act in open.Split('+').Skip(1)) mb.Call("DevAct", act);
             };
         }

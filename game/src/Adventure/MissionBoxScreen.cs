@@ -107,7 +107,7 @@ public sealed partial class MissionBoxScreen : Control
     /// <summary>Dev (`--adventure-open=heroes`): the kingdom tab's hero list.</summary>
     public void ShowHeroesForDev() { _heroes = true; Refresh(); }
 
-    /// <summary>Dev (`--adventure-open=kingdom+ally|building|weekly|face|heroes+machine|item`): "ally" left-clicks Flag2 of KO_Allies; "machine"
+    /// <summary>Dev (`--adventure-open=kingdom+ally|building|weekly|face|gold|goldcount|heroes+machine|item|objectives+questN`): "ally" left-clicks Flag2 of KO_Allies; "machine"
     /// presses the right button over the first shown war machine slot of the first hero view.</summary>
     public void DevAct(string act)
     {
@@ -126,6 +126,18 @@ public sealed partial class MissionBoxScreen : Control
                 w.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = w.Size / 2 });
             };
         }
+        else if (act is "gold" or "goldcount" && _ui.Find(act == "gold" ? "KO_Resources/gold_income" : "KO_Resources/gold_count") is { } res)
+            // `kingdom+gold|goldcount`: the right button held over gold_income / gold_count (the SResourseTooltip).
+            GetTree().CreateTimer(1.0).Timeout += () =>
+                res.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = res.Size / 2 });
+        else if (act.StartsWith("quest") && int.TryParse(act[5..] is { Length: > 0 } q ? q : "0", out int qi))
+            // `objectives+questN`: a left release over the N-th entry of ScrollContaner1 (005bb970 → 005b4e30).
+            GetTree().CreateTimer(1.0).Timeout += () =>
+            {
+                if (_left?.Items is not { } items || qi >= items.Count || items[qi] is not { } item) return;
+                GD.Print($"[H5] dev quest release {qi}: {item.GetGlobalRect()}");
+                _Input(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = item.GetGlobalTransformWithCanvas() * (item.Size / 2) });
+            };
         else if (act == "machine" && _views.Count > 0)
             for (int i = 1; i <= 4; i++)
                 if (F(_views[0], $"WarMachines/Machine{i}") is { Visible: true } slot)
@@ -196,6 +208,7 @@ public sealed partial class MissionBoxScreen : Control
     public override void _Input(InputEvent e)
     {
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } mb || !IsVisibleInTree()) return;
+        if (ShowQuest(mb.Position)) return;
         if (_ui.Find("KO_Allies") is not { } allies || !allies.IsVisibleInTree()) return;
         foreach (var (flag, target) in _flagPlayer)
         {
@@ -232,14 +245,19 @@ public sealed partial class MissionBoxScreen : Control
 
     // ---------------------------------------------------------------- objectives
 
-    int _quest;
+    /// <summary>The entries of ScrollContaner1 (box +0xc: window, objective), filled by 005b5b30 (005bd090 / 0055af30).</summary>
+    readonly List<(UiNode Window, string Caption, string Description)> _questEntries = new();
+
+    /// <summary>The entry whose text ScrollContaner2 shows (−1: none; the box opens with it empty, 005bbd40 fills only
+    /// ScrollContaner1). Kept across our tab refreshes as the exe keeps the container's items while the box is open.</summary>
+    int _quest = -1;
 
     /// <summary>
     /// Left: "Scenario info", then "Primary objectives" and "Secondary objectives" (005b5e70 → 005b5de0 per group, the
-    /// header only when the group lists one), each followed by QuestName buttons; right: the selected entry's text in the
-    /// Bio window. 005b5b30 lists the player's objectives that are shown (vf 0x10 = +0x58): QuestDesc the caption (vf 0x20
-    /// = 00c5f5b0: the obscure caption while unknown), the Marker in state 3 / 0 / 1 / 2 for unknown / active / completed /
-    /// failed (hidden for a scenario info); a click shows its description (DescriptionFileRef).
+    /// header only when the group lists one), each followed by QuestName buttons. 005b5b30 lists the player's objectives
+    /// that are shown (vf 0x10 = +0x58): QuestDesc the caption (vf 0x20 = 00c5f5b0: the obscure caption while unknown),
+    /// the Marker in state 3 / 0 / 1 / 2 for unknown / active / completed / failed (hidden for a scenario info). The
+    /// right side stays empty until a left release over an entry (<see cref="ShowQuest"/>, 005b4e30).
     /// </summary>
     void RefreshObjectives()
     {
@@ -252,10 +270,11 @@ public sealed partial class MissionBoxScreen : Control
                 ? (o.Name.Length > 0 ? AdvTexts.Rpg(o.Name) : "") is { Length: > 0 } t ? t : AdventureScreen.GoalText(H5.Adventure.Engine.Adventure.ObjectiveKindName(o.Kind))
                 : o.State == 1 && d.ObscureCaption is { Length: > 0 } oc ? oc
                 : d.Caption is { Length: > 0 } c ? c : AdventureScreen.GoalText(d.Kind);
-            string text = d == null
-                ? (o.Name.EndsWith("_NAME") ? AdvTexts.Rpg(o.Name[..^5] + "_DESC") : "")
+            // vf 0x28 = 00c5f980: the description (+0x48), an empty text while the objective is unknown (state 1).
+            string text = o.State == 1 ? ""
+                : d == null ? (o.Name.EndsWith("_NAME") ? AdvTexts.Rpg(o.Name[..^5] + "_DESC") : "")
                 : d.Description ?? "";
-            return (caption, text.Length > 0 ? text : caption, o.State switch { 0 => -1, 1 => 3, 2 => 0, 3 => 1, _ => 2 });
+            return (caption, text, o.State switch { 0 => -1, 1 => 3, 2 => 0, 3 => 1, _ => 2 });
         }
         var entries = new List<(string Header, List<(string Name, string Text, int Marker)> Items)>
         {
@@ -264,11 +283,10 @@ public sealed partial class MissionBoxScreen : Control
             ("UI/MissionObjectives/SideQuests.(WindowStaticText).xdb", mine.Where(o => o.Secondary).Select(Entry).ToList()),
         };
         // 005b5e70: the headers (ID_SCENARIO_INFO / ID_MAIN_QUESTS / ID_SIDE_QUESTS clones) and the quest buttons
-        // are items of ScrollContaner1; the selected entry's text goes into ScrollContaner2.
+        // are items of ScrollContaner1; the clicked entry's text goes into ScrollContaner2.
+        _questEntries.Clear();
         if (_left == null) return;
         var questTemplate = UiResources.Instance.LoadWindow("UI/MissionObjectives/QuestName.(WindowMSButton).xdb");
-        int index = 0;
-        string selected = map.Description;
         foreach (var (header, items) in entries)
         {
             if (items.Count == 0) continue;
@@ -277,7 +295,6 @@ public sealed partial class MissionBoxScreen : Control
             _left.AddItem(h);
             foreach (var (name, text, markerState) in items)
             {
-                int i = index++;
                 var q = _ui.Instantiate(questTemplate, _left.Window, new Int2(0, 0));
                 F(q, "QuestDesc")?.SetText($"<body>{name}");
                 if (F(q, "Marker") is { } marker)
@@ -285,18 +302,59 @@ public sealed partial class MissionBoxScreen : Control
                     marker.Visible = markerState >= 0;
                     if (markerState >= 0) marker.SetState(markerState);
                 }
-                if (i == _quest) { selected = text; if (q.Window.ButtonStates.Count > 1) q.SetState(1); }
-                q.Clicked += _ => { _quest = i; Refresh(); };
+                _questEntries.Add((q, name, text));
                 _views.Add(q);
                 _left.AddItem(q);
             }
         }
-        if (_right != null)
+        if (_quest >= 0 && _quest < _questEntries.Count) FillQuestText(_questEntries[_quest]);
+    }
+
+    /// <summary>
+    /// 005b4e30 (the box's left release, before the flags): when ScrollContaner1 is shown (vf 0x48) and holds the point
+    /// (vf 0x5c), the entry whose window holds it (the list at +0xc) is shown in ScrollContaner2; no entry = not handled.
+    /// </summary>
+    bool ShowQuest(Vector2 point)
+    {
+        if (_tab != "TabObjectives" || _left == null || !_left.IsVisibleInTree() || !Holds(_left, point)) return false;
+        for (int i = 0; i < _questEntries.Count; i++)
         {
-            var bio = _ui.Instantiate(UiResources.Instance.LoadWindow("UI/MissionObjectives/Bio.(WindowStaticText).xdb"), _right.Window, new Int2(0, 0));
-            bio.SetText($"<body_bright>{selected}");
-            _views.Add(bio);
-            _right.AddItem(bio);
+            if (!GodotObject.IsInstanceValid(_questEntries[i].Window) || !Holds(_questEntries[i].Window, point)) continue;
+            _quest = i;
+            if (_right != null)
+            {
+                var old = _right.Items.ToList();
+                _right.ClearItems();
+                foreach (var w in old) { _views.Remove(w); _ui.RemoveInstance(w); }
+            }
+            FillQuestText(_questEntries[i]);
+            return true;
+        }
+        return false;
+    }
+
+    static bool Holds(Control c, Vector2 point) =>
+        new Rect2(Vector2.Zero, c.Size).HasPoint(c.GetGlobalTransformWithCanvas().AffineInverse() * point);
+
+    /// <summary>
+    /// 005b4e30's fill of ScrollContaner2 (cleared by vf 0x2c): an ID_SCENARIO_INFO clone (scenarioinfo) whose text
+    /// (+0xf8, 007c5c60) is the caption (objective vf 0x20), a CDBID_OBJECTIVE_SEPARATOR (Separator) and a
+    /// CDBID_WINDOWSTATICTEXT_BIO (Bio) with the description (vf 0x28), added in that order (vf 8). Then, for an
+    /// active objective (vf 0x30 = 00c5fc30: +0xb0 in state 2, else none), one separator and a Bio per progress line —
+    /// not ported (AUDIT_ADVENTURE "Objectives: the clicked entry's text").
+    /// </summary>
+    void FillQuestText((UiNode Window, string Caption, string Description) e)
+    {
+        if (_right == null) return;
+        var title = _ui.Instantiate(UiResources.Instance.LoadWindow("UI/MissionObjectives/scenarioinfo.(windowstatictext).xdb"), _right.Window, new Int2(0, 0));
+        title.SetText(e.Caption);
+        var separator = _ui.Instantiate(UiResources.Instance.LoadWindow("UI/MissionObjectives/Separator.(WindowSimple).xdb"), _right.Window, new Int2(0, 0));
+        var bio = _ui.Instantiate(UiResources.Instance.LoadWindow("UI/MissionObjectives/Bio.(WindowStaticText).xdb"), _right.Window, new Int2(0, 0));
+        bio.SetText($"<body_bright>{e.Description}");
+        foreach (var w in new[] { title, separator, bio })
+        {
+            _views.Add(w);
+            _right.AddItem(w);
         }
     }
 
@@ -392,10 +450,17 @@ public sealed partial class MissionBoxScreen : Control
             var incomeW = _ui.Find($"KO_Resources/{ResKeys[r]}_income");
             countW?.SetValue("count", shown.Purse[r].ToString());
             incomeW?.SetValue("count", income[r].ToString());
-            // 005b308a..005b30d5: one NUI::SResourseTooltip (00671920) set on both windows (006b7c80 → vf 0x74).
-            string brief = ResourceTooltip(r, shown.Purse[r], sources, full: false), full = ResourceTooltip(r, shown.Purse[r], sources, full: true);
-            countW?.SetTooltip(brief, full);
-            incomeW?.SetTooltip(brief, full);
+            // 005b308a..005b30d5: one NUI::SResourseTooltip (00671920) set on both windows as their clicking tooltip
+            // (006b7c80 → vf 0x74: right-hold); 005b2e40 sets no hover text, so %s_count keeps its data tooltip
+            // (Text/Tooltips/ResourceBar/*.txt) and %s_income (empty TooltipFileRef) has none.
+            int res = r, stock = shown.Purse[r];
+            Control? Window()
+            {
+                StockTooltip.EnsureInit();
+                return StockTooltip.Build(ResourceTooltip(res, stock, sources, full: false), _ui.UiScale);
+            }
+            if (countW != null) ClickingTooltip.Set(countW, Window);
+            if (incomeW != null) ClickingTooltip.Set(incomeW, Window);
         }
         var week = _adv.Session.Db.MoonWeeks.FirstOrDefault(w => w.Id == s.MoonWeek)?.Name ?? "";
         var weekName = _ui.Find("KO_Resources/moon_week_name");
