@@ -35,7 +35,7 @@ public class HeroNamesTableTests
     /// <summary>
     /// A script caravan is a named object (CCreateCustomCaravanCmd 00429250 → the names table, 00ce5b30): MMH A1C2M3's
     /// CreateCaravan("caravan", ...) is then filled by AddObjectCreatures (005ccec0) and watched with IsObjectExists /
-    /// GetObjectPosition.
+    /// GetObjectPosition; MMH A2C1M5 rotates it first (SetObjectRotation 005cb440 → 005eaba0: no "does not exist").
     /// </summary>
     [Fact]
     public void AScriptCaravanIsANamedObject()
@@ -50,7 +50,7 @@ public class HeroNamesTableTests
         }
         var cv = g.CaravanByName("cv");
         Assert.NotNull(cv);
-        h.L.DoString("AddObjectCreatures('cv', CREATURE_PEASANT, 7); seen = IsObjectExists('cv'); x, y = GetObjectPosition('cv'); n = GetObjectCreatures('cv', CREATURE_PEASANT)", "test");
+        h.L.DoString("SetObjectRotation('cv', 180); AddObjectCreatures('cv', CREATURE_PEASANT, 7); seen = IsObjectExists('cv'); x, y = GetObjectPosition('cv'); n = GetObjectCreatures('cv', CREATURE_PEASANT)", "test");
         Assert.Equal(errors, h.Errors.Count);
         Assert.True(h.L.GetGlobal("seen").IsTruthy);
         Assert.Equal(cv!.Pos.X, (int)h.L.GetGlobal("x").N);

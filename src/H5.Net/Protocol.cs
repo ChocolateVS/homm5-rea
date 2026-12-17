@@ -129,8 +129,9 @@ public static class ProtocolInfo
     /// through cells the owner has not explored (fog gate 00c08a32).
     /// 67: Chain Lightning hops by the squared cell distance (combat vf 0x118, two tie draws); Ammo Steal reaches
     /// FUN_00b3c870 ≤ 2 · speed (FUN_0097f610 case 0x144).
-    /// 68: a random player slot's races leave out the BannedRaces of its random towns / HERO_CLASS_NONE heroes (00c9e9f0).</summary>
-    public const int Version = 68;
+    /// 68: a random player slot's races leave out the BannedRaces of its random towns / HERO_CLASS_NONE heroes (00c9e9f0).
+    /// 69: SetObjectRotation finds a script caravan (no "does not exist": the handler goes on).</summary>
+    public const int Version = 69;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

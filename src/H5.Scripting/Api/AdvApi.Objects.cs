@@ -54,6 +54,11 @@ public sealed partial class AdventureScripting
             var name = ObjectNameArg(c, 0);
             var o = ObjOrNull(c, 0, out var h);
             if (h != null) { Emit("hero_rotation", ("hero", h.DefId), ("rotation", c.Number(1))); return; }
+            // A script caravan is a named object (CreateCaravan's caravan in the names table, 005eaba0 finds it): no
+            // "does not exist" (MMH A2C1M5 H55_SecTriggerDaily: SetObjectRotation(car, 180) right after CreateCaravan
+            // stopped the handler before its AddObjectCreatures). The caravan's facing is presentation (ours keeps none;
+            // GAP: what the rotate command 005d6140 does to a caravan and whether it fails "Can`t rotate").
+            if (o == null && Game.CaravanByName(name) != null) return;
             if (o == null) throw c.Error($"Object \"{name}\" does not exist");
             float rot = (float)(c.Number(1) * Math.PI / 180.0);
             World.ObjectPlacements[o.Index] = new ObjectPlacement { X = o.Pos.X, Y = o.Pos.Y, Floor = o.Pos.Floor, Rot = rot };
