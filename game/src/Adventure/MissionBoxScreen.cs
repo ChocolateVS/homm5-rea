@@ -346,7 +346,7 @@ public sealed partial class MissionBoxScreen : Control
     }
 
     static void SetCreatures(Node? block, IReadOnlyList<(string? Creature, int Count)> slots, bool plus = false,
-        bool showZero = false, IReadOnlyList<bool>? colour = null)
+        bool showZero = false, IReadOnlyList<bool>? colour = null, Action<UiNode, int>? tip = null)
     {
         for (int i = 1; i <= 7; i++)
         {
@@ -355,6 +355,8 @@ public sealed partial class MissionBoxScreen : Control
             var (creature, count) = i - 1 < slots.Count ? slots[i - 1] : (null, 0);
             bool show = creature != null && (count > 0 || showZero);
             TownUi.SetPicture(cell, show ? TownUi.CreatureIcon(creature!) : null);
+            // 005b5330: each shown cell gets a clicking tooltip (006b7c80 → vf 0x74) of the entry's record (+0xc).
+            if (show) tip?.Invoke(cell, i - 1);
             var num = F(cell, "CreatureNumber");
             if (num == null) continue;
             num.Visible = show;
@@ -379,6 +381,7 @@ public sealed partial class MissionBoxScreen : Control
         foreach (var (marker, st) in new[] { ("NothingBuild", TownBuildState.CanBuild), ("BuildDone", TownBuildState.BuiltToday),
                      ("BuildNoResources", TownBuildState.NoResources), ("BuildAllComplete", TownBuildState.AllComplete) })
             if (F(face, marker) is { } m) m.Visible = state == st;
+        face?.SetTooltip(TownFaceTooltip(face, t));
         // 005b6cde: the town's whole daily income (vf 0x38 = 00cd43f0, one day): gold and the town type's silo resource
         // (vf 0x3c = 00cce840, the first positive one); silo_income's visibility is not touched.
         var inc = game.TownIncome(t);
@@ -396,7 +399,11 @@ public sealed partial class MissionBoxScreen : Control
             if (b != null) b.Visible = t.MaxLevel.ContainsKey(type) || t.Level(type) > 0;
             int level = t.Level(type), max = t.MaxLevel.GetValueOrDefault(type);
             var def = _adv.Session.Db.Building(t.Type, type, Math.Max(1, level));
-            TownUi.SetPicture(b, def != null && TownData.View(def).IconHref is { } ih ? Game.Instance.LoadTexture(ih) : null);
+            var view = def != null ? TownData.View(def) : null;
+            TownUi.SetPicture(b, view?.IconHref is { } ih ? Game.Instance.LoadTexture(ih) : null);
+            // 005b2cf0: name 00cd3fc0(1) and description 00cd4070(1) of the same built level as the icon (00cd4120(1));
+            // 005b707d..005b71a1: an NWorld::STooltip (name, description, empty third) set as the clicking tooltip.
+            b?.SetTooltip(view != null ? $"{view.Name}\n{view.Description}" : null);
             var lv = F(b, "BuildingLevels");
             lv?.SetValue("current", level.ToString());
             lv?.SetValue("max", max.ToString());
@@ -406,6 +413,7 @@ public sealed partial class MissionBoxScreen : Control
         // differs from the base part.
         var weekly = new List<(string?, int)>();
         var weeklyColour = new List<bool>();
+        var weeklyParts = new List<H5.Adventure.Engine.TownGrowth>();
         var avail = new List<(string?, int)>();
         for (int tier = 1; tier <= 7; tier++)
         {
@@ -414,10 +422,16 @@ public sealed partial class MissionBoxScreen : Control
             int w = game.WeeklyGrowthOf(t, tier);
             weekly.Add((c, w));
             weeklyColour.Add(w != game.GrowthOf(t, tier).Weekly);
+            weeklyParts.Add(game.GrowthOf(t, tier));
             avail.Add((c, t.Available[tier - 1]));
         }
-        SetCreatures(F(v, "WeeklyCreatures"), weekly, plus: true, colour: weeklyColour);
-        SetCreatures(F(v, "AvailableCreatures"), avail, showZero: true);
+        var weeklyBlock = F(v, "WeeklyCreatures");
+        SetCreatures(weeklyBlock, weekly, plus: true, colour: weeklyColour,
+            tip: (cell, i) => cell.SetTooltip(WeeklyTooltip(weeklyBlock, weekly[i].Item1!, weeklyParts[i])));
+        // 005b5330 without a record (the available list): a default STooltip of the creature's name (+0x44) and
+        // description (+0x5c).
+        SetCreatures(F(v, "AvailableCreatures"), avail, showZero: true,
+            tip: (cell, i) => cell.SetTooltip(Game.Instance.Db.Creatures.GetValueOrDefault(avail[i].Item1!) is { } cd ? $"{cd.Name}\n{cd.Description}" : null));
         // 005b841a: KO_TownInfo enabled by 0061a390 (the hero / player may enter the fort).
         if (F(v, "KO_TownInfo") is { } hire) { hire.Enabled = game.CanEnterFort(t); hire.Clicked += _ => OpenTown(t, "fort"); }
         if (F(v, "KO_TownPlan") is { } plan) plan.Clicked += _ => OpenTown(t, "hall");
@@ -426,14 +440,14 @@ public sealed partial class MissionBoxScreen : Control
         var guard = s.Heroes.FirstOrDefault(h => h.Alive && h.InTown == t.Object && h.Garrisoned);
         var visitor = s.Heroes.FirstOrDefault(h => h.Alive && h.InTown == t.Object && !h.Garrisoned);
         Slot(F(v, "TownSlotGarrison"), guard != null ? T("PanelTown/TownSlotHeader_GuardingHero.txt", "Guarding hero") : T("PanelTown/TownSlotHeader_Garrison.txt", "Garrison"),
-            guard, guard?.Army ?? t.Garrison);
-        Slot(F(v, "TownSlotVisiting"), T("PanelTown/TownSlotHeader_VisitingHero.txt", "Visiting hero"), visitor, visitor?.Army);
+            guard, guard?.Army ?? t.Garrison, t);
+        Slot(F(v, "TownSlotVisiting"), T("PanelTown/TownSlotHeader_VisitingHero.txt", "Visiting hero"), visitor, visitor?.Army, t);
         if (guard != null && F(v, "TownSlotGarrison/Cast") is { } gc) _casters[gc] = guard;
         if (visitor != null && F(v, "TownSlotVisiting/Cast") is { } vc) _casters[vc] = visitor;
         return v;
     }
 
-    static void Slot(UiNode? slot, string header, HeroState? hero, Stack?[]? army)
+    void Slot(UiNode? slot, string header, HeroState? hero, Stack?[]? army, TownState t)
     {
         if (slot == null) return;
         F(slot, "TownSlotHeader")?.SetValue("SlotHeader", header);
@@ -442,7 +456,72 @@ public sealed partial class MissionBoxScreen : Control
         if (F(slot, "TownSlotHero") is { } face) { face.Visible = hero != null; face.SetTooltip(hero != null ? BioSpecTooltip(hero) : null); }
         if (F(slot, "Cast") is { } cast) { cast.Visible = hero != null; cast.Enabled = hero != null && hero.Spells.Count > 0; }
         // BlockCreatures lays the seven stacks out with the first one beside the hero picture.
-        SetCreatures(F(slot, "BlockCreatures"), army?.Select(st => (st?.Creature, st?.Count ?? 0)).ToList() ?? new List<(string?, int)>());
+        SetCreatures(F(slot, "BlockCreatures"), army?.Select(st => (st?.Creature, st?.Count ?? 0)).ToList() ?? new List<(string?, int)>(),
+            tip: army == null ? null : (cell, i) => StackTip(cell, army, i, hero, hero == null ? t : null));
+    }
+
+    /// <summary>
+    /// 005b6300: an army's cells get the SCreatureInfoTooltip of their stack (004bd5d0(army, hero, week = army vf 0xb0))
+    /// as the clicking tooltip — the creature tooltip window with the record's values, as the hire / army info screens.
+    /// </summary>
+    void StackTip(UiNode cell, Stack?[] army, int slot, HeroState? hero, TownState? town)
+    {
+        var game = _adv.Session.Game;
+        AdvDialogs.HoldTooltip(cell, () => slot < army.Length && army[slot] is { Count: > 0 } st
+            ? H5Reborn.Combat.CreatureTooltip.BuildStack(st.Creature, st.Count, game.StackInfoValues(st, hero), game.StackInfoMoraleLuck(army, slot, hero, town))
+            : null);
+    }
+
+    /// <summary>A related text (window vf 0x10c) of a template window, "" when it has none.</summary>
+    static string Rt(UiNode? w, string name) =>
+        w != null && w.Window.RelatedTexts.TryGetValue(name, out var path) ? TownUi.Text(path) : "";
+
+    /// <summary>
+    /// The town face tooltip (005b6977..005b6bd3): the face window's TooltipFmt with bio = town vf 0xa4 (00cd2580: the
+    /// town's own text +0x1bc — not loaded by us — else its STownSpecialization's BiographyFileRef +0x50, else
+    /// L"Undefined") and biosuffix = the face's LineBreak when bio is not empty; spec = the specialization's
+    /// BonusDescriptionFileRef (vf 0xa8 = 004a63b0, +0x60) and specsuffix = LineBreak when that is not empty; an
+    /// NWorld::STooltip (0x48) under the town's name (vf 0x94 = 00cd9030) set as the clicking tooltip (006b7c80 → vf 0x74).
+    /// </summary>
+    static string TownFaceTooltip(UiNode? face, TownState t)
+    {
+        string SpecText(string field)
+        {
+            if (string.IsNullOrEmpty(t.Specialization) || !Game.Instance.Fs.Exists(t.Specialization)) return "";
+            var root = Game.Instance.Xdb.Load(t.Specialization).Root;
+            return Game.Instance.Xdb.ReadText((string?)root?.Element(field)?.Attribute("href"), t.Specialization)?.Trim() ?? "";
+        }
+        string bio = SpecText("BiographyFileRef");
+        if (bio.Length == 0) bio = "Undefined";
+        string spec = SpecText("BonusDescriptionFileRef");
+        string brk = Rt(face, "LineBreak");
+        string text = Rt(face, "TooltipFmt").Replace("<value=bio>", bio).Replace("<value=biosuffix>", brk)
+            .Replace("<value=spec>", spec).Replace("<value=specsuffix>", spec.Length > 0 ? brk : "");
+        text = System.Text.RegularExpressions.Regex.Replace(text, "<value=[^>]*>", "");
+        return $"{TownName(t)}\n{text}";
+    }
+
+    /// <summary>
+    /// The weekly growth tooltip of a WeeklyCreatures cell (005b73e4..005b7c80): the block's WeeklyTooltipDescFmt with
+    /// total_grown = the sum of the eight parts (00bce140); then for each part above 0, in the order weekly, castle,
+    /// horde, dwellings, specialization, grail, sacrifice, moon week, "tail" takes the block's WeeklyTooltipDescRowFmt
+    /// with row_name = RowText_Weekly / _Castle / _Horde / _Dwellings / _SkillSpec / _Grail / _Sacrifice / _MoonWeek
+    /// and row_value = the part; an NWorld::STooltip under the creature's name (+0x44) kept as the entry's record.
+    /// </summary>
+    static string WeeklyTooltip(UiNode? block, string creature, H5.Adventure.Engine.TownGrowth g)
+    {
+        string rowFmt = Rt(block, "WeeklyTooltipDescRowFmt");
+        string text = Rt(block, "WeeklyTooltipDescFmt").Replace("<value=total_grown>", g.Total.ToString());
+        foreach (var (key, value) in new[] { ("Weekly", g.Weekly), ("Castle", g.Castle), ("Horde", g.Horde), ("Dwellings", g.Dwelling),
+                     ("SkillSpec", g.Specialization), ("Grail", g.Grail), ("Sacrifice", g.Sacrifice), ("MoonWeek", g.MoonWeek) })
+        {
+            if (value <= 0) continue;
+            text = text.Replace("<value=tail>", rowFmt).Replace("<value=row_name>", Rt(block, "RowText_" + key))
+                .Replace("<value=row_value>", value.ToString());
+        }
+        text = System.Text.RegularExpressions.Regex.Replace(text, "<value=[^>]*>", "");
+        string name = Game.Instance.Db.Creatures.GetValueOrDefault(creature)?.Name ?? creature;
+        return $"{name}\n{text}";
     }
 
     /// <summary>
@@ -520,7 +599,8 @@ public sealed partial class MissionBoxScreen : Control
             xp.SetTooltip(T("PanelHero/Attributes/TTHeroExperience.txt", "<smallbody><value=current>/<value=next>")
                 .Replace("<value=current>", h.Experience.ToString()).Replace("<value=next>", eN.ToString()));
         }
-        SetCreatures(F(v, "HeroArmy"), h.Army.Select(st => (st?.Creature, st?.Count ?? 0)).ToList());
+        SetCreatures(F(v, "HeroArmy"), h.Army.Select(st => (st?.Creature, st?.Count ?? 0)).ToList(),
+            tip: (cell, i) => StackTip(cell, h.Army, i, h, null));
         // 005b8921..005b8ab7: fixed slots — Machine1 the ballista, 2 the first aid tent, 3 the ammo cart, 4 the catapult
         // (every hero has one here); a slot without its machine is hidden.
         var machines = new[] { (h.Ballista, "WAR_MACHINE_BALLISTA"), (h.FirstAidTent, "WAR_MACHINE_FIRST_AID_TENT"), (h.AmmoCart, "WAR_MACHINE_AMMO_CART"), (true, "WAR_MACHINE_CATAPULT") };

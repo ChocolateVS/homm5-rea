@@ -372,6 +372,9 @@ public class RulesTests(Fixture f)
         t.BuiltToday = false;
         foreach (var (b, max) in t.MaxLevel) t.Built[b] = max;
         Assert.Equal(H5.Adventure.Engine.Adventure.TownBuildState.AllComplete, g.BuildState(t));
+        // 00cd2ed0: with no can_build / build_thisturn / no_money code left, BuildAllComplete even on a building day.
+        t.BuiltToday = true;
+        Assert.Equal(H5.Adventure.Engine.Adventure.TownBuildState.AllComplete, g.BuildState(t));
     }
 
     [Fact]

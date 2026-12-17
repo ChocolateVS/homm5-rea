@@ -142,22 +142,27 @@ public sealed partial class Adventure
     public enum TownBuildState { BuiltToday, AllComplete, CanBuild, NoResources }
 
     /// <summary>
-    /// What the adventure HUD marker shows for a town: already built today, every building at its
-    /// maximum level, something affordable and allowed today, or nothing that can be built now.
-    /// Uses the same checks as <see cref="DoBuild"/> against the owner's purse.
+    /// The town's build state, town vf 0xa0 = FUN_00cd2ed0, read by the adventure HUD's town list (005ec30e: +0x4c
+    /// BuildAllComplete = 2, +0x10 NothingBuild = 0, +0x14 BuildDone = 1, +0x50 BuildNoResources = 3) and the kingdom
+    /// overview's town view (005b6887, same mapping). Every building's build check (vf 0xac, <see cref="BuildCheck"/>)
+    /// against the owner's resources (player vf 0xd8): the first can_build (0) or build_thisturn (6) gives BuildDone
+    /// when the town built today (vf 0x9c) else NothingBuild; else any no_money (5) gives BuildDone / BuildNoResources
+    /// the same way; else BuildAllComplete (also when the town built today). Every other code (prereq, town points,
+    /// capitol, grail, ...) counts as nothing left.
     /// </summary>
     public TownBuildState BuildState(TownState t)
     {
-        if (t.BuiltToday) return TownBuildState.BuiltToday;
         var purse = PlayerByIndex(t.Owner)?.Purse;
-        bool anyLeft = false;
+        bool noMoney = false;
         foreach (var building in t.MaxLevel.Keys)
         {
             var why = BuildCheck(t, building, purse);
-            if (why == BuildDenial.CanBuild) return TownBuildState.CanBuild;
-            if (why is not (BuildDenial.AlreadyBuilt or BuildDenial.LimitUpgrade or BuildDenial.CantBuild or BuildDenial.NoWater)) anyLeft = true;
+            if (why is BuildDenial.CanBuild or BuildDenial.BuiltThisTurn)
+                return t.BuiltToday ? TownBuildState.BuiltToday : TownBuildState.CanBuild;
+            if (why == BuildDenial.NoMoney) noMoney = true;
         }
-        return anyLeft ? TownBuildState.NoResources : TownBuildState.AllComplete;
+        if (!noMoney) return TownBuildState.AllComplete;
+        return t.BuiltToday ? TownBuildState.BuiltToday : TownBuildState.NoResources;
     }
 
     /// <summary>Creature offered by a town dwelling tier: variant 0 base, 1 upgrade, 2 alternative upgrade (TotE).</summary>
