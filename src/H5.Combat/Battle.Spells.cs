@@ -781,19 +781,26 @@ public sealed partial class Battle
             }
             case "SPELL_ARMAGEDDON":
             {
+                // exe 0085f330: the cast record's own id decides (the dispatcher 0097d7b0 switches on the base id): only
+                // the plain spell (id 10) has the stones, the fire rider (004e6770) and war machines among the victims;
+                // Empowered Armageddon (0xe8) takes the Words' branch — creature stacks only (vf 0x6c), plain damage
+                // (004e6b60), no stones (its rock value is 0 and the ×1.5 at 0085f523 multiplies that 0).
+                bool plain = sp.Id == id;
                 double dmg = SpellBaseDamage(baseDef, sp, m, power);
-                double rock = baseDef.DurationAt(m).EvalX87(power);   // central 4x4 physical rock damage (p.189)
-                int cx = S.Width / 2 - 2, cy = S.Height / 2 - 2;
-                foreach (var v in S.Living.Where(u => !u.IsObject).ToList())
+                int rock = plain ? (int)baseDef.DurationAt(m).EvalX87(power) : 0;   // FUN_00a34cd0 of the base record, FISTP chop
+                foreach (var v in ArmageddonVictims(plain).ToList())
                 {
+                    if (!v.Alive) continue;
                     if (SpellHits(side, baseDef, v, hostile: true, hero, area: true))
                     {
                         affected.Add(v.Id);
+                        lastSpellAmount = 0;
                         int dealt = DealSpellDamage(v, baseDef, dmg, side, false, hero, m);
-                        if (v.Alive) SpellSideEffects(id, v, m, power, hero, true, side, dealt: dealt);
+                        // 004e6770 returns at once for a damage below 1: no Master of Fire / Set Afire then.
+                        if (plain && v.Alive && lastSpellAmount >= 1) SpellSideEffects(id, v, m, power, hero, true, side, dealt: dealt);
                     }
-                    if (v.Alive && v.Cells().All(x => x.X >= cx && x.X < cx + 4 && x.Y >= cy && x.Y < cy + 4))
-                        DealDamage(v, (int)rock, caster, AttackKind.Spell, "ARMAGEDDON_ROCK");
+                    if (rock > 0 && v.Alive && ArmageddonStoneHits(v))
+                        DealDamage(v, rock, caster, AttackKind.Spell, "ARMAGEDDON_ROCK");
                 }
                 break;
             }
@@ -1007,6 +1014,27 @@ public sealed partial class Battle
             return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Armageddon's victims (exe 0085f330): FUN_00af4450's list — the attacker's army (combat vf 0x84(1)) then the
+    /// defender's (vf 0x84(0)), each army's units in order — filtered by FUN_00a6afd0(0) (placement state 1, off the field,
+    /// is skipped: a gating stack, griffins in the air); Empowered Armageddon also needs a creature stack (unit vf 0x6c: no
+    /// war machine). Siege buildings and spawns of the army lists are not modelled here (GAP).
+    /// </summary>
+    internal IEnumerable<Unit> ArmageddonVictims(bool plain) =>
+        S.LivingOf(0).Concat(S.LivingOf(1)).Where(u => !u.IsObject && !u.OffField && (plain || !u.IsWarMachine));
+
+    /// <summary>
+    /// The stones (exe FUN_0085e550): the stack's arena point (vf 0xa0: 2 world units per cell, a big stack's centre)
+    /// against the field's centre (CCombat vf 0x74 = 00af1680: x = o.x + W' − 4, y = o.y − H' with the bordered size
+    /// W' = W + 4, H' = H + 2 — the playable area's centre): |dx| &lt; r and |dy| &lt; r, r = max(0, 2·StoneRadius)
+    /// (DefaultStats Spells/Armageddon/StoneRadius, RPGStats +0x9b4). In doubled cells: |2·x + size − W| &lt; r.
+    /// </summary>
+    internal bool ArmageddonStoneHits(Unit v)
+    {
+        double r = Math.Max(0.0, 2.0 * (int)Stats.Get("combat/Spells/Armageddon/StoneRadius", 2));
+        return Math.Abs(2 * v.Pos.X + v.Size - S.Width) < r && Math.Abs(2 * v.Pos.Y + v.Size - S.Height) < r;
     }
 
     static bool IsDamageSpell(string id) => id is "SPELL_MAGIC_ARROW" or "SPELL_LIGHTNING_BOLT" or "SPELL_ICE_BOLT" or "SPELL_IMPLOSION"
