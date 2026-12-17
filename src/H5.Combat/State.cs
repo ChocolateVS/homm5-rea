@@ -356,6 +356,10 @@ public sealed class BattleState
     /// FUN_00af5930 from the next actor's army (vf 0x18); null before the first turn.</summary>
     public int? TurnArmy;
     public int? Winner;
+    /// <summary>The winner's side counts as defeated too (a mutual destruction): exe CCombat +0xf5, written by the
+    /// result record 00af19a0 from the winning side's army vf 0xe8 (004d8b00) at the finish 00af6680. Set with the end
+    /// and read at once by the result command; not written while false (the state hash stays as before).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool WinnerDefeated;
     public string EndReason = "";
     public int NextId;
     public int NextFieldId;

@@ -663,7 +663,9 @@ public sealed partial class Adventure
             if (town == null) continue;
             // Candidates as the exe's hero lists (00c9f330): HEROES_ANY members of the race that are not ScenarioHero.
             var order = PoolListOrder();
-            var def = Heroes.Values.Where(d => d.Town == town.Type && IsHireable(d, mp) && Db.InHeroesAny(d) && !Db.IsScenarioHero(d))
+            // 0041c06c..0041c093: pool vf 0x34 = 00ce7f50(draw = tracker vf 0x20(), player, race = player vf 0x34 = player
+            // +0x198, the player's race — not the town's) keeps the pool heroes whose race (hero vf 0x254 = +0x84) is it.
+            var def = Heroes.Values.Where(d => d.Town == p.Race && IsHireable(d, mp) && Db.InHeroesAny(d) && !Db.IsScenarioHero(d))
                 .OrderBy(d => order.TryGetValue(d.Id, out int k) ? k : int.MaxValue).ThenBy(d => d.Id, StringComparer.Ordinal).ToList();
             if (def.Count == 0) continue;
             starts.Add((p, town, def));

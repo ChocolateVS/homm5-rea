@@ -781,8 +781,11 @@ public sealed partial class Adventure
         // side (CCombat vf 0xec = 00af27f0: +0x90 when the result +0x9c is 2, else +0x8c) has a hero): for each stack of
         // the losing side (vf 0xf0 = 00af2810 → vf 0x84, 0x24-byte entries) with start count +8 − end count +0xc > 0,
         // counter vf 4 (00a844d0)(creature +0x1c, that number). The loser's hero records nothing.
-        if (attackerWon) AddKills(att, Killed(pb.DefenderArmy, c.DefenderSurvivors));
-        else if (defHero != null) AddKills(defHero, Killed(attackerBefore, c.AttackerSurvivors));
+        // 00af6680 (00af69a3): the rewards run only when CCombat +0xf5 is clear — set by the result record 00af19a0
+        // from the winning side's army vf 0xe8 (004d8b00, defeated); see WinnerDefeated below.
+        bool rewards = !c.WinnerDefeated;
+        if (rewards && attackerWon) AddKills(att, Killed(pb.DefenderArmy, c.DefenderSurvivors));
+        else if (rewards && defHero != null) AddKills(defHero, Killed(attackerBefore, c.AttackerSurvivors));
         if (attackerWon)
         {
             Emit(new BattleResolved(0, expAtt) { Result = combatResult, Armies = savedArmies });
@@ -831,13 +834,19 @@ public sealed partial class Adventure
             }
             GainExperience(att, expAtt, modifiersApplied: true);
             var lost = KillList(c.Kills, 1, Killed(pb.DefenderArmy, c.DefenderSurvivors));
-            NecromancyRaise(att, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));   // exe FUN_00c26be0
-            SpoilsOfWar(att, lost);   // exe FUN_00af4010
+            if (rewards)
+            {
+                NecromancyRaise(att, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));   // exe FUN_00c26be0
+                SpoilsOfWar(att, lost);   // exe FUN_00af4010
+            }
             // A winner left without stacks (e.g. only summoned creatures won) stays on the map: the finish 00af6680 runs
             // 00af64b0 for the loser only and has no army-count test on the winner (its one 0045a320 call, 00af6ad2,
             // removes a beaten map monster).
-            WarpathMovement(att);
-            ApplyPendingTeleport(att);   // 00af3670: the winner's held teleport (a monster stood on the exit)
+            if (rewards)
+            {
+                WarpathMovement(att);
+                ApplyPendingTeleport(att);   // 00af3670: the winner's held teleport (a monster stood on the exit)
+            }
         }
         else
         {
@@ -852,9 +861,12 @@ public sealed partial class Adventure
                 GainExperience(defHero, BattleExperience(defHero, ExpFor(attackerBefore, c.AttackerSurvivors), opponentHeroLost: !attRetreated, 1),
                     modifiersApplied: true);
                 var lost = KillList(c.Kills, 0, Killed(attackerBefore, c.AttackerSurvivors));
-                NecromancyRaise(defHero, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));
-                SpoilsOfWar(defHero, lost);
-                ApplyPendingTeleport(defHero);   // 00af3670, the winner whichever side he fought on
+                if (rewards)
+                {
+                    NecromancyRaise(defHero, lost.Where(k => !k.Copy).Select(k => (k.Creature, k.Count)));
+                    SpoilsOfWar(defHero, lost);
+                    ApplyPendingTeleport(defHero);   // 00af3670, the winner whichever side he fought on
+                }
             }
             if (pb.DefenderObject >= 0 && O(pb.DefenderObject).Kind != ObjectKind.Town)
             {
@@ -891,6 +903,14 @@ public sealed partial class Adventure
                 BattleDeath(att, winner);
             }
         }
+        // 00af6680 (00af69a3..00af69d1): when CCombat +0xf5 is set (the winning side's army is defeated as well — a
+        // mutual destruction) and the winning side has a hero (side vf 0xc), the rewards 00af5b80 (No Rest for the Wicked,
+        // necromancy, Spoils of War, kill counters) and the winner's side vf 0x1c are skipped and the hero goes through
+        // world vf 0xf8 = 00996900(hero, 0): the flee path (player vf 0x140), with no opponent; the experience
+        // (hero vf 0x198, 00af6a2f) follows in both cases. GAP-details: the exe sends him away before the loser's part
+        // (00af64b0) and the captures; ours after them.
+        var defeatedWinner = !c.WinnerDefeated ? null : attackerWon ? att : virtualHero ? null : defHero;
+        if (defeatedWinner is { Alive: true }) RetreatHero(defeatedWinner, surrender: false, new List<ArmySlot>(), null);
         return null;
     }
 

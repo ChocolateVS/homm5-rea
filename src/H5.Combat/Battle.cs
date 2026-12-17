@@ -517,6 +517,7 @@ public sealed partial class Battle
         // Mutual destruction (exe FUN_00af2380 from the end check FUN_00af4f40): the army whose stack was given the
         // current turn (CCombat +0x170), else the attacker (+0x8c, vf 0x84(1)).
         int? winner = alive0 ? 0 : alive1 ? 1 : S.TurnArmy ?? 0;
+        S.WinnerDefeated = !alive0 && !alive1;   // CCombat +0xf5 (00af19a0: the winner's army vf 0xe8)
         EndBattle(winner, "army destroyed");
         return true;
     }

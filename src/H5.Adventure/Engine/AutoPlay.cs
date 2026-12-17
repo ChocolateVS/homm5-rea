@@ -35,7 +35,7 @@ public static class QuickCombat
         List<ArmySlot> Survivors(int side) => TacticsArrangement.Survivors(state, side);
         int winner = state.Winner ?? 1;
         done(new ResolveBattleCmd(winner, Survivors(0), Survivors(1), AttackerFled: winner == 1 && state.EndReason is "fled" or "surrender")
-        { Player = game.Current.Index, HeroMana = state.Heroes.Select(h => h.Mana).ToArray(), ResourcesSpent = state.Heroes.SelectMany(h => h.ResourcesSpent).ToArray(), WandCharges = state.Heroes.Select(h => h.Wands.Select(w => w.Charges).ToArray()).ToArray(), EndReason = state.EndReason ?? "", AttackerOutcome = TacticsArrangement.Outcome(state, 0), DefenderOutcome = TacticsArrangement.Outcome(state, 1), Kills = state.Kills });
+        { Player = game.Current.Index, HeroMana = state.Heroes.Select(h => h.Mana).ToArray(), ResourcesSpent = state.Heroes.SelectMany(h => h.ResourcesSpent).ToArray(), WandCharges = state.Heroes.Select(h => h.Wands.Select(w => w.Charges).ToArray()).ToArray(), EndReason = state.EndReason ?? "", AttackerOutcome = TacticsArrangement.Outcome(state, 0), DefenderOutcome = TacticsArrangement.Outcome(state, 1), Kills = state.Kills, WinnerDefeated = state.WinnerDefeated });
     }
 
     /// <summary>

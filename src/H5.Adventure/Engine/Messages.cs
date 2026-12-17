@@ -147,6 +147,11 @@ public sealed record ResolveBattleCmd(int WinnerSide, List<ArmySlot> AttackerSur
     /// given per creature only, or a command of an older version): each creature's start count minus its survivors.
     /// </summary>
     public List<H5.Combat.KillRecord>[]? Kills { get; init; }
+    /// <summary>
+    /// The winning side counts as defeated too (<see cref="H5.Combat.BattleState.WinnerDefeated"/>, exe CCombat +0xf5):
+    /// the finish 00af6680 then skips the winner's rewards 00af5b80 and sends the winner's hero away as fled (world vf 0xf8).
+    /// </summary>
+    public bool WinnerDefeated { get; init; }
 }
 public sealed record DismissHeroCmd(int HeroId) : AdvCommand;
 /// <summary>

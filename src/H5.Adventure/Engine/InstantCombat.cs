@@ -162,6 +162,8 @@ public static class InstantCombat
         return new ResolveBattleCmd(winner, Survivors(0), Survivors(1), AttackerFled: flees && winner == 1)
         {
             Player = game.Current.Index, HeroMana = mana, Kills = kills, EndReason = flees ? "fled" : "army destroyed",
+            // A draw wipes both armies: the winner is defeated too (CCombat +0xf5) unless his hero has Guardian Angel (004d99b0).
+            WinnerDefeated = draw && !(winner == 0 ? att.Perks.Contains(angel) : defHero != null && defHero.Perks.Contains(angel)),
             AttackerOutcome = TacticsArrangement.Outcome(state, 0), DefenderOutcome = TacticsArrangement.Outcome(state, 1),
         };
     }

@@ -121,6 +121,29 @@ public class RetreatTests(Fixture f)
         Assert.Contains(mine.DefId, g.S.HeroPool);
     }
 
+    // CCombat +0xf5 (00af19a0 from the winner's army vf 0xe8): a mutual destruction's winner gets no rewards 00af5b80
+    // (no kill counters) and his hero leaves as fled (00af6680 → world vf 0xf8 = 00996900); the experience stays.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMutualDestructionsWinnerFleesWithoutRewards(bool winnerDefeated)
+    {
+        var (g, mine, theirs) = Setup(mineAttacks: true);
+        Array.Fill(g.Current.Tavern, null);
+        long exp = mine.Experience;
+        var r = g.Apply(new ResolveBattleCmd(0, new(), new()) { Player = g.Current.Index, EndReason = "army destroyed", WinnerDefeated = winnerDefeated });
+        Assert.True(r.Ok, r.Error);
+        Assert.False(theirs.Alive);
+        Assert.True(mine.Experience > exp);
+        Assert.Equal(!winnerDefeated, mine.Alive);
+        Assert.Equal(winnerDefeated, mine.Kills.Count == 0);
+        if (winnerDefeated)
+        {
+            Assert.Equal(1, mine.Retreat);
+            Assert.Contains(r.Events.OfType<HeroRemoved>(), e => e.HeroId == mine.Id && e.Reason == "fled");
+        }
+    }
+
     // The retreating side can be the defender: the attacker wins, the defender is not "defeated" (no +500, kept hero).
     [Fact]
     public void FleeingDefenderIsNotKilled()
