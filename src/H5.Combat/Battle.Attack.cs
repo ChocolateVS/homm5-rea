@@ -328,7 +328,7 @@ public sealed partial class Battle
 
         // Luck: rolled once per attack before the target loop, while the damage roll is
         // repeated for every target (exe 00a673c0; the Hunters' second arrow rolls its own, see the loop).
-        double luckMult = hit.NoLuck ? 1 : RollLuck(a, t);
+        double luckMult = hit.NoLuck ? 1 : RollLuck(a);
 
         var targets = pattern ? StrikeTargets(a, t, hit, ranged, extraAdjacentAll) : new List<(Unit U, double Factor)> { (t, 1) };
         // Chain Shot (exe 00a6748a → FUN_00a64ad0): a shot's targets are the chain instead, each with its share of ONE roll.
@@ -364,7 +364,7 @@ public sealed partial class Battle
             // ability test only, skipped for the no-luck strike type) — before the test for a dead target, so the
             // second arrow rolls (and shows) its luck even when the first one killed.
             if (ti != 0 && !hit.NoLuck && HasAbilityNow(a, Ab.DoubleShot))
-                luckMult = RollLuck(a, t);
+                luckMult = RollLuck(a);
             if (!target.Alive)
             {
                 if (doubleShot && ti == targets.Count - 1 && target.Id == t.Id && primaryKilled > 0) SecondArrowOnTheFallen(a, target, hit, luckMult, targetHpBefore);
@@ -434,11 +434,16 @@ public sealed partial class Battle
         return new StrikeResult(primaryDamage, primaryKilled, stunned);
     }
 
-    double RollLuck(Unit a, Unit t)
+    /// <summary>
+    /// The striker's luck roll (exe unit vf 0x1d0 = FUN_008a3ef0): Nature's Luck (0x7c) of the stack's own army hero
+    /// (vf 0xc → vf 0xc) and Absolute Protection (0xa7) of the ENEMY army's hero (vf 0x10 → vf 0xc) — whatever the strike
+    /// hits, so one roll serves every victim of a Scatter Shot (the engine took the target's hero).
+    /// </summary>
+    internal double RollLuck(Unit a)
     {
         if (a.IsWarMachine) return 1;
         int luck = LuckOf(a);
-        var ah = HeroOf(a); var th = HeroOf(t);
+        var ah = HeroOf(a); var th = Enemy(a.Side);
         bool absoluteProt = th.HasPerk(Sk.AbsoluteProtection) && !ah.HasPerk(Sk.NaturesLuck);
         bool naturesLuck = ah.HasPerk(Sk.NaturesLuck) && !th.HasPerk(Sk.AbsoluteProtection);
         double goodMult = Stats.Get("combat/LuckAndMorale/GoodLuck_DamageMultiplier", 2);
@@ -827,11 +832,7 @@ public sealed partial class Battle
                                                      && (!IsUndeadLike(o) || Covers(o))))
                     Add(o, Covers(o) ? 1 : 0.5, enemiesOnly: false);
             }
-            if (HasAbilityNow(a, Ab.MagicAttack))
-                // exe FUN_00a62030 → FUN_00a5c420 (width 0, unbounded): every unit on the line (OnMagicLine, Battle.Sweep12.cs);
-                // flag 0x1000 (Eldritch) skipped.
-                foreach (var lu in S.Living.ToList())
-                    if (lu.Id != a.Id && MagicAttackKind(lu) && !EldritchFlag(lu) && OnMagicLine(a, t, lu)) Add(lu, 1, enemiesOnly: false);
+            // Magic Attack: ExePatternTargets (MagicAttackTargets, Battle.AbilitiesD.cs).
             // Chain Shot is resolved in Strike (exe FUN_00a64ad0), not as a pattern.
         }
         return list;
@@ -1526,16 +1527,24 @@ public sealed partial class Battle
         {
             var caster = S.Heroes[u.Side];
             var spell = Db.Spell("SPELL_WASP_SWARM");
-            var target = HiveTarget(u, S.Living.Where(o => o.Side != u.Side && o.Kind == UnitKind.Creature && IsLiving(o) && !o.HasEffect(H5.Combat.Fx.Invisible)));
+            // The candidates (FUN_00bbc310 → FUN_00bbcec0): the opposing army's units (vf 0x10 → vf 0x64) that the cast test
+            // FUN_00982010 accepts for the hive's spell — target side, off-field, war machines, invisibility (ValidateSpellTarget)
+            // and protection 100 from the immunity table (FUN_0097d2a0, ExeSpellImmune). The engine took living creatures.
+            var hm = spell != null ? HiveCastMastery(u, spell) : Mastery.None;
+            var target = spell == null ? null : HiveTarget(u, HiveCandidates(u, spell, hm));
             if (spell != null && target != null && caster.Mana >= HeroBaseManaCost(caster, spell))   // exe FUN_008b07f0 (FUN_00a34740)
             {
                 caster.Mana -= HeroBaseManaCost(caster, spell);                                         // exe FUN_008b08a0
                 Emit(new ManaChanged(Actor.Hero(u.Side), caster.Mana));
-                ResolveSpell(u.Id, u.Side, spell, HiveCastMastery(u, spell), HiveCastPower(u, spell), target, target.Pos, fromHero: false);   // sweep 13
+                ResolveSpell(u.Id, u.Side, spell, hm, HiveCastPower(u, spell), target, target.Pos, fromHero: false);   // sweep 13
             }
         }
         FinishTurn(u, 0, allowMorale: false);
     }
+
+    internal IEnumerable<Unit> HiveCandidates(Unit hive, SpellDef spell, Mastery m) =>
+        S.LivingOf(1 - hive.Side).Where(o => o.Id != hive.Id
+            && ValidateSpellTarget(hive.Id, hive.Side, spell, m, o.Id, o.Pos) == null && !ExeSpellImmune(o, spell, spell.Id, null));
 
     /// <summary>
     /// The stack a frenzied (SPELL_BERSERK) unit goes for, as <see cref="AutoBerserkAttack"/> with any side chooses it: the

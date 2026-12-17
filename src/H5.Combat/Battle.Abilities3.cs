@@ -178,6 +178,7 @@ public sealed partial class Battle
     const string PowerFeedValue = "POWER_FEED_VALUE";
 
     bool _bondCopying;
+    internal string? CastSpellId;   // the spell record of the cast being resolved (ResolveSpellCore)
 
     /// <summary>
     /// Bond of Light: a Light Magic effect spell landing on any stack is also applied to every Bond of Light
@@ -189,6 +190,10 @@ public sealed partial class Battle
         // Teleport (0x20); the copy's mastery is max(BondOfLight_MinDuplicatedEffectMastery, the cast's own mastery).
         if (_bondCopying || e.School != "MAGIC_SCHOOL_LIGHT" || e.SpellLevel <= 0 || Db.Spell(e.Id) is not { } sp) return;
         if (e.Id is "SPELL_ANTI_MAGIC" or "SPELL_TELEPORT") return;
+        // The cast's own record (00983ee3..00983f01): IsAimed (+0xcc, FUN_00a344a0) and not IsAreaAttack (+0xcd, FUN_00a34670)
+        // — so the Mass versions (not aimed) are never copied; FUN_004e5cb0 (the damage spells) is false for every effect.
+        var cast = CastSpellId != null && BaseSpell(CastSpellId) == e.Id ? Db.Spell(CastSpellId) ?? sp : sp;
+        if (!cast.IsAimed || cast.IsAreaAttack) return;
         var m = (Mastery)Math.Max((int)e.Mastery, (int)Stats.Get("combat/Creatures/Sylvan/BondOfLight_MinDuplicatedEffectMastery", 3));
         _bondCopying = true;
         try

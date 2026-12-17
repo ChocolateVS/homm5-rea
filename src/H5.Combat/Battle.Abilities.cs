@@ -584,7 +584,7 @@ public sealed partial class Battle
                 if (!HasAmmoCart(u.Side)) u.Shots--;
                 var victims = S.Living.Where(o => !o.IsObject && o.Cells().Any(x => x.Chebyshev(center) <= 1)).ToList();
                 // One attack (exe 00987788 → FUN_00a65d50 → FUN_00a673c0): luck is rolled once for all its targets.
-                double luck = victims.Count > 0 ? RollLuck(u, S.At(center) ?? victims[0]) : 1;
+                double luck = victims.Count > 0 ? RollLuck(u) : 1;
                 BeginMoment();
                 foreach (var v in victims)
                 {

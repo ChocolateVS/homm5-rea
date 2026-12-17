@@ -103,7 +103,7 @@ public sealed partial class Battle
     /// </summary>
     List<(Unit U, double F)>? ExePatternTargets(Unit a, Unit t, Hit hit, bool ranged)
     {
-        if (ranged && HasAbilityNow(a, Ab.MagicAttack)) return null;
+        if (ranged && HasAbilityNow(a, Ab.MagicAttack)) return MagicAttackTargets(a, t);
         if (HasAbilityNow(a, Ab.LightningBreath) || HasAbilityNow(a, Ab.RainbowBreath)) return null;
         if (!ranged && HasAbilityNow(a, Ab.Flamewave)) return FlamewaveTargets(a, t, hit);
         if (HasAbilityNow(a, Ab.CrushingBlow)) return null;
@@ -111,6 +111,23 @@ public sealed partial class Battle
         if (p == null) return null;
         var list = PatternVictims(a, t, ranged ? ExePos(t) : ExePos(a), p);
         // An empty list falls back to the main target alone (00a67581).
+        if (list.Count == 0) list.Add((t, 1));
+        return list;
+    }
+
+    /// <summary>
+    /// A ranged Magic Attack's victims (exe FUN_00a62030 → FUN_00a5c420 → FUN_00b3e8c0 / FUN_00b3e720): the candidates are
+    /// FUN_00af4450's list — the attacker's army (combat vf 0x84(1)) then the defender's, each in army order — without the
+    /// attacker, units off the field (FUN_00a6af50, state 1) and other kinds (<see cref="MagicAttackKind"/>); the line keeps
+    /// them in that order (FUN_00b3e720 walks the candidates), the main target at its own place, not first; flagged
+    /// (Eldritch, vf 0x21c(0x1000)) entries are then removed (00a620a0..00a620dc). An empty list falls back to the main
+    /// target alone (00a67581..00a67596).
+    /// </summary>
+    internal List<(Unit U, double F)> MagicAttackTargets(Unit a, Unit t)
+    {
+        var list = S.LivingOf(0).Concat(S.LivingOf(1))
+            .Where(u => u.Id != a.Id && !u.OffField && MagicAttackKind(u) && OnMagicLine(a, t, u) && !EldritchFlag(u))
+            .Select(u => (u, 1.0)).ToList();
         if (list.Count == 0) list.Add((t, 1));
         return list;
     }

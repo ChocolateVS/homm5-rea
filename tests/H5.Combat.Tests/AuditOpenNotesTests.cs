@@ -44,4 +44,75 @@ public class AuditOpenNotesTests(GameDataFixture f)
         Assert.Contains(late, b.ArmageddonVictims(true));
         Assert.DoesNotContain(late, b.ArmageddonVictims(false));
     }
+
+    // exe FUN_00a62030 → FUN_00a5c420 → FUN_00b3e720: the line keeps FUN_00af4450's order (attacker's army, then the
+    // defender's), the main target at its own place — not first as the engine had it.
+    [Fact]
+    public void MagicAttackVictimsKeepTheArmyOrder()
+    {
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Army = { new ArmySlot("CREATURE_MAGI", 10), new ArmySlot("CREATURE_PEASANT", 10) } },
+            new ArmySetup { Army = { new ArmySlot("CREATURE_PEASANT", 10), new ArmySlot("CREATURE_ARCHER", 10) } },
+            1, obstacles: Array.Empty<Cell>(), skipTactics: true);
+        var b = new Battle(f.Db, s);
+        var mage = s.Units.Single(u => u.CreatureId == "CREATURE_MAGI");
+        var ally = s.Units.Single(u => u.Side == 0 && u.CreatureId == "CREATURE_PEASANT");
+        var behind = s.Units.Single(u => u.Side == 1 && u.CreatureId == "CREATURE_PEASANT");
+        var target = s.Units.Single(u => u.CreatureId == "CREATURE_ARCHER");
+        mage.Pos = new Cell(1, 4); ally.Pos = new Cell(3, 4); target.Pos = new Cell(6, 4); behind.Pos = new Cell(9, 4);
+        Assert.Equal([ally.Id, behind.Id, target.Id], b.MagicAttackTargets(mage, target).Select(x => x.U.Id).ToArray());
+        ally.OffField = true;
+        Assert.Equal([behind.Id, target.Id], b.MagicAttackTargets(mage, target).Select(x => x.U.Id).ToArray());
+    }
+
+    // exe FUN_008a3ef0 (unit vf 0x1d0, called by 00a673c0 with no target): Absolute Protection is the ENEMY army's hero
+    // (vf 0x10 → vf 0xc), not the struck stack's — one roll for a Scatter Shot whatever it hits.
+    [Fact]
+    public void LuckRollTakesAbsoluteProtectionFromTheEnemyHero()
+    {
+        var b = f.Duel("CREATURE_ARCHER", 10, "CREATURE_PEASANT", 10);
+        var a = b.State.Units[0];
+        b.State.SideBonuses[0].Luck = 5;
+        b.State.Heroes[0].Perks.Add("HERO_SKILL_ABSOLUTE_PROTECTION");   // the striker's own hero: no effect
+        Assert.Contains(Enumerable.Range(0, 40).Select(_ => b.RollLuck(a)), m => m > 1);
+        b.State.Heroes[0].Perks.Clear();
+        b.State.Heroes[1].Perks.Add("HERO_SKILL_ABSOLUTE_PROTECTION");
+        Assert.DoesNotContain(Enumerable.Range(0, 40).Select(_ => b.RollLuck(a)), m => m > 1);
+    }
+
+    // exe FUN_00983790 (00983ee3..00983f01): Bond of Light copies only a cast whose own record is aimed (+0xcc) and not an
+    // area attack (+0xcd) — the Mass versions (not aimed) land the base effect but are never copied.
+    [Fact]
+    public void BondOfLightSkipsTheMassVersions()
+    {
+        var b = f.Duel("CREATURE_PEASANT", 10, "CREATURE_PEASANT", 10, 1, new Cell(1, 1), new Cell(10, 8));
+        var unicorn = BattleSetup.AddCreature(b.Db, b.State, 0, "CREATURE_WHITE_UNICORN", 5, new Cell(1, 5), summoned: false);
+        b.Begin();
+        var t = b.State.Units[0];
+        Effect Bless() => new() { Id = "SPELL_BLESS", Positive = true, Remaining = 3, School = "MAGIC_SCHOOL_LIGHT", SpellLevel = 1, Mastery = Mastery.Expert };
+        b.CastSpellId = "SPELL_MASS_BLESS";
+        b.AddEffect(t, Bless());
+        Assert.False(unicorn.HasEffect("SPELL_BLESS"));
+        b.CastSpellId = "SPELL_BLESS";
+        b.AddEffect(t, Bless());
+        Assert.True(unicorn.HasEffect("SPELL_BLESS"));
+    }
+
+    // exe FUN_00bbc310 → FUN_00bbcec0: the hive's candidates are the opposing army's units that the cast test FUN_00982010
+    // accepts for Wasp Swarm — invisibility, and protection 100 from the immunity table (Anti-Magic, the undead …).
+    [Fact]
+    public void HiveTakesTheCastTestsCandidates()
+    {
+        var b = f.Duel("CREATURE_FOOTMAN", 10, "CREATURE_PEASANT", 10, 1, new Cell(1, 1), new Cell(10, 1));
+        var shielded = BattleSetup.AddCreature(b.Db, b.State, 1, "CREATURE_ARCHER", 5, new Cell(10, 3), summoned: false);
+        var hidden = BattleSetup.AddCreature(b.Db, b.State, 1, "CREATURE_PEASANT", 5, new Cell(10, 5), summoned: false);
+        var undead = BattleSetup.AddCreature(b.Db, b.State, 1, "CREATURE_SKELETON", 5, new Cell(10, 7), summoned: false);
+        b.Begin();
+        var hive = b.State.Units[0]; var peasant = b.State.Units[1];
+        var wasp = f.Db.Spell("SPELL_WASP_SWARM")!;
+        b.AddEffect(shielded, new Effect { Id = "SPELL_ANTI_MAGIC", Positive = true, Remaining = 3, Value = 5 });
+        b.AddEffect(hidden, new Effect { Id = H5.Combat.Fx.Invisible, Positive = true, Remaining = 3 });
+        Assert.Equal([peasant.Id], b.HiveCandidates(hive, wasp, Mastery.Expert).Select(u => u.Id).ToArray());
+        Assert.DoesNotContain(undead, b.HiveCandidates(hive, wasp, Mastery.Expert));
+    }
 }

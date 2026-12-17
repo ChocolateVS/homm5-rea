@@ -665,6 +665,7 @@ public sealed partial class Battle
     void ResolveSpellCore(int caster, int side, SpellDef sp, Mastery m, double power, Unit? target, Cell? cell, bool fromHero)
     {
         string id = BaseSpell(sp.Id);
+        CastSpellId = sp.Id;   // the record Bond of Light's gates read (BondOfLightCopy)
         var baseDef = Db.Spell(id) ?? sp;
         var affected = new List<int>();
         var hero = fromHero ? S.Heroes[side] : null;
