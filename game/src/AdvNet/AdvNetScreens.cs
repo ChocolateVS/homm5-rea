@@ -132,7 +132,9 @@ public partial class AdvSetupScreen : UiScreen
         Bus.On("sortbygoal", () => Sort(1));
         Bus.On("sortbyplayers", () => Sort(2));
         Bus.On("sortbymapsize", () => Sort(3));
-        Bus.On("0 rmg_screen0 0", () => UiNavigator.ShowOverlay(new RmgDialog(Generated)));
+        // rmg_screen (UI/HotSeat/Menu/RMGScreen, UI/MPCreate/Menu/RMG): 00703170 / 0077a6c0 set the screen's RMG flag and open
+        // the RMG screen (00796be0).
+        Bus.On("rmg_screen", () => UiNavigator.ShowOverlay(new RmgDialog(Generated)));
         LoadMaps();
         ShowValues();
     }
@@ -735,6 +737,11 @@ public partial class HotSeatWaitScreen : UiScreen
         _plan = new HotSeatPlan { Settings = AdvNetScreens.PendingHotSeat ?? new AdvNetSettings { Map = System.Environment.GetEnvironmentVariable("H5_HOTSEAT_MAP") } };
         Bus.On("start", Start);
         Bus.On("back", () => UiNavigator.Goto("hotseatcreate"));
+        // The name edit lines' sequences (UI/HotSeatWait/PlayersList/Item/PlayerName: OnFocusLost edit_lost_focus, OnReturn
+        // edit_accept, OnEscape edit_cancel), registered by 0077d1c0: 0077d120 / 0077d140 / 0077d180 each run 0077cf70
+        // unless every row's name is valid (logic vf 0x18 = 0077bbe0); edit_accept / edit_cancel first call the screen
+        // window's vf 0xf4(1) (not traced).
+        foreach (var msg in new[] { "edit_lost_focus", "edit_accept", "edit_cancel" }) Bus.On(msg, CheckNames);
         try { _setup = CustomGameSetup.ForHotSeat(AdvNetGame.Maps.Load(_plan.Settings).Map, H5Reborn.Adventure.AdventureSession.SharedDb); }
         catch (Exception e) { GD.Print($"[advnet] hot-seat map: {e.Message}"); }
         if (_setup != null) HotSeatNames.Init(_setup.Slots, ColourText);
@@ -789,6 +796,7 @@ public partial class HotSeatWaitScreen : UiScreen
                 edit.Value = H5Reborn.Adventure.SetupRowView.DisplayName(s);
                 edit.Enabled = s.State == SetupSlot.SlotState.Human;
                 edit.Changed += t => s.Name = t;
+                edit.RunDataSequences = true;
             }
             box.AddItem(node);
         }
@@ -800,6 +808,22 @@ public partial class HotSeatWaitScreen : UiScreen
     static string ColourText(string key) => UiResources.Instance.Text($"UI/MPWait/PlayersList/Item/player_{key}.txt")?.Trim() ?? key;
 
     void FixNames() { if (_setup != null) HotSeatNames.Fix(_setup.Slots, ColourText); }
+
+    bool _wrongNameShown;
+
+    /// <summary>
+    /// 0077cf70: with a row's name not valid, the screen's related texts T_WRONG_NAME_HEADER / T_WRONG_NAME_TEXT
+    /// (UI/HotSeatWait/Texts) in a message box (00677a90 / 006792d0, taken as the common message box) — once per screen:
+    /// the flag +0x1a4 is cleared only by the constructor 0077d3a0 and set here.
+    /// </summary>
+    void CheckNames()
+    {
+        if (_setup == null || _wrongNameShown || _setup.Slots.All(s => HotSeatNames.Valid(s, ColourText))) return;
+        _wrongNameShown = true;
+        const string texts = "UI/HotSeatWait/Texts.(WindowRelatedTexts).xdb";
+        Options.MessageBoxes.Message(this, UiGameRoot.RelatedTextAt(texts, "T_WRONG_NAME_HEADER")?.Trim() ?? "",
+            UiGameRoot.RelatedTextAt(texts, "T_WRONG_NAME_TEXT")?.Trim() ?? "");
+    }
 
     void Start()
     {

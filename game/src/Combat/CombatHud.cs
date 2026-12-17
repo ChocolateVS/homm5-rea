@@ -78,12 +78,11 @@ public partial class CombatHud : Control
         bus.On("atb_scroll_right", () => AtbScrollMessage(false, true));
         bus.On("atb_scroll_left_reverse", () => AtbScrollMessage(false, false));
         bus.On("atb_scroll_right_reverse", () => AtbScrollMessage(false, false));
-        UiMessageBus.Unhandled += OnUnhandled;
+        // OnJog-Wait (UISSendGameMessage input_Combat_Wait): 00547670 registers 00542790, the wait command.
+        bus.On("input_Combat_Wait", _screen.CmdWait);
 
         BuildAtbIcons();
     }
-
-    public override void _ExitTree() => UiMessageBus.Unhandled -= OnUnhandled;
 
     int _retreatCode = -1;
     bool _retreatBusy;
@@ -146,12 +145,6 @@ public partial class CombatHud : Control
     /// <summary>The spell book page of a battle's own heroes (no adventure hero behind them): bookmark and first-spell
     /// indices by "side:hero", as the exe keeps them on the combat hero's IHero for the battle (00683040 → 0067fc80).</summary>
     readonly Dictionary<string, (int Bookmark, IReadOnlyList<int> First)> _duelBookPages = new();
-
-    void OnUnhandled(UiCommand cmd)
-    {
-        // OnJog-Wait sends "input_Combat_Wait0" through UISSendGameMessage.
-        if (cmd.Argument.Contains("Combat_Wait", StringComparison.OrdinalIgnoreCase)) _screen.CmdWait();
-    }
 
     // ---------------------------------------------------------------- phase / layout
 

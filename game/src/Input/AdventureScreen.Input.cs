@@ -42,6 +42,9 @@ public partial class AdventureScreen
         bus.On("MB_Next_Hero", NextAwakeHero);
         bus.On("input_esc_menu", OnEscape);
         bus.On("input_game_options", OpenGameOptions);
+        // OnJog-Menu's reaction to input_game_options sends GameOptions (UISSendGameMessage); SFLB_AddObservers 0059a210
+        // registers 00593520, which opens the game options.
+        bus.On("GameOptions", OpenGameOptions);
         for (int i = 1; i <= 8; i++)
         {
             int idx = i - 1;

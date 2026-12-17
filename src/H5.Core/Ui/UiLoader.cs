@@ -63,6 +63,12 @@ public sealed class UiLoader
 
         w.Text = LoadText(inst, file);
         ParseButtonStates(w, inst, file);
+        if (w.Type == "WindowEditLine")
+        {
+            w.OnReturn.AddRange(Commands(inst.Element("SequienceOnReturn"), file));
+            w.OnEscape.AddRange(Commands(inst.Element("SequienceOnEscape"), file));
+            w.OnFocusLost.AddRange(Commands(inst.Element("SequienceOnFocusLost"), file));
+        }
         ReadRelated(w, inst.Element("relatedTexts"), file, "texts", "TextName", "text", w.RelatedTexts);
         ReadRelated(w, inst.Element("relatedTextures"), file, "textures", "TextureName", "Texture", w.RelatedTextures);
 

@@ -18,6 +18,18 @@ public partial class UiEditLine : UiNode
     public event Action<string>? Submitted;
     public event Action<string>? Changed;
 
+    /// <summary>
+    /// Run the data's SequienceOnReturn / OnEscape / OnFocusLost commands through the screen's bus (opt-in: the other
+    /// screens' edit lines are still driven by code through <see cref="Submitted"/>).
+    /// </summary>
+    public bool RunDataSequences { get; set; }
+
+    void RunSequence(List<UiCommand> commands)
+    {
+        if (!RunDataSequences) return;
+        foreach (var c in commands) (Screen?.Bus ?? UiMessageBus.Global).Dispatch(c, this);
+    }
+
     public string Value
     {
         get => _value;
@@ -30,6 +42,7 @@ public partial class UiEditLine : UiNode
         MouseFilter = MouseFilterEnum.Stop;
         MouseDefaultCursorShape = CursorShape.Ibeam;
         SetProcess(true);
+        FocusExited += () => RunSequence(w.OnFocusLost);
     }
 
     public override void _Process(double delta)
@@ -70,8 +83,10 @@ public partial class UiEditLine : UiNode
                 break;
             case Key.Enter or Key.KpEnter:
                 Submitted?.Invoke(_value);
+                RunSequence(Window.OnReturn);
                 break;
             case Key.Escape:
+                RunSequence(Window.OnEscape);
                 ReleaseFocus();
                 break;
             default:

@@ -193,6 +193,11 @@ public sealed class UiWindow
     /// </summary>
     public bool AutoChangeState;
     public string? TriggerMode;
+    /// <summary>
+    /// WindowEditLine command sequences, flattened: SequienceOnReturn (Enter), SequienceOnEscape (Esc),
+    /// SequienceOnFocusLost. Run only by edit lines whose screen opts in (UiEditLine.RunDataSequences).
+    /// </summary>
+    public List<UiCommand> OnReturn = new(), OnEscape = new(), OnFocusLost = new();
     public Dictionary<string, string> RelatedTexts = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> RelatedTextures = new(StringComparer.OrdinalIgnoreCase);
     public List<UiWindow> Children = new();

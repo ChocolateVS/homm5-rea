@@ -445,9 +445,8 @@ public partial class MissionResultsScreen : UiScreen
             if (UiGameRoot.RelatedTextAt(AdvRelatedTexts, won ? "T_END_ICON_DESC_WIN" : "T_END_ICON_DESC_LOOSE") is { Length: > 0 } tip)
                 icon.SetTooltip(tip);
         }
-        // UISSendGameMessage arguments arrive as written in the data ("0 close_mission_results0 0").
-        foreach (var name in new[] { "close_mission_results0", "close_mission_results", "0 close_mission_results0 0" })
-            Bus.On(name, Close);
+        // UI/MissionResults/Close (UISSendGameMessage close_mission_results), registered by 007a0e50.
+        Bus.On("close_mission_results", Close);
     }
 
     readonly List<(Texture2D? Hero, Texture2D? Town, H5.Adventure.State.HeroState? HeroState, H5.Adventure.State.TownState? TownState)> _panel = new();
