@@ -147,3 +147,11 @@ Details and field offsets: `docs/formats/dialogscenes.md` ("Sentence player (exe
 | Gesture play mode | 00767080 → 008b8e40: idle / speech names loop as base anim (random start phase 008b87a0), death / moveStart once held, other once then default anim; move (mode 4, 008b9fc0) not traced | modes 1/2/3 (no random phase; mode 4 like 3) | FIXED / GAP |
 | Sky | set light's SkyDome; that the dialog view uses the scene renderer's camera-centred CSkyDome (00b77910 / 00b74540) is assumed, not traced | `AdvWorld.BuildSkyDome`, centred on the eye (was: arena dome at the arena centre: black sky in A2C3/M1/S1 and C1M1 shots) | UNVERIFIED |
 | Eye from the record | camera vf 0x58 = 007cd3c0 copies the record; the class's eye update not traced | `CameraPos.Eye` (anchor − forward·Rod, as map dialogs) | UNVERIFIED |
+
+## Duel preset hero tooltips (tipsweepC, 2026-12-17)
+
+| Item | Original (evidence) | Ours | Status |
+|---|---|---|---|
+| Preset grid cells | 00741fc0: a preset cell gets the hero's picture (vf 0x288, else 0x284) and a clicking tooltip 006b7c80 over the hero's tooltip record (CHero vtable 00e7e484 vf 0x24 = 00b584f0, SAdvMapHeroTooltip, with vf 0(0)); no text tooltip; the random cell: "random" picture + "random_tooltip" text (vf 0x68) | random cell as the exe; preset cells: a hover text "name / hero, level N" (not the exe's) and no clicking tooltip | GAP (needs the map hero window `AdvTooltip.OwnObjectWindow` without an adventure session) |
+| Duel wait page portrait | 00745ca0: a known hero → 006b7c80 over the hero's vf 0x24 record on the big portrait (+0x1f4); random / unavailable → random_big / unavailable_big with random_tooltip / unavailable_tooltip text (vf 0x68) | no tooltip on the portrait | GAP (same window; the random / unavailable texts not set either) |
+| Triple duel wait faces | 00746e40: per face (+0x44 list) a known hero → the same clicking tooltip; unknown → "question" picture + unavailable_tooltip text; a hidden pick → 00746c60 picture + 00746cb0 text | none | GAP |

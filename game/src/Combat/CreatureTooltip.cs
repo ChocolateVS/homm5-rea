@@ -99,6 +99,22 @@ public partial class CreatureTooltip : Control
     }
 
     /// <summary>
+    /// An army slot's clicking tooltip as the swap / transformer / altar screens give it (006b7c80 over 004bd5d0 →
+    /// IWindow vf 0x74 on the slot's first window; cleared, vf 0x74(0), on an empty slot): the slot stack's
+    /// SCreatureInfoTooltip with the army owner's values (<paramref name="hero"/> = the army's hero, <paramref name="town"/>
+    /// = the town for a town garrison without one, both null for a map garrison or caravan).
+    /// </summary>
+    public static void SetArmySlot(Control node, System.Func<H5.Adventure.Engine.Adventure?> game, System.Func<H5.Adventure.State.Stack?[]?> army,
+        int slot, System.Func<H5.Adventure.State.HeroState?> hero, System.Func<H5.Adventure.State.TownState?>? town = null) =>
+        ClickingTooltip.Set(node, () =>
+        {
+            if (army() is not { } a || slot >= a.Length || a[slot] is not { Count: > 0 } st) return null;
+            if (game() is not { } g) return BuildStack(st.Creature, st.Count);
+            var h = hero();
+            return BuildStack(st.Creature, st.Count, g.StackInfoValues(st, h), g.StackInfoMoraleLuck(a, slot, h, h == null ? town?.Invoke() : null));
+        });
+
+    /// <summary>
     /// The same CommonInfo window over a war machine's info record (004bd7b0, <c>Adventure.WarMachineInfoValues</c>):
     /// the name line is the record's name alone (+0xc, 00572be0 sets it as is — no count); each value is coloured
     /// against the base block 00b62290 gives (attack, defence and damage 0, the record's health and initiative, speed

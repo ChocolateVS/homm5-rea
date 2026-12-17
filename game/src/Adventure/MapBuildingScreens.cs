@@ -620,6 +620,9 @@ public sealed partial class GarrisonScreen : MapBuildingScreen
                     _slots.Add(g);
                     b.GuiInput += ev => { if (ev is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: false }) Dnd.Press(g); };
                 }
+                // 007b6380 (CCreatureSwapScreen slot): the stack's creature info as the icon's clicking tooltip.
+                if (Ui.Find($"CreatureSwapMain/armyholder{row}/creature{i}/icon") is { } icon)
+                    H5Reborn.Combat.CreatureTooltip.SetArmySlot(icon, () => Adv.Session.Game, () => Row(r), slot, () => r == 0 ? Hero : null);
             }
         Ui.Find("CreatureSwapMain/HeaderView")?.SetText("<h1><center>" + adv.ObjectTitle(building));
         Ui.Find("CreatureSwapMain/CreatureSwapView")?.SetValue("desc", TownUi.Text("UI/Garrison/ScreenDesc.txt"));

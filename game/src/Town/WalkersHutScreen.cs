@@ -144,7 +144,12 @@ public sealed partial class WalkersHutScreen : TownSubScreen
             if (spell == null) continue;
             var icon = (string?)global::H5Reborn.Game.Instance.Xdb.Load(spell.SourcePath).Root?.Element("Texture")?.Attribute("href");
             TownUi.SetPicture(node, string.IsNullOrEmpty(icon) ? null : global::H5Reborn.Game.Instance.LoadTexture(XdbRef.Parse(icon, spell.SourcePath).Path));
-            node.TooltipText = UiResources.StripMarkup(spell.Name);
+            // 007bf2b0: an allowed spell's icon gets the SSpellTooltip clicking tooltip (00865060 → 006b7c80, vf 0x74) —
+            // that converter's window (CSpellTooltipInfo 005fe740) is not ported (GAP), so the name stays a plain tooltip;
+            // a forbidden one gets the text tooltip FORBIDDEN_SPELL_TOOLTIP_FORMAT (name = the spell's name 00a34d00,
+            // reason = SPELL_FORBIDDEN_TOOLTIP) with no clicking tooltip.
+            if (s >= q.Allowed.Count) node.SetTooltip(T("FORBIDDEN_SPELL_TOOLTIP_FORMAT").Replace("<value=name>", spell.Name).Replace("<value=reason>", T("SPELL_FORBIDDEN_TOOLTIP")));
+            else node.SetTooltip(UiResources.StripMarkup(spell.Name));
         }
     }
 }

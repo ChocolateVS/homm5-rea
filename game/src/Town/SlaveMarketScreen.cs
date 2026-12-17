@@ -15,7 +15,18 @@ public sealed partial class SlaveMarketScreen : CreatureTransformScreen
 {
     const string Texts = "UI/StrongholdSlaveMarket/Texts.(WindowRelatedTexts).xdb";
 
-    public SlaveMarketScreen(TownScreen owner) : base(owner, "UI/StrongholdSlaveMarket.(WindowScreen).xdb") { }
+    public SlaveMarketScreen(TownScreen owner) : base(owner, "UI/StrongholdSlaveMarket.(WindowScreen).xdb")
+    {
+        // 007b99c0 (007b9c66..007b9cc7): the slot's icon gets a clicking tooltip (vf 0x74 ← 006b7c80) of the slot's stack
+        // (004bd5d0), cleared (vf 0x74(0)) without one.
+        for (int row = 0; row < 2; row++)
+            for (int i = 0; i < H5.Adventure.State.Army.Slots; i++)
+            {
+                int r = row;
+                if (Ui.Find($"armyholder{row}/creature{i}/icon") is { } icon)
+                    H5Reborn.Combat.CreatureTooltip.SetArmySlot(icon, () => Owner.Session.Game, () => RowArmy(r), i, () => RowHero(r), () => r == 0 ? Owner.Town : null);
+            }
+    }
 
     public static bool CanOpen(TownScreen owner) =>
         owner.Town.Type == "TOWN_STRONGHOLD" && owner.Town.Level(H5.Adventure.Engine.Adventure.SlaveMarket) > 0;

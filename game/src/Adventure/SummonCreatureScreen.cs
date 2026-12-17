@@ -34,6 +34,9 @@ public sealed partial class SummonCreatureScreen : MapBuildingScreen
             {
                 int r = row, slot = i;
                 if (Ui.Find($"CreatureSwapMain/armyholder{row}/creature{i}") is { } b) b.Clicked += _ => Pick(r, slot);
+                // 00784b40 (CSummonCreatureScreen slot): the stack's creature info as the icon's clicking tooltip.
+                if (Ui.Find($"CreatureSwapMain/armyholder{row}/creature{i}/icon") is { } icon)
+                    H5Reborn.Combat.CreatureTooltip.SetArmySlot(icon, () => Adv.Session.Game, () => Row(r), slot, () => r == 1 ? Hero : GarrisonHero, () => TownState);
             }
         Ui.Find("CreatureSwapMain/HeaderView")?.SetText(TownUi.Text("UI/SummonCreature/HeaderFormat.txt"));
     }

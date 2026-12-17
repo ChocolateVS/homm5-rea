@@ -28,6 +28,9 @@ public sealed partial class CaravanMeetScreen : MapBuildingScreen
             {
                 int r = row, slot = i;
                 if (Ui.Find($"CreatureSwapMain/armyholder{row}/creature{i}") is { } b) b.Clicked += _ => Pick(r, slot);
+                // 007b6380 (the CCreatureSwapScreen slot CCaravanMeet keeps): the stack's creature info as the icon's clicking tooltip.
+                if (Ui.Find($"CreatureSwapMain/armyholder{row}/creature{i}/icon") is { } icon)
+                    H5Reborn.Combat.CreatureTooltip.SetArmySlot(icon, () => Adv.Session.Game, () => Row(r), slot, () => r == 0 ? Hero : null);
             }
         var header = Ui.Find("CreatureSwapMain/HeaderView");
         header?.SetText("<h1><center>" + CaravanLayer.SharedText(0));
