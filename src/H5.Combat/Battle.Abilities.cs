@@ -54,11 +54,26 @@ public sealed partial class Battle
         if (t.CreatureId == "BLADE_BARRIER") return "blade barrier cannot be hit by the hero";
         // exe FUN_00bc1b90: Deadeye Shot (HERO_SKILL_SNIPE_DEAD) raises the plain strike's level by 3.
         HeroStrike(h, t, levelBonus: h.HasPerk(Sk.DeadeyeShot) ? 3 : 0, friendly: false, plain: true);
-        // Will of Urgash (Ogres) set: the Barbarian loses 30% less ATB when attacking.
-        double reset = h.Class == "HERO_CLASS_BARBARIAN" && Specials.Pieces(h, Specials.Ogres) >= 2
-            ? Stats.Get("ArtifactsSetsEffectsConsts/Ogres_2Barbarian_HeroAttack_ATBLessPercents", 30) / 100.0 : 0;
-        EndAction(Actor.Hero(c.Side), reset, false);
+        EndAction(Actor.Hero(c.Side), HeroStrikeAtb(h), false);
         return null;
+    }
+
+    /// <summary>
+    /// The hero's ATB after a strike (exe FUN_008ce8e0, from 008cf270 for every strike kind but 0x35 / 0x38 / 0x131 and from
+    /// Rain of Arrows 00984e60): a Ranger (class 2) with 2+ Hunters pieces (set 7) takes Hunters_2_ShootersATBLessPercents
+    /// (RPGStats +0x11a8), a Barbarian (class 8) with 2+ Ogres pieces (set 8) Ogres_2Barbarian_HeroAttack_ATBLessPercents
+    /// (+0x11b4); ATB = max(0, min(percent · 0.01f, 1.25)) through vf 0x18c; otherwise 0.
+    /// </summary>
+    internal double HeroStrikeAtb(HeroState h)
+    {
+        int pct;
+        if (h.Class == "HERO_CLASS_RANGER" && Specials.Pieces(h, Specials.Hunters) >= 2)
+            pct = (int)Stats.Get("ArtifactsSetsEffectsConsts/Hunters_2_ShootersATBLessPercents", 0);
+        else if (h.Class == "HERO_CLASS_BARBARIAN" && Specials.Pieces(h, Specials.Ogres) >= 2)
+            pct = (int)Stats.Get("ArtifactsSetsEffectsConsts/Ogres_2Barbarian_HeroAttack_ATBLessPercents", 0);
+        else return 0;
+        float v = X87.Mul(pct, 0.01f);   // FILD · DAT_00e15a80 (0x3c23d70a)
+        return v == 0f ? 0 : Math.Max(0f, Math.Min(v, 1.25f));
     }
 
     /// <summary>Critical chance of a hero strike in percent (exe 008cf406-008cf443), capped at 100.</summary>
@@ -146,6 +161,38 @@ public sealed partial class Battle
         }
     }
 
+    /// <summary>
+    /// Rain of Arrows' strikes (exe FUN_0097ec10, 0097ee39..0097ef66): per victim the damage is the hero's vf 8 = FUN_00bc1b90
+    /// (spell 0x3d: level + 3) handed straight to the damage queue (CCombat vf 0x14 → vf 0, 0097ef1b) — FUN_008cf270 is never
+    /// called, so no incorporeal test, critical roll or Suffering Strike / Lions / Stunning Blow rider; then FUN_0097ea20 casts
+    /// the imbued spell (every victim, or only the Hypnotize pick), flushing the queue before a paid spell without damage
+    /// (FUN_00976b90 = 0); the queue is flushed once more after the loop (0097efa0, vf 8).
+    /// </summary>
+    void RainOfArrows(HeroState h, List<Unit> victims, int pick)
+    {
+        int actor = Actor.Hero(h.Side);
+        var queued = new List<(Unit u, int dmg)>();
+        void Flush()
+        {
+            foreach (var (u, dmg) in queued)
+                if (u.Alive) { DealDamage(u, dmg, actor, AttackKind.Hero, null); RageEvent(u, "ReceiveHeroAttackRP"); }
+            queued.Clear();
+        }
+        for (int i = 0; i < victims.Count; i++)
+        {
+            var t = victims[i];
+            Emit(new AttackStarted(actor, t.Id, AttackKind.Hero));
+            queued.Add((t, HeroStrikeDamage(h, t, levelBonus: 3)));
+            if (pick >= 0 && pick != i) continue;
+            // 0097ea20: no imbued spell → nothing; a paid spell whose damage (FUN_00976b90) is 0 flushes before the cast.
+            if (h.ImbuedSpell is { } id && Db.Spell(id) is { } sp && t.Alive && h.Mana >= HeroManaCost(h, sp)
+                && !SpellDamageSpells.Contains(BaseSpell(id)))
+                Flush();
+            ImbuedCast(h, t);
+        }
+        Flush();
+    }
+
     // ------------------------------------------------------------------ hero linked abilities
 
     /// <summary>Mark of the Damned: the marked creature is struck by the Demon Lord before attacking (p.141).</summary>
@@ -201,7 +248,10 @@ public sealed partial class Battle
         var t = c.TargetId is int tid ? S.Unit(tid) : null;
         if (TargetError(info, c.Side, t) is { } te) return te;
         // 00986bfe..00986c4c: the stack must be of the hero's own army and hold a rune to refresh (FUN_00419cb0).
-        if (c.Ability == RefreshRuneAbility && (t!.Side != h.Side || RefreshableRunes(h, t).Count == 0)) return "no rune to refresh";
+        // exe FUN_0097f610 case 0x103 (the target test of the book entry): FUN_00419cb0 lists no refreshable rune → refused with
+        // COMBAT_RUNIC_CANT_REFRESH.
+        if (c.Ability == RefreshRuneAbility && t!.Side != h.Side) return "needs a friendly target";
+        if (c.Ability == RefreshRuneAbility && RefreshableRunes(h, t!).Count == 0) return "COMBAT_RUNIC_CANT_REFRESH";
         int actor = Actor.Hero(c.Side);
         double reset = 0;
         Emit(new AbilityTriggered(actor, c.Ability, t?.Id));
@@ -245,10 +295,9 @@ public sealed partial class Battle
                 // exe FUN_0097ec10: the strikes first (vf 0x12c, spell 0x3d), then per victim the imbued spell
                 // (FUN_0097ea20) — Hypnotize only on one victim drawn with the army RNG (vf 0x10(n)) (sweep 10).
                 var victims = S.LivingOf(1 - c.Side).Where(u => IsFavoredEnemy(h, u)).ToList();
-                foreach (var u in victims) HeroStrike(h, u, levelBonus: 3, friendly: false, imbue: false);
                 int pick = h.ImbuedSpell == "SPELL_HYPNOTIZE" && victims.Count > 0 ? S.Rng.Next(victims.Count) : -1;
-                for (int i = 0; i < victims.Count; i++)
-                    if (pick < 0 || pick == i) ImbuedCast(h, victims[i]);
+                RainOfArrows(h, victims, pick);
+                reset = HeroStrikeAtb(h);   // 00984e53..00984e60: FUN_008ce8e0 (hero vf 0x74 is a cast, never null)
                 break;
             }
             case "CONSUME_CORPSE":
@@ -578,6 +627,7 @@ public sealed partial class Battle
                 if (spot == null) return "no free spot";
                 Emit(new AbilityTriggered(u.Id, c.Ability, t.Id));
                 Teleport(t, spot.Value);
+                ReleaseRoots(t);   // 00985d4b..00985d55: vf 0xd4 (the new cell), then the moved stack's vf 0x274
                 break;
             }
             case Ab.BalorSummoning:

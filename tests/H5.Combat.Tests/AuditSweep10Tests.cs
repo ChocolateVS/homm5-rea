@@ -1,4 +1,5 @@
 using H5.Core.Data;
+using H5.Core.Numerics;
 
 namespace H5.Combat.Tests;
 
@@ -241,6 +242,38 @@ public class AuditSweep10Tests(GameDataFixture f)
         Assert.Equal(3, Casts("SPELL_CURSE", 200));
         Assert.Equal(1, Casts("SPELL_HYPNOTIZE", 200));
         Assert.Equal(0, Casts("SPELL_CURSE", 0));   // cannot pay: nothing cast, the selection kept
+    }
+
+    // exe FUN_0097ec10 (0097ee39..0097ef66): Rain of Arrows' damage is the hero's vf 8 = FUN_00bc1b90 (level + 3) queued
+    // straight to the damage queue — FUN_008cf270 is not called, so no critical roll and no Suffering Strike / Stunning Blow
+    // rider (the engine struck through HeroStrike). The hero's ATB afterwards is FUN_008ce8e0 (00984e60): a Ranger with 2+
+    // Hunters pieces gets Hunters_2_ShootersATBLessPercents · 0.01f, else 0.
+    [Fact]
+    public void RainOfArrowsIsAPlainQueuedStrikeAndSetsTheHunterAtb()
+    {
+        var (b, a, t) = Make("CREATURE_PEASANT", 10, "CREATURE_IMP", 50, new Cell(1, 1), new Cell(14, 1));
+        var t2 = Add(b, 1, "CREATURE_IMP", 50, new Cell(14, 5));
+        var h = b.State.Heroes[0];
+        h.Class = "HERO_CLASS_RANGER";
+        h.Perks.Add(Sk.RainOfArrows);
+        h.Perks.Add(Sk.ExcruciatingStrike);
+        h.Perks.Add(Sk.SufferingStrike);
+        h.Perks.Add(Sk.StunningBlow);
+        h.FavoriteEnemies.Add("CREATURE_IMP");
+        h.SetPieces[Specials.Hunters] = 2;
+        b.Begin();
+        b.State.Active = Actor.Hero(0);
+        double atb = t.Atb, atb2 = t2.Atb;
+        int hp = t.TotalHealth, hp2 = t2.TotalHealth, d = b.HeroStrikeDamage(h, t, 3), d2 = b.HeroStrikeDamage(h, t2, 3);
+        var r = b.Apply(new UseAbilityCmd(Actor.Hero(0), "RAIN_OF_ARROWS") { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(hp - d, t.TotalHealth);
+        Assert.Equal(hp2 - d2, t2.TotalHealth);
+        Assert.Equal(atb, t.Atb);
+        Assert.Equal(atb2, t2.Atb);
+        Assert.False(t.HasEffect("SPELL_WEAKNESS"));
+        double pct = f.Db.Stats.Get("ArtifactsSetsEffectsConsts/Hunters_2_ShootersATBLessPercents", 0);
+        Assert.Equal(Math.Max(0, Math.Min(X87.Mul((int)pct, 0.01f), 1.25f)), (float)h.Atb);
     }
 
     // exe FUN_00419f00 / FUN_00419ad0: a rune costs its sSpellCost from the owner's resources (Rune of Charge: 1 Wood),

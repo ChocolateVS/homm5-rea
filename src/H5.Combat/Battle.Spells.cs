@@ -910,6 +910,7 @@ public sealed partial class Battle
             {
                 if (target == null || cell is not Cell to) return;
                 Teleport(target, to);
+                ReleaseRoots(target);   // 0097dc0f: the moved stack's vf 0x274 (a treant lets go of the stacks it holds)
                 ApplyTeleportAssault(target);
                 affected.Add(target.Id);
                 break;

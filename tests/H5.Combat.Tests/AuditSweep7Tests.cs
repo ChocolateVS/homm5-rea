@@ -111,6 +111,27 @@ public class AuditSweep7Tests(GameDataFixture f)
         }
     }
 
+    // exe 0097dc0f: a teleported stack's vf 0x274 (FUN_00a6df20) — a teleported treant lets go of the stacks it holds.
+    [Fact]
+    public void RootsGoWhenTheTreantIsTeleported()
+    {
+        var b = Make(new[] { ("CREATURE_TREANT", 20) }, new[] { ("CREATURE_GRIFFIN", 30) });
+        var h = b.State.Heroes[0];
+        h.Spells.Add("SPELL_TELEPORT");
+        h.Mana = h.MaxMana = 100;
+        var tr = Mine(b, "CREATURE_TREANT");
+        var gr = Theirs(b, "CREATURE_GRIFFIN");
+        b.Begin();
+        b.AddEffect(gr, new Effect { Id = Fx.Entangled, SourceUnit = tr.Id, SourceSide = 0 });
+        b.State.Active = Actor.Hero(0);
+        var to = Enumerable.Range(0, 16).SelectMany(x => Enumerable.Range(0, 12).Select(y => new Cell(x, y)))
+            .First(c => c != tr.Pos && b.State.InBounds(c) && b.Fits(tr, c));
+        var r = b.Apply(new CastSpellCmd(Actor.Hero(0), "SPELL_TELEPORT", tr.Id, to) { Side = 0 });
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(to, tr.Pos);
+        Assert.False(gr.HasEffect(Fx.Entangled));
+    }
+
     // exe FUN_00981650 cases 0x9a / 0x15a: Battle Dive and Pack Dive are refused while rooted (effect 0xac);
     // FUN_00982010 case 0x20: Teleport refuses a rooted target, case 0x14: Hypnotize a seduced one.
     [Fact]

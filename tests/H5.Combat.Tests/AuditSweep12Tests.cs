@@ -134,7 +134,7 @@ public class AuditSweep12Tests(GameDataFixture f)
         var sp = f.Db.Spell("SPELL_RUNE_OF_CHARGE")!;
         b.Begin();
         b.State.Active = Actor.Hero(0);
-        Assert.False(b.Apply(new UseAbilityCmd(Actor.Hero(0), Battle.RefreshRuneAbility) { Side = 0, TargetId = u.Id }).Ok);
+        Assert.Equal("COMBAT_RUNIC_CANT_REFRESH", b.Apply(new UseAbilityCmd(Actor.Hero(0), Battle.RefreshRuneAbility) { Side = 0, TargetId = u.Id }).Error);   // 0097f610 case 0x103
         Battle.SpendRuneUse(h, sp, u.Id);
         Battle.SpendRuneUse(h, sp, u.Id);
         Assert.True(Battle.RuneUsedUp(h, sp, u.Id));

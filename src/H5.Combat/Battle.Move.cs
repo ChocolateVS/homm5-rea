@@ -86,7 +86,7 @@ public sealed partial class Battle
     /// The unit's vf 0x274 (thunk 008ae900 → FUN_00a6df20), called when it starts a move (00a66050), dies (008a6e20 at
     /// 008a72c6) or is put elsewhere (Teleport 0097dc0f, 00a5ec60, 00985d55, …): a stack with ENTANGLING_ROOTS (0x31) lets
     /// go of every stack it holds (vf 0x268(0xac) on each, its links cleared), and a stack held by roots (effect 0xac)
-    /// drops them and its links. The adjacency test of <see cref="IsEntangled"/> stands in for the callers not ported.
+    /// drops them and its links. Also after Teleport (0097dc0f) and Summon Other (00985d55); runs go through the move (00a5eba0 / 00a66050). The adjacency test of <see cref="IsEntangled"/> stands in for the callers not traced (00862f60, 009ab040).
     /// </summary>
     void ReleaseRoots(Unit u)
     {
