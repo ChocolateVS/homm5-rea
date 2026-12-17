@@ -133,8 +133,9 @@ public static class ProtocolInfo
     /// 69: SetObjectRotation finds a script caravan (no "does not exist": the handler goes on).
     /// 70: Life Drain / Vampirism drain only the main target's raw blow on melee strikes; Ride-by Attack hits the main
     /// target too and rides by on every unforced move (00a673c0 / 00a66050).
-    /// 71: Strike and Return walks its approach path back (fields, moat, Corrupted Soil, Ride-by) instead of teleporting (00a6594a).</summary>
-    public const int Version = 71;
+    /// 71: Strike and Return walks its approach path back (fields, moat, Corrupted Soil, Ride-by) instead of teleporting (00a6594a).
+    /// 72: Mark of the Damned also strikes a marked stack after its ability casts (00984a00 tail 0098862c).</summary>
+    public const int Version = 72;
     public const int DefaultPort = 27615;
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 }

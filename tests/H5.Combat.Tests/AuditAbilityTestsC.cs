@@ -322,4 +322,27 @@ public class AuditAbilityTestsC(GameDataFixture f)
         double k = b.Db.Stats.Get("combat/Creatures/Stronghold/SacrificeGoblin_ManaRestorePerHP", 2);
         Assert.Equal(mana + (int)((float)gob.MaxHealthCache * (float)k), u.Mana);
     }
+    // FUN_00984a00's common tail (00988625..00988665): after any creature ability cast but 0x38, a caster marked by
+    // Mark of the Damned is struck by the opposing hero (FUN_008cfb50(hero, caster, 0x38)); the engine struck only
+    // after blows and spell casts.
+    [Fact]
+    public void MarkOfTheDamnedStrikesAfterAnAbilityCast()
+    {
+        var s = BattleSetup.Create(f.Db,
+            new ArmySetup { Hero = f.Db.DuelPresets[0].Hero, Army = new() { new ArmySlot("CREATURE_RAKSHASA_RUKH", 5) } },
+            new ArmySetup { Hero = f.Db.DuelPresets[3].Hero, Army = new() { new ArmySlot("CREATURE_IMP", 50) } },
+            7, skipTactics: true, arena: "Grass_Big_01");
+        foreach (var h in s.Heroes) { h.Specialization = ""; h.Artifacts.Clear(); h.Perks.Clear(); h.SetPieces = new(); }
+        var b = new Battle(f.Db, s);
+        b.Begin();
+        var u = b.State.Units.First(x => x.CreatureId == "CREATURE_RAKSHASA_RUKH");
+        b.State.Heroes[1].Links[Sk.MarkOfDamned] = u.Id;
+        int before = u.TotalHealth;
+        var r = Use(b, u, Ab.Dash);
+        Assert.True(r.Ok, r.Error);
+        int dash = r.Events.FindIndex(e => e is AbilityTriggered a && a.Ability == Ab.Dash);
+        int mark = r.Events.FindIndex(e => e is AbilityTriggered a && a.Ability == Sk.MarkOfDamned);
+        Assert.True(dash >= 0 && mark > dash, $"dash {dash}, mark {mark}");
+        Assert.True(u.TotalHealth < before);
+    }
 }

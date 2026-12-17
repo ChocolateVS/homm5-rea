@@ -348,6 +348,7 @@ public sealed partial class Battle
                     if (S.At(new Cell(x, y)) is { } v && v.Id != u.Id && Controller(v) != Controller(u) && !v.IsObject && seen.Add(v.Id) && u.Alive)
                         Strike(u, v, new Hit { Kind = AttackKind.Melee, Multiplier = mult, Special = 0x15b }, pattern: false);
         }
+        MarkOfTheDamnedTrigger(u);   // 00984a00 case 0x15b → the cast tail 0098862c
     }
 
     /// <summary>

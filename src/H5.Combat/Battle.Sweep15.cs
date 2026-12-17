@@ -105,6 +105,7 @@ public sealed partial class Battle
         if (land != u.Pos) Teleport(u, land);
         if (v is { Alive: true } && u.Alive)
             Strike(u, v, new Hit { Kind = AttackKind.Melee, Multiplier = 2, Special = 0x9b, BattleDiveFinish = true }, pattern: false);
+        MarkOfTheDamnedTrigger(u);   // the landed 0x9b reaches the cast tail 0098862c (the failed one jumps past it)
         return true;
     }
 

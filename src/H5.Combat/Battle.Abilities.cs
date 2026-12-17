@@ -374,7 +374,7 @@ public sealed partial class Battle
         double reset = 0;
         bool allowMorale = true;
         if (DoMoreAbilities(u, c, t, out bool handledExtra) is { } extraErr) return extraErr;
-        if (handledExtra) { EndAction(u.Id, 0); return null; }
+        if (handledExtra) { MarkOfTheDamnedTrigger(u); EndAction(u.Id, 0); return null; }   // 00984a00 tail 0098862c (below)
         switch (c.Ability)
         {
             case "ABILITY_SEDUCE":
@@ -669,6 +669,11 @@ public sealed partial class Battle
                 break;
             default: return "ability not implemented";
         }
+        // The cast switch's common tail (FUN_00984a00 @ 00988625..00988665): unless the cast was 0x38 itself, a caster
+        // marked by Mark of the Damned (FUN_00a6e270(caster, 0x38)) is struck by the opposing hero (vf 0x10 → vf 0xc,
+        // FUN_008cfb50(hero, caster, 0x38, …)). Every case reaches it except the failed Battle Dive / Pack Dive / 0x12d
+        // landings (LAB_00988674 / LAB_00988427), which this command never takes.
+        MarkOfTheDamnedTrigger(u);
         EndAction(u.Id, reset, allowMorale);
         return null;
     }
