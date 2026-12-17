@@ -163,6 +163,34 @@ public class AiPart4Tests(Fixture f)
         Assert.Equal(give * q, p.Purse[Purse.Gold]);
     }
 
+    [Fact]
+    public void Market_trade_builds_every_counted_marketplace_against_the_purse_before_the_pass()
+    {
+        // FUN_008e6d60's real pass builds through town vf 0x6c = 00cd4a40, which charges nothing: each town is tested
+        // against the purse as it was before the pass, so a purse that pays both marketplaces together builds both
+        // (was: the second town was tested against the purse the first build had charged; the counts disagreed → fail).
+        var g = f.NewGame("A2M1", 5);
+        var p = g.Current;
+        var mine = g.S.Towns.Where(x => x.Owner == p.Index).ToList();
+        if (mine.Count < 2) g.S.Towns.First(x => x.Owner != p.Index).Owner = p.Index;
+        var two = g.S.Towns.Where(x => x.Owner == p.Index).Take(2).ToList();
+        foreach (var x in g.S.Towns.Where(x => x.Owner == p.Index)) x.Built.Remove("TB_MARKETPLACE");
+        var big = new Purse { R = Enumerable.Repeat(1_000_000, 7).ToArray() };
+        foreach (var x in two) Assert.Equal(Engine.BuildDenial.CanBuild, g.BuildCheck(x, "TB_MARKETPLACE", big));
+        var c1 = new Purse(g.Db.Building(two[0].Type, "TB_MARKETPLACE", 1)!.Cost).R;
+        var c2 = new Purse(g.Db.Building(two[1].Type, "TB_MARKETPLACE", 1)!.Cost).R;
+        Assert.Equal(0, g.MarketplaceCount(p));
+        p.Purse.R = c1.Zip(c2, (a, b) => a + b).ToArray();
+        p.Purse[Purse.Wood] += 200;
+        int d = p.Purse[Purse.Gold] + 1;   // one gold short: the trade runs
+        Assert.True(OriginalAdventureAI.MarketTrade(g, p.Index, new[] { 0, 0, 0, 0, 0, 0, d }));
+        Assert.All(two, x => Assert.Equal(1, x.Level("TB_MARKETPLACE")));
+        int q = Engine.Adventure.MarketRates(Purse.Wood, g.MarketplaceCount(p))[Purse.Gold];
+        int give = (d - 1) / q + 1;
+        Assert.Equal(200 - give, p.Purse[Purse.Wood]);
+        Assert.Equal(give * q, p.Purse[Purse.Gold]);
+    }
+
     static (Engine.Adventure G, HeroState Com, HeroState Sup) TwoHeroes(Fixture f)
     {
         var g = f.NewGame("A2M1", 5);

@@ -88,28 +88,33 @@ public sealed partial class OriginalAdventureAI
     /// player's towns without a marketplace whose marketplace can be built now (town vf 0xac with the purse = 0): the
     /// running cost <paramref name="acc"/> plus this one must still be affordable, else stop; count it, and with
     /// <paramref name="build"/> build it (town vf 0x6c). Returns the count.
-    /// GAP-detail: whether vf 0x6c(…, 0, 1) charges the cost is not traced; the engine's build charges it, so a second
-    /// marketplace is checked against the reduced purse as the exe's real pass would if it does.
+    /// vf 0x6c = 00cd4a40(world, key, free 0, 1) tests the purse (vf 0xac = 00cd6a90) but charges nothing (the charge of
+    /// a build is the command's: 0042fd40, player vf 0xe0 after its vf 0x6c), so every town of the real pass is tested
+    /// against the purse as it was before the pass. The CUpgradeTownBuildingCmd the pass also pushes (005e91f0, not free)
+    /// is refused when it runs (00cd6a90: built today → 6) and the set-resource commands pushed after it set the purse
+    /// to the trade's result, which already paid the marketplaces: ours builds through the charging `BuildCmd` and
+    /// <see cref="SetPurse"/> then sets the same purse.
     /// </summary>
     static int BuildMarketplaces(Engine.Adventure g, PlayerState p, int[] acc, bool build)
     {
         int wood = unchecked((p.AiSupply?[Purse.Wood] ?? 0) - (p.AiDemand?[Purse.Wood] ?? 0));
         if (wood < 0 && g.ExpectedIncome(p)[Purse.Wood] < 1) return 0;
         Array.Clear(acc);
-        int n = 0;
+        var purse = new Purse { R = (int[])p.Purse.R.Clone() };   // the exe's direct build (vf 0x6c) charges nothing
+        var picked = new List<int>();
         foreach (var t in g.S.Towns.Where(t => t.Owner == p.Index).ToList())
         {
             if (t.Level("TB_MARKETPLACE") >= 1) continue;
-            if (g.BuildCheck(t, "TB_MARKETPLACE", p.Purse) != BuildDenial.CanBuild) continue;
+            if (g.BuildCheck(t, "TB_MARKETPLACE", purse) != BuildDenial.CanBuild) continue;
             var total = new int[7];
             var c = NextLevelCost(g, t, "TB_MARKETPLACE");
             for (int i = 0; i < 7; i++) total[i] = unchecked(acc[i] + c[i]);
-            if (Affordable(p.Purse, new Purse { R = total }) < 1.0f) return n;
+            if (Affordable(purse, new Purse { R = total }) < 1.0f) break;
             Array.Copy(total, acc, 7);
-            n++;
-            if (build) Send(g, new BuildCmd(t.Object, "TB_MARKETPLACE") { Player = p.Index });
+            picked.Add(t.Object);
         }
-        return n;
+        if (build) foreach (int o in picked) Send(g, new BuildCmd(o, "TB_MARKETPLACE") { Player = p.Index });
+        return picked.Count;
     }
 
     /// <summary>The seven set-resource commands (FUN_005d5440): the purse becomes <paramref name="have"/>.</summary>
