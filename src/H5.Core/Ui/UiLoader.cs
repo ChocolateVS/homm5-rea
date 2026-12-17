@@ -303,6 +303,12 @@ public sealed class UiLoader
                     e.Element("nForwardParam").Int("First", 0), f);
                 break;
             case "UISSendGameMessage":
+                // The state's MsgForward (EventName, IntParam) goes to the screen like an ARSendGameMessage: the Walker's Hut
+                // buttons (UI/ArtefactMagic SelectLevel%d → select_level%d, handled by 007bead0 ..) and the Astrologer's
+                // change_week arrive by name (were the joined field values "0 select_level10 0", which nothing handled).
+                yield return new UiCommand("GameMessage", (string?)e.Element("MsgForward")?.Element("EventName") ?? "",
+                    e.Element("MsgForward").Int("IntParam", 0), f);
+                break;
             case "UISSendUIMessage":
                 yield return new UiCommand(e.Name.LocalName, string.Join(" ", e.Elements().Skip(1).Select(x => x.Value)), 0, f);
                 break;
