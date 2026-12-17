@@ -180,43 +180,6 @@ public static partial class AdvDialogs
     }
 
     /// <summary>
-    /// A clicking tooltip creator on a box window (00675d30: the Face window's vf 0x74 ← 006b7c80 = NUI::CClickingTooltipCreator
-    /// 006b7a90): the window built by <paramref name="build"/> is shown while the right button is held on <paramref name="node"/>.
-    /// </summary>
-    public static void HoldTooltip(Control node, Func<Control?> build)
-    {
-        Control? shown = null;
-        node.MouseFilter = Control.MouseFilterEnum.Stop;
-        void Drop() { shown?.QueueFree(); shown = null; }
-        node.GuiInput += e =>
-        {
-            if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
-            Drop();
-            if (!mb.Pressed || build() is not { } c) return;
-            var host = node.GetTree().Root;
-            var mouse = host.GetViewport().GetMousePosition();
-            // A press not from the mouse over the window (dev runs) anchors at the window's centre.
-            if (!node.GetGlobalRect().HasPoint(mouse)) mouse = node.GetGlobalRect().GetCenter();
-            var holder = new Control { MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100, Modulate = new Color(1, 1, 1, 0) };
-            holder.AddChild(c);
-            host.AddChild(holder);
-            shown = holder;
-            Callable.From(() =>
-            {
-                if (!GodotObject.IsInstanceValid(c) || !GodotObject.IsInstanceValid(node) || !node.IsInsideTree()) return;
-                var size = c is UiScreen ui ? new Vector2(ui.Root.Rect.W, ui.Root.Rect.H) * ui.UiScale
-                    : c.Size.X > 0 ? c.Size : c.GetCombinedMinimumSize();
-                float s = c is UiScreen cs ? cs.UiScale : node is UiNode un && un.Screen is { } ns ? ns.UiScale : 1f;
-                // Placed by the manager from the window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
-                holder.Position = TooltipManager.PlaceByWindow(node, size, mouse, s);
-                holder.Modulate = Colors.White;
-            }).CallDeferred();
-        };
-        node.MouseExited += Drop;
-        node.TreeExiting += Drop;
-    }
-
-    /// <summary>
     /// 006ae0d0 / 006ad9e0 end with the box's vf 0x8c (00a515b0: add a child window) over UIGameRoot <paramref name="id"/>
     /// (TUTORIAL_HINT_FLEE_UNIQUE_ID / TUTORIAL_HINT_JOIN_UNIQUE_ID): an empty, zero-sized WindowSimple that only a tutorial
     /// script's hints (NTutorialScript, ActivateTutorialHint) point at; no stock map or script refers to it, so nothing is drawn.

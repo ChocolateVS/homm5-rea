@@ -24,15 +24,16 @@ public static class ClickingTooltip
     sealed class Entry
     {
         public System.Func<Control?>? Build;
-        public System.Func<float> Scale = () => 1f;
+        public System.Func<float>? Scale;
         public Control? Shown;
     }
 
     static readonly ConditionalWeakTable<Control, Entry> Entries = new();
 
     /// <summary>Gives <paramref name="node"/> a clicking tooltip whose window <paramref name="build"/> makes (null = none);
-    /// calling it again replaces the builder.</summary>
-    public static void Set(Control node, System.Func<Control?>? build, System.Func<float> uiScale)
+    /// calling it again replaces the builder. <paramref name="uiScale"/> null = the built window's own scale (a UiScreen's)
+    /// or the owning screen's.</summary>
+    public static void Set(Control node, System.Func<Control?>? build, System.Func<float>? uiScale = null)
     {
         if (!Entries.TryGetValue(node, out var e))
         {
@@ -43,16 +44,29 @@ public static class ClickingTooltip
             node.GuiInput += ev =>
             {
                 if (ev is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
+                node.AcceptEvent();   // the right button is the creator's: it goes no further up
                 Clear();
-                if (!mb.Pressed || entry.Build?.Invoke() is not { } shown) return;
+                if (!mb.Pressed || entry.Build?.Invoke() is not { } c) return;
                 // Above the screen that owns the window (dialogs live in their own canvas layer).
                 Node host = node.GetCanvasLayerNode() is { } layer ? layer : node.GetTree().Root;
-                shown.ZIndex = 100;
-                shown.TopLevel = true;
-                host.AddChild(shown);
-                entry.Shown = shown;
-                // Placed by the manager from the window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
-                shown.Position = TooltipManager.PlaceByWindow(node, shown.CustomMinimumSize, node.GetGlobalTransformWithCanvas() * mb.Position, entry.Scale());
+                // A holder that stays invisible until the window has its size (UiScreens lay out when they enter the tree).
+                var holder = new Control { MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100, TopLevel = true, Modulate = new Color(1, 1, 1, 0) };
+                holder.AddChild(c);
+                host.AddChild(holder);
+                entry.Shown = holder;
+                var mouse = node.GetGlobalTransformWithCanvas() * mb.Position;
+                // A press not from the mouse over the window (dev runs) anchors at the window's centre.
+                if (!node.GetGlobalRect().HasPoint(mouse)) mouse = node.GetGlobalRect().GetCenter();
+                Callable.From(() =>
+                {
+                    if (!GodotObject.IsInstanceValid(holder) || !GodotObject.IsInstanceValid(c) || !node.IsInsideTree()) return;
+                    var size = c is UiScreen ui ? new Vector2(ui.Root.Rect.W, ui.Root.Rect.H) * ui.UiScale
+                        : c.Size.X > 0 ? c.Size : c.GetCombinedMinimumSize();
+                    float s = entry.Scale?.Invoke() ?? (c is UiScreen cs ? cs.UiScale : node is UiNode un && un.Screen is { } ns ? ns.UiScale : 1f);
+                    // Placed by the manager from the window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
+                    holder.Position = TooltipManager.PlaceByWindow(node, size, mouse, s);
+                    holder.Modulate = Colors.White;
+                }).CallDeferred();
             };
             node.MouseExited += Clear;
             node.TreeExiting += Clear;

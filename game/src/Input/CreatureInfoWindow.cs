@@ -398,7 +398,7 @@ public static class CreatureInfoWindow
         {
             string up = def.Upgrades[i - 1];
             if (box.Find(i == 1 ? "ButtonLeft" : "ButtonRight") is not { } btn) continue;
-            H5Reborn.Adventure.AdvDialogs.HoldTooltip(btn, () =>
+            H5Reborn.Ui.ClickingTooltip.Set(btn, () =>
             {
                 var hero = a.Hero >= 0 ? a.State.Hero(a.Hero) : null;
                 return CreatureTooltip.BuildStack(up, 1, a.Engine?.StackInfoValues(new H5.Adventure.State.Stack(up, 1), hero),

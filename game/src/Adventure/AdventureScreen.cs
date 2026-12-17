@@ -2056,7 +2056,7 @@ public partial class AdventureScreen : Control
     void AttachMonsterFaceInfo(UiScreen box, int monster, Stack main, bool several)
     {
         if (box.Find("Face") is not { } face) return;
-        AdvDialogs.HoldTooltip(face, () => several
+        H5Reborn.Ui.ClickingTooltip.Set(face, () => several
             ? (monster >= 0 && monster < Session.Map.Objects.Count ? Interaction.AdvTooltip.MonsterWindow(this, Session.Map.Objects[monster]) : null)
             : CreatureTooltip.BuildStack(main.Creature, main.Count));
     }

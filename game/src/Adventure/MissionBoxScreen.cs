@@ -587,7 +587,7 @@ public sealed partial class MissionBoxScreen : Control
     void StackTip(UiNode cell, Stack?[] army, int slot, HeroState? hero, TownState? town)
     {
         var game = _adv.Session.Game;
-        AdvDialogs.HoldTooltip(cell, () => slot < army.Length && army[slot] is { Count: > 0 } st
+        H5Reborn.Ui.ClickingTooltip.Set(cell, () => slot < army.Length && army[slot] is { Count: > 0 } st
             ? H5Reborn.Combat.CreatureTooltip.BuildStack(st.Creature, st.Count, game.StackInfoValues(st, hero), game.StackInfoMoraleLuck(army, slot, hero, town))
             : null);
     }
@@ -737,7 +737,7 @@ public sealed partial class MissionBoxScreen : Control
                 TownUi.SetPicture(slot, has ? TownUi.CreatureIcon(id) : null);
                 slot.Visible = has;
                 // 005b8a67..005b8a90: the machine's info record 004bd7b0(machine, hero, week) as the clicking tooltip.
-                AdvDialogs.HoldTooltip(slot, () => has ? H5Reborn.Combat.CreatureTooltip.BuildWarMachine(id, _adv.Session.Game.WarMachineInfoValues(h, id)) : null);
+                H5Reborn.Ui.ClickingTooltip.Set(slot, () => has ? H5Reborn.Combat.CreatureTooltip.BuildWarMachine(id, _adv.Session.Game.WarMachineInfoValues(h, id)) : null);
             }
         _viewHeroes[v] = h;
         if (F(v, "BlockA/Cast") is { } cast) _casters[cast] = h;

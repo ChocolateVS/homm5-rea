@@ -26,7 +26,7 @@ public sealed partial class HavenTrainingScreen : CreatureTransformScreen
             {
                 int r = row, slot = i;
                 if (Ui.Find($"armyholder{row}/creature{i}/icon") is { } icon)
-                    AdvDialogs.HoldTooltip(icon, () => RowArmy(r)?[slot] is { Count: > 0 } s ? H5Reborn.Combat.CreatureTooltip.BuildStack(s.Creature, s.Count) : null);
+                    H5Reborn.Ui.ClickingTooltip.Set(icon, () => RowArmy(r)?[slot] is { Count: > 0 } s ? H5Reborn.Combat.CreatureTooltip.BuildStack(s.Creature, s.Count) : null);
             }
     }
 

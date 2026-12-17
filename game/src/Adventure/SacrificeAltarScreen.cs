@@ -28,7 +28,7 @@ public sealed partial class SacrificeAltarScreen : MapBuildingScreen
             // 007b6d30: the slot's icon gets a clicking tooltip (vf 0x74 ← 006b7c80) of a copy of the stack (004bd5d0,
             // with the hero's player, hero vf 0xb0).
             if (Ui.Find($"Creature2_{i + 1:00}/Icon") is { } icon)
-                AdvDialogs.HoldTooltip(icon, () => Hero.Army[slot] is { Count: > 0 } st ? H5Reborn.Combat.CreatureTooltip.BuildStack(st.Creature, st.Count) : null);
+                H5Reborn.Ui.ClickingTooltip.Set(icon, () => Hero.Army[slot] is { Count: > 0 } st ? H5Reborn.Combat.CreatureTooltip.BuildStack(st.Creature, st.Count) : null);
         }
         // 007b6bd0: each view gets its own text (vf 0xc0) joined (0054dfa0) with the related text: "<h1>" / "<body>" first.
         foreach (var (view, id) in new[] { ("DialogCaptionView", "T_SACRIFICE_ALTAR_CAPTION"), ("DialogDescView", "T_SACRIFICE_ALTAR_DESCRIPTION") })
