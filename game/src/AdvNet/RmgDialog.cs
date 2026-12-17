@@ -66,8 +66,15 @@ public partial class RmgDialog : UiScreen
         SetVisible("ProgressPanel", false);     // 0x00799b60 hides ProgressBarBox (vf 0x44(0)); the panel shows while generating
         SetVisible("ProgressBarBox", false);
         if (Find("SaveBtn") is { } save) save.Enabled = false;   // Save.(WindowMSButton).xdb: Enabled false until a map exists
-        // MapNameEdit keeps its empty TextString: 0x00799b60 only looks it up (+0x1a4); 0x00798290 reads it back, and an
-        // empty or invalid name falls back to the pattern name (+0x258) built from the Maps/RMG numbers 0x00798e40 scans.
+        // MapNameEdit keeps its empty TextString: 0x00799b60 only looks it up (+0x1a4); Create fills an empty one with the
+        // MapNamePattern name (RmgMapName), numbered past the Maps/RMG numbers 0x00798e40 scans here.
+        _names = RmgMapName.Patterns.Load(Game.Instance.Xdb);
+        try
+        {
+            _usedNumbers = RmgMapName.Scan(MapTagScan.Scan(Game.Instance.Fs, MapTagScan.UserMapFiles(Game.Instance.Install.Root), 0xffff0000u | CustomMapList.Generated)
+                .Select(e => (e.Name, e.MapXdbPath)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _usedNumbers = new(); }
         Bus.On("create", Generate);
         Bus.On("back", Close);
         Bus.On("save", SaveMap);
@@ -259,6 +266,7 @@ public partial class RmgDialog : UiScreen
         o.Seed = (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() & int.MaxValue) | 1;
         bool minimap = Get(Minimap)?.Checked == true;
         if (_busy) return;
+        bool autoName = FillDefaultName();
         GenerationStarted();
         var fs = Game.Instance.Fs;
         bool sync = _sync;
@@ -284,7 +292,13 @@ public partial class RmgDialog : UiScreen
         {
             _busy = false;
             GenerationFinished();
-            if (e != null) { UiNavigator.ShowOverlay(new MessageNotice(e.Message)); return; }
+            if (e != null)
+            {
+                // 0x00799a65: a failed generation clears the name the screen filled in (+0x3c4 still clear).
+                if (autoName && Find("MapNameEdit") is UiEditLine edit) edit.Value = "";
+                UiNavigator.ShowOverlay(new MessageNotice(e.Message));
+                return;
+            }
             // 0x0079d8b0: the minimap shows the saved map's thumbnailImages, hold 6000 / fade 3000 ms.
             _minimap.SetImages(r!.Value.Minimaps.Select(px => (Texture2D)ImageTexture.CreateFromImage(H5Reborn.Adventure.MapThumbnails.ToImage(px))).ToList(), 6000, 3000);
             _generated = RmgSettings.From(o);
@@ -309,6 +323,30 @@ public partial class RmgDialog : UiScreen
     }
 
     bool _busy, _sync;
+    readonly RmgMapName.Patterns _names;
+    readonly HashSet<int> _usedNumbers;
+    string _fallbackFile = "";   // +0x258, empty until Create names the map
+
+    string MapNameText => (Find("MapNameEdit") as UiEditLine)?.Value ?? "";
+
+    /// <summary>
+    /// Create 0x00799780: with MapNameEdit empty, n = the first number ≥ 1 not used (0x00798110(0)), the edit gets the
+    /// 0x00797b70 name (MaxLength 60, the edit's own cut 0x00c3ee80) and +0x258 the GoodMapFileNamePattern name of n.
+    /// The edit's vf 8 runs its SequienceOnTextChanged (map_name_changed → 0x00798400 sets +0x3c4), so a later Create
+    /// keeps the name; the numbers change only by a save. Returns whether the name was filled.
+    /// </summary>
+    bool FillDefaultName()
+    {
+        if (MapNameText.Length > 0 || Find("MapNameEdit") is not UiEditLine edit) return false;
+        int n = RmgMapName.FirstFree(_usedNumbers);
+        RmgMapName.Row R(int param, string ep) =>
+            Get(param) is { Checked: true } o ? new(true, _names.Internal(ep, o.Value)) : new(false, "");
+        var name = RmgMapName.MapName(_names.MapName, _names.CustomTemplate, Get(Custom)?.Checked == true,
+            R(MapSize, "EP_MAP_SIZE"), R(Levels, "EP_NUMBER_OF_MAP_LEVELS"), R(Monsters, "EP_MONSTER_LEVEL"), R(Players, "EP_NUMBER_OF_PLAYERS"), n);
+        edit.Value = name.Length > edit.MaxLength ? name[..edit.MaxLength] : name;
+        _fallbackFile = RmgMapName.FileName(_names.GoodFileName, n);
+        return true;
+    }
     RmgResult? _result;
     bool _resultMinimap;
     readonly List<(string Name, DateTime Time)> _earlierSaves = new();
@@ -316,22 +354,28 @@ public partial class RmgDialog : UiScreen
     string _guid = "";
 
     /// <summary>
-    /// Save Map (0x00798790 → 0x00798530 → 0x00908da0): the name typed in MapNameEdit, else "RMG Map"; the .h5m goes to
-    /// the install's Maps folder under RmgMapSave.FileName of the name (".1", ".2" … while taken). Each save of the same map
+    /// Save Map (0x00798790 → 0x00798530 → 0x00908da0): the name in MapNameEdit; the .h5m goes to the install's Maps
+    /// folder under RmgMapSave.FileName of the name, else the +0x258 name (".1", ".2" … while taken); with neither the
+    /// exe saves nothing (+0x240 empty), and an empty map name takes the file name. After a save the trailing numbers of
+    /// both join the used set (0x00798420). Each save of the same map
     /// adds its caption files (RmgSaveInfo.Saves; the earlier saves' keep their names and times). Below 10 MB free the save
     /// is refused (NotEnoughDiskSpace texts).
     /// </summary>
     void SaveMap()
     {
         if (_busy || _result == null) return;
-        var name = (Find("MapNameEdit") as UiEditLine)?.Value is { Length: > 0 } typed ? typed : "RMG Map";
+        var name = MapNameText;
+        var file = RmgMapSave.FileName(name) ?? _fallbackFile;
+        if (file.Length == 0) return;
+        if (name.Length == 0) name = file;
         try
         {
             var dir = H5.Core.IO.InstallPath.ResolveOrCombine(Game.Instance.Install.Root, "Maps");
             var now = DateTime.Now;
             var info = new RmgSaveInfo(name, _guid, _resultMinimap, _earlierSaves.Count + 1, _earlierSaves.ToList(), _generatedAt);
-            var path = RmgMapSave.Save(_result, info, new XdbLoader(Game.Instance.Fs), dir, now);
+            var path = RmgMapSave.Save(_result, info, new XdbLoader(Game.Instance.Fs), dir, now, _fallbackFile);
             if (path == null) { UiNavigator.ShowOverlay(new MessageNotice(AdvNetScreens.Text("UI/RMGScreen/NotEnoughDiskSpaceText.txt"))); return; }
+            RmgMapName.AddNumbers(_usedNumbers, file, name);
             _earlierSaves.Add((name, now));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -380,7 +424,7 @@ public partial class RmgDialog : UiScreen
         UiNavigator.CloseOverlay(this);
         if (_generated != null)
         {
-            var name = (Find("MapNameEdit") as UiEditLine)?.Value is { Length: > 0 } typed ? typed : "RMG Map";
+            var name = MapNameText;
             _done(_generated, $"{name} ({_generated.Template})");
         }
     }

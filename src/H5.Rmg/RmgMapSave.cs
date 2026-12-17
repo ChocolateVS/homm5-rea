@@ -138,10 +138,11 @@ public static class RmgMapSave
 
     /// <summary>
     /// The .h5m path: <see cref="FileName"/> of the map name (or <paramref name="fallback"/>, the screen's
-    /// GoodMapFileNamePattern name, when that is invalid) in "Maps/"; while the file exists "&lt;name&gt;.%d.h5m" from 1
+    /// GoodMapFileNamePattern name +0x258 that Create sets, <see cref="RmgMapName.FileName"/>, when that is invalid; with
+    /// both empty the screen saves nothing, 0x00798530) in "Maps/"; while the file exists "&lt;name&gt;.%d.h5m" from 1
     /// (0x00908da0, format 0x00e55a84 ".%d", suffix global 0x00ff7ed0 ".h5m"): an existing map is never overwritten.
     /// </summary>
-    public static string PathFor(string mapsDir, string mapName, string fallback = "rmg_map_001")
+    public static string PathFor(string mapsDir, string mapName, string fallback = "")
     {
         string name = FileName(mapName) ?? fallback;
         string path = Path.Combine(mapsDir, name + ".h5m");
@@ -182,7 +183,7 @@ public static class RmgMapSave
     /// Saves the map: refuses below <see cref="MinFreeBytes"/> free, writes the .h5m with the entries under
     /// Maps/RMG/&lt;GUID&gt;/ and returns its path (null when there was no room).
     /// </summary>
-    public static string? Save(RmgResult r, RmgSaveInfo save, XdbLoader xdb, string mapsDir, DateTime? time = null, string fallback = "rmg_map_001")
+    public static string? Save(RmgResult r, RmgSaveInfo save, XdbLoader xdb, string mapsDir, DateTime? time = null, string fallback = "")
     {
         Directory.CreateDirectory(mapsDir);
         try

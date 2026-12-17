@@ -61,7 +61,7 @@ public sealed class XdbXmlWriter
 }
 
 /// <summary>
-/// What the save adds to a generated map: the map name (screen MapNameEdit, else the MapNamePattern name; 0x00798290),
+/// What the save adds to a generated map: the map name (screen MapNameEdit read back by 0x00798290; Create fills an empty edit with the MapNamePattern name, RmgMapName),
 /// the folder GUID (sRMGProps.RMGguid), the EP_GENERATE_MINIMAP option, and how often the screen has saved this map
 /// (each save 0x00908da0 makes `players` new caption files, numbered on from the earlier ones). <c>Earlier</c>: the name
 /// and time of each earlier save of this map — their caption files stay in the map folder as written then;
