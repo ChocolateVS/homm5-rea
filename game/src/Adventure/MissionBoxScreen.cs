@@ -107,17 +107,17 @@ public sealed partial class MissionBoxScreen : Control
     /// <summary>Dev (`--adventure-open=heroes`): the kingdom tab's hero list.</summary>
     public void ShowHeroesForDev() { _heroes = true; Refresh(); }
 
-    /// <summary>Dev (`--adventure-open=kingdom+ally|building|weekly|face|heroes+machine`): "ally" left-clicks Flag2 of KO_Allies; "machine"
+    /// <summary>Dev (`--adventure-open=kingdom+ally|building|weekly|face|heroes+machine|item`): "ally" left-clicks Flag2 of KO_Allies; "machine"
     /// presses the right button over the first shown war machine slot of the first hero view.</summary>
     public void DevAct(string act)
     {
         if (act == "ally" && _ui.Find("KO_Allies/Flag2") is { } flag)
             flag.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true });
-        else if (act is "building" or "weekly" or "face" && _views.Count > 0)
+        else if (act is "building" or "weekly" or "face" or "item" && _views.Count > 0)
         {
             // `kingdom+building|weekly|face`: the right button held over the first town view's TownBuilding1 / first
             // weekly creature / town face.
-            var w = act switch { "building" => F(_views[0], "TownBuilding1"), "weekly" => F(F(_views[0], "WeeklyCreatures"), "Creature1"), _ => F(_views[0], "TownFace") };
+            var w = act switch { "building" => F(_views[0], "TownBuilding1"), "item" => Enumerable.Range(2, 10).Select(i => F(_views[0], $"BlockA/Item{i}")).FirstOrDefault(n => n is { Visible: true }), "weekly" => F(F(_views[0], "WeeklyCreatures"), "Creature1"), _ => F(_views[0], "TownFace") };
             if (w != null) GetTree().CreateTimer(1.0).Timeout += () =>
             {
                 GD.Print($"[H5] dev right hold {act}: {w.GetGlobalRect()}");
@@ -785,6 +785,7 @@ public sealed partial class MissionBoxScreen : Control
         TownUi.SetPicture(item, e.Icon);
         item.Visible = e.Icon != null;
         item.SetTooltip(null);
+        ClickingTooltip.Set(item, null, () => 1f);
         _skillTips.Remove(item);
         if (e.Icon != null) e.Tip?.Invoke(item);
     }
@@ -817,7 +818,12 @@ public sealed partial class MissionBoxScreen : Control
     }
 
     static (Texture2D?, Action<Control>?) ArtifactEntry(string art) =>
-        (Hero.HeroScreen.ArtifactIcon(art), c => { var (title, info) = ArtifactTooltip.Texts(art, null); ((UiNode)c).SetTooltip(info.Length > 0 ? $"{title}\n{info}" : title); });
+        (Hero.HeroScreen.ArtifactIcon(art), c => ClickingTooltip.Set(c, () =>
+        {
+            // 005b8510 → 00ca6f70 (an SObjCommonTooltip) handed to 005b4200's clicking tooltip creator (006b7c80).
+            var (title, info) = ArtifactTooltip.Texts(art, null);
+            return Interaction.AdvTooltip.CommonObjectWindow(title, info, (c as UiNode)?.Screen?.UiScale ?? 1f);
+        }, () => (c as UiNode)?.Screen?.UiScale ?? 1f));
 
     /// <summary>
     /// 005b8510, abilities lists (hero skills vf 0x17c, perks of a skill vf 0x180, level vf 0x5d): list A element 3 is
@@ -830,7 +836,9 @@ public sealed partial class MissionBoxScreen : Control
     {
         var db = _adv.Session.Db;
         if (Hero.HeroScreen.SpecializationIcon(h) is { } spec)
-            a[3] = (spec, c => ((UiNode)c).SetTooltip(Hero.HeroScreen.SpecializationName(h)));
+            // 005b9d4a..005b9de2: an SObjCommonTooltip (hero vf 0x278 name, vf 0x27c description) as the item's clicking tooltip.
+            a[3] = (spec, c => ClickingTooltip.SetCommon(c, () => Game.Instance.Heroes.TryGetValue(h.DefId, out var def)
+                ? (def.SpecializationName, def.SpecializationDescription, "") : null, () => (c as UiNode)?.Screen?.UiScale ?? 1f));
         var skills = h.Skills.Where(s => (int)s.Mastery > 0).ToList();
         List<string> PerksOf(string skill) => h.Perks.Where(p => db.Perks.TryGetValue(p, out var d) && d.BasicSkill == skill).ToList();
         (Texture2D?, Action<Control>?) Skill(string id, int level) =>

@@ -264,7 +264,11 @@ public sealed partial class Adventure
     /// morale = with HERO_SKILL_ARTIFICIAL_GLORY (vf 0x174(0x80)) max(0, 00bcdd00(week) on machine +0x20, group 0 —
     /// so Hope +1, Balance 0, the group weeks nothing), else 0; luck 0. The name is the record's (+0xc, no count).
     /// The getters are the combat ones (<see cref="BattleSetup.AddWarMachine"/>, AUDIT_COMBAT HERO_SKILL_WAR_MACHINES):
-    /// both read the same hero values. Machine +0x20 is taken as 0 (its writer is not traced).
+    /// both read the same hero values. Machine +0x20 (the base morale, EAX of 00bcdc90; the week is the switched id) is
+    /// always 0: CWarMachine (0x38 bytes, vtables 00e15af4 / 00e15ad4) gets +0x20 = 0 from both constructors — 004bd3f0
+    /// (factory 004bd4a0, called only by the hero's add-machine 00b57246) and 004bdd10 (the loader's) — and otherwise
+    /// only from the save chunk 3 of 00ca9060 (vtable 00e15ad4 slot 3: chunk 2 +0x1c type, 3 +0x20, 4 +0x24), which
+    /// stores what the object had; no vtable slot sets it.
     /// </summary>
     public (int Attack, int Defence, int MinDamage, int MaxDamage, int Health, int BaseHealth, int Initiative, int BaseInitiative, int Shots, int Morale)
         WarMachineInfoValues(HeroState hero, string machineId)
