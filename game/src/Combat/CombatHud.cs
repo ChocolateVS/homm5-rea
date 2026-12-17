@@ -1103,6 +1103,15 @@ public partial class CombatHud : Control
         }
         _resultsPanel = view.Screen;
         AddChild(view.Screen);
+        // Dev `--results-rhold=GROUP:I`: half a second later the right button goes down (and stays) on GROUP's CreatureIcon_I.
+        if (CombatLauncher.ResultsRHold is { } rh && rh.Split(':') is [var group, var idx])
+            GetTree().CreateTimer(0.5, ignoreTimeScale: true).Timeout += () =>
+            {
+                if (view.Screen.Find($"{group}/Units/CreatureIcon_{idx}") is not { } icon || !icon.IsVisibleInTree()) { GD.Print($"[H5] results-rhold: no {group}/{idx}"); return; }
+                var at = icon.GetGlobalRect().GetCenter();
+                GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = at, GlobalPosition = at });
+                GD.Print($"[H5] results-rhold {group}/{idx} at {at}");
+            };
     }
 
     /// <summary>A centred dialog on the original parchment dialog texture.</summary>

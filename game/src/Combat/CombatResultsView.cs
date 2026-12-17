@@ -144,10 +144,27 @@ public sealed class CombatResultsView
             if (k < losses.Count)
             {
                 CombatHud.SetTex(slot, UiResources.Instance.Texture(CombatIcons.Creature(losses[k].CreatureId, false)));
-                res.Find($"{group}/Units/CreatureIcon_{i}/Number")?.SetValue("Number", losses[k].Lost.ToString());
+                // 00580d50: the Number child is shown only for a count of 2 or more (or 1 with the entry's +8 set, which
+                // 005827f0 leaves 0 for creature entries).
+                if (res.Find($"{group}/Units/CreatureIcon_{i}/Number") is { } num)
+                {
+                    num.SetValue("Number", losses[k].Lost.ToString());
+                    num.Visible = losses[k].Lost >= 2;
+                }
                 slot.Visible = true;
+                // 00580d50 at 00580eae: the icon gets a clicking tooltip creator (006b7c80) over its entry's record (+0x14), which
+                // 005827f0 built for a creature entry as an SObjCommonTooltip (00585cb0, vtable 00e1564c) from the creature's
+                // SCreatureVisual (creature record +0xf4, 004bdad0): name = CreatureNameFileRef (+0x44), description =
+                // DescriptionFileRef (+0x5c), no third text; a creature with no visual gets an empty one.
+                string cid = losses[k].CreatureId;
+                ClickingTooltip.SetCommon(slot, () => Game.Instance.Db.Creatures.GetValueOrDefault(cid) is { VisualPath: not null } c
+                    ? (c.Name ?? "", c.Description ?? "", "") : ("", "", ""), () => Screen.UiScale);
             }
-            else slot.Visible = false;
+            else
+            {
+                slot.Visible = false;
+                ClickingTooltip.Set(slot, null);
+            }
         }
         bool left = offset > 0, right = offset < maxOffset;
         if (res.Find($"{group}/UnitsButtons/Left") is { } l) l.Enabled = left;

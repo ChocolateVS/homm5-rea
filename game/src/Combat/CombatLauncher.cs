@@ -17,6 +17,8 @@ public static class CombatLauncher
     public static bool QuitWhenDone;
     /// <summary>`--results-screenshot=PATH`: saves the screen once the results are shown.</summary>
     public static string? ResultsScreenshot;
+    /// <summary>`--results-rhold=GROUP:I`: holds the right button on the results list icon GROUP/Units/CreatureIcon_I (LostUnits / DestroyedUnits).</summary>
+    public static string? ResultsRHold;
     /// <summary>`--fake-mouse=x,y`: hover as if the mouse were there, drawing the cursor in-frame (screenshots).</summary>
     public static Vector2? FakeMouse;
     /// <summary>`--skip-tactics`: the local player ends the tactics phase immediately.</summary>
@@ -202,6 +204,7 @@ public static class CombatLauncher
             HeroAfterScreenshot = (int.Parse(v[..colon]), v[(colon + 1)..]);
             return true;
         }
+        if (arg.StartsWith("--results-rhold=")) { ResultsRHold = arg["--results-rhold=".Length..]; return true; }
         if (arg.StartsWith("--results-screenshot=")) { ResultsScreenshot = arg["--results-screenshot=".Length..]; return true; }
         if (arg.StartsWith("--combat-speed="))
         {
