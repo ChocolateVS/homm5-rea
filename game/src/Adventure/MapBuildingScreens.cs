@@ -120,6 +120,8 @@ public sealed partial class HillFortScreen : MapBuildingScreen
             if (icon != null) icon.Visible = s is { Count: > 0 };
             TownUi.SetPicture(icon, s is { Count: > 0 } ? TownUi.CreatureIcon(s.Creature) : null);
             (icon?.FindChild("Text", false, false) as UiNode)?.SetValue("NumberOfCreatures", s?.Count.ToString() ?? "");
+            // 006d41f0 (at 006d43ed): the stack's icon gets its creature record (004bd5d0) as the clicking tooltip.
+            if (icon != null) H5Reborn.Combat.CreatureTooltip.SetArmySlot(icon, () => game, () => Hero.Army, i, () => Hero);
             if (Ui.Find($"FortHill/creaturesholder/creature{i + 1}/button") is not { } b) continue;
             var (status, upgrade, cost) = game.HillFortSlotState(Fort, Me, s);
             bool upgraded = s != null && IsUpgraded(s.Creature);
@@ -294,6 +296,11 @@ public static class UpgradeChooser
             if (target == null) continue;
             string name = Game.Instance.Db.Creatures.TryGetValue(target, out var td) ? td.Name : target;
             icon?.SetTooltip($"{name}<br>{costLabel} {MapBuildingScreen.CostText(cost)}");
+            // 0065fb60 (at 00660291 / 006602df): each upgrade's icon (+0x108 / +0x10c) also gets the creature record of
+            // the upgraded stack (004bd5d0 over the item's +0x128..+0x130) as its clicking tooltip. GAP: those three
+            // record arguments (army / hero / week) are not traced — the upgraded creature's own values are shown.
+            string upgraded = target;
+            if (icon != null) H5Reborn.Ui.ClickingTooltip.Set(icon, () => H5Reborn.Combat.CreatureTooltip.BuildStack(upgraded, count));
             int upgrade = u;
             void Choose()
             {

@@ -238,6 +238,10 @@ public sealed partial class TownHireScreen : TownSubScreen
                 btn.Visible = cr != null;
                 if (cr == null) continue;
                 TownUi.SetPicture(btn, TownUi.CreatureIcon(cr));
+                // 006db2e0 (at 006db649): the creature's window gets the record of a one-creature stack (004bd550 →
+                // 004bd5d0 with no army / hero) as its clicking tooltip.
+                string tipCreature = cr;
+                ClickingTooltip.Set(btn, () => Combat.CreatureTooltip.BuildStack(tipCreature, 1));
                 (btn.FindChild("text", false, false) as UiNode)?.SetValue("value", Pool(i).ToString());
             }
             PlaceFrame(Ui.Find($"{item}/creature_upgrade_selection"), Ui.Find($"{item}/{Columns[0]}"), Ui.Find($"{item}/{Columns[_column[tier - 1]]}"), ref _frameBase[i]);
@@ -245,7 +249,7 @@ public sealed partial class TownHireScreen : TownSubScreen
             def?.SetText(UiResources.Instance.Text(Item + "definition.txt"));
             def?.SetValue("count", Pool(i).ToString());
             def?.SetValue("growth", G.WeeklyGrowthOf(Owner.Town, tier).ToString());
-            def?.SetTooltip(GrowthTooltip(G.GrowthOf(Owner.Town, tier), 0));
+            if (def != null) GrowthClickingTooltip(def, () => GrowthTooltip(G.GrowthOf(Owner.Town, tier), 0));
             // Dev (screenshots): `--hire-dev-growth-tooltip` shows the first row's growth tooltip next to it.
             if (i == 0 && _devTip == null && def != null && OS.GetCmdlineUserArgs().Contains("--hire-dev-growth-tooltip"))
             {
@@ -322,6 +326,11 @@ public sealed partial class TownHireScreen : TownSubScreen
     /// T_CARAVAN_DAYS_TRAVEL when the days are above 0.
     /// </summary>
     Control? _devTip;
+
+    /// <summary>The growth record as the definition's clicking tooltip (006b7c80 → vf 0x74; no hover text in this branch).
+    /// GAP: drawn in the hover tooltip's window (StockTooltip), not SIMPLE_TEXT_TOOLTIP (UI/Tooltips/SimpleTextTooltip).</summary>
+    void GrowthClickingTooltip(UiNode def, Func<string> markup) =>
+        ClickingTooltip.Set(def, () => StockTooltip.Build(markup(), Ui.UiScale), () => Ui.UiScale);
 
     static string GrowthTooltip(H5.Adventure.Engine.TownGrowth g, int days)
     {

@@ -127,7 +127,10 @@ public sealed partial class FavoredEnemyScreen : TownSubScreen
                 if (h != null)
                 {
                     TownUi.SetPicture(icon, TownUi.HeroFace(h, large: false));
-                    icon.SetTooltip(TownUi.Text(Dir + "HeroIconTooltip.(Text).txt").Replace("<value=val>", h.Name));
+                    // 00647cb0 (at 00647d49): the icon's clicking tooltip is the hero's own record (hero vf 0x24(0, hero vf 0)),
+                    // the map's hero window; the hover text stays the data's HeroIconTooltip ("<value=val>" is never filled).
+                    var hero = h;
+                    ClickingTooltip.Set(icon, () => H5Reborn.Interaction.AdvTooltip.OwnObjectWindow(Owner.Adv, hero, null));
                 }
             }
             var list = _lists[p];

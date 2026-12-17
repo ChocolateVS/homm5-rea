@@ -401,7 +401,12 @@ public partial class HeroScreen : Control
 
         foreach (var (window, has, machine) in new[] { ("Ballista", h.Ballista, "WAR_MACHINE_BALLISTA"), ("FirstAidTent", h.FirstAidTent, "WAR_MACHINE_FIRST_AID_TENT"), ("AmmoCart", h.AmmoCart, "WAR_MACHINE_AMMO_CART") })
             if (Find(panel, $"Army/WarMachinesStacks/{window}") is { } wm)
+            {
                 TownUi.SetPicture(wm.FindChild("Pic", true, false) as Control, has ? TownUi.CreatureIcon(machine) : null);
+                // 006c3220 (at 006c355b / 006c3581): a machine's slot gets its info record 004bd7b0(machine, hero, week) as
+                // the clicking tooltip.
+                ClickingTooltip.Set(wm, () => has ? Combat.CreatureTooltip.BuildWarMachine(machine, _adv.Session.Game.WarMachineInfoValues(h, machine)) : null);
+            }
 
         // Paper doll and backpack.
         RefreshArtifacts(panel);

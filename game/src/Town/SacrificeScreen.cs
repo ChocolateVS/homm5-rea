@@ -30,7 +30,30 @@ public sealed partial class SacrificeScreen : TownSubScreen
             {
                 int r = row, slot = i;
                 if (Ui.Find($"Creature{row}_{i + 1:00}/SacrificeBtn") is { } b) b.Clicked += _ => Sacrifice(r, slot);
+                // 0064e860 (at 0064ebe7) / Dungeon 0064f5b0 (at 0064f665) / Inferno 00656df0 (at 00656ea5): a stack's icon gets
+                // its creature record (004bd5d0 over the row's army, week = army vf 0xb0) as the clicking tooltip.
+                if (Ui.Find($"Creature{row}_{i + 1:00}/Icon") is { } icon)
+                    H5Reborn.Combat.CreatureTooltip.SetArmySlot(icon, () => Owner.Session.Game, () => RowArmy(r), slot, () => RowHero(r), () => Owner.Town);
             }
+        if (growth)
+        {
+            // Dungeon 0064f520 (at 0064f583): the row hero's icon gets the hero's own record (hero vf 0x24(0, hero vf 0)),
+            // the map's hero window.
+            for (int row = 1; row <= 2; row++)
+                if (Ui.Find($"Hero{row}") is { } face)
+                {
+                    int r = row;
+                    ClickingTooltip.Set(face, () => RowHero(r) is { } h ? H5Reborn.Interaction.AdvTooltip.OwnObjectWindow(Owner.Adv, h, null) : null);
+                }
+            // 0064f800 (at 0064f929): a growth panel's icon gets the record of one of its creature (004bd550 → 004bd5d0).
+            for (int k = 1; k <= 2; k++)
+                if (Ui.Find($"GrowthPanel_{k}/Icon") is { } gi)
+                {
+                    string dwelling = k == 1 ? "TB_DWELLING_2" : "TB_DWELLING_3";
+                    ClickingTooltip.Set(gi, () => Owner.Session.Db.Building(Owner.Town.Type, dwelling, 1)?.Creature is { } c
+                        ? H5Reborn.Combat.CreatureTooltip.BuildStack(c, 1) : null);
+                }
+        }
         // Caption and description: the pit building's name and description (TODO(exe): source of the texts).
         string building = growth ? H5.Adventure.Engine.Adventure.RitualPit : H5.Adventure.Engine.Adventure.SacrificialPit;
         if (TownData.Defs(owner.Session.Db, owner.Town).FirstOrDefault(d => d.Type == building) is { } def)

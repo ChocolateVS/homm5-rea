@@ -199,6 +199,9 @@ public sealed partial class TownHireScreen
             btn.Visible = cr != null;
             if (cr == null) continue;
             TownUi.SetPicture(btn, TownUi.CreatureIcon(cr));
+            // 006db6b0 → 006db2e0 (at 006db649): the one-creature record (004bd550 → 004bd5d0) as the clicking tooltip.
+            string tipCreature = cr;
+            ClickingTooltip.Set(btn, () => Combat.CreatureTooltip.BuildStack(tipCreature, 1));
             (btn.FindChild("text", false, false) as UiNode)?.SetValue("value", pool.ToString());
             int row = i, col = c;
             // 006def90 → 006de370: only a different column resets the dial to its maximum; the double click (006d8a40)
@@ -226,7 +229,7 @@ public sealed partial class TownHireScreen
         string? tip = r.IsTown && G.S.Town(r.Source) is { } src ? GrowthTooltip(G.GrowthOf(src, r.Tier), r.Days)
             : !r.IsTown && r.Creatures[0] is { } dc && Game.Instance.Db.Creatures.TryGetValue(dc, out var dcd)
                 ? GrowthTooltip(new H5.Adventure.Engine.TownGrowth(dcd.WeeklyGrowth, 0, 0, 0, 0, 0, 0, 0), r.Days) : null;
-        if (tip != null) def?.SetTooltip(tip);
+        if (tip != null && def != null) GrowthClickingTooltip(def, () => tip);
         // Dev (screenshots): `--hire-dev-growth-tooltip` shows the first caravan row's growth tooltip next to it.
         if (i == 0 && def != null && tip != null && OS.GetCmdlineUserArgs().Contains("--hire-dev-growth-tooltip"))
         {

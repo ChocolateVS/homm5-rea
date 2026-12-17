@@ -24,6 +24,10 @@ public sealed partial class UpgradeCreaturesScreen : TownSubScreen
             {
                 int r = row, slot = i;
                 if (Ui.Find($"armyholder{row}/creature{i}/button") is { } b) b.Clicked += _ => OpenChoice(r, slot);
+                // 00661340 (at 00661a51): a stack's icon gets its creature record (004bd5d0 over the row's army) as the
+                // clicking tooltip; an empty slot's is cleared (vf 0x74(0)).
+                if (Ui.Find($"armyholder{row}/creature{i}/icon") is { } icon)
+                    H5Reborn.Combat.CreatureTooltip.SetArmySlot(icon, () => Owner.Session.Game, () => RowArmy(r), slot, () => RowHero(r), () => Owner.Town);
             }
         // Dev: H5_TOWN_UPGRADE_CHOICE=<garrison slot> opens that stack's choose-upgrade item (screenshots).
         if (int.TryParse(System.Environment.GetEnvironmentVariable("H5_TOWN_UPGRADE_CHOICE"), out int dev))

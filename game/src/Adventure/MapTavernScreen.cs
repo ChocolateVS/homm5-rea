@@ -292,6 +292,9 @@ public static class TavernHeroView
             var st = army != null && i < army.Length ? army[i] : null;
             bool has = st is { Count: > 0 };
             TownUi.SetPicture(slot?.FindChild("Pic", true, false) as Control, has ? TownUi.CreatureIcon(st!.Creature) : null);
+            // 00638fea: a slot with a stack gets its creature record (004bd5d0) as the clicking tooltip. GAP: the record's
+            // hero / week arguments (00638d90 +0xc, param 3 / 4) are not traced — the creature's own values are shown.
+            if (slot != null) H5Reborn.Combat.CreatureTooltip.SetArmySlot(slot, () => null, () => army, i, () => null);
             if (slot?.FindChild("Text", true, false) is UiNode txt)
             {
                 txt.Visible = has;

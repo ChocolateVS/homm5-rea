@@ -14,7 +14,7 @@ namespace H5Reborn.Ui;
 /// it, for a perk "Provided by:" (AbilityText) with its prerequisites for the hero's class, or its basic skill
 /// when there are none. Each list entry is the Skill template: icon + name, formatted Learned / NotLearned by
 /// whether the hero has it (param_4 vfunc +0x174).
-/// Placement: <see cref="TooltipManager.PlaceByWindow"/> (the creator's anchor is the window it is attached to).
+/// Placement: <see cref="ClickingTooltip"/> (the creator's anchor is the window it is attached to).
 /// GAP: rows are not re-centred under the list; the width for a list narrower than the Name row is ours.
 /// </summary>
 public static class HeroSkillTooltip
@@ -22,24 +22,10 @@ public static class HeroSkillTooltip
     const string Window = "UI/Tooltips/HeroSkills/HeroSkills.(WindowGathering).xdb";
     const string SkillsTable = "GameMechanics/RefTables/Skills.xdb";
 
-    /// <summary>Shows the tooltip for <paramref name="skillId"/> while the right button is held on <paramref name="node"/>.</summary>
-    public static void Attach(Control node, Func<(string SkillId, int Level, HeroState Hero)> what)
-    {
-        Control? shown = null;
-        node.GuiInput += e =>
-        {
-            if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Right } mb) return;
-            shown?.QueueFree();
-            shown = null;
-            if (!mb.Pressed) return;
-            var (id, level, hero) = what();
-            var host = node.GetTree().Root;
-            shown = Build(id, level, hero, node, node.GetGlobalTransformWithCanvas() * mb.Position);
-            host.AddChild(shown);
-        };
-        node.MouseExited += () => { shown?.QueueFree(); shown = null; };
-        node.TreeExiting += () => { shown?.QueueFree(); shown = null; };
-    }
+    /// <summary>The clicking tooltip (<see cref="ClickingTooltip"/>) of <paramref name="what"/> on <paramref name="node"/>;
+    /// none while the id is empty.</summary>
+    public static void Attach(Control node, Func<(string SkillId, int Level, HeroState Hero)> what) =>
+        ClickingTooltip.Set(node, () => what() is var (id, level, hero) && id.Length > 0 ? Build(id, level, hero) : null);
 
     static System.Xml.Linq.XElement? Item(string id) =>
         Game.Instance.Xdb.Load(SkillsTable).Root?.Element("objects")?.Elements("Item").FirstOrDefault(i => (string?)i.Element("ID") == id)?.Element("obj");
@@ -78,7 +64,7 @@ public static class HeroSkillTooltip
     static bool Has(HeroState hero, string id) =>
         hero.Skills.Any(s => s.SkillId == id) || hero.Perks.Contains(id);
 
-    static Control Build(string id, int level, HeroState hero, Control source, Vector2 mouse)
+    static Control Build(string id, int level, HeroState hero)
     {
         var screen = new UiScreen(Window) { MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100 };
         // The gathering has no size of its own (data Size 0, margins 0 / 0 / 12 / 12): its arrange (00ac0690) takes the
@@ -116,16 +102,6 @@ public static class HeroSkillTooltip
                     });
             }
         }
-        // Placed by the manager from the source window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
-        screen.Modulate = new Color(1, 1, 1, 0);
-        screen.Ready += () => Callable.From(() =>
-        {
-            if (!GodotObject.IsInstanceValid(source) || !source.IsInsideTree()) return;
-            var root = screen.Root.Rect;
-            float s = screen.UiScale;
-            screen.Position = TooltipManager.PlaceByWindow(source, new Vector2(root.W, root.H) * s, mouse, s) - new Vector2(root.X, root.Y) * s;
-            screen.Modulate = Colors.White;
-        }).CallDeferred();
         return screen;
     }
 }

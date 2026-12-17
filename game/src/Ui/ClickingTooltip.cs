@@ -64,7 +64,9 @@ public static class ClickingTooltip
                         : c.Size.X > 0 ? c.Size : c.GetCombinedMinimumSize();
                     float s = entry.Scale?.Invoke() ?? (c is UiScreen cs ? cs.UiScale : node is UiNode un && un.Screen is { } ns ? ns.UiScale : 1f);
                     // Placed by the manager from the window's rect (006b7630 → 00885cb0), see TooltipManager.PlaceByWindow.
-                    holder.Position = TooltipManager.PlaceByWindow(node, size, mouse, s);
+                    // A UiScreen draws its root at the root's own rect position: the placed box is the root's.
+                    var origin = c is UiScreen ur ? new Vector2(ur.Root.Rect.X, ur.Root.Rect.Y) * ur.UiScale : Vector2.Zero;
+                    holder.Position = TooltipManager.PlaceByWindow(node, size, mouse, s) - origin;
                     holder.Modulate = Colors.White;
                 }).CallDeferred();
             };

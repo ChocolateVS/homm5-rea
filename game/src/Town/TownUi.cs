@@ -156,6 +156,13 @@ public sealed class ArmySlots
         {
             var army = ArmyOf(v);
             var stack = army != null && v.Slot < army.Length ? army[v.Slot] : null;
+            // Town 00615d10 (at 00615e15) / hero screen 006c3220 (at 006c33cb): a slot holding a stack gets its creature
+            // record as the clicking tooltip (004bd5d0 over the row's army, week = army vf 0xb0). Set here: the town
+            // rebinds its views (hero / town / slot) on refresh.
+            var view = v;
+            CreatureTooltip.SetArmySlot(v.Node, () => Engine?.Invoke(), () => ArmyOf(view), v.Slot,
+                () => view.Snapshot ?? (view.Hero >= 0 ? _infoState?.Hero(view.Hero) : null),
+                () => view.Town != -1 ? _infoState?.Town(view.Town) : null);
             // The 'Pic' window is hidden in the data and shown by code when the slot holds a stack.
             v.PicHost.Visible = stack is { Count: > 0 } && !(_dnd is { Dragging: true } && _dnd.Source == v);
             TownUi.SetPicture(v.PicHost, stack is { Count: > 0 } ? TownUi.CreatureIcon(stack.Creature) : null);
