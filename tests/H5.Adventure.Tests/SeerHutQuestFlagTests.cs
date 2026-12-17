@@ -340,4 +340,16 @@ public class SeerHutQuestFlagTests(Fixture f)
         }
         finally { (q.Objective.Kind, q.Objective.Parameters) = (kind, prm); }
     }
+    [Fact]
+    public void ArmyQuestItemShowsTheHashMapsFirstPair()
+    {
+        // 00b43370 → 00c44170: the first node of the SGI hash_map (13 buckets, key mod 13, new nodes at the bucket's head).
+        string[] P(params int[] v) => v.Select(x => x.ToString()).ToArray();
+        Assert.Equal<(int, int)?>((14, 5), Engine.Adventure.ArmyShownPair(P(27, 3, 14, 5)));          // 27 % 13 = 1 = 14 % 13: the later at the head
+        Assert.Equal<(int, int)?>((13, 2), Engine.Adventure.ArmyShownPair(P(40, 1, 13, 2)));          // bucket 0 before bucket 1
+        Assert.Equal<(int, int)?>((40, 9), Engine.Adventure.ArmyShownPair(P(40, 1, 40, 9, 41, 1)));   // a repeated creature replaces its count in place
+        Assert.Null(Engine.Adventure.ArmyShownPair(P(180, 1, 5, -1)));                    // no valid pair
+        // A 14th pair grows the map to 29 buckets (00b62030), re-bucketing by id mod 29: 29 % 29 = 0 comes first.
+        Assert.Equal<(int, int)?>((29, 1), Engine.Adventure.ArmyShownPair(P(1, 1, 2, 1, 3, 1, 4, 1, 5, 1, 6, 1, 7, 1, 8, 1, 9, 1, 10, 1, 11, 1, 12, 1, 14, 1, 29, 1)));
+    }
 }

@@ -26,7 +26,7 @@ public sealed partial class Adventure
         return q.Objective.Kind switch
         {
             "OBJECTIVE_KIND_OBTAIN_ARTIFACT" => ("artifact", Db.EnumName("ArtifactEffect", P(0)), 1, null),
-            "OBJECTIVE_KIND_ASSEMBLE_ARMY" => ("army", Db.EnumName("CreatureType", P(0)), Math.Max(1, P(1)), null),
+            "OBJECTIVE_KIND_ASSEMBLE_ARMY" => ArmyShownPair(p) is var (c, n) ? ("army", c != 0 ? Db.EnumName("CreatureType", c) : null, n, null) : ("army", null, 0, null),
             "OBJECTIVE_KIND_COLLECT_RESOURCES" => ("resources", null, 1 < p.Count && int.TryParse(p[1], out int amt) ? amt : 1, P(0).ToString()),   // 00b44ab0: amount default 1
             "OBJECTIVE_KIND_ADVANCE_HEROES" => ("level", null, P(1), Str(2)),
             "OBJECTIVE_KIND_DEFEAT_NEUTRALS" => ("neutrals", null, 1, Str(0)),
@@ -36,6 +36,40 @@ public sealed partial class Adventure
             "OBJECTIVE_KIND_KILL_CREATURES" => ("kill", P(0) != 0 ? Db.EnumName("CreatureType", P(0)) : null, P(1), null),
             _ => ("unknown", null, 0, null),
         };
+    }
+
+    /// <summary>
+    /// The (creature, count) pair the quest item shows for ASSEMBLE_ARMY: its info getter 00b43370 takes the first node
+    /// of the requirement map (00c44170: the first non-empty bucket's head). The map is an SGI hash_map (ctor 006fa080:
+    /// next_prime(10) buckets from the table 00e0c020 — 13, 29, 53, 97, 193, …; 0049d010 finds the key, else 00b8e060
+    /// resizes (00b62030: when the element count + 1 exceeds the buckets, to next_prime(count + 1), moving every node,
+    /// bucket by bucket from its head, to the head of its new bucket) and puts the new node at its bucket's head; the
+    /// bucket is the creature id mod the bucket count). Null when no pair is valid (the box then shows the riddle item).
+    /// </summary>
+    public static (int Creature, int Count)? ArmyShownPair(IReadOnlyList<string> p)
+    {
+        int[] primes = { 13, 29, 53, 97, 193, 389, 769, 1543 };
+        var buckets = new List<List<(int C, int N)>>();
+        for (int i = 0; i < 13; i++) buckets.Add(new());
+        int count = 0;
+        for (int i = 0; i + 1 < p.Count; i += 2)
+        {
+            if (!int.TryParse(p[i], out int c) || !int.TryParse(p[i + 1], out int n) || c is < 0 or >= 180 || n < 0) continue;
+            var b = buckets[c % buckets.Count];
+            int at = b.FindIndex(x => x.C == c);
+            if (at >= 0) { b[at] = (c, n); continue; }
+            if (count + 1 > buckets.Count && primes.First(x => x >= count + 1) is int np && np > buckets.Count)
+            {
+                var nb = new List<List<(int C, int N)>>();
+                for (int i2 = 0; i2 < np; i2++) nb.Add(new());
+                foreach (var old in buckets) foreach (var e in old) nb[e.C % np].Insert(0, e);
+                buckets = nb;
+            }
+            buckets[c % buckets.Count].Insert(0, (c, n));
+            count++;
+        }
+        foreach (var b in buckets) if (b.Count > 0) return b[0];
+        return null;
     }
 
     /// <summary>
