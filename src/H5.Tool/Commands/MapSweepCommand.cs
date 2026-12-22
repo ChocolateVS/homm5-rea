@@ -29,6 +29,9 @@ sealed class MapSweepCommand : ICommand
     /// (heroes + town garrisons, Adventure.ArmyPower), gold. A before/after measurement of AI changes.</summary>
     static bool Stats;
 
+    /// <summary>--profile: one line per computer turn (day, player, ms, phase calls, the slowest phases), for finding slow AI turns.</summary>
+    static bool Profile;
+
     public int Run(ToolContext ctx, string[] args)
     {
         var pos = args.Where(a => !a.StartsWith('-')).ToArray();
@@ -39,6 +42,7 @@ sealed class MapSweepCommand : ICommand
         Trace = args.Contains("--trace");
         EveryMap = args.Contains("--every-map");
         Stats = args.Contains("--stats");
+        Profile = args.Contains("--profile");
         if (args.Contains("--worker")) return WorkerMain(ctx, days, seed, mode);
 
         int jobs = Opt(args, "--jobs=", 4);
@@ -106,6 +110,7 @@ sealed class MapSweepCommand : ICommand
             foreach (var a in new[] { "map-sweep", days.ToString(), seed.ToString(), "--mode=" + mode, "--worker" }) psi.ArgumentList.Add(a);
             if (EveryMap) psi.ArgumentList.Add("--every-map");
             if (Stats) psi.ArgumentList.Add("--stats");
+            if (Profile) psi.ArgumentList.Add("--profile");
             psi.Environment["H5_GAME_DIR"] = root;
             _p = Process.Start(psi)!;
             _out = new BlockingQueueReader(_p.StandardOutput);
@@ -249,6 +254,8 @@ sealed class MapSweepCommand : ICommand
             stage = "new game";
             if (Stats) foreach (var p in setup.Players) p.Human = false;
             var (g, _) = Adventure.Engine.Adventure.NewGame(db, map, setup);
+            if (Trace) foreach (var h in g.S.Heroes.Where(h => h.Alive && h.Owner >= 0))
+                    Console.Error.WriteLine($"start hero p{h.Owner + 1} {h.DefId}: {string.Join(", ", H5.Adventure.State.Army.Live(h.Army).Select(s => $"{s.Count} {s.Creature}"))}");
             stage = "script start";
             // A generated map starts its scripts like any map, from RMGTemp/CurrentMap/map.xdb (MapFiles.Generated); it has
             // no MapScript, so network / hot-seat runs start none unless ScriptsOnEveryMap (AdventureScripting.StartupRuns).
@@ -315,7 +322,20 @@ sealed class MapSweepCommand : ICommand
                 if (Stats && g.S.Day != statDay) { statDay = g.S.Day; StatLines(g, stats); }
                 for (int guard = 0; host != null && host.World.GameBlocked && guard < 3000; guard++) host.Tick();
                 if (g.Current.Human) bot.PlayTurn(g, seed * 1000003UL + (ulong)turns);
-                else ai.PlayTurn(g, seed * 1000003UL + (ulong)turns);
+                else if (!Profile) ai.PlayTurn(g, seed * 1000003UL + (ulong)turns);
+                else
+                {
+                    var phaseMs = new Dictionary<H5.Adventure.AI.AiPhase, (double Ms, int Calls)>();
+                    H5.Adventure.AI.AdventureAiTurn.PhaseTimer = (ph, ms) => { var (m, n) = phaseMs.GetValueOrDefault(ph); phaseMs[ph] = (m + ms, n + 1); };
+                    int pd = g.S.Day, pp = g.S.CurrentPlayer + 1;
+                    var t0 = Stopwatch.GetTimestamp();
+                    ai.PlayTurn(g, seed * 1000003UL + (ulong)turns);
+                    H5.Adventure.AI.AdventureAiTurn.PhaseTimer = null;
+                    var line = $"prof day {pd} p{pp}: {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0} ms, {phaseMs.Values.Sum(v => v.Calls)} phase calls; " +
+                               string.Join(", ", phaseMs.OrderByDescending(k => k.Value.Ms).Take(4).Select(k => $"{k.Key} {k.Value.Ms:F0} ms/{k.Value.Calls}"));
+                    stats.Add(line);
+                    Console.Error.WriteLine(line);
+                }
                 host?.Tick(20);
                 turns++;
             }

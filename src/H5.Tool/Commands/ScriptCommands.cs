@@ -65,7 +65,18 @@ sealed class ScriptRunCommand : ICommand
         "has no army [Maps/Scenario/A1C1M2/A1C1M2_MapScript.lua:648 in IsObjectGuarded]",
     };
 
-    internal static bool IsStockError(string e) => StockErrors.Any(e.Contains) || IsFractionalMineGuard(e) || IsCalledCallbackResult(e);
+    internal static bool IsStockError(string e) => StockErrors.Any(e.Contains) || IsFractionalMineGuard(e) || IsCalledCallbackResult(e) || IsStartArmySwapOfNothing(e);
+
+    /// <summary>
+    /// MMH55's start-army swap (H55_MakeStartArmy / H55_MakeStartArmyNeutral, specialist branch) removes
+    /// GetHeroCreatures(hero, base creature of the swap tier) creatures; when the start hero holds none (a map-placed
+    /// army such as A2M11's Pelt with Zombies, or a specialist whose start stacks are of another tier, A1M9) the count is
+    /// 0 and RemoveHeroCreatures (0x005c64a0: count must be &gt; 0) fails with "Quantity cannot be negative", in the exe as
+    /// here (docs/mmh55/SCRIPTS.md §5, start army follow-up).
+    /// </summary>
+    static bool IsStartArmySwapOfNothing(string e) =>
+        e.Contains("Quantity cannot be negative") &&
+        (e.Contains("/scripts/H55-Core.lua:3616 in H55_MakeStartArmy]") || e.Contains("/scripts/H55-Core.lua:3636 in H55_MakeStartArmyNeutral]"));
 
     /// <summary>
     /// A MessageBox / QuestionBox callback that is itself a call, e.g. MMH55's

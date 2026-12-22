@@ -248,7 +248,9 @@ CREATURE_UNKNOWN, so the base creature, and the specialists' own stacks (table 0
 (H55-Core.lua 3616: RemoveHeroCreatures of the swap tier's creature): A2M11 is Pelt's map-placed army (above); on A1M9 the
 start heroes with a tier 1..3 specialisation creature (Mardigo footmen, Urunir witches) get only NumSuchStacks_SpecTierN
 stacks of it from 00b57de0 — the stock exe gives them the same, so the swap removes 0 there too (the hero is inferred from
-the spec-branch line and the map's heroes; the harness still counts both as ours).
+the spec-branch line and the map's heroes). Since 2026-12-17 the harness counts both as stock (ScriptRunCommand
+`IsStartArmySwapOfNothing`: "Quantity cannot be negative" at H55-Core.lua 3616 / 3636; 0x005c64a0 re-read: `0 < count`
+or the error), so `map-sweep --only=Multiplayer/A2M11 --stats` reports OK (+1 the exe raises too).
 
 **Map sweep (2026-12-02)**: `h5tool map-sweep [days=3] [seed=1] [--jobs=4] [--timeout=180] [--mode=game|hotseat|network]
 [--only=<id part>]` (opt-in, slow; run once per data set with H5_GAME_DIR) starts every catalogue map the way the game does
