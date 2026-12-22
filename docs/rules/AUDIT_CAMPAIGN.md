@@ -271,7 +271,7 @@ Raelag — the exe would break the same way). A1C1M5 / A1C3M4 blocked, as read a
 | A1C3M2 | Won d1 | — |
 | A1C3M3 | Won d11 | — |
 | A1C3M4 | Stuck d16 blocked by scripts | — |
-| A1C3M5 | Exception (ArgumentException: a dictionary key added twice) | — |
+| A1C3M5 | Won d37 | — |
 | A2C0M0 | Won d4 | Won d4 |
 | A2C1M1 | Won d19 | Won d16 |
 | A2C1M2 | Won d31 | Won d23 |
@@ -313,10 +313,13 @@ Raelag — the exe would break the same way). A1C1M5 / A1C3M4 blocked, as read a
 | C5M4 | Won d9 | — |
 | C5M5 | Won d41 | — |
 | C6M1 | Won d5 | — |
-| C6M2 | Stuck d70 action limit | — |
+| C6M2 | Won d34 | — |
 | C6M3 | Won d17 | — |
 | C6M4 | Stuck d48 action limit | — |
-| C6M5 | Lost d2 failed prim4 | — |
+| C6M5 | Won d3 | — |
+
+mmh: 50 of 60 won
+stock: 14 of 15 won
 
 campaigns9 (engine first, from the action-limit list above): C1M5 — `PrisonedHero` is a pointer field like GarrisonHero:
 an href to an AdvMapHero record in a file of its own (Isabell.xdb) is read, so the prison holds Isabell (test
@@ -411,6 +414,12 @@ reserve one; ours matches heroes by shared id as well (`HeroByName`). GAP: port 
 +0xec, unregistered when empty) — HeroState.Name is the display name, so this needs a script-name field. A1C2M4: the
 MoveHeroRealTime walker (+0x10 of command 00e0d730) is not the hero's +0x1c interface (vf 0x18 there = 00b4ccf0, Knowledge);
 the walker's class and step rate stay GAP.
+The table above is the campaigns13 sweep (2026-12-17, main 704eebc5, both data sets, compared with campaigns11): MMH55 50 of 60
+won (was 47: C6M5 won day 3 — the engine fix, fortifications as script units, no teleport in its path to the win; C6M2 won day
+34 and A1C3M5 won day 37 — driver fixes), stock 14 of 15, no regression. Not won, classified: engine — A1C2M4 (MoveHeroRealTime
+walker, GAP); driver — C6M4 (region order, fixed after the sweep: a0d89916), C5M1 (action budget spent before Biara's day; names
+table GAP above), A2C1M5 MMH (an A2C1 run of 658f2857 after eae17b8d: 0 errors, still stuck d13 at the action limit), A2C3M3 MMH,
+A2C3M2 / C4M2 / C1M5 (grail / action limit); blocked by scripts as read — A1C1M5, A1C3M4.
 
 Found and fixed by the sweep: map scripts written inline in map.xdb never ran (11 MMH55 maps; AUDIT_ADVENTURE "Inline
 map script"); a level-up refused while a script blocked the game kept the game blocked for ever (A2C0M1; SCRIPTS.md
