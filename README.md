@@ -19,7 +19,16 @@ question.
 
 ## Building
 
-Requirements: .NET 8 SDK and Godot 4.7.2 .NET (mono) edition.
+Requirements: .NET 8 SDK and Godot 4.7.2 .NET (mono) edition. On macOS both have official
+Apple Silicon / Intel builds; use the **.NET** edition of Godot (the standard one has no C#).
+
+On macOS the game install is found through `H5_GAME_DIR`, a `game_dir.txt`, or the usual
+Steam / GOG / Wine-prefix locations (CrossOver, Whisky, Heroic, Porting Kit).
+
+Release exports use `game/export_presets.cfg` (presets "Windows Desktop", "Linux" and "macOS"),
+e.g. `godot --headless --path game --export-release Linux out/H5Reborn.x86_64` (export templates for
+4.7.2.mono must be installed). The macOS preset produces a universal ad-hoc signed `build/macos/H5Reborn.zip`:
+`godot --headless --path game --export-release macOS ../build/macos/H5Reborn.zip`.
 
 ```sh
 dotnet build H5Reborn.sln            # libraries, dedicated server, tools and tests
@@ -30,9 +39,5 @@ dotnet build game/H5Reborn.csproj    # the Godot client
 Run the client from the Godot editor (open `game/project.godot`), or from the command line:
 `godot --path game` (main menu) or `godot --path game -- --combat-vs-ai=0,3` (duel against the computer).
 Dedicated server: `dotnet run --project src/H5.Server -- --port 27615`.
-
-Release exports use `game/export_presets.cfg` (presets "Windows Desktop" and "Linux"), e.g.
-`godot --headless --path game --export-release Linux out/H5Reborn.x86_64` (export templates for
-4.7.2.mono must be installed).
 
 Documentation: [`docs/`](docs/) (architecture, display, multiplayer, file formats, rules audits).
