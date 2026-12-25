@@ -98,7 +98,7 @@ public sealed class GameInstall
         {
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (string.IsNullOrEmpty(home)) home = Environment.GetEnvironmentVariable("HOME") ?? "";
-            if (home.Length > 0) bases.AddRange(LinuxBases(home));
+            if (home.Length > 0) bases.AddRange(OperatingSystem.IsMacOS() ? MacBases(home) : LinuxBases(home));
         }
         foreach (var b in bases.Distinct())
             foreach (var d in SubDirs(b))
@@ -145,6 +145,40 @@ public sealed class GameInstall
             bases.Add(Path.Combine(c, "Program Files (x86)", "Ubisoft"));
             bases.Add(Path.Combine(c, "Program Files (x86)", "Steam", "steamapps", "common"));
         }
+        bases.Add(Path.Combine(home, "Games"));
+        bases.Add(Path.Combine(home, "GOG Games"));
+        bases.Add(Path.Combine(home, "Games", "Heroic"));
+        bases.Add(Path.Combine(home, "Games", "GOG"));
+        return bases;
+    }
+
+    /// <summary>
+    /// macOS places: native macOS releases (Steam, GOG installers into /Applications), the user's
+    /// Games folders, and the Wine-family prefixes people run the Windows version in
+    /// (CrossOver, Whisky, Heroic, Porting Kit).
+    /// </summary>
+    static List<string> MacBases(string home)
+    {
+        var prefixes = new List<string>();
+        prefixes.AddRange(SubDirs(Path.Combine(home, "Library", "Application Support", "CrossOver", "Bottles")));
+        prefixes.AddRange(SubDirs(Path.Combine(home, "Library", "Application Support", "Whisky", "Bottles")));
+        prefixes.AddRange(SubDirs(Path.Combine(home, "Library", "Application Support", "net.whiskyteam.Whisky", "Bottles")));
+        prefixes.AddRange(SubDirs(Path.Combine(home, "Games", "Heroic", "Prefixes")));
+        prefixes.AddRange(SubDirs(Path.Combine(home, "Games", "Heroic", "Prefixes", "default")));
+        prefixes.AddRange(SubDirs(Path.Combine(home, "Library", "Application Support", "Heroic", "Prefixes")));
+        prefixes.Add(Path.Combine(home, "Library", "Application Support", "Porting Kit", "drive_c"));
+        var bases = new List<string> { "/Applications", Path.Combine(home, "Applications") };
+        foreach (var pfx in prefixes)
+        {
+            var c = pfx.EndsWith("drive_c", StringComparison.Ordinal) ? pfx : Path.Combine(pfx, "drive_c");
+            if (!Directory.Exists(c)) continue;
+            bases.Add(Path.Combine(c, "GOG Games"));
+            bases.Add(Path.Combine(c, "Games"));
+            bases.Add(Path.Combine(c, "Program Files (x86)", "GOG Galaxy", "Games"));
+            bases.Add(Path.Combine(c, "Program Files (x86)", "Ubisoft"));
+            bases.Add(Path.Combine(c, "Program Files (x86)", "Steam", "steamapps", "common"));
+        }
+        bases.Add(Path.Combine(home, "Library", "Application Support", "Steam", "steamapps", "common"));
         bases.Add(Path.Combine(home, "Games"));
         bases.Add(Path.Combine(home, "GOG Games"));
         bases.Add(Path.Combine(home, "Games", "Heroic"));
